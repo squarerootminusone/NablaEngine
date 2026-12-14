@@ -1292,7 +1292,7 @@ __device__ DK_INL_COLLIDE void collide_pair(S& s, int pair) {
         qrot(q2, cl, cw);
         float dist = cd + dot3(n, cw), pos[3];
         for (int k = 0; k < 3; k++) pos[k] = cw[k] + p2[k] - 0.5f * n[k] * dist;
-        if (dist < 0.f) add_contact(s, pair, i, dist, pos, fr);
+        if (dist < 0.f && dot3(n, cw) <= 0.f) add_contact(s, pair, i, dist, pos, fr);  // MuJoCo's mjc_PlaneBox: the bottom 4 (corners pointing up skipped)
       }
     }
 #endif

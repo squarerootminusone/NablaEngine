@@ -593,7 +593,9 @@ def contact_params(mdl, pair, fric):
     if mdl.ginvw is None:
         iw = mdl.binvw[mdl.gbody[mdl.pg1[pair]]] + mdl.binvw[mdl.gbody[mdl.pg2[pair]]]
     else:
-        iw = mdl.ginvw[mdl.pg1[pair]] + mdl.ginvw[mdl.pg2[pair]]
+        g1, g2 = mdl.pg1[pair], mdl.pg2[pair]   # (table entries < 0: the geom's body's value, model.invweight)
+        iw = (mdl.ginvw[g1] if mdl.ginvw[g1] >= 0 else mdl.binvw[mdl.gbody[g1]]) \
+            + (mdl.ginvw[g2] if mdl.ginvw[g2] >= 0 else mdl.binvw[mdl.gbody[g2]])
     dim = int(mdl.pdim[pair])
     if dim == 3:
         iw = (iw + mu * mu * iw) * 2.0 * mu * mu / mdl.impratio

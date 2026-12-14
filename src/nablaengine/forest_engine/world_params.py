@@ -173,14 +173,23 @@ def apply_params(src, m, params, part, pw_off):
             return src
         src = src.replace("float ip[3]", "float ip[7]")
         src = G._apply(src, G.TORSO_KIN)
-        for a in ("    Mb = c_mass[b];\n", "    const float m = c_mass[b];\n"):
-            if src.count(a) != 1:
-                raise RuntimeError(f"world_params (forest): kinematics mass read {a.strip()!r} not found once")
-            src = src.replace(a, a.replace("c_mass[b]", "ip[3]"))
+        # (more than 32 bodies: nb64's kinematics text declares the first as "const float Mb = c_mass[b];")
+        for alts in (("    Mb = c_mass[b];\n", "    const float Mb = c_mass[b];\n"), ("    const float m = c_mass[b];\n",)):
+            hit = [a for a in alts if src.count(a) == 1]
+            if len(hit) != 1:
+                raise RuntimeError(f"world_params (forest): kinematics mass read {alts[0].strip()!r} not found once")
+            src = src.replace(hit[0], hit[0].replace("c_mass[b]", "ip[3]"))
         if "c_mass[" in src:
             raise RuntimeError("world_params (forest): the kinematics read c_mass outside the torso edits")
         from nablaengine.forest_engine import kinematics as fkin
-        src = fkin.mass_guard(src)
+        if "(model_hooks.KIN_NB64" in src:
+            # more than 32 bodies: nb64's kinematics text has its own layout, without the light-subtree fallback's
+            # anchors; the fallback only acts on a subtree lighter than mjMINVAL, which this model must not have
+            if min(float(x) for x in m.body_subtreemass[1:]) < 1e-15:
+                raise RuntimeError("world_params (forest): a subtree lighter than mjMINVAL with more than 32 bodies "
+                                   "(nb64 kinematics has no light-subtree fallback)")
+        else:
+            src = fkin.mass_guard(src)
         return body_params.inertial(_kin(src), part) if inertial else _kin(src)
     tors = "foot_torsional" in params.fields
     n = 1 if part == "engine" else 3
@@ -195,6 +204,16 @@ def apply_params(src, m, params, part, pw_off):
         src = G._apply(src, G.SPLIT + (TORS_SPLIT if tors else ()))
         src = src.replace(*G.TORSO_LOAD) if torso else src
         src = body_params.inertial(src, part) if inertial else src
+        from nablaengine.forest_engine import free_gyro
+        if torso and free_gyro.applies(m):  # free_gyro's per-world rows: the split forward's SimN.com (Hand::com)
+            if "s.qsm = g.qsm;" not in src:
+                raise RuntimeError("world_params (forest): the split forward's SimN setup (s.qsm = g.qsm) not found")
+            src = src.replace("s.qsm = g.qsm;", "s.qsm = g.qsm; s.com = g.fgcom;")
+            cp = "  for (int i = lane; i < NV; i += 32) { g.qsm[i] = s.qsm[i]; g.qacc0[i] = s.qacc0[i]"
+            if src.count(cp) != 1:
+                raise RuntimeError("world_params (forest): k_pre's Hand copy line not found once (free_gyro)")
+            w = "CIPW" if inertial else "7"
+            src = src.replace(cp, f"  for (int i = lane; i < {w}; i += 32) g.fgcom[i] = s.com[i];  // (free_gyro)\n" + cp)
         src = floss.apply(src, m, params, part)
         src = actuator_gains.apply(src, m, params, part, None)
         return body_params.iw_host(src) if body_params.iw_active(params) else src
@@ -204,6 +223,7 @@ def apply_params(src, m, params, part, pw_off):
     src = (G.header(m, params, pw_off)
            + f"#define PW_DAMP_Q {0 if explicit else 1}  // the damping in Q (world_params)\n"
            + (f"#define PW_OSIZE {lay['object_size'][0]}  // the object's size (forest_engine.object_size)\n"
+              f"#define OSZ_W {lay['object_size'][1]}  // its words (forest_engine.object_size)\n"
               if "object_size" in lay else "")
            + _coop_safe(src, lambda t: G._apply(t, G.STATE + (G.ADJ[0], ADJ_COMPOSE, ADJ_GCTRL) + G.FOOT + PARTIALS)))
     if tors:

@@ -5,7 +5,7 @@
 set -uo pipefail
 cd "$(dirname "$0")/.."
 git push -q origin --all 2>&1 | grep -v "^To \|^ ! \[rejected\]\|^hint:" ; git push -q origin --tags 2>/dev/null
-git fetch -q origin --prune '+refs/heads/*:refs/remotes/origin/*' --tags
+git fetch -q origin --prune '+refs/heads/*:refs/remotes/origin/*' --tags; git remote set-head origin -d 2>/dev/null
 SRC='+refs/remotes/origin/*:refs/heads/*'
 K="-i $HOME/.ssh/id_ed25519_cscs -o CertificateFile=$HOME/.ssh/id_ed25519_cscs-cert.pub -o IdentitiesOnly=yes -o ConnectTimeout=20"
 CL=clariden

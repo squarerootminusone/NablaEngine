@@ -709,6 +709,8 @@ def apply(src, m, part="engine", damped=False):
     hooks += ellipsoid.hooks(m, part, _ccd_fwd())
     if part in ("engine", "forward"):
         hooks += convex_mj_hooks(m, part)
+    from nablaengine.forest_engine import mixed   # $DK_MIXED: refinement of the Newton solve from a double residual
+    hooks += mixed.hooks(m, part)
     from nablaengine import ccd
     src = _apply(src, hooks)
     if part == "engine" and (any(ccd_pairs(m)) or cylinder.ccd_pairs(m) or ellipsoid.ccd_pairs(m)):

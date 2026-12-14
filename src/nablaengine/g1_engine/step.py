@@ -3175,12 +3175,134 @@ __device__ __noinline__ bool hfield_native_box_one(int j, const float* sz, const
   return true;
 }
 
+#if defined(HAS_MESH) && HAS_MESH
+// (NablaMimic 0014) a convex mesh g2 (hfield frame; its support warm start g2.index runs on, as MuJoCo C's mjCCDObj)
+// against the prism of top vertices v and bottom zb: hfc_box's GJK and EPA
+__device__ __noinline__ bool hfc_mesh(const float (*v)[3], float zb, hfc_CGeom& g2, float* dist, float* n, float* pos) {
+  const bool tri0 = v[2][0] == v[0][0];
+  const int ord[3] = {tri0 ? 2 : 0, tri0 ? 0 : 2, 1};
+  hfc_f3 pv[6];
+  for (int i = 0; i < 3; i++) {
+    pv[3 + i] = hfc_mk3(v[ord[i]][0], v[ord[i]][1], v[ord[i]][2]);
+    pv[i] = hfc_mk3(v[ord[i]][0], v[ord[i]][1], zb);
+  }
+  hfc_CGeom g1;
+  g1.pos = hfc_mk3(0.f, 0.f, 0.f);
+  for (int k = 0; k < 9; k++) g1.R[k] = (k % 4 == 0) ? 1.f : 0.f;
+  g1.size = hfc_mk3(0.f, 0.f, 0.f); g1.type = 7; g1.index = -1; g1.pv = pv; g1.mesh = -1;
+  hfc_f3 c1 = hfc_mk3(0.f, 0.f, 0.f);
+  for (int i = 0; i < 6; i++) c1 = c1 + pv[i];
+  c1 = c1 * (1.f / 6.f);
+  const float tol = HFC_CCD_TOLERANCE;
+  hfc_GJKResult res;
+  hfc_cv_gjk(tol, HFC_ITERATIONS, g1, g2, c1, g2.pos, 0.f, true, res);
+  if (res.dist > tol || res.dim < 2 || res.separated) return false;
+  hfc_Polytope pt;
+  pt.nface = 0; pt.nvert = 0; pt.nhorizon = 0; pt.status = 0;
+  if (res.dim == 2) { hfc_polytope2(pt, res, g1, g2); if (pt.status == -1) res.dim = 3; }
+  else if (res.dim == 4) { hfc_polytope4(pt, res); if (pt.status == -1) res.dim = 3; }
+  if (res.dim == 3) { pt.nface = 0; pt.nvert = 0; pt.nhorizon = 0; pt.status = 0; hfc_polytope3(pt, res, g1, g2); }
+  if (pt.status) return false;
+#if CV_EPA_C
+  const int f = hfc_cv_epa_c(tol, HFC_ITERATIONS, pt, g1, g2, true);
+#else
+  const int f = hfc_cv_epa(tol, HFC_ITERATIONS, pt, g1, g2, true);
+#endif
+  if (f < 0) return false;
+  hfc_f3 x1, x2;
+  const float dd = hfc_epa_witness(pt, f, &x1, &x2);
+  if (!(dd < 0.f)) return false;
+  const hfc_f3 nv = hfc_nz3(x1 - x2), pm = 0.5f * (x1 + x2);
+  *dist = dd; n[0] = nv.x; n[1] = nv.y; n[2] = nv.z; pos[0] = pm.x; pos[1] = pm.y; pos[2] = pm.z;
+  return true;
+}
+
+// (NablaMimic 0014) a mesh geom (collision geom g) in heightfield hh's frame, as a CCD geom (warm start index)
+__device__ __forceinline__ void hf_mesh_geom(const float* hh, int g, const float* gp, const float* gq, int index,
+                                             hfc_CGeom& g2) {
+  float c[3], Rl[9];
+  hf_box_local(hh, gp, gq, c, Rl);
+  g2.pos = hfc_mk3(c[0], c[1], c[2]);
+  for (int k = 0; k < 9; k++) g2.R[k] = Rl[k];
+  g2.size = hfc_mk3(0.f, 0.f, 0.f); g2.type = 4; g2.index = index; g2.pv = 0; g2.mesh = c_gmesh[g];
+}
+
+// (NablaMimic 0014) the native contacts of a mesh geom and heightfield j (MuJoCo C's prism order, at most HF_MAXCON);
+// the bounding box from six support calls (+x, -x, +y, -y, +z, -z: MuJoCo C's order, which moves the warm start)
+__device__ __noinline__ int hfield_native_mesh(int j, int g, const float* gp, const float* gq, HfCon* out, int* over) {
+  const float* hh = g_ter.hfh + 16 * j;
+  const int* hi = g_ter.hfi + 4 * j;
+  const float *hs = hh + 12, *hd = g_ter.hfd + hi[2];
+  const int nrow = hi[0], ncol = hi[1];
+  hfc_CGeom g2;
+  hf_mesh_geom(hh, g, gp, gq, -1, g2);
+  float lo[3], hi3[3];
+  for (int k = 0; k < 3; k++) {
+    hfc_f3 d = hfc_mk3(k == 0 ? 1.f : 0.f, k == 1 ? 1.f : 0.f, k == 2 ? 1.f : 0.f);
+    hfc_SupportPoint sp = hfc_cv_support(g2, d); g2.index = sp.cached;
+    hi3[k] = hfc_cget(sp.point, k);
+    sp = hfc_cv_support(g2, -d); g2.index = sp.cached;
+    lo[k] = hfc_cget(sp.point, k);
+  }
+  *over = 0;
+  if (lo[0] > hs[0] || hi3[0] < -hs[0] || lo[1] > hs[1] || hi3[1] < -hs[1] || lo[2] > hs[2] || hi3[2] < -hs[3])
+    return 0;
+  const float xs = 0.5f * float(ncol - 1) / hs[0], ys = 0.5f * float(nrow - 1) / hs[1];
+  const int cmin = max(0, int(floorf((lo[0] + hs[0]) * xs))), cmax = min(ncol - 1, int(ceilf((hi3[0] + hs[0]) * xs)));
+  const int rmin = max(0, int(floorf((lo[1] + hs[1]) * ys))), rmax = min(nrow - 1, int(ceilf((hi3[1] + hs[1]) * ys)));
+  const float dx = 2.f * hs[0] / float(ncol - 1), dy = 2.f * hs[1] / float(nrow - 1);
+  int nc = 0;
+  for (int rr = rmin; rr < rmax && nc < HF_MAXCON; rr++)
+    for (int cc = cmin + 1; cc <= cmax && nc < HF_MAXCON; cc++) {
+      float k[4][3];
+      hf_cell(hs, hd, ncol, dx, dy, rr, cc, k);
+#pragma unroll 1
+      for (int i = 0; i < 2 && nc < HF_MAXCON; i++) {
+        float v[3][3];
+        if (!hf_tri(k, i, lo[2], v)) continue;
+        const int w0 = g2.index;  // (the warm start this prism begins with: the replay's)
+        HfCon& o = out[nc];
+        if (!hfc_mesh(v, -hs[3], g2, &o.dist, o.n, o.pos)) continue;
+        for (int q = 0; q < 3; q++) o.q[q] = o.pos[q] + 0.5f * o.dist * o.n[q];
+        o.t = 0.f; o.type = HF_DEEP;
+        o.pid = ((unsigned)((rr * ncol + cc) << 1 | i) << 4) | 11u | ((unsigned)(w0 + 1) << 17);
+        nc++;
+      }
+    }
+  return nc;
+}
+
+// (NablaMimic 0014) the adjoint's replay of a mesh's native contact pid (its prism, from the recorded warm start)
+__device__ __noinline__ bool hfield_native_mesh_one(int j, int g, const float* gp, const float* gq, unsigned pid,
+                                                    HfCon* o) {
+  const float* hh = g_ter.hfh + 16 * j;
+  const int* hi = g_ter.hfi + 4 * j;
+  const float *hs = hh + 12, *hd = g_ter.hfd + hi[2];
+  const int nrow = hi[0], ncol = hi[1];
+  const float dx = 2.f * hs[0] / float(ncol - 1), dy = 2.f * hs[1] / float(nrow - 1);
+  float k[4][3], v[3][3];
+  hfc_CGeom g2;
+  hf_mesh_geom(hh, g, gp, gq, (int)(pid >> 17) - 1, g2);
+  const int cell = (int)((pid & 0x1FFFFu) >> 5), rr = cell / ncol, cc = cell - rr * ncol, i = (int)((pid >> 4) & 1u);
+  hf_cell(hs, hd, ncol, dx, dy, rr, cc, k);
+  hf_tri(k, i, -3.4e38f, v);
+  if (!hfc_mesh(v, -hs[3], g2, &o->dist, o->n, o->pos)) return false;
+  for (int q = 0; q < 3; q++) o->q[q] = o->pos[q] + 0.5f * o->dist * o->n[q];
+  o->t = 0.f; o->type = HF_DEEP; o->pid = pid;
+  (void)nrow;
+  return true;
+}
+#endif
+
 // the native contacts of robot geom (type gt, size sz, pose gp / gq) and heightfield j: out[0..n-1] in MuJoCo C's
 // prism order, one per penetrating prism (its deepest candidate; hfield frame), returns n (0..HF_MAXCON); *over: a prism
 // emitted more than HF_MAXCAND candidates
 __device__ __noinline__ int hfield_native(int j, int gt, const float* sz, const float* gp, const float* gq,
                                           HfCon* out, int* over) {
   if (gt == 3) return hfield_native_box(j, sz, gp, gq, out, over);  // (NablaMimic 0013)
+#if defined(HAS_MESH) && HAS_MESH
+  if (gt == 4) return hfield_native_mesh(j, (int)((sz - c_gsize) / 3), gp, gq, out, over);  // (NablaMimic 0014)
+#endif
   const float* hh = g_ter.hfh + 16 * j;
   const int* hi = g_ter.hfi + 4 * j;
   const float *hs = hh + 12, *hd = g_ter.hfd + hi[2];
@@ -3302,6 +3424,9 @@ __device__ __noinline__ int hfield_native(int j, int gt, const float* sz, const 
 __device__ __noinline__ bool hfield_native_one(int j, int gt, const float* sz, const float* gp, const float* gq,
                                                unsigned pid, HfCon* o) {
   if (gt == 3) return hfield_native_box_one(j, sz, gp, gq, pid, o);  // (NablaMimic 0013)
+#if defined(HAS_MESH) && HAS_MESH
+  if (gt == 4) return hfield_native_mesh_one(j, (int)((sz - c_gsize) / 3), gp, gq, pid, o);  // (NablaMimic 0014)
+#endif
   const float* hh = g_ter.hfh + 16 * j;
   const int* hi = g_ter.hfi + 4 * j;
   const float *hs = hh + 12, *hd = g_ter.hfd + hi[2];
@@ -3832,6 +3957,70 @@ __device__ __noinline__ bool hfc_deep(const float (*P)[3], const float* a, const
 
 _HFC_ANCHOR = "// the candidates of the core a + t d (t in [0, 1]; d = 0: a sphere) with radius r against the prism of top vertices"
 TERRAIN_DEVICE = TERRAIN_DEVICE.replace(_HFC_ANCHOR, _hf_ccd_text() + _HFC_ANCHOR, 1)
+
+
+# (NablaMimic 0014) the copied CCD's mesh support (forest engine, HAS_MESH): forest_engine.convex's, on its tables
+_HFC_MESH = r"""#if defined(HAS_MESH) && HAS_MESH
+  if (g.type == 4) {  // (NablaMimic 0014) mesh: forest_engine.convex's support (MuJoCo C's hill climb, CV_EXHAUSTIVE 0)
+    const int vn = c_mvnum[g.mesh], ga = c_mgadr[g.mesh];
+    float max_dist = HFC_CV_FLOAT_MIN;
+    hfc_f3 pt = hfc_mk3(0.f, 0.f, 0.f);
+    if (HFC_EXHAUSTIVE || ga == -1 || vn < 10) {
+      if (g.index > -1) { sp.cached = g.index; pt = hfc_mvert(g.mesh, g.index); max_dist = hfc_dt3(pt, ld); }
+      for (int i = 0; i < vn; i++) {
+        const hfc_f3 v = hfc_mvert(g.mesh, i);
+        const float d = hfc_dt3(v, ld);
+        if (d > max_dist) { max_dist = d; pt = v; sp.cached = i; }
+      }
+      sp.vidx = sp.cached;
+    } else {
+      const int* gr = c_mgraph + ga;
+      const int numvert = gr[0], vert_edgeadr = 2, vert_globalid = 2 + numvert, edge_localid = 2 + 2 * numvert;
+      const int cx = (ld.x > 0.4f) - (ld.x < -0.4f) + 1, cy = (ld.y > 0.4f) - (ld.y < -0.4f) + 1,
+                cz = (ld.z > 0.4f) - (ld.z < -0.4f) + 1;
+      const int seed = c_mextrema[27 * g.mesh + cx * 9 + cy * 3 + cz];
+      int prev = -1, imax = seed;
+      if (g.index > -1 && !(hfc_dt3(ld, hfc_mvert(g.mesh, gr[vert_globalid + seed]))
+                            > hfc_dt3(ld, hfc_mvert(g.mesh, gr[vert_globalid + g.index])))) imax = g.index;
+      max_dist = hfc_dt3(ld, hfc_mvert(g.mesh, gr[vert_globalid + imax]));
+      while (imax != prev) {
+        prev = imax;
+        int i = gr[vert_edgeadr + imax];
+        int subidx = gr[edge_localid + i];
+        while (subidx >= 0) {
+          const int idx = gr[vert_globalid + subidx];
+          const float d = hfc_dt3(ld, hfc_mvert(g.mesh, idx));
+          if (d > max_dist) { imax = subidx; max_dist = d; }
+          i++;
+          subidx = gr[edge_localid + i];
+        }
+      }
+      sp.cached = imax;
+      sp.vidx = gr[vert_globalid + imax];
+      pt = hfc_mvert(g.mesh, sp.vidx);
+    }
+    sp.point = hfc_rmul(g.R, pt) + g.pos;
+    return sp;
+  }
+#endif
+"""
+_HFC_MESH_HEAD = r"""#if defined(HAS_MESH) && HAS_MESH
+#ifdef CV_EXHAUSTIVE
+#define HFC_EXHAUSTIVE CV_EXHAUSTIVE
+#else
+#define HFC_EXHAUSTIVE 1
+#endif
+"""
+TERRAIN_DEVICE = TERRAIN_DEVICE.replace("  if (g.type == 7) {  // (NablaMimic 0012) heightfield prism", _HFC_MESH
+                                        + "  if (g.type == 7) {  // (NablaMimic 0012) heightfield prism", 1)
+TERRAIN_DEVICE = TERRAIN_DEVICE.replace("  const hfc_f3* pv;  // (NablaMimic 0012) type 7: the prism's 6 vertices\n};",
+                                        "  const hfc_f3* pv;  // (NablaMimic 0012) type 7: the prism's 6 vertices\n"
+                                        "  int mesh;  // (NablaMimic 0014) type 4: the mesh tables' mesh (c_gmesh)\n};\n"
+                                        + _HFC_MESH_HEAD
+                                        + "__device__ __forceinline__ hfc_f3 hfc_mvert(int mesh, int i) {\n"
+                                        "  const float* v = c_mvert + 3 * (c_mvadr[mesh] + i);\n"
+                                        "  return hfc_mk3(__ldg(v), __ldg(v + 1), __ldg(v + 2));\n}\n#endif\n", 1)
+assert "hfc_mvert(int mesh" in TERRAIN_DEVICE and "NablaMimic 0014) mesh" in TERRAIN_DEVICE
 
 TERRAIN_HOOKS = (
     ("""template <class S>

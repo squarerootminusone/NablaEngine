@@ -2553,8 +2553,9 @@ __shared__ const float* dk_obj;
 // a box of the terrain (e < OBJ_E0) or the world's object slot e - OBJ_E0
 __device__ __forceinline__ const float* ter_box(int e) { return e >= OBJ_E0 ? dk_obj + 15 * (e - OBJ_E0) : g_ter.box + 15 * e; }
 
-// height and upward unit normal of the heightfield triangle below local (x, y) (cells split along MuJoCo's
-// (c, r+1)-(c+1, r) diagonal); false outside the grid
+// height and upward unit normal of the heightfield triangle below local (x, y) (NablaMimic: cells split along MuJoCo's
+// diagonal, (c, r)-(c+1, r+1), as mjc_ConvexHField's prisms, MuJoCo Warp's and mj_rayHfield; it was the other one,
+// which on a curved surface moves heights and normals by the cell's twist); false outside the grid
 __device__ __forceinline__ bool hfield_surface(const float* hs, const float* hd, int nrow, int ncol, float x, float y,
                                                float* h, float* n) {
   float dx = 2.f * hs[0] / float(ncol - 1), dy = 2.f * hs[1] / float(nrow - 1);
@@ -2565,12 +2566,12 @@ __device__ __forceinline__ bool hfield_surface(const float* hs, const float* hd,
   float h00 = hd[r0 * ncol + c0] * hs[2], h10 = hd[r0 * ncol + c0 + 1] * hs[2];
   float h01 = hd[(r0 + 1) * ncol + c0] * hs[2], h11 = hd[(r0 + 1) * ncol + c0 + 1] * hs[2];
   float t[3];
-  if (u + v <= 1.f) {
-    *h = h00 + u * (h10 - h00) + v * (h01 - h00);
-    t[0] = -dy * (h10 - h00); t[1] = -dx * (h01 - h00); t[2] = dx * dy;
-  } else {
-    *h = h11 + (1.f - u) * (h01 - h11) + (1.f - v) * (h10 - h11);
-    t[0] = dy * (h01 - h11); t[1] = dx * (h10 - h11); t[2] = dx * dy;
+  if (v <= u) {  // (the triangle h00 h10 h11)
+    *h = h00 + u * (h10 - h00) + v * (h11 - h10);
+    t[0] = -dy * (h10 - h00); t[1] = -dx * (h11 - h10); t[2] = dx * dy;
+  } else {  // (the triangle h00 h11 h01)
+    *h = h00 + u * (h11 - h01) + v * (h01 - h00);
+    t[0] = -dy * (h11 - h01); t[1] = -dx * (h01 - h00); t[2] = dx * dy;
   }
   float il = rsqrtf(t[0] * t[0] + t[1] * t[1] + t[2] * t[2]);
   for (int k = 0; k < 3; k++) n[k] = t[k] * il;
@@ -2713,6 +2714,9 @@ __device__ __noinline__ bool terrain_hfield_point(int j, int gt, const float* sz
 // the prism's arrays (indexed by constants once unrolled) stay in registers; the forward keeps only its candidates in
 // local memory
 #define HF_MAXCAND 24
+// (NablaMimic, as MuJoCo C's mjc_ConvexHField) one contact per penetrating prism, its deepest point (C's per-prism
+// penetration with one contact), in prism order, at most mjMAXCONPAIR = 50 per geom and heightfield, no selection
+#define HF_MAXCON 50
 #define HF_FACE 0
 #define HF_POINT 1
 #define HF_DEEP 2
@@ -2839,7 +2843,20 @@ __device__ __forceinline__ void hf_prism(const float (*v)[3], float zb, const fl
       if (ax >= 5 && pm < best) { best = pm; for (int k = 0; k < 3; k++) bu[k] = -u[k]; }
     }
     const float ud = dot3_rn(bu, d), tol = RMUL(1e-7f, sqrtf(dd));
-    emit(HF_DEEP, RSUB(-best, r), bu, ud > tol ? 0.f : (ud < -tol ? 1.f : 0.5f), 11);
+    // (NablaMimic) the contact's point on the core: its deepest point along bu among the part inside the prism (t in
+    // [tin, tout], on the inner side of every face plane), as MuJoCo C's EPA witness; it was the deepest end of the
+    // whole core, which for a capsule nearly parallel to a side face (a foot standing in a bump) lies outside the
+    // prism, up to the capsule's length away (9 cm on the G1's foot against MuJoCo C, step 27)
+    float tin = 0.f, tout = 1.f;
+#pragma unroll
+    for (int f = 0; f < 5; f++) {
+      if (fabsf(hd[f]) <= 1e-20f) { if (hA[f] > 0.f) tout = -1.f; }
+      else if (hd[f] > 0.f) tout = fminf(tout, -hA[f] / hd[f]);
+      else tin = fmaxf(tin, -hA[f] / hd[f]);
+    }
+    float tdeep = ud > tol ? 0.f : (ud < -tol ? 1.f : 0.5f);
+    if (tin <= tout) tdeep = ud > tol ? tin : (ud < -tol ? tout : 0.5f * (tin + tout));
+    emit(HF_DEEP, RSUB(-best, r), bu, tdeep, 11);
     return;
   }
   // disjoint: the face-region ends in front of their face (exact distances), then the closest edge pair if it is closer
@@ -2917,12 +2934,13 @@ __device__ __forceinline__ void hf_cell(const float* hs, const float* hd, int nc
   k[3][0] = x1; k[3][1] = y1; k[3][2] = RMUL(hd[(rr + 1) * ncol + cc], hs[2]);
 }
 
-// top vertices of the cell's triangle i, counterclockwise from above (MuJoCo Warp's strip triangles (cc-1, rr)
-// (cc-1, rr+1) (cc, rr) and (cc-1, rr+1) (cc, rr) (cc, rr+1)): 0: k0 k1 k2, 1: k2 k1 k3; false where the prism is below
-// zmin (MuJoCo's prism height test)
+// top vertices of the cell's triangle i, counterclockwise from above, in MuJoCo C's and MuJoCo Warp's prism order
+// ((cc-1, rr+1) (cc-1, rr) (cc, rr+1), then (cc-1, rr) (cc, rr+1) (cc, rr): the cell split along k0-k3; NablaMimic: it
+// was k0 k1 k2, k2 k1 k3, the other diagonal): 0: k0 k3 k2, 1: k0 k1 k3; false where the prism is below zmin (MuJoCo's
+// prism height test)
 __device__ __forceinline__ bool hf_tri(const float (*k)[3], int i, float zmin, float (*v)[3]) {
 #pragma unroll
-  for (int q = 0; q < 3; q++) { v[0][q] = i ? k[2][q] : k[0][q]; v[1][q] = k[1][q]; v[2][q] = i ? k[3][q] : k[2][q]; }
+  for (int q = 0; q < 3; q++) { v[0][q] = k[0][q]; v[1][q] = i ? k[1][q] : k[3][q]; v[2][q] = i ? k[3][q] : k[2][q]; }
   return !(v[0][2] < zmin && v[1][2] < zmin && v[2][2] < zmin);
 }
 
@@ -2942,7 +2960,7 @@ __device__ float hf_surf_dist(const float* p, float reach, int rmin, int rmax, i
     for (int cc = c0; cc <= c1; cc++) {
       float k[4][3];
       hf_cell(hs, hd, ncol, dx, dy, rr, cc + 1, k);  // (the prisms' own vertices)
-      best = fminf(best, fminf(hf_pt_tri(p, k[0], k[1], k[2]), hf_pt_tri(p, k[2], k[1], k[3])));
+      best = fminf(best, fminf(hf_pt_tri(p, k[0], k[3], k[2]), hf_pt_tri(p, k[0], k[1], k[3])));  // (hf_tri's split)
     }
   return best;
 }
@@ -3029,8 +3047,9 @@ __device__ __forceinline__ void hf_world_point(const float* hh, const float* p, 
   for (int k = 0; k < 3; k++) o[k] = RADD(o[k], hh[k]);
 }
 
-// the native contacts of robot geom (type gt, size sz, pose gp / gq) and heightfield j: out[0..n-1] in MuJoCo's order
-// (deepest, farthest, ...; hfield frame), returns n (0..4); *over: candidates beyond HF_MAXCAND were dropped
+// the native contacts of robot geom (type gt, size sz, pose gp / gq) and heightfield j: out[0..n-1] in MuJoCo C's
+// prism order, one per penetrating prism (its deepest candidate; hfield frame), returns n (0..HF_MAXCON); *over: a prism
+// emitted more than HF_MAXCAND candidates
 __device__ __noinline__ int hfield_native(int j, int gt, const float* sz, const float* gp, const float* gq,
                                           HfCon* out, int* over) {
   const float* hh = g_ter.hfh + 16 * j;
@@ -3047,22 +3066,33 @@ __device__ __noinline__ int hfield_native(int j, int gt, const float* sz, const 
   const int cmin = max(0, int(floorf((lo[0] + hs[0]) * xs))), cmax = min(ncol - 1, int(ceilf((hi3[0] + hs[0]) * xs)));
   const int rmin = max(0, int(floorf((lo[1] + hs[1]) * ys))), rmax = min(nrow - 1, int(ceilf((hi3[1] + hs[1]) * ys)));
   const float dx = 2.f * hs[0] / float(ncol - 1), dy = 2.f * hs[1] / float(nrow - 1);
-  HfCand cand[HF_MAXCAND];
+  HfCand cand[HF_MAXCON + HF_MAXCAND];
   HfEmitAll em{cand, 0, 0, 0u};
-  for (int rr = rmin; rr < rmax; rr++)
-    for (int cc = cmin + 1; cc <= cmax; cc++) {
+  for (int rr = rmin; rr < rmax && em.nc < HF_MAXCON; rr++)
+    for (int cc = cmin + 1; cc <= cmax && em.nc < HF_MAXCON; cc++) {
       float k[4][3];
       hf_cell(hs, hd, ncol, dx, dy, rr, cc, k);
 #pragma unroll 1
-      for (int i = 0; i < 2; i++) {
+      for (int i = 0; i < 2 && em.nc < HF_MAXCON; i++) {
         float v[3][3];
         if (!hf_tri(k, i, lo[2], v)) continue;
         em.tag = (unsigned)((rr * ncol + cc) << 1 | i) << 4;
+        const int nc0 = em.nc;
+        em.cand = cand + nc0;   // (this prism's candidates from cand[nc0]: room for HF_MAXCAND of them)
+        em.nc = 0;
         hf_prism(v, -hs[3], a, d, r, em);
+        int kb = -1;
+        for (int q = 0; q < em.nc; q++) if (kb < 0 || cand[nc0 + q].dist < cand[nc0 + kb].dist) kb = q;
+        if (kb > 0) cand[nc0] = cand[nc0 + kb];
+        em.cand = cand;
+        em.nc = nc0 + (kb >= 0 ? 1 : 0);
       }
     }
   *over = em.over;
   int nc = em.nc;
+  if (nc == 0) return 0;
+  for (int q = 0; q < nc; q++) hf_con_of(cand[q], a, d, r, out + q);
+  return nc;
   // keep the candidates whose prism point is a closest point of the heightfield surface (the prisms' top triangles):
   // a prism's own edge next to a neighbouring triangle (an edge inside a flat or concave part of the surface) gives a
   // farther point than that triangle and is dropped; convex ridges and peaks stay. A candidate inside the core
@@ -3160,6 +3190,39 @@ __device__ __noinline__ bool hfield_native_one(int j, int gt, const float* sz, c
   em.c.pid = pid;
   hf_con_of(em.c, a, d, sz[0], o);
   return true;
+}
+
+// (NablaMimic) the unit direction e (hfield frame) of the edge of candidate pid's prism (heightfield j) whose interior
+// holds the prism point q of an HF_POINT contact; false where q is a vertex (or on no edge). The adjoint needs it: an
+// edge point slides along its edge as the geom moves (dq/dc = e e'), a vertex does not
+__device__ __noinline__ bool hf_point_edge(int j, unsigned pid, const float* q, float* e) {
+  const float* hh = g_ter.hfh + 16 * j;
+  const int* hi = g_ter.hfi + 4 * j;
+  const float *hs = hh + 12, *hd = g_ter.hfd + hi[2];
+  const int nrow = hi[0], ncol = hi[1];
+  (void)nrow;
+  const float dx = 2.f * hs[0] / float(ncol - 1), dy = 2.f * hs[1] / float(nrow - 1);
+  const int cell = (int)(pid >> 5), rr = cell / ncol, cc = cell - rr * ncol, i = (int)((pid >> 4) & 1u);
+  float k[4][3], v[6][3];
+  hf_cell(hs, hd, ncol, dx, dy, rr, cc, k);
+  hf_tri(k, i, -3.4e38f, v);
+  for (int t = 0; t < 3; t++) { v[3 + t][0] = v[t][0]; v[3 + t][1] = v[t][1]; v[3 + t][2] = -hs[3]; }
+  const int E[9][2] = {{0, 1}, {1, 2}, {2, 0}, {0, 3}, {1, 4}, {2, 5}, {3, 4}, {4, 5}, {5, 3}};
+  const float tol = 1e-6f * fmaxf(dx, dy);
+  for (int s = 0; s < 9; s++) {
+    const float *A = v[E[s][0]], *B = v[E[s][1]];
+    float ab[3] = {B[0] - A[0], B[1] - A[1], B[2] - A[2]}, aq[3] = {q[0] - A[0], q[1] - A[1], q[2] - A[2]};
+    const float l2 = dot3(ab, ab);
+    if (l2 <= 0.f) continue;
+    const float t = dot3(aq, ab) / l2;
+    if (t <= 1e-6f || t >= 1.f - 1e-6f) continue;
+    float off[3] = {aq[0] - t * ab[0], aq[1] - t * ab[1], aq[2] - t * ab[2]};
+    if (dot3(off, off) > tol * tol) continue;
+    const float il = 1.f / sqrtf(l2);
+    for (int c = 0; c < 3; c++) e[c] = ab[c] * il;
+    return true;
+  }
+  return false;
 }
 #endif  // TERRAIN_HF_NATIVE
 
@@ -3371,7 +3434,7 @@ __device__ void terrain_hfield(S& s, int pair, int g, int j, int nbox) {
   mtv3(hh + 3, d, pl);
   if (pl[2] - c_grbound[g] > hh[14]) return;  // above the heightfield's top
 #if TERRAIN_HF_NATIVE
-  HfCon con[4];
+  HfCon con[HF_MAXCON];
   int over;
   const int nn = hfield_native(j, c_gtype[g], c_gsize + 3 * g, s.gx[g], s.gq[g], con, &over);
   if (over) atomicOr(&s.unsupported, 4);  // candidates dropped (counted as a contact overflow)

@@ -134,6 +134,7 @@ def frames_close(sc, ref, eng, w, steps, size=(400, 300), err=None, near=0.45, c
     if not second and jointed:
         objs.append(jointed[0])
     oid = [m.body(b).id for b in objs]
+    oid_all = {m.body(b).id for b in sc.obj_bodies}
     from .validate import body_pose
     # each followed object's own size: a close-up at least 1.6 times its bounding radius away
     size_of = [max(float(np.linalg.norm(m.geom_pos[g]) + m.geom_rbound[g]) for g in range(m.ngeom) if m.geom_bodyid[g] == i)
@@ -151,6 +152,22 @@ def frames_close(sc, ref, eng, w, steps, size=(400, 300), err=None, near=0.45, c
         for i in range(dm.ncon):
             b1, b2 = m.geom_bodyid[dm.contact[i].geom[0]], m.geom_bodyid[dm.contact[i].geom[1]]
             if body in (b1, b2) and (terrain or m.body_weldid[b1 if b2 == body else b2] != 0):
+                out_.append(dm.contact[i].pos.copy())
+        return out_
+
+    hand_ter = terrain and palm and palm[0] >= 0   # (steps 28, 30: a hand over a heightfield)
+    ter_g = {g for g in range(m.ngeom) if (mujoco.mj_id2name(m, mujoco.mjtObj.mjOBJ_GEOM, g) or "").startswith("terrain")
+             or m.geom_type[g] == mujoco.mjtGeom.mjGEOM_HFIELD}
+
+    def hand_terrain(q):
+        """Contacts of the hand (or robot) with the heightfield."""
+        dm.qpos[:] = q
+        mujoco.mj_forward(m, dm)
+        out_ = []
+        for i in range(dm.ncon):
+            g1, g2 = dm.contact[i].geom[0], dm.contact[i].geom[1]
+            o = g2 if g1 in ter_g else g1 if g2 in ter_g else -1
+            if o >= 0 and m.body_weldid[m.geom_bodyid[o]] != 0 and m.geom_bodyid[o] not in oid_all:
                 out_.append(dm.contact[i].pos.copy())
         return out_
 
@@ -177,6 +194,10 @@ def frames_close(sc, ref, eng, w, steps, size=(400, 300), err=None, near=0.45, c
              ("close-up, facing the palm" if palm[0] >= 0 else "close-up, the loose object", 0, close, None, -20),
              (("close-up, other hand", 1, close, None, -20) if second else
               (("close-up, another shape" if terrain else f"close-up, the {objs[1]}"), 1, close, 135, -30) if len(objs) > 1 else ("close-up, from the side", 0, close, "+90", -20))]
+    if hand_ter:   # the fourth view follows the hand's contacts with the bumps (where none at a time, the nearest)
+        views[3] = ("close-up, fingers on the bumps", -1, close, 135, -15)
+        hits = {t: hand_terrain(ref[t, w]) for t in range(len(ref))}
+        have = [t for t in hits if hits[t]]
     out = []
     for t in steps:
         d.qpos[:] = viz_state(mv, m, ref[t, w], eng[t, w])
@@ -187,6 +208,17 @@ def frames_close(sc, ref, eng, w, steps, size=(400, 300), err=None, near=0.45, c
         e = "" if err is None else f"  apart {1e3 * err[t, w]:.1f} mm"
         row = []
         for name, k, dist, az, el in views:
+            if k < 0:
+                if have:
+                    tn = min(have, key=lambda u: abs(u - t))
+                    look = np.mean(hits[tn], axis=0)
+                else:
+                    look = body_pose(m, objs[0], ref[t, w][None])[0][0].copy()
+                rc.update_scene(dc, camera(look, close, az, el), opt)
+                mark(hand_terrain(ref[t, w]), (0.9, 0.08, 0.08, 0.45), 0.009)
+                mark(hand_terrain(eng[t, w]), (1.0, 0.85, 0.0, 1.0), 0.006)
+                row.append(label(Image.fromarray(rc.render()), f"{name}  t={t * scenes.CONTROL_DT:.2f}s{e}"))
+                continue
             look = body_pose(m, objs[k], ref[t, w][None])[0][0].copy()
             is_close = dist == close
             if is_close:

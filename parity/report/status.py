@@ -57,7 +57,7 @@ def load():
             bench[tree(sha) or sha] = j
             continue
         t = tree(j["engine"]) or j["engine"]
-        runs[t][(j["fp64"], j["worlds"], j["mode"])] = j
+        runs[t][(j["fp64"], j["worlds"], j.get("subset", 1), j["mode"])] = j
     return runs, bench, p2p
 
 
@@ -95,7 +95,8 @@ def main():
     shown = ["main"] + sorted(b for b in heads if b.startswith("feat/")) + sorted(b for b in heads if b.startswith("legacy/"))
     snaps = sorted(b for b in heads if b.startswith("snap/"))
     main_tree = tree("main")
-    key = (True, 16, "validate"), (True, 16, "gradcheck")
+    key = (True, 16, 1, "validate"), (True, 16, 1, "gradcheck")
+    qkey = (True, 16, 4, "validate"), (True, 16, 4, "gradcheck")
     out = []
     w = out.append
     now = datetime.now(timezone.utc).strftime("%-d %b %Y, %H:%M UTC")
@@ -106,18 +107,49 @@ def main():
       "main and fails on it. <code>legacy/</code> branches are frozen copies of the engines that past results used. "
       "Checks: Clariden GH200, float64, 16 worlds per scene from step 3 on.</p>")
     w('<div class="wide"><div class="scroll"><table><tr><th>branch</th><th>what</th><th class=n>commits since 1.0.5</th>'
-      '<th class=n>matches MuJoCo C</th><th class=n>gradient check</th><th class=n>P2P objects</th><th class=n>speed</th></tr>')
+      '<th class=n>matches MuJoCo C</th><th class=n>gradient check</th><th class=n>matches, 25%</th><th class=n>gradient, 25%</th>'
+      '<th class=n>P2P objects</th><th class=n>speed</th></tr>')
     for b in shown:
         t = tree(b)
         r = runs.get(t, {})
         n = git("rev-list", "--count", f"8050a65..{b}")
         same = " (same engine as main)" if t == main_tree and b != "main" else ""
         w(f"<tr><td style='white-space:nowrap'><code>{esc(b)}</code></td><td>{esc(WHAT.get(b, ''))}{esc(same)}</td><td class=n>{n}</td>"
-          f"{cell(totals(r.get(key[0])))}{cell(totals(r.get(key[1])))}{p2pcell(p2p.get(t))}"
+          f"{cell(totals(r.get(key[0])))}{cell(totals(r.get(key[1])))}{cell(totals(r.get(qkey[0])))}{cell(totals(r.get(qkey[1])))}"
+          f"{p2pcell(p2p.get(t))}"
           f"<td class=n>{'yes' if t in bench else '–'}</td></tr>")
     w("</table></div></div>")
+    # merge steps
+    tags = [x for x in git("tag", "--list", "m[0-9]*").split() if x]
+    if tags:
+        base = runs.get(main_tree, {})
+        w("<h2>Merging</h2><p>The <code>feat/</code> branches go into <code>integrate</code> one at a time. After each "
+          "merge, every 4th scene of each step (about a quarter of the chain) is checked and compared scene by scene "
+          "with main. A merge that makes a scene worse is walked back and debugged. The full chain runs every couple "
+          "of merges. main moves to <code>integrate</code> once the check passes.</p>")
+        w('<div class=scroll><table><tr><th>step</th><th>merged</th><th class=n>matches, 25%</th><th class=n>gradient, 25%</th>'
+          '<th>against main</th></tr>')
+        for tg in tags:
+            t = tree(tg)
+            r = runs.get(t, {})
+            msg = git("log", "-1", "--format=%s", tg).replace("Merge ", "")
+            notes = []
+            for k in qkey:
+                mine, ref = r.get(k), base.get(k)
+                if not mine or not ref:
+                    continue
+                pm = {x["scene"]: x for st in ref["steps"].values() for x in st["rows"] if x["done"]}
+                worse = [x["scene"] for st in mine["steps"].values() for x in st["rows"]
+                         if x["done"] and x["scene"] in pm and pm[x["scene"]]["passed"] and not x["passed"]]
+                better = [x["scene"] for st in mine["steps"].values() for x in st["rows"]
+                          if x["done"] and x["scene"] in pm and not pm[x["scene"]]["passed"] and x["passed"]]
+                notes.append(f"{k[3]}: " + (f"{len(worse)} worse ({', '.join(worse[:4])})" if worse else "none worse")
+                             + (f", {len(better)} better" if better else ""))
+            w(f"<tr><td><code>{esc(tg)}</code></td><td>{esc(msg)}</td>{cell(totals(r.get(qkey[0])))}"
+              f"{cell(totals(r.get(qkey[1])))}<td class=small>{esc('; '.join(notes) or 'not run yet')}</td></tr>")
+        w("</table></div>")
     # step matrix
-    cols = [b for b in shown if runs.get(tree(b))]
+    cols = [b for b in shown if any(k in runs.get(tree(b), {}) for k in key)]
     if cols:
         w("<h2>Step by step</h2><p>Scenes matching MuJoCo C per step of the chain, and the gradient check in the "
           "second line of each cell.</p>")

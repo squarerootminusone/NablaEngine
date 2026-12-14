@@ -1474,6 +1474,8 @@ def _build(units, defines, arch, include, consts, unit_arch=None, prefix="libdk_
                      for d in os.environ.get("DK_FP32_DEFINES", "").split())
         if ex:
             units = {n: ex + t for n, t in units.items()}
+        if os.environ.get("DK_EPA_PROBE"):
+            units = {n: _fp64.epa_probe(t) for n, t in units.items()}
     nvcc = cuda.nvcc()
     ver = subprocess.run([nvcc, "--version"], check=True, stdout=subprocess.PIPE, universal_newlines=True).stdout
     if include is None:

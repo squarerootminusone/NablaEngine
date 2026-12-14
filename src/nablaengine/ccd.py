@@ -578,8 +578,9 @@ __device__ void polytope3(Polytope& pt, const GJKResult& r, CGeom& g1, CGeom& g2
   f3 v1 = r.simplex[0], v2 = r.simplex[1], v3 = r.simplex[2], v4 = pt.vert[6] - pt.vert[7], v5 = pt.vert[8] - pt.vert[9];
   if (tri_point_intersect(v1, v2, v3, v4)) { pt.status = 3; return; }
   if (tri_point_intersect(v1, v2, v3, v5)) { pt.status = 4; return; }
-#if CV_EPA_C  // (C: v4, v5 off the triangle's plane; its missing-origin test reads a distance mjc_ccd has set to 0)
-  if (dt3(n, v4 - v1) < CV_MIN_EPATOL || dt3(-n, v5 - v1) < CV_MIN_EPATOL) { pt.status = 5; return; }
+#if CV_EPA_C  // (C: the supports along n and -n off the triangle's plane; its missing-origin test reads a distance
+  // mjc_ccd has set to 0. Here v4 is the support along -n and v5 along n: C names them the other way round)
+  if (dt3(n, v5 - v1) < CV_MIN_EPATOL || dt3(-n, v4 - v1) < CV_MIN_EPATOL) { pt.status = 5; return; }
 #else
   if (r.dist > 1e-5f && !test_tetra(v1, v2, v3, v4) && !test_tetra(v1, v2, v3, v5)) { pt.status = 5; return; }
 #endif

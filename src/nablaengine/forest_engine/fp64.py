@@ -143,20 +143,34 @@ def transform(text, name=""):
     extra = "".join(f"#define {d.partition('=')[0]} {d.partition('=')[2]}\n"
                     for d in os.environ.get("DK_FP64_DEFINES", "").split())
     out = "\n".join(lines[:i] + [extra + PRELUDE] + lines[i:])  # (extra first: it can preset PRELUDE's #ifndef defaults)
-    # DK_EPA_PROBE="n1,n2" (hoi.epaprobe): print EPA's last face and the multicontact's count of mesh pairs whose meshes
-    # have n1 and n2 vertices
+    return epa_probe(out)
+
+
+def epa_probe(out):
+    """DK_EPA_PROBE (hoi.epaprobe; double and float32 builds): print the GJK end, EPA's last face and the multicontact's
+    count in cylccd's pair routine. "n1,n2": mesh pairs whose meshes have n1 and n2 vertices; "cyl": cylinder pairs."""
     pr = os.environ.get("DK_EPA_PROBE", "")
-    if pr:
+    if not pr:
+        return out
+    if pr == "cyl":
+        cond = "g1.type == 5 && g2.type == 5"
+        guard, end = "#if 1\n", "#endif\n"
+    else:
         n1, n2 = (int(x) for x in pr.split(","))
         cond = f"g1.type == 6 && g2.type == 6 && c_mvnum[g1.mesh] == {n1} && c_mvnum[g2.mesh] == {n2}"
-        a1 = "      efid = midx;\n"
-        p1 = ("#if CY_HAS_MESH\n      if (" + cond + " && midx > -1) { int fv_[3]; face_verts(pt.face[midx], fv_); "
-              'printf("EPAPROBE face dim %d nvert %d nface %d g1 %d %d %d g2 %d %d %d\\n", r.dim, pt.nvert, pt.nface, '
-              "pt.vidx[2 * fv_[0]], pt.vidx[2 * fv_[1]], pt.vidx[2 * fv_[2]], pt.vidx[2 * fv_[0] + 1], "
-              "pt.vidx[2 * fv_[1] + 1], pt.vidx[2 * fv_[2] + 1]); }\n#endif\n")
-        a2 = "    nc = cy_multicontact(mb, pt, midx, x1, x2, g1, g2, w1, w2, dists);\n"
-        p2 = ("#if CY_HAS_MESH\n    if (" + cond + ') printf("EPAPROBE multicontact %d cset %d\\n", nc, mb.cset);\n'
-              "#endif\n")
-        if a1 in out or a2 in out:
-            out = "#include <cstdio>\n" + out.replace(a1, a1 + p1).replace(a2, a2 + p2)
+        guard, end = "#if CY_HAS_MESH\n", "#endif\n"
+    a0 = "    if (pt.status) {\n      dist = r.dist; x1 = r.x1; x2 = r.x2;"
+    p0 = (guard + "    if (" + cond + ") printf(\"EPAPROBE gjk dim %d dist %.9g sep %d status %d g2pos %.6g %.6g %.6g\\n\", "
+          "r.dim, (double)cy_val(r.dist), (int)r.separated, pt.status, (double)cy_val(g2.pos.x), (double)cy_val(g2.pos.y), "
+          "(double)cy_val(g2.pos.z));\n" + end)
+    a1 = "      efid = midx;\n"
+    p1 = (guard + "      if (" + cond + ") { if (midx > -1) { int fv_[3]; face_verts(pt.face[midx], fv_); "
+          'printf("EPAPROBE face dim %d nvert %d nface %d dist %.9g g1 %d %d %d g2 %d %d %d\\n", r.dim, pt.nvert, pt.nface, '
+          "(double)cy_val(dist), pt.vidx[2 * fv_[0]], pt.vidx[2 * fv_[1]], pt.vidx[2 * fv_[2]], pt.vidx[2 * fv_[0] + 1], "
+          'pt.vidx[2 * fv_[1] + 1], pt.vidx[2 * fv_[2] + 1]); } else printf("EPAPROBE face none nvert %d nface %d\\n", '
+          "pt.nvert, pt.nface); }\n" + end)
+    a2 = "    nc = cy_multicontact(mb, pt, midx, x1, x2, g1, g2, w1, w2, dists);\n"
+    p2 = guard + "    if (" + cond + ') printf("EPAPROBE multicontact %d cset %d\\n", nc, mb.cset);\n' + end
+    if a0 in out or a1 in out or a2 in out:
+        out = ("#include <cstdio>\n" + out.replace(a0, p0 + a0).replace(a1, a1 + p1).replace(a2, a2 + p2))
     return out

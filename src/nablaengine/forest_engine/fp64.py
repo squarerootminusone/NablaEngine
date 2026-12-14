@@ -14,6 +14,7 @@ import re
 
 PRELUDE = r"""
 // forest_engine.fp64 (DK_FP64=1): this unit was rewritten from float32 to double
+#define DK_FP64_UNIT 1
 static __device__ __forceinline__ unsigned long long dk64_d2u(double x) { return (unsigned long long)__double_as_longlong(x); }
 static __device__ __forceinline__ double dk64_u2d(unsigned long long u) { return __longlong_as_double((long long)u); }
 static __device__ __forceinline__ long long dk64_d2i(double x) { return __double_as_longlong(x); }

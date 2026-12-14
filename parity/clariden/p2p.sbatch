@@ -23,7 +23,7 @@ run() {  # run GPU NAME args...
     export PATH=$V/bin:\$PATH NVCC=\$(command -v nvcc) PYTHONPATH=$B/src:$HANDPLAY DK_CACHE_DIR=$P/cache/$SHA-fp1-p2p
     export JAX_COMPILATION_CACHE_DIR=$P/cache/jax XLA_PYTHON_CLIENT_PREALLOCATE=false PYTHONNOUSERSITE=1 PYTHONUNBUFFERED=1
     export OMP_NUM_THREADS=1 DK_FOREST_FREE_GYRO=1 DK_FOREST_CCD_COOP=1 DK_FOREST_CHOL_WIDE=1 DK_CCD_DOUBLE=1 DK_FP64=1
-    export CUDA_VISIBLE_DEVICES=$g; cd $HANDPLAY && timeout 1650 python tools/p2pcheck.py $O/$n.json $*" > $O/$n.log 2>&1
+    export CUDA_VISIBLE_DEVICES=$g; cd $HANDPLAY && timeout ${TLIM:-1650} python tools/p2pcheck.py $O/$n.json $*" > $O/$n.log 2>&1
   echo "$n rc=$? $(tail -1 $O/$n.log | cut -c1-300)"
 }
 echo "start $(date +%T) engine $SHA handplay $HANDPLAY"

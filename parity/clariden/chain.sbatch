@@ -12,7 +12,8 @@
 # MODE: validate (one step and free run against MuJoCo C) or gradcheck (adjoint against MuJoCo central differences).
 # WIN: worlds per scene for steps 3 and later (16 fits a debug job; 64 is the full set). Steps 1 and 2 always run in
 # full. The four GPUs walk the steps and share scenes through the lock files; finished scenes are skipped, so
-# resubmit until summarize.py reports every scene done. Converged solver settings for both simulators.
+# resubmit until summarize.py reports every scene done. Longer jobs: sbatch --partition=normal --time=04:00:00 with
+# TLIM=<seconds the workers may run> (default 1680, for the 30-minute debug limit). Converged solver settings for both simulators.
 set -u
 P=/iopsstor/scratch/cscs/paulmist/nablaengine-parity
 export NABLAENGINE_MIRROR=/iopsstor/scratch/cscs/paulmist/NablaEngine.git
@@ -30,7 +31,7 @@ F='--iterations 200 --tolerance 0 --ls-iterations 50 --ccd-iterations 200 --ccd-
 echo "start $(date +%H:%M:%S) engine $SHA parity ${PREF:0:12} mode $MODE steps $(echo $STEPS | tr '\n' ' ') worlds $WIN"
 for s in $STEPS; do mkdir -p $O/stage$s; rm -f $O/stage$s/*.lock; done
 for g in 0 1 2 3; do rev=""; [ $MODE = validate ] && [ $((g % 2)) = 1 ] && rev=--reverse
-  bash $PB/parity/clariden/run.sh "for s in $(echo $STEPS | tr '\n' ' '); do W=; [ \$s -ge 3 ] && W=$WIN; HOI_WORLDS=\$W HOI_CHUNK=512 CUDA_VISIBLE_DEVICES=$g timeout \$((1680 - SECONDS)) python -m hoi.$MODE --stage \$s $rev --jobs 2 --out $O/stage\$s $F || break; done" > $P/logs/$SHA/${MODE}_w${WIN}_g$g.log 2>&1 &
+  bash $PB/parity/clariden/run.sh "for s in $(echo $STEPS | tr '\n' ' '); do W=; [ \$s -ge 3 ] && W=$WIN; HOI_WORLDS=\$W HOI_CHUNK=512 CUDA_VISIBLE_DEVICES=$g timeout \$((${TLIM:-1680} - SECONDS)) python -m hoi.$MODE --stage \$s $rev --jobs 2 --out $O/stage\$s $F || break; done" > $P/logs/$SHA/${MODE}_w${WIN}_g$g.log 2>&1 &
 done; wait
 bash $PB/parity/clariden/run.sh "python summarize.py $O ${PREF:0:12}" | tail -3
 echo "end $(date +%H:%M:%S)"

@@ -1875,7 +1875,7 @@ def _kin_lib():
 def _kin_structs(lib, B):
     import jax
     import jax.numpy as jnp
-    return [jax.ShapeDtypeStruct(s, jnp.float32) for s in g1_kin.shapes(_STATE["m"], B).values()]
+    return [jax.ShapeDtypeStruct(s, real_dtype()) for s in g1_kin.shapes(_STATE["m"], B).values()]
 
 
 def _check_kin(lib, B, arrays, what):
@@ -1997,7 +1997,7 @@ def kinematics_backward(qpos, qvel, com, g_qpos_n, g_xpos, g_xquat, g_cvel, g_su
     _check_kin(lib, B, gk, "g_")
     if dq is not None:
         return dq.kinematics_backward(qpos, qvel, com, *gk)
-    outs = [jax.ShapeDtypeStruct((B, nq), jnp.float32), jax.ShapeDtypeStruct((B, nv), jnp.float32)]
+    outs = [jax.ShapeDtypeStruct((B, nq), jnp.dtype(real_dtype())), jax.ShapeDtypeStruct((B, nv), jnp.dtype(real_dtype()))]
     return tuple(jax.ffi.ffi_call(_STATE["targets"]["kin_bwd"], outs)(qpos, qvel, com, *gk))
 
 
@@ -2123,7 +2123,7 @@ def backward(tape, friction, com, g_qpos, g_qvel, *, substeps=SUBSTEPS, clamp_kv
         kin = (kin[0], kin[1], g_qpos, g_qvel) + kin[2:]
     else:
         kin = (g_qpos, g_qvel)
-    f32 = jnp.float32
+    f32 = jnp.dtype(real_dtype())   # (the engine's floating type: float64 under DK_FP64)
     npw = int(lib.get("param_words", 0))
     nov = int(lib.get("obj_vel_words", 0))
     nom = int(lib.get("obj_mat_words", 0))
@@ -2188,14 +2188,14 @@ def _backward_act(lib, tape, friction, com, g_qpos, g_qvel, substeps, clamp_kv, 
     B = tape.shape[0]
     nq, nv, nu, aw = lib["nq"], lib["nv"], lib["nu"], int(lib["act_words"])
     if g_act is None:
-        g_act = jnp.zeros((B, aw), jnp.float32)
+        g_act = jnp.zeros((B, aw), real_dtype())
     for name, x, shape in (("tape", tape, (B, substeps * lib["rec_words"])), ("friction", friction, (B,)),
                            ("com", com, (B, _com_words())), ("g_qpos", g_qpos, (B, nq)), ("g_qvel", g_qvel, (B, nv)),
                            ("act", act, (B, aw)), ("g_act", g_act, (B, aw))):
         _check(name, x, shape)
     if (int(clamp_kv), int(normal)) not in VARIANTS:
         raise ValueError(f"nablaengine.jax_ffi: no adjoint variant clamp_kv={clamp_kv} normal={normal}")
-    f32 = jnp.float32
+    f32 = jnp.dtype(real_dtype())   # (the engine's floating type: float64 under DK_FP64)
     outs = [jax.ShapeDtypeStruct((B, nq), f32), jax.ShapeDtypeStruct((B, nv), f32), jax.ShapeDtypeStruct((B, nu), f32),
             jax.ShapeDtypeStruct((B,), jnp.int32), jax.ShapeDtypeStruct((B, aw), f32)]
     call = jax.ffi.ffi_call(_STATE["targets"]["bwd_act"], outs)

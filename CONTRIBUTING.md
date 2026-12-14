@@ -29,8 +29,9 @@ e1ec350 is 1.0.5 plus six upstream commits (Metal and MLX fixes, README), not an
 2. Pin a full commit SHA in env scripts, not a branch name. Build with `tools/build_ref.sh SHA DEST`.
 3. Give every engine commit its own `DK_CACHE_DIR`. The kernel cache key does not cover patched source.
 4. Log `nablaengine.engine_commit()` and every `DK_*` variable into each run's directory.
-5. Always set `DK_FP64` explicitly. On `main` an unset `DK_FP64` means float32. On the `legacy/p2p*` branches (patch
-   0013) unset means float64.
+5. Always set `DK_FP64` explicitly. On `main` an unset `DK_FP64` means float32. On `legacy/p2p`, `legacy/p2p-anchor`
+   and `legacy/p2p-objects` (nabla-objects patch 0009) unset means float64. `legacy/p2p-repro` has no float64 build at
+   all.
 6. Changed something in the engine for your project? Push it as `feat/<name>`, run parity, and ask for the merge.
    Don't leave it as a patch file in your repo.
 

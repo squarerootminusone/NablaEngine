@@ -1,8 +1,44 @@
 [
- {"repo": "supermimic nabla/ (branch nablamimic-contacts)", "use": "the step chain itself; heightfield candidates 0005-0015", "engine": "main, plus candidate builds (snap/clariden/nabla-hoi-20261209/NablaEngine-hf*)", "dirs": "Clariden nabla-hoi-20261209/NablaEngine-mimic, -pbox, -hf..hf12", "status": "builds from NablaMimic main via nabla/engine.sh; switches to this repo after its step 29/30 chain"},
- {"repo": "play2perfect-repro (main)", "use": "Play2Perfect reproduction, BPTT ablations r1-r3", "engine": "legacy/p2p-repro", "dirs": "Clariden p2p-bptt-20261210/NablaEngine", "status": "exact"},
- {"repo": "wmsim (world model vs simulator)", "use": "LAFAN1 / BONES-SEED results 11-12 Dec", "engine": "legacy/p2p-repro (Clariden); plain e1ec350 (Lyra)", "dirs": "Clariden p2p-bptt-20261210/NablaEngine, Lyra p2p-bptt-20261209/NablaEngine", "status": "exact; no jobs, switch any time"},
- {"repo": "play2perfect-timing, -grab, contact-adapt", "use": "timing report, GRAB k1-k3, contact-adapt a1-a20", "engine": "legacy/p2p", "dirs": "Clariden p2p-adapt-20261212/engines/NablaEngine-hs, Lyra p2p-time-20261213/NablaEngine", "status": "exact; owners switch HP_ENGINE themselves"},
- {"repo": "play2perfect-adapt (goal-chain)", "use": "friction anchor, gc1/gc2 rounds", "engine": "legacy/p2p-anchor (anchors), legacy/p2p (no anchors)", "dirs": "Clariden p2p-adapt-20261212/engines/NablaEngine-anc-26c8c908, -hs", "status": "exact"},
- {"repo": "play2perfect-objects (p2p-objects)", "use": "Play2Perfect's 1,200 handle-and-head objects", "engine": "legacy/p2p-objects", "dirs": "Clariden p2p-obj-20261214/NablaEngine", "status": "exact; training running"}
+ {
+  "repo": "supermimic nabla/ (branch nablamimic-contacts)",
+  "use": "the step chain itself; heightfield candidates 0005-0015",
+  "engine": "main, plus candidate builds (snap/clariden/nabla-hoi-20261209/NablaEngine-hf*)",
+  "dirs": "Clariden nabla-hoi-20261209/NablaEngine-mimic, -pbox, -hf..hf12",
+  "status": "builds from NablaMimic main via nabla/engine.sh; switches to this repo after its step 29/30 chain"
+ },
+ {
+  "repo": "play2perfect-repro (main)",
+  "use": "Play2Perfect reproduction, BPTT ablations r1-r3",
+  "engine": "legacy/p2p-repro",
+  "dirs": "Clariden p2p-bptt-20261210/NablaEngine",
+  "status": "exact"
+ },
+ {
+  "repo": "wmsim (world model vs simulator)",
+  "use": "LAFAN1 / BONES-SEED results 11-12 Dec",
+  "engine": "legacy/p2p-repro (Clariden); plain e1ec350 (Lyra)",
+  "dirs": "Clariden p2p-bptt-20261210/NablaEngine, Lyra p2p-bptt-20261209/NablaEngine",
+  "status": "Clariden switched 14 Dec: engines/ne-894d07ac (same source, logs engine.txt per run); Lyra unchanged (no work planned)"
+ },
+ {
+  "repo": "play2perfect-timing, -grab, contact-adapt",
+  "use": "timing report, GRAB k1-k3, contact-adapt a1-a20",
+  "engine": "legacy/p2p",
+  "dirs": "Clariden p2p-adapt-20261212/engines/NablaEngine-hs, Lyra p2p-time-20261213/NablaEngine",
+  "status": "contact-adapt checked the pin; switches when its next port starts. GRAB and timing: pins sent"
+ },
+ {
+  "repo": "play2perfect-adapt (goal-chain)",
+  "use": "friction anchor, gc1/gc2 rounds",
+  "engine": "legacy/p2p-anchor (anchors), legacy/p2p (no anchors)",
+  "dirs": "Clariden p2p-adapt-20261212/engines/NablaEngine-anc-26c8c908, -hs",
+  "status": "switched 14 Dec: clariden/env.sh pins legacy/p2p / legacy/p2p-anchor (engines/ne-*), patch files removed"
+ },
+ {
+  "repo": "play2perfect-objects (p2p-objects)",
+  "use": "Play2Perfect's 1,200 handle-and-head objects",
+  "engine": "legacy/p2p-objects",
+  "dirs": "Clariden p2p-obj-20261214/NablaEngine",
+  "status": "exact; training running"
+ }
 ]

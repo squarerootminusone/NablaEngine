@@ -2843,7 +2843,20 @@ __device__ __forceinline__ void hf_prism(const float (*v)[3], float zb, const fl
       if (ax >= 5 && pm < best) { best = pm; for (int k = 0; k < 3; k++) bu[k] = -u[k]; }
     }
     const float ud = dot3_rn(bu, d), tol = RMUL(1e-7f, sqrtf(dd));
-    emit(HF_DEEP, RSUB(-best, r), bu, ud > tol ? 0.f : (ud < -tol ? 1.f : 0.5f), 11);
+    // (NablaMimic) the contact's point on the core: its deepest point along bu among the part inside the prism (t in
+    // [tin, tout], on the inner side of every face plane), as MuJoCo C's EPA witness; it was the deepest end of the
+    // whole core, which for a capsule nearly parallel to a side face (a foot standing in a bump) lies outside the
+    // prism, up to the capsule's length away (9 cm on the G1's foot against MuJoCo C, step 27)
+    float tin = 0.f, tout = 1.f;
+#pragma unroll
+    for (int f = 0; f < 5; f++) {
+      if (fabsf(hd[f]) <= 1e-20f) { if (hA[f] > 0.f) tout = -1.f; }
+      else if (hd[f] > 0.f) tout = fminf(tout, -hA[f] / hd[f]);
+      else tin = fmaxf(tin, -hA[f] / hd[f]);
+    }
+    float tdeep = ud > tol ? 0.f : (ud < -tol ? 1.f : 0.5f);
+    if (tin <= tout) tdeep = ud > tol ? tin : (ud < -tol ? tout : 0.5f * (tin + tout));
+    emit(HF_DEEP, RSUB(-best, r), bu, tdeep, 11);
     return;
   }
   // disjoint: the face-region ends in front of their face (exact distances), then the closest edge pair if it is closer

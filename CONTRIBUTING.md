@@ -42,9 +42,10 @@ e1ec350 is 1.0.5 plus six upstream commits (Metal and MLX fixes, README), not an
 
 ## Mirrors
 
-The clusters can't read this private repo, so each has a bare mirror, refreshed from a machine with GitHub access:
+The clusters can't read this private repo, so each has a bare mirror: an exact copy of GitHub's branches and tags,
+refreshed from a machine with GitHub access by `tools/push_mirrors.sh` (safe for anyone to run: it never force-pushes
+to GitHub, and the mirrors copy GitHub, not the local clone). By hand:
 
 ```bash
-git push clariden --all && git push clariden --tags     # /iopsstor/scratch/cscs/paulmist/NablaEngine.git
-git push lyra --all && git push lyra --tags             # /scratch/misterka/NablaEngine.git
+bash tools/push_mirrors.sh     # Clariden /iopsstor/scratch/cscs/paulmist/NablaEngine.git, Lyra /scratch/misterka/NablaEngine.git
 ```

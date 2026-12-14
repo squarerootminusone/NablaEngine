@@ -132,7 +132,15 @@ def check(m, params, foot_pairs, com_body, terrain=None, surrogate=False):
         if m.neq:
             raise ValueError("PhysicsParams invweight0='per_world': not with equality constraints (their inverse "
                              "weights stay the model's)")
-        if np.any(m.dof_frictionloss > 0):
+        # frictionloss rows on a tree without a per-world mass keep the model's invweight0 in every world (the
+        # inverse weights of a kinematic tree depend on that tree's bodies only), so only those on such a tree are
+        # refused: e.g. a robot hand with joint friction next to a free object of per-world mass builds
+        floss = np.nonzero(m.dof_frictionloss > 0)[0]
+        cb = mujoco.mj_name2id(m, mujoco.mjtObj.mjOBJ_BODY, com_body) if isinstance(com_body, str) else (
+            -1 if com_body is None else int(com_body))
+        roots = {int(m.body_rootid[cb if b == -1 else b]) for b, _, _, _ in iw_targets(m, params, None)
+                 if (cb if b == -1 else b) >= 1}
+        if any(int(m.body_rootid[m.dof_bodyid[d]]) in roots for d in floss):
             raise ValueError("PhysicsParams invweight0='per_world': not with frictionloss (its rows' invweight0 path "
                              "has no gradient yet)")
         if any(m.tendon_limited):

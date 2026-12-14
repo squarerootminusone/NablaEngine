@@ -145,9 +145,15 @@ def check(m, params, foot_pairs, com_body, terrain=None, surrogate=False):
                              "has no gradient yet)")
         if any(m.tendon_limited):
             raise ValueError("PhysicsParams invweight0='per_world': not with limited tendons (tendon_invweight0)")
-        if invweight.table(m, step_geoms(m)) is not None:
-            raise ValueError("PhysicsParams invweight0='per_world': not with per-geom inverse weights "
-                             "(nablaengine.model.invweight)")
+        tab = invweight.table(m, step_geoms(m))
+        if tab is not None:
+            # per-geom values (fused bodies) stay the model's; refused only where such a geom is on a tree with a
+            # per-world mass (its value would then change per world); other geoms read their body's (per world)
+            sg = np.asarray(step_geoms(m), int)
+            fused = sg[np.asarray(tab[:len(sg)]) >= 0]
+            if any(int(m.body_rootid[m.geom_bodyid[g]]) in roots for g in fused):
+                raise ValueError("PhysicsParams invweight0='per_world': not with per-geom inverse weights "
+                                 "(nablaengine.model.invweight) on a tree with a per-world mass")
         del equality, tendon
 
 

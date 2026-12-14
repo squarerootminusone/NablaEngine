@@ -849,7 +849,9 @@ __device__ __forceinline__ float segment_point(const float* p1, const float* p2,
   for (int k = 0; k < 3; k++) {
     a[k] = RFMS(axis[k], hl, p2[k]); ab[k] = RMUL(RMUL(2.f, axis[k]), hl); ap[k] = RSUB(p1[k], a[k]);
   }
-  *gam = RADD(dot3_rn(ab, ab), 1e-6f);
+  // MuJoCo Warp adds 1e-6 here; MuJoCo C projects exactly (mjc_SphereCapsule), and for a short capsule the constant
+  // moves the contact along the axis (0.25% of the length at 2 cm). The floor only guards a capsule of zero length.
+  *gam = fmaxf(dot3_rn(ab, ab), 1e-30f);
   float raw = dot3_rn(ap, ab) / *gam;
   *t = fminf(fmaxf(raw, 0.f), 1.f);
   for (int k = 0; k < 3; k++) pt[k] = RFMA(*t, ab[k], a[k]);

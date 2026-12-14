@@ -16,6 +16,9 @@ PRELUDE = r"""
 // forest_engine.fp64 (DK_FP64=1): this unit was rewritten from float32 to double
 #define DK_FP64_UNIT 1
 #define CV_EXHAUSTIVE 0  // mesh support by MuJoCo C's hill climb (forest_engine.convex): ties on a face go its way
+#ifndef CV_EPA_C
+#define CV_EPA_C 1  // GJK's end (gjkIntersect) and EPA as MuJoCo C 3.17 (ccd.cv_epa_c; DK_FP64_DEFINES=CV_EPA_C=0: Warp's)
+#endif
 static __device__ __forceinline__ unsigned long long dk64_d2u(double x) { return (unsigned long long)__double_as_longlong(x); }
 static __device__ __forceinline__ double dk64_u2d(unsigned long long u) { return __longlong_as_double((long long)u); }
 static __device__ __forceinline__ long long dk64_d2i(double x) { return __double_as_longlong(x); }
@@ -139,5 +142,21 @@ def transform(text, name=""):
     # DK_FP64_DEFINES="A=1 B": debug #defines ahead of the unit (e.g. DK_SPLIT_ORDER=0, DK_SPLIT_ALL_BIG)
     extra = "".join(f"#define {d.partition('=')[0]} {d.partition('=')[2]}\n"
                     for d in os.environ.get("DK_FP64_DEFINES", "").split())
-    out = "\n".join(lines[:i] + [PRELUDE + extra] + lines[i:])
+    out = "\n".join(lines[:i] + [extra + PRELUDE] + lines[i:])  # (extra first: it can preset PRELUDE's #ifndef defaults)
+    # DK_EPA_PROBE="n1,n2" (hoi.epaprobe): print EPA's last face and the multicontact's count of mesh pairs whose meshes
+    # have n1 and n2 vertices
+    pr = os.environ.get("DK_EPA_PROBE", "")
+    if pr:
+        n1, n2 = (int(x) for x in pr.split(","))
+        cond = f"g1.type == 6 && g2.type == 6 && c_mvnum[g1.mesh] == {n1} && c_mvnum[g2.mesh] == {n2}"
+        a1 = "      efid = midx;\n"
+        p1 = ("#if CY_HAS_MESH\n      if (" + cond + " && midx > -1) { int fv_[3]; face_verts(pt.face[midx], fv_); "
+              'printf("EPAPROBE face dim %d nvert %d nface %d g1 %d %d %d g2 %d %d %d\\n", r.dim, pt.nvert, pt.nface, '
+              "pt.vidx[2 * fv_[0]], pt.vidx[2 * fv_[1]], pt.vidx[2 * fv_[2]], pt.vidx[2 * fv_[0] + 1], "
+              "pt.vidx[2 * fv_[1] + 1], pt.vidx[2 * fv_[2] + 1]); }\n#endif\n")
+        a2 = "    nc = cy_multicontact(mb, pt, midx, x1, x2, g1, g2, w1, w2, dists);\n"
+        p2 = ("#if CY_HAS_MESH\n    if (" + cond + ') printf("EPAPROBE multicontact %d cset %d\\n", nc, mb.cset);\n'
+              "#endif\n")
+        if a1 in out or a2 in out:
+            out = "#include <cstdio>\n" + out.replace(a1, a1 + p1).replace(a2, a2 + p2)
     return out

@@ -490,6 +490,8 @@ __device__ __noinline__ int adj_terrain_geom(int slot, unsigned aux, int gt, con
     for (int t = 0; t < 12; t++) gb[t] = 0.f;
   float n[3], c[3] = {p2[0], p2[1], p2[2]}, axis[3] = {0.f, 0.f, 0.f}, w = 0.f, qp[3];
   bool point_n = false;  // native heightfield HF_POINT: n = (c - qp) / |c - qp|
+  bool edge_q = false;    // (NablaMimic) qp on a prism edge's interior, direction ew (world): it slides as c moves
+  float ew[3] = {0.f, 0.f, 0.f};
   if (gt == 2) zaxis_rn(q2, axis);
   if (box) {
     const float* b = ter_box(e);
@@ -515,6 +517,8 @@ __device__ __noinline__ int adj_terrain_geom(int slot, unsigned aux, int gt, con
     if (con[k1].type == HF_POINT) {  // normal from the fixed prism point q to the core point
       hf_world_point(hh, con[k1].q, qp);
       point_n = true;
+      float el[3];
+      if (hf_point_edge(e - nbox, aux, con[k1].q, el)) { hf_mv3(hh + 3, el, ew); edge_q = true; }
     }
 #else
     if (!terrain_hfield_point(e - nbox, gt, sz, p2, q2, k, dist, pos, n)) return -1;
@@ -555,6 +559,10 @@ __device__ __noinline__ int adj_terrain_geom(int slot, unsigned aux, int gt, con
     make_frame_vjp(fr, cot + 4, nbar);
     for (int t = 0; t < 3; t++) cb[t] = 0.f;
     sphere_core_vjp(n, *dist + sz[0], *dist, 0.f, cot[0], pb, nbar, qb, cb);
+    if (edge_q) {  // q = a + e e'(c - a) on the edge: cbar += e (e . qbar) (NablaMimic; it was held fixed, as a vertex)
+      const float eq = dot3(ew, qb);
+      for (int t = 0; t < 3; t++) cb[t] += ew[t] * eq;
+    }
     fixed_n = false;
   }
   if (fixed_n) {  // dist = n . c - const, pos = c - n (r + dist / 2): cbar = pbar - n (n . pbar) / 2 + n dbar

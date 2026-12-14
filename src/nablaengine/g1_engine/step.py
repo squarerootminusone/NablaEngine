@@ -3178,6 +3178,39 @@ __device__ __noinline__ bool hfield_native_one(int j, int gt, const float* sz, c
   hf_con_of(em.c, a, d, sz[0], o);
   return true;
 }
+
+// (NablaMimic) the unit direction e (hfield frame) of the edge of candidate pid's prism (heightfield j) whose interior
+// holds the prism point q of an HF_POINT contact; false where q is a vertex (or on no edge). The adjoint needs it: an
+// edge point slides along its edge as the geom moves (dq/dc = e e'), a vertex does not
+__device__ __noinline__ bool hf_point_edge(int j, unsigned pid, const float* q, float* e) {
+  const float* hh = g_ter.hfh + 16 * j;
+  const int* hi = g_ter.hfi + 4 * j;
+  const float *hs = hh + 12, *hd = g_ter.hfd + hi[2];
+  const int nrow = hi[0], ncol = hi[1];
+  (void)nrow;
+  const float dx = 2.f * hs[0] / float(ncol - 1), dy = 2.f * hs[1] / float(nrow - 1);
+  const int cell = (int)(pid >> 5), rr = cell / ncol, cc = cell - rr * ncol, i = (int)((pid >> 4) & 1u);
+  float k[4][3], v[6][3];
+  hf_cell(hs, hd, ncol, dx, dy, rr, cc, k);
+  hf_tri(k, i, -3.4e38f, v);
+  for (int t = 0; t < 3; t++) { v[3 + t][0] = v[t][0]; v[3 + t][1] = v[t][1]; v[3 + t][2] = -hs[3]; }
+  const int E[9][2] = {{0, 1}, {1, 2}, {2, 0}, {0, 3}, {1, 4}, {2, 5}, {3, 4}, {4, 5}, {5, 3}};
+  const float tol = 1e-6f * fmaxf(dx, dy);
+  for (int s = 0; s < 9; s++) {
+    const float *A = v[E[s][0]], *B = v[E[s][1]];
+    float ab[3] = {B[0] - A[0], B[1] - A[1], B[2] - A[2]}, aq[3] = {q[0] - A[0], q[1] - A[1], q[2] - A[2]};
+    const float l2 = dot3(ab, ab);
+    if (l2 <= 0.f) continue;
+    const float t = dot3(aq, ab) / l2;
+    if (t <= 1e-6f || t >= 1.f - 1e-6f) continue;
+    float off[3] = {aq[0] - t * ab[0], aq[1] - t * ab[1], aq[2] - t * ab[2]};
+    if (dot3(off, off) > tol * tol) continue;
+    const float il = 1.f / sqrtf(l2);
+    for (int c = 0; c < 3; c++) e[c] = ab[c] * il;
+    return true;
+  }
+  return false;
+}
 #endif  // TERRAIN_HF_NATIVE
 
 // ---- height scan (torch_ffi.raycast): rays against the terrain, MuJoCo Warp's ray_box / ray_hfield (ray.py) ----

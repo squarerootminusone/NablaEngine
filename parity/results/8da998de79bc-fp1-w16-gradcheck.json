@@ -1,0 +1,391 @@
+{
+ "engine": "8da998de79bc",
+ "parity": "96a93b8dcb4e",
+ "fp64": true,
+ "worlds": 16,
+ "mode": "gradcheck",
+ "cluster": "clariden",
+ "steps": {
+  "1": {
+   "scenes": 33,
+   "done": 33,
+   "passed": 29,
+   "verdicts": {
+    "pass": 29,
+    "fail": 4
+   },
+   "rows": [
+    {
+     "scene": "s1_push_cube",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "cosine": {
+      "pose": 0.9999999999998134,
+      "velocity": 1.0000000000000002,
+      "control": 0.9999998732817056
+     }
+    },
+    {
+     "scene": "s1_drop_cube",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "cosine": {
+      "pose": 0.9999999999999901,
+      "velocity": 1.0000000000000004,
+      "control": 0.9999999999999998
+     }
+    },
+    {
+     "scene": "s1_push_slab",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "cosine": {
+      "pose": 0.9999999991782857,
+      "velocity": 0.9999999999999996,
+      "control": 0.999999999999996
+     }
+    },
+    {
+     "scene": "s1_drop_slab",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "cosine": {
+      "pose": 0.9999999999999921,
+      "velocity": 1.0000000000000004,
+      "control": 0.9999999999999993
+     }
+    },
+    {
+     "scene": "s1_push_tall",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "cosine": {
+      "pose": 0.9999999999999072,
+      "velocity": 0.9999999999999996,
+      "control": 1.0
+     }
+    },
+    {
+     "scene": "s1_drop_tall",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "cosine": {
+      "pose": 0.9999999999961584,
+      "velocity": 1.0000000000000009,
+      "control": 0.9999999999999993
+     }
+    },
+    {
+     "scene": "s1_push_ball",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "cosine": {
+      "pose": 0.9999999225337812,
+      "velocity": 1.0000000000000013,
+      "control": 0.9999998625848904
+     }
+    },
+    {
+     "scene": "s1_drop_ball",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "cosine": {
+      "pose": 0.9999999999988037,
+      "velocity": 1.0000000000000004,
+      "control": 1.0000000000000004
+     }
+    },
+    {
+     "scene": "s1_push_puck",
+     "done": true,
+     "passed": false,
+     "error": false,
+     "cosine": {
+      "pose": 0.9997946506976649,
+      "velocity": 0.9999999999759067,
+      "control": 0.9999999881483848
+     }
+    },
+    {
+     "scene": "s1_drop_puck",
+     "done": true,
+     "passed": false,
+     "error": false,
+     "cosine": {
+      "pose": 0.9970270794173531,
+      "velocity": 0.9999999999995877,
+      "control": 1.0000000000000004
+     }
+    },
+    {
+     "scene": "s1_push_pill",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "cosine": {
+      "pose": 0.9999999996984407,
+      "velocity": 1.0000000000000007,
+      "control": 0.9999999999999987
+     }
+    },
+    {
+     "scene": "s1_drop_pill",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "cosine": {
+      "pose": 0.999999999999997,
+      "velocity": 0.9999999999999998,
+      "control": 1.0000000000000007
+     }
+    },
+    {
+     "scene": "s1_push_egg",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "cosine": {
+      "pose": 0.977506808322982,
+      "velocity": 0.9999999482710312,
+      "control": 0.9999544665924934
+     }
+    },
+    {
+     "scene": "s1_drop_egg",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "cosine": {
+      "pose": 0.9999999999999657,
+      "velocity": 0.9999999999999999,
+      "control": 0.9999999999999998
+     }
+    },
+    {
+     "scene": "s1_push_largebox",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "cosine": {
+      "pose": 0.9999999986966037,
+      "velocity": 1.0000000000000002,
+      "control": 0.9999999973173359
+     }
+    },
+    {
+     "scene": "s1_drop_largebox",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "cosine": {
+      "pose": 0.9999999999999926,
+      "velocity": 0.9999999999999994,
+      "control": 1.0
+     }
+    },
+    {
+     "scene": "s1_strike_cube",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "cosine": {
+      "pose": 0.999999999810426,
+      "velocity": 0.999999999999999,
+      "control": 0.999999999999999
+     }
+    },
+    {
+     "scene": "s1_slide_cube",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "cosine": {
+      "pose": 0.9999999999999818,
+      "velocity": 0.9999999999999997,
+      "control": 1.0000000000000004
+     }
+    },
+    {
+     "scene": "s1_strike_ball",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "cosine": {
+      "pose": 0.9999999999995679,
+      "velocity": 1.0000000000000002,
+      "control": 0.9999999999999992
+     }
+    },
+    {
+     "scene": "s1_slide_ball",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "cosine": {
+      "pose": 0.9999999999999983,
+      "velocity": 1.0,
+      "control": 1.0000000000000004
+     }
+    },
+    {
+     "scene": "s1_strike_puck",
+     "done": true,
+     "passed": false,
+     "error": false,
+     "cosine": {
+      "pose": 0.99983648753618,
+      "velocity": -0.008199758883392813,
+      "control": 0.99999795692053
+     }
+    },
+    {
+     "scene": "s1_slide_puck",
+     "done": true,
+     "passed": false,
+     "error": false,
+     "cosine": {
+      "pose": 0.9699972252253016,
+      "velocity": 0.9999999841960293,
+      "control": 0.9999999999999993
+     }
+    },
+    {
+     "scene": "s1_strike_slab",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "cosine": {
+      "pose": 0.9999999999999823,
+      "velocity": 1.0000000000000002,
+      "control": 1.0
+     }
+    },
+    {
+     "scene": "s1_slide_slab",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "cosine": {
+      "pose": 0.9999999698106472,
+      "velocity": 1.0000000000000004,
+      "control": 0.9999999999999997
+     }
+    },
+    {
+     "scene": "s1_push_cube_mu03",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "cosine": {
+      "pose": 0.9999999007179673,
+      "velocity": 0.9999999999999999,
+      "control": 0.9999999999999996
+     }
+    },
+    {
+     "scene": "s1_push_cube_mu10",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "cosine": {
+      "pose": 0.9999999861842167,
+      "velocity": 0.9999999999999997,
+      "control": 0.9999999922682958
+     }
+    },
+    {
+     "scene": "s1_push_cube_tipmu02",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "cosine": {
+      "pose": 0.9999999999999639,
+      "velocity": 1.0000000000000002,
+      "control": 0.9999999999999997
+     }
+    },
+    {
+     "scene": "s1_push_cube_light",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "cosine": {
+      "pose": 0.9999999999973064,
+      "velocity": 0.9999999999999994,
+      "control": 0.9999999999999979
+     }
+    },
+    {
+     "scene": "s1_push_cube_heavy",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "cosine": {
+      "pose": 0.9999999976282213,
+      "velocity": 1.0000000000000002,
+      "control": 0.9999999990624593
+     }
+    },
+    {
+     "scene": "s1_push_cube_elliptic",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "cosine": {
+      "pose": 0.9999999997734302,
+      "velocity": 0.9999999871335468,
+      "control": 0.9999999984430187
+     }
+    },
+    {
+     "scene": "s1_push_cube_condim4",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "cosine": {
+      "pose": 0.9999999999998159,
+      "velocity": 1.0000000000000002,
+      "control": 0.999999930686183
+     }
+    },
+    {
+     "scene": "s1_push_cube_dt2ms",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "cosine": {
+      "pose": 0.9999998413993835,
+      "velocity": 1.0000000000000004,
+      "control": 0.9999998533355565
+     }
+    },
+    {
+     "scene": "s1_push_tall_mu10",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "cosine": {
+      "pose": 0.9999999999998153,
+      "velocity": 1.0000000000000013,
+      "control": 0.9999999999931313
+     }
+    }
+   ]
+  }
+ },
+ "flags": {
+  "DK_CCD_DOUBLE": "1",
+  "DK_FP64": "1",
+  "DK_FOREST_CCD_COOP": "1",
+  "DK_FOREST_FREE_GYRO": "1",
+  "DK_CACHE_DIR": "/iopsstor/scratch/cscs/paulmist/nablaengine-parity/cache/8da998de79bc-fp1"
+ }
+}

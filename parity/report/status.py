@@ -69,6 +69,11 @@ def cell(s):
     return f'<td class="n"><span class="chip {cls}">{s["passed"]}/{s["scenes"]}</span>{miss}</td>'
 
 
+def speedup(r):
+    w, mj = r.get("worlds", {}).get("4096"), r.get("mujoco_c_ms_per_step")
+    return f"{4096 * mj / w['ms_per_step']:.0f}x" if w and mj else "–"
+
+
 def p2pcell(j):
     if not j:
         return '<td class="n small">–</td>'
@@ -164,20 +169,22 @@ def main():
                       f"<td class=small>{esc(json.dumps(v.get('grad', {})))}</td></tr>")
         w("</table></div>")
     if bench:
-        w("<h2>Speed</h2><p>Milliseconds per control step of the whole batch, one GPU, kernels compiled beforehand. "
+        w("<h2>Speed</h2><p>Milliseconds per control step of the whole batch on one GPU, kernels compiled beforehand. "
+          "The last column is worlds stepped per second against MuJoCo C stepping one world on one CPU core. "
           "MuJoCo C runs one world on one CPU core.</p>")
         for t, j in bench.items():
             label = ", ".join(b for b in shown if tree(b) == t) or t[:10]
             w(f"<h3><code>{esc(label)}</code> on {esc(j.get('gpu', ''))}</h3>")
             w('<div class="wide"><div class="scroll"><table><tr><th>scene</th><th class=n>nv</th><th class=n>pairs</th>'
               "<th class=n>precision</th><th class=n>256 worlds</th><th class=n>1,024</th><th class=n>4,096</th>"
-              "<th class=n>MuJoCo C, 1 world</th></tr>")
+              "<th class=n>MuJoCo C, 1 world</th><th class=n>4,096 worlds vs one MuJoCo core</th></tr>")
             for r in j["scenes"]:
                 wv = r.get("worlds", {})
                 ms = lambda n: f'{wv[n]["ms_per_step"]:.2f}' if n in wv else "–"
                 w(f"<tr><td><code>{esc(r['scene'])}</code></td><td class=n>{r.get('nv', '')}</td><td class=n>{r.get('pairs', '')}</td>"
                   f"<td class=n>{'float64' if r.get('fp64') else 'float32'}</td><td class=n>{ms('256')}</td><td class=n>{ms('1024')}</td>"
-                  f"<td class=n>{ms('4096')}</td><td class=n>{r.get('mujoco_c_ms_per_step', '–')}</td></tr>")
+                  f"<td class=n>{ms('4096')}</td><td class=n>{r.get('mujoco_c_ms_per_step', '–')}</td>"
+                  f"<td class=n>{speedup(r)}</td></tr>")
             w("</table></div></div>")
     # consumers
     w("<h2>Who uses which engine</h2><p>Consumer repos pin a commit of this repo and build it with "

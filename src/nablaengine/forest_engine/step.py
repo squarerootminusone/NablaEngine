@@ -1521,12 +1521,18 @@ __device__ DK_INL_COLLIDE void collide_pair(S& s, int pair) {
     else if (t2 == 3) {
       float fr[9], cd = dot3(p2, n) - dot3(p1, n);
       make_frame(n, fr);
-      for (int i = 0; i < 8; i++) {
+      // (NablaMimic, as MuJoCo C's mjc_PlaneBox) a corner on the far side of the box's centre from the plane is
+      // skipped, and at most 4 corners are taken, in corner order: they differ from all 8 only when the box has sunk
+      // past its centre (a thin plate under a load), where MuJoCo Warp's rule gives 5 to 8
+      int pb_n = 0;
+      for (int i = 0; i < 8 && pb_n < 4; i++) {
         float cl[3] = {(i & 1) ? sz2[0] : -sz2[0], (i & 2) ? sz2[1] : -sz2[1], (i & 4) ? sz2[2] : -sz2[2]}, cw[3];
         qrot(q2, cl, cw);
-        float dist = cd + dot3(n, cw), pos[3];
+        float ld = dot3(n, cw);
+        if (ld > 0.f) continue;
+        float dist = cd + ld, pos[3];
         for (int k = 0; k < 3; k++) pos[k] = cw[k] + p2[k] - 0.5f * n[k] * dist;
-        if (dist < 0.f) add_contact(s, pair, i, dist, pos, fr);
+        if (dist < 0.f) { add_contact(s, pair, i, dist, pos, fr); pb_n++; }
       }
     }
 #endif

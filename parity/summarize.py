@@ -1,6 +1,6 @@
 """Summary of one parity run: per step, how many scenes match MuJoCo C (validate) or pass the gradient check.
 
-  python summarize.py OUT_DIR            # OUT_DIR = $P/out/<sha12>-fp1-w16/<mode>; writes OUT_DIR/summary.json
+  python summarize.py OUT_DIR [PARITY_SHA]   # OUT_DIR = $P/out/<sha12>-fp1-w16/<mode>; writes OUT_DIR/summary.json
 
 Run it in the chain's environment (it reads the scene registry to know which scenes are still missing).
 """
@@ -40,7 +40,7 @@ def main():
                          verdicts=dict(Counter(r.get("verdict") or ("pass" if r["passed"] else "fail") for r in done)),
                          rows=rows)
     sha, fp, w = run.split("-")
-    res = dict(engine=sha, fp64=fp == "fp1", worlds=int(w[1:]), mode=mode, cluster="clariden", steps=steps,
+    res = dict(engine=sha, parity=sys.argv[2] if len(sys.argv) > 2 else sha, fp64=fp == "fp1", worlds=int(w[1:]), mode=mode, cluster="clariden", steps=steps,
                flags={k: v for k, v in os.environ.items() if k.startswith("DK_")})
     (out / "summary.json").write_text(json.dumps(res, indent=1))
     tot = sum(s["scenes"] for s in steps.values())

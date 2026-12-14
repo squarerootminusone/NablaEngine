@@ -95,8 +95,8 @@ __global__ void k_substep(int nw, const float* qpos, const float* qvel, const fl
 // code with nvcc 12.4: 32 / 88 B), 12 -> 16 worlds per SM each, forward -10.8% at 4096 worlds
 // (k_pre's cap alone -3.6%, k_post's -7.1%), bitwise unchanged; on the RTX PRO 6000 the same two settings +0.6%
 // (shared memory allows fewer worlds per SM there).
-#ifndef DK_SPLIT_ORDER
-#define DK_SPLIT_ORDER 1
+#ifndef DK_SPLIT_ORDER  // off (patch 0015): with it the double build left slide joints unmoved in some worlds, in
+#define DK_SPLIT_ORDER 0  // whichever scene the compiler's layout of dk_order_world exposed; cause not found
 #endif
 #ifndef SPLIT_NBUCKET
 #define SPLIT_NBUCKET 64

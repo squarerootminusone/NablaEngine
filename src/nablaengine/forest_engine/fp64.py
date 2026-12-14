@@ -140,10 +140,4 @@ def transform(text, name=""):
     extra = "".join(f"#define {d.partition('=')[0]} {d.partition('=')[2]}\n"
                     for d in os.environ.get("DK_FP64_DEFINES", "").split())
     out = "\n".join(lines[:i] + [PRELUDE + extra] + lines[i:])
-    # no world reordering in k_post (DK_SPLIT_ORDER 0): with it, the double build's split forward (sm_90, nvcc 12) leaves
-    # the slide joints of some worlds at their start position in a step's first substep, in one scene or another
-    # depending on how dk_order_world is compiled (s2_grip_pad_cube_elliptic inlined, s1_push_cube_elliptic not inlined;
-    # qpos 5e-4 from MuJoCo C instead of 2e-16). Without reordering, or with every world on Hand::big, both match;
-    # racecheck and memcheck find nothing that explains it. DK_FP64_DEFINES=DK_SPLIT_ORDER=1 restores it.
-    out = out.replace(PRELUDE + extra, PRELUDE + extra + "#ifndef DK_SPLIT_ORDER\n#define DK_SPLIT_ORDER 0\n#endif\n", 1)
     return out

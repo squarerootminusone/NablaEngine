@@ -793,7 +793,9 @@ __device__ void cy_pair(CGeom g1, CGeom g2, Sink& o, CyRec* rec, bool use) {
   float nrm[3] = {nv.x, nv.y, nv.z}, fr[9];
   make_frame(nrm, fr);
   for (int i = 0; i < nc; i++) {
-    const float di = nc > 1 ? dists[i] : dist;
+    // a clipped single point keeps the clip's depth, as MuJoCo C 3.17 (gjk.c witnessOnFace; MuJoCo Warp takes the
+    // GJK/EPA depth): mb.cset == 1 when the clip produced the points
+    const float di = nc > 1 || mb.cset == 1 ? dists[i] : dist;
     if (di < 0.f) sink_put(o, i, di, 0.5f * (w1[i] + w2[i]) + origin, nrm, fr);
   }
 }

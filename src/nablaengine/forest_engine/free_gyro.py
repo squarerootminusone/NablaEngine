@@ -308,8 +308,11 @@ def apply(src, m):
     damp = "s.dampw[d]" if "s.dampw[i]" in src else "c_damp[d]"
     # per-world inertials (world_params' body_ipos with mass and moments, out[7]): the rows from the world's values;
     # their cotangents through this block are not added (d/d inertials of the implicit gyroscopic term)
-    pw = "out[4 + k]" in src[src.index("void body_ipos("):src.index("void body_ipos(") + 900] \
-        if "void body_ipos(" in src else False
+    # (world_params' torso / inertial edits give body_ipos out[7]; its host edits set SimN.com under the same rule)
+    pw = False
+    if "void body_ipos(" in src:
+        i = src.index("void body_ipos(")
+        pw = "out[4 + k]" in src[i:src.index("\n}\n", i)]
     if pw and src.index("void body_ipos(") > src.index(DEF_ANCHOR):
         raise RuntimeError("free_gyro: body_ipos is defined after the free-body block's anchor")
     src = _once(src, DEF_ANCHOR, _defs(m, damp.replace("[d]", "[(d)]"), pw) + DEF_ANCHOR)

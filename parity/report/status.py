@@ -128,7 +128,7 @@ def main():
           "with m0, main before the first merge. A merge that makes a scene worse is walked back and debugged. The full chain runs every couple "
           "of merges. main moves to <code>integrate</code> once the check passes.</p>")
         w('<div class=scroll><table><tr><th>step</th><th>merged</th><th class=n>matches, 25%</th><th class=n>gradient, 25%</th>'
-          '<th>against main</th></tr>')
+          '<th>against m0</th></tr>')
         for tg in tags:
             t = tree(tg)
             r = runs.get(t, {})

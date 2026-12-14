@@ -802,6 +802,32 @@ __device__ __forceinline__ double t_fmax(float a, double b) { return fmax((doubl
 """
 
 
+# MuJoCo C's double build has thresholds of its own (gjk.c, the #else of mjUSESINGLE; mjMINVAL 1e-15). The port carries
+# MuJoCo Warp's float32 ones, which in a double instance stop EPA when the bounds are 1e-7 apart and keep polytope
+# faces that the new vertex sees by up to 1e-10: at a flat contact (a mesh face or edge parallel to a box face, many
+# faces of the Minkowski difference equally deep) EPA then ends on a face that is not on the hull, its three mesh
+# vertices share no polygon, and the multicontact returns 1 or 2 points where MuJoCo C returns 3 or 4.
+CCD_DOUBLE_THRESHOLDS = (
+    (r"(?<!#define )\bCV_MIN_EPATOL\b", "1e-15", 1),             # EPA's stop for discrete shapes (mjMINEPATOL)
+    (r"(?<!#define )\bCV_MIN_DIST2\b", "1e-30", 1),              # polytope2 / 3 / 4 (mjMINDIST2..4 = mjMINVAL2)
+    (r"(?<!#define )\bCV_MIN_DIST3\b", "1e-30", 1),
+    (r"(?<!#define )\bCV_MIN_DIST4\b", "1e-30", 1),
+    (r"pt\.face_norm2\[i\] > 1e-10f\)", "pt.face_norm2[i] > 1e-15)", 1),   # the horizon's visibility test (mjMINVAL)
+    (r"> -1e-10f", "> -1e-15", 2),                                # polygon clip: halfspace (mjMINVAL)
+    (r"t_fabs\(dot\) < 1e-10f \?", "dot == 0.0 ?", 1),             # ... the edge parallel to the clipping plane
+    (r"t > -CV_INTERSECT_TOL && t < 1\.f \+ CV_INTERSECT_TOL", "t >= 0.0 && t <= 1.0", 1),
+)
+
+
+def ccd_double_thresholds(text):
+    import re
+    for pat, new, least in CCD_DOUBLE_THRESHOLDS:
+        text, n = re.subn(pat, new, text)
+        if n < least:
+            raise RuntimeError(f"convex_mj_hooks: threshold {pat!r} found {n} times in the double instance")
+    return text
+
+
 def convex_mj_hooks(m, part):
     """The forest engine's native CCD pairs (ccd_pairs: a mesh with a sphere, capsule, box or mesh; box-box unless
     NATIVECCD is disabled) through the G1 engine's port of MuJoCo Warp 3.17's convex collision (g1_engine.cylccd: gjk
@@ -849,6 +875,9 @@ def convex_mj_hooks(m, part):
                 raise RuntimeError("convex_mj_hooks: the forward's sink copy not found in cylccd.GLOBAL")
             fwd = fwd.replace(f + ".v", "(float)" + f)
         ddev = cylccd.instantiate("cycb", "double")
+        import os as _os
+        if _os.environ.get("DK_CCD_DOUBLE_TOL", "1") not in ("", "0"):   # 0: the port's float32 thresholds (A/B)
+            ddev = ccd_double_thresholds(ddev)
         if ellipsoid.has_ellipsoid(m):
             ddev = ellipsoid.support_text(ddev)
         if ddev.count(old) != 1:

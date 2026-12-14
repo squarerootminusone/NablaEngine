@@ -3061,7 +3061,7 @@ __device__ __forceinline__ void hf_world_point(const float* hh, const float* p, 
 // vertices v and bottom zb as MuJoCo C's mjc_penetration (mjc_ccd without the sphere / capsule shrink: GJK from the
 // centres, then EPA, discrete shapes, one contact): false where none; else dist (< 0), n (prism to box), pos
 __device__ __noinline__ bool hfc_box(const float (*v)[3], float zb, const float* c, const float* Rl, const float* sz,
-                                     float* dist, float* n, float* pos) {
+                                     float* dist, float* n, float* pos, float* feat = nullptr) {
   const bool tri0 = v[2][0] == v[0][0];  // (hf_tri: triangle 0's v2 is k2, above k0)
   const int ord[3] = {tri0 ? 2 : 0, tri0 ? 0 : 2, 1};
   hfc_f3 pv[6];
@@ -3097,6 +3097,15 @@ __device__ __noinline__ bool hfc_box(const float (*v)[3], float zb, const float*
   if (f < 0) return false;
   hfc_f3 x1, x2;
   const float dd = hfc_epa_witness(pt, f, &x1, &x2);
+  if (feat) {  // (NablaMimic 0015) the final face's support pairs: prism points 0..8, the shape's 9..17 (hfield frame)
+    int fv[3];
+    hfc_face_verts(pt.face[f], fv);
+    for (int k = 0; k < 3; k++) {
+      const hfc_f3 a = pt.vert[2 * fv[k]], b = pt.vert[2 * fv[k] + 1];
+      feat[3 * k] = a.x; feat[3 * k + 1] = a.y; feat[3 * k + 2] = a.z;
+      feat[9 + 3 * k] = b.x; feat[9 + 3 * k + 1] = b.y; feat[9 + 3 * k + 2] = b.z;
+    }
+  }
   if (!(dd < 0.f)) return false;
   const hfc_f3 nv = hfc_nz3(x1 - x2), pm = 0.5f * (x1 + x2);
   *dist = dd; n[0] = nv.x; n[1] = nv.y; n[2] = nv.z; pos[0] = pm.x; pos[1] = pm.y; pos[2] = pm.z;
@@ -3178,7 +3187,8 @@ __device__ __noinline__ bool hfield_native_box_one(int j, const float* sz, const
 #if defined(HAS_MESH) && HAS_MESH
 // (NablaMimic 0014) a convex mesh g2 (hfield frame; its support warm start g2.index runs on, as MuJoCo C's mjCCDObj)
 // against the prism of top vertices v and bottom zb: hfc_box's GJK and EPA
-__device__ __noinline__ bool hfc_mesh(const float (*v)[3], float zb, hfc_CGeom& g2, float* dist, float* n, float* pos) {
+__device__ __noinline__ bool hfc_mesh(const float (*v)[3], float zb, hfc_CGeom& g2, float* dist, float* n, float* pos,
+                                      float* feat = nullptr) {
   const bool tri0 = v[2][0] == v[0][0];
   const int ord[3] = {tri0 ? 2 : 0, tri0 ? 0 : 2, 1};
   hfc_f3 pv[6];
@@ -3211,6 +3221,15 @@ __device__ __noinline__ bool hfc_mesh(const float (*v)[3], float zb, hfc_CGeom& 
   if (f < 0) return false;
   hfc_f3 x1, x2;
   const float dd = hfc_epa_witness(pt, f, &x1, &x2);
+  if (feat) {  // (NablaMimic 0015) the final face's support pairs: prism points 0..8, the shape's 9..17 (hfield frame)
+    int fv[3];
+    hfc_face_verts(pt.face[f], fv);
+    for (int k = 0; k < 3; k++) {
+      const hfc_f3 a = pt.vert[2 * fv[k]], b = pt.vert[2 * fv[k] + 1];
+      feat[3 * k] = a.x; feat[3 * k + 1] = a.y; feat[3 * k + 2] = a.z;
+      feat[9 + 3 * k] = b.x; feat[9 + 3 * k + 1] = b.y; feat[9 + 3 * k + 2] = b.z;
+    }
+  }
   if (!(dd < 0.f)) return false;
   const hfc_f3 nv = hfc_nz3(x1 - x2), pm = 0.5f * (x1 + x2);
   *dist = dd; n[0] = nv.x; n[1] = nv.y; n[2] = nv.z; pos[0] = pm.x; pos[1] = pm.y; pos[2] = pm.z;
@@ -3293,6 +3312,35 @@ __device__ __noinline__ bool hfield_native_mesh_one(int j, int g, const float* g
   return true;
 }
 #endif
+
+
+// (NablaMimic 0015) the features of a box's or mesh's native contact pid (its prism replayed): feat as hfc_box's
+__device__ __noinline__ bool hfield_native_feat(int j, int gt, const float* sz, const float* gp, const float* gq,
+                                                unsigned pid, float* feat) {
+  const float* hh = g_ter.hfh + 16 * j;
+  const int* hi = g_ter.hfi + 4 * j;
+  const float *hs = hh + 12, *hd = g_ter.hfd + hi[2];
+  const int nrow = hi[0], ncol = hi[1];
+  const float dx = 2.f * hs[0] / float(ncol - 1), dy = 2.f * hs[1] / float(nrow - 1);
+  float k[4][3], v[3][3], dist, n[3], pos[3];
+  const int cell = (int)((pid & 0x1FFFFu) >> 5), rr = cell / ncol, cc = cell - rr * ncol, i = (int)((pid >> 4) & 1u);
+  hf_cell(hs, hd, ncol, dx, dy, rr, cc, k);
+  hf_tri(k, i, -3.4e38f, v);
+  (void)nrow;
+  if (gt == 3) {
+    float c[3], Rl[9];
+    hf_box_local(hh, gp, gq, c, Rl);
+    return hfc_box(v, -hs[3], c, Rl, sz, &dist, n, pos, feat);
+  }
+#if defined(HAS_MESH) && HAS_MESH
+  if (gt == 4) {
+    hfc_CGeom g2;
+    hf_mesh_geom(hh, (int)((sz - c_gsize) / 3), gp, gq, (int)(pid >> 17) - 1, g2);
+    return hfc_mesh(v, -hs[3], g2, &dist, n, pos, feat);
+  }
+#endif
+  return false;
+}
 
 // the native contacts of robot geom (type gt, size sz, pose gp / gq) and heightfield j: out[0..n-1] in MuJoCo C's
 // prism order, one per penetrating prism (its deepest candidate; hfield frame), returns n (0..HF_MAXCON); *over: a prism

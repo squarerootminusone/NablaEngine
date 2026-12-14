@@ -480,6 +480,37 @@ TERRAIN_DEVICE = r"""
 // box frame; its derivative (I - u u') P / |.| on the clamped axes P, scaled as the sphere core's: adj_kappa), or the
 // nearest face's constant normal (inside); heightfield: the triangle's plane, dist = n . c - const, constant normal.
 // Either way pos = c - n (r + dist / 2) up to the clamped part. Returns the ADJ_BR_* bits (-1: not a contact)
+// (NablaMimic 0015) a contact from an EPA face's support pairs (world): prism points P (fixed), the shape's S
+__device__ __forceinline__ bool hf_face_contact(const float (*P)[3], const float (*S)[3], float* dist, float* pos,
+                                                float* n, float* sig) {
+  float w[3][3], e1[3], e2[3], nf[3], fp[3];
+  for (int k = 0; k < 3; k++)
+    for (int t = 0; t < 3; t++) w[k][t] = P[k][t] - S[k][t];
+  for (int t = 0; t < 3; t++) { e1[t] = w[1][t] - w[0][t]; e2[t] = w[2][t] - w[0][t]; }
+  cross(e1, e2, nf);
+  const float nn = dot3(nf, nf);
+  if (!(nn > 1e-30f)) return false;
+  const float s = dot3(nf, w[0]) / nn;
+  for (int t = 0; t < 3; t++) fp[t] = nf[t] * s;  // the origin's projection on the face
+  float v2[3];
+  for (int t = 0; t < 3; t++) v2[t] = fp[t] - w[0][t];
+  const float d00 = dot3(e1, e1), d01 = dot3(e1, e2), d11 = dot3(e2, e2), d20 = dot3(v2, e1), d21 = dot3(v2, e2);
+  const float den = d00 * d11 - d01 * d01;
+  if (!(den > 1e-6f * d00 * d11)) return false;  // (a face near a line: its weights ill-conditioned)
+  const float l1 = (d11 * d20 - d01 * d21) / den, l2 = (d00 * d21 - d01 * d20) / den, l0 = 1.f - l1 - l2;
+  float x1[3], x2[3];
+  for (int t = 0; t < 3; t++) {
+    x1[t] = l0 * P[0][t] + l1 * P[1][t] + l2 * P[2][t];
+    x2[t] = l0 * S[0][t] + l1 * S[1][t] + l2 * S[2][t];
+  }
+  // x1 - x2 = fp = nf s: n = sign(s) nf / |nf|, dist = -|s| |nf|; the sign held from the unperturbed face (sig), so
+  // that a barely penetrating contact stays smooth when the difference moves the origin across the face
+  const float il = 1.f / sqrtf(nn);
+  if (*sig == 0.f) *sig = s >= 0.f ? 1.f : -1.f;
+  *dist = -(*sig) * s * nn * il;
+  for (int t = 0; t < 3; t++) { n[t] = (*sig) * nf[t] * il; pos[t] = 0.5f * (x1[t] + x2[t]); }
+  return true;
+}
 __device__ __noinline__ int adj_terrain_geom(int slot, unsigned aux, int gt, const float* sz, const float* p2,
                                              const float* q2, float* dist, float* pos, float* fr, float* nu,
                                              const float* cot, float* gb) {
@@ -532,6 +563,50 @@ __device__ __noinline__ int adj_terrain_geom(int slot, unsigned aux, int gt, con
   if (!cot) return br;
   const float* pb = cot + 1;
   float cb[3];  // the material point's cotangent (world)
+#if TERRAIN_HF_NATIVE
+  if (!box && (gt == 3 || gt == 4)) {  // (NablaMimic 0015) the EPA face's features held: central differences along
+    // the shape's translations and rotations (about p2)
+    float feat[18];
+    if (hfield_native_feat(e - nbox, gt, sz, p2, q2, aux, feat)) {
+      const float* hh = g_ter.hfh + 16 * (e - nbox);
+      float P[3][3], S0[3][3], nbar[3];
+      for (int k = 0; k < 3; k++) { hf_world_point(hh, feat + 3 * k, P[k]); hf_world_point(hh, feat + 9 + 3 * k, S0[k]); }
+      make_frame_vjp(fr, cot + 4, nbar);
+#if DK_FP64_UNIT
+      const float h = 1e-6f;
+#else
+      const float h = 1e-3f;
+#endif
+      // the features must give the replay's contact back (else 0013's form): depth, point and normal
+      float d0, p0[3], n0[3];
+      float sig = 0.f;
+      bool ok = hf_face_contact(P, S0, &d0, p0, n0, &sig);
+      if (ok) {
+        float ep = 0.f, en = 0.f;
+        for (int t = 0; t < 3; t++) { ep = fmaxf(ep, fabsf(p0[t] - pos[t])); en = fmaxf(en, fabsf(n0[t] - n[t])); }
+        ok = fabsf(d0 - *dist) <= 1e-9f + 1e-6f * fabsf(*dist) && ep <= 1e-8f && en <= 1e-6f;
+      }
+      for (int dir = 0; dir < 6 && ok; dir++) {
+        float val[2] = {0.f, 0.f};
+        for (int sg = 0; sg < 2 && ok; sg++) {
+          const float hs = sg ? -h : h;
+          float S[3][3], dd, pp[3], nn[3];
+          for (int k = 0; k < 3; k++) {
+            float r[3] = {S0[k][0] - p2[0], S0[k][1] - p2[1], S0[k][2] - p2[2]}, u[3] = {0.f, 0.f, 0.f};
+            if (dir < 3) u[dir] = 1.f;
+            else { float a[3] = {0.f, 0.f, 0.f}; a[dir - 3] = 1.f; cross(a, r, u); }
+            for (int t = 0; t < 3; t++) S[k][t] = S0[k][t] + hs * u[t];
+          }
+          ok = hf_face_contact(P, S, &dd, pp, nn, &sig);
+          val[sg] = cot[0] * dd + dot3(pb, pp) + dot3(nbar, nn);
+        }
+        gb[6 + dir] = (val[0] - val[1]) / (2.f * h);
+      }
+      if (ok) return br;
+      for (int t = 0; t < 12; t++) gb[t] = 0.f;
+    }
+  }
+#endif
   bool fixed_n = !box;
   if (box) {
     const float *b = ter_box(e), *R = b + 3, *bs = b + 12;

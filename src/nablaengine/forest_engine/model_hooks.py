@@ -704,9 +704,9 @@ def apply(src, m, part="engine", damped=False):
                    "pos, fr, nu, cot, gb, mvid);\n#endif\n  return adj_contact_geom(", 1),)
         hooks += tuple((a, b, 1) for a, b in MESH_MVID)
     from nablaengine.forest_engine import cylinder
-    hooks += cylinder.hooks(m, part, "cyc_pair_f" if _ccd_float() else "cyc_pair_r")
+    hooks += cylinder.hooks(m, part, _ccd_fwd())
     from nablaengine.forest_engine import ellipsoid
-    hooks += ellipsoid.hooks(m, part, "cyc_pair_f" if _ccd_float() else "cyc_pair_r")
+    hooks += ellipsoid.hooks(m, part, _ccd_fwd())
     if part in ("engine", "forward"):
         hooks += convex_mj_hooks(m, part)
     from nablaengine import ccd
@@ -777,6 +777,31 @@ def _ccd_float():
     return os.environ.get("DK_CCD_FLOAT", "0") not in ("", "0")
 
 
+def _ccd_double():
+    """$DK_CCD_DOUBLE: the forward's convex pairs (GJK, EPA, multicontact) in double precision, as MuJoCo C runs them.
+    In float32 the search loses contacts a few micrometres deep between flat features (a mesh face on a box face) and
+    stops on another EPA face than MuJoCo C, which changes the multicontact's number of points. The adjoint keeps its
+    RF replay: where that finds no contact in the forward's slot, the contact has no pose gradient."""
+    import os
+    return os.environ.get("DK_CCD_DOUBLE", "0") not in ("", "0")
+
+
+def _ccd_fwd():
+    """The forward's convex pair function."""
+    return "cyc_pair_f" if _ccd_float() else "cyc_pair_b" if _ccd_double() else "cyc_pair_r"
+
+
+CCD_DOUBLE_MATH = r"""
+#ifndef DK_CCD_DOUBLE_MATH
+#define DK_CCD_DOUBLE_MATH  // (model_hooks._ccd_double: the t_ math's mixed calls, a double against a float literal)
+__device__ __forceinline__ double t_fmin(double a, float b) { return fmin(a, (double)b); }
+__device__ __forceinline__ double t_fmin(float a, double b) { return fmin((double)a, b); }
+__device__ __forceinline__ double t_fmax(double a, float b) { return fmax(a, (double)b); }
+__device__ __forceinline__ double t_fmax(float a, double b) { return fmax((double)a, b); }
+#endif
+"""
+
+
 def convex_mj_hooks(m, part):
     """The forest engine's native CCD pairs (ccd_pairs: a mesh with a sphere, capsule, box or mesh; box-box unless
     NATIVECCD is disabled) through the G1 engine's port of MuJoCo Warp 3.17's convex collision (g1_engine.cylccd: gjk
@@ -799,9 +824,10 @@ def convex_mj_hooks(m, part):
     old = "  if (!((f1 && f2) || (g1.type == 2 && f2) || (f1 && g2.type == 2))) midx = -1;  // (_supports_multiccd)"
     if dev.count(old) != 3:
         raise RuntimeError("convex_mj_hooks: no _supports_multiccd test in cylccd's text")
-    dev = dev.replace(old, "  if (!((g1.type == 3 && g2.type == 3) || (CY_MULTICCD && ((f1 && f2) || (g1.type == 2 && f2) || "
-                           "(f1 && g2.type == 2))))) midx = -1;\n  // (_supports_multiccd; model_hooks.convex_mj_hooks: "
-                           "box-box always)")
+    multi = ("  if (!((g1.type == 3 && g2.type == 3) || (CY_MULTICCD && ((f1 && f2) || (g1.type == 2 && f2) || "
+             "(f1 && g2.type == 2))))) midx = -1;\n  // (_supports_multiccd; model_hooks.convex_mj_hooks: "
+             "box-box always)")
+    dev = dev.replace(old, multi)
     wrap, adj_fn = CONVEX_MJ_WRAP, cylccd.ADJ_FN
     if _ccd_float():
         fdev = cylccd.instantiate("cycf", "float")
@@ -813,6 +839,23 @@ def convex_mj_hooks(m, part):
         fwd = fwd.replace("d.dist[i].v", "d.dist[i]").replace("d.pos[i][k].v", "d.pos[i][k]").replace("d.fr[i][k].v", "d.fr[i][k]")
         dev += fdev + fwd
         wrap, adj_fn = wrap.replace("cyc_pair_r(", "cyc_pair_f("), adj_fn.replace("cyc_pair_r(", "cyc_pair_f(")
+    elif _ccd_double():
+        i = cylccd.GLOBAL.index("// the forward's contacts of the pair")
+        fwd = cylccd.GLOBAL[i:].replace("cyc_pair_r", "cyc_pair_b").replace("cyc_pair_x", "cyc_pair_xb")
+        fwd = fwd.replace("RF P1[3]", "double P1[3]")
+        fwd = fwd.replace("cyc_geom<RF>", "cyc_geom<double>").replace("cycr::", "cycb::").replace(", RF>(", ", double>(")
+        for f in ("d.dist[i]", "d.pos[i][k]", "d.fr[i][k]"):
+            if fwd.count(f + ".v") != 1:
+                raise RuntimeError("convex_mj_hooks: the forward's sink copy not found in cylccd.GLOBAL")
+            fwd = fwd.replace(f + ".v", "(float)" + f)
+        ddev = cylccd.instantiate("cycb", "double")
+        if ellipsoid.has_ellipsoid(m):
+            ddev = ellipsoid.support_text(ddev)
+        if ddev.count(old) != 1:
+            raise RuntimeError("convex_mj_hooks: no _supports_multiccd test in the double instance")
+        ddev = ddev.replace(old, multi)
+        dev += CCD_DOUBLE_MATH + ddev + fwd
+        wrap = wrap.replace("cyc_pair_r(", "cyc_pair_b(")
     dev = convex_mj_header(m) + _CYT + dev + wrap
     sbb = boxbox and sbb_boxbox(m)
     if sbb:
@@ -831,7 +874,7 @@ def convex_mj_hooks(m, part):
     elif boxbox:
         old = "    box_box(o, 0, p1, R1, c_gsize + 3 * g1, p2, R2, c_gsize + 3 * g2);\n"
         hooks += ((old, "#if BOX_BOX_CCD  // (model_hooks.convex_mj_hooks: MuJoCo Warp 3.17's CCD)\n"
-                        f"    {'cyc_pair_f' if _ccd_float() else 'cyc_pair_r'}(3, g1, p1, q1, c_gsize + 3 * g1, 3, g2, p2, q2, "
+                        f"    {_ccd_fwd()}(3, g1, p1, q1, c_gsize + 3 * g1, 3, g2, p2, q2, "
                         "c_gsize + 3 * g2, o);\n#else\n"
                    + old + "#endif\n", 1),)
     if part == "engine":

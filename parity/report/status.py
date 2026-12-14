@@ -192,7 +192,9 @@ def main():
       f"changes and untracked files) as one commit on its upstream base: {len(snaps)} branches under "
       f"<code>snap/</code>, including probes and candidates that never had a patch file.</p><details><summary>list"
       "</summary><ul>" + "".join(f"<li><code>{esc(s)}</code></li>" for s in snaps) + "</ul></details>")
-    w("<h2>Known gaps</h2><ul><li>Cylinder contacts follow MuJoCo Warp's native CCD, not MuJoCo C's libccd path "
+    w("<h2>Known gaps</h2><ul><li><code>s3_inspire_wrap_prism</code> differs from MuJoCo C on main in float64 (one-step "
+      "p99 6.1e-2 against MuJoCo's own floor 4.7e-3), as in the nabla session's own float64 runs on 16 and 64 worlds. "
+      "The tracker's 'matches' is its float32 column, whose floor is much larger.</li><li>Cylinder contacts follow MuJoCo Warp's native CCD, not MuJoCo C's libccd path "
       "(1 contact against C's 3 coincident ones); exact when MuJoCo C also runs native CCD.</li><li>Rollout gradients "
       "grow without bound past about 10 steps on two-hand scenes (median 0.1 at 10 steps, 4e8 at 150).</li>"
       "<li>The heightfield line (candidates 0005-0015) waits for the nabla session's go before it becomes a "

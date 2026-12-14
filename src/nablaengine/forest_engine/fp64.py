@@ -15,6 +15,7 @@ import re
 PRELUDE = r"""
 // forest_engine.fp64 (DK_FP64=1): this unit was rewritten from float32 to double
 #define DK_FP64_UNIT 1
+#define CV_EXHAUSTIVE 0  // mesh support by MuJoCo C's hill climb (forest_engine.convex): ties on a face go its way
 static __device__ __forceinline__ unsigned long long dk64_d2u(double x) { return (unsigned long long)__double_as_longlong(x); }
 static __device__ __forceinline__ double dk64_u2d(unsigned long long u) { return __longlong_as_double((long long)u); }
 static __device__ __forceinline__ long long dk64_d2i(double x) { return __double_as_longlong(x); }
@@ -135,4 +136,14 @@ def transform(text, name=""):
     while i < len(lines) and (lines[i].startswith("#include") or lines[i].startswith("#pragma") or not lines[i].strip()
                               or lines[i].startswith("//")):
         i += 1
-    return "\n".join(lines[:i] + [PRELUDE] + lines[i:])
+    # DK_FP64_DEFINES="A=1 B": debug #defines ahead of the unit (e.g. DK_SPLIT_ORDER=0, DK_SPLIT_ALL_BIG)
+    extra = "".join(f"#define {d.partition('=')[0]} {d.partition('=')[2]}\n"
+                    for d in os.environ.get("DK_FP64_DEFINES", "").split())
+    out = "\n".join(lines[:i] + [PRELUDE + extra] + lines[i:])
+    # no world reordering in k_post (DK_SPLIT_ORDER 0): with it, the double build's split forward (sm_90, nvcc 12) leaves
+    # the slide joints of some worlds at their start position in a step's first substep, in one scene or another
+    # depending on how dk_order_world is compiled (s2_grip_pad_cube_elliptic inlined, s1_push_cube_elliptic not inlined;
+    # qpos 5e-4 from MuJoCo C instead of 2e-16). Without reordering, or with every world on Hand::big, both match;
+    # racecheck and memcheck find nothing that explains it. DK_FP64_DEFINES=DK_SPLIT_ORDER=1 restores it.
+    out = out.replace(PRELUDE + extra, PRELUDE + extra + "#ifndef DK_SPLIT_ORDER\n#define DK_SPLIT_ORDER 0\n#endif\n", 1)
+    return out

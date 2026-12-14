@@ -1386,7 +1386,7 @@ def build_plan(m, foot_pairs, arch, terrain=None, com_body=None, params=None, ma
 
 def common_flags(arch):
     """The nvcc flags of every library unit that has no architecture flags of its own (build_plan's unit_arch)."""
-    return ["-O3", f"-arch={arch}", "-std=c++17", "-Xcompiler", "-fPIC"]
+    return ["-O3", f"-arch={arch}", "-std=c++17", "-Xcompiler", "-fPIC", *os.environ.get("DK_NVCC_EXTRA", "").split()]
 
 
 def unit_command(name, arch, defines, unit_arch=None, include=None):

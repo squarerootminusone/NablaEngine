@@ -173,14 +173,23 @@ def apply_params(src, m, params, part, pw_off):
             return src
         src = src.replace("float ip[3]", "float ip[7]")
         src = G._apply(src, G.TORSO_KIN)
-        for a in ("    Mb = c_mass[b];\n", "    const float m = c_mass[b];\n"):
-            if src.count(a) != 1:
-                raise RuntimeError(f"world_params (forest): kinematics mass read {a.strip()!r} not found once")
-            src = src.replace(a, a.replace("c_mass[b]", "ip[3]"))
+        # (more than 32 bodies: nb64's kinematics text declares the first as "const float Mb = c_mass[b];")
+        for alts in (("    Mb = c_mass[b];\n", "    const float Mb = c_mass[b];\n"), ("    const float m = c_mass[b];\n",)):
+            hit = [a for a in alts if src.count(a) == 1]
+            if len(hit) != 1:
+                raise RuntimeError(f"world_params (forest): kinematics mass read {alts[0].strip()!r} not found once")
+            src = src.replace(hit[0], hit[0].replace("c_mass[b]", "ip[3]"))
         if "c_mass[" in src:
             raise RuntimeError("world_params (forest): the kinematics read c_mass outside the torso edits")
         from nablaengine.forest_engine import kinematics as fkin
-        src = fkin.mass_guard(src)
+        if "(model_hooks.KIN_NB64" in src:
+            # more than 32 bodies: nb64's kinematics text has its own layout, without the light-subtree fallback's
+            # anchors; the fallback only acts on a subtree lighter than mjMINVAL, which this model must not have
+            if min(float(x) for x in m.body_subtreemass[1:]) < 1e-15:
+                raise RuntimeError("world_params (forest): a subtree lighter than mjMINVAL with more than 32 bodies "
+                                   "(nb64 kinematics has no light-subtree fallback)")
+        else:
+            src = fkin.mass_guard(src)
         return body_params.inertial(_kin(src), part) if inertial else _kin(src)
     tors = "foot_torsional" in params.fields
     n = 1 if part == "engine" else 3

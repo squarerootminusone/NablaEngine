@@ -1,0 +1,32 @@
+#!/bin/bash
+#SBATCH --job-name=ne-parity
+#SBATCH --account=ab037
+#SBATCH --partition=debug
+#SBATCH --nodes=1
+#SBATCH --time=00:30:00
+#SBATCH --output=/iopsstor/scratch/cscs/paulmist/nablaengine-parity/logs/chain_%j.out
+# The MuJoCo C parity chain for one engine commit, float64, on one GH200 node (4 GPUs).
+#   sbatch --export=ALL,REF=<sha>,MODE=validate,STEPS="1 2 3",WIN=16 chain.sbatch
+# REF: commit of squarerootminusone/NablaEngine (built from the Clariden mirror into $P/engines/<sha12>).
+# MODE: validate (one step and free run against MuJoCo C) or gradcheck (adjoint against MuJoCo central differences).
+# WIN: worlds per scene for steps 3 and later (16 fits a debug job; 64 is the full set). Steps 1 and 2 always run in
+# full. The four GPUs walk the steps and share scenes through the lock files; finished scenes are skipped, so
+# resubmit until summarize.py reports every scene done. Converged solver settings for both simulators.
+set -u
+P=/iopsstor/scratch/cscs/paulmist/nablaengine-parity
+export NABLAENGINE_MIRROR=/iopsstor/scratch/cscs/paulmist/NablaEngine.git
+MODE=${MODE:-validate}; STEPS=${STEPS:-$(seq 1 30)}; WIN=${WIN:-16}
+B=$P/engines/${REF:0:12}
+[ -f $B/ENGINE_COMMIT ] || bash <(git --git-dir=$NABLAENGINE_MIRROR show $REF:tools/build_ref.sh) $REF $B
+export ENGINE_DIR=$B
+SHA=$(awk '$1=="sha"{print substr($2,1,12)}' $B/ENGINE_COMMIT)
+O=$P/out/$SHA-fp${DK_FP64:-1}-w$WIN/$MODE; mkdir -p $O $P/logs/$SHA
+F='--iterations 200 --tolerance 0 --ls-iterations 50 --ccd-iterations 200 --ccd-tolerance 1e-10'
+[ $MODE = gradcheck ] && F=''
+echo "start $(date +%H:%M:%S) engine $SHA mode $MODE steps $(echo $STEPS | tr '\n' ' ') worlds $WIN"
+for s in $STEPS; do mkdir -p $O/stage$s; rm -f $O/stage$s/*.lock; done
+for g in 0 1 2 3; do rev=""; [ $MODE = validate ] && [ $((g % 2)) = 1 ] && rev=--reverse
+  bash $B/parity/clariden/run.sh "for s in $(echo $STEPS | tr '\n' ' '); do W=; [ \$s -ge 3 ] && W=$WIN; HOI_WORLDS=\$W HOI_CHUNK=512 CUDA_VISIBLE_DEVICES=$g timeout \$((1680 - SECONDS)) python -m hoi.$MODE --stage \$s $rev --jobs 2 --out $O/stage\$s $F || break; done" > $P/logs/$SHA/${MODE}_w${WIN}_g$g.log 2>&1 &
+done; wait
+bash $B/parity/clariden/run.sh "python summarize.py $O" | tail -3
+echo "end $(date +%H:%M:%S)"

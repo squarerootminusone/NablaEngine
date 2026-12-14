@@ -1,0 +1,55 @@
+"""Summary of one parity run: per step, how many scenes match MuJoCo C (validate) or pass the gradient check.
+
+  python summarize.py OUT_DIR            # OUT_DIR = $P/out/<sha12>-fp1-w16/<mode>; writes OUT_DIR/summary.json
+
+Run it in the chain's environment (it reads the scene registry to know which scenes are still missing).
+"""
+import json
+import os
+import sys
+from collections import Counter
+from pathlib import Path
+
+from hoi import scenes
+
+
+def main():
+    out = Path(sys.argv[1])
+    mode = out.name
+    run = out.parent.name                                   # <sha12>-fp<0|1>-w<worlds>
+    steps = {}
+    for d in sorted(out.glob("stage*"), key=lambda p: int(p.name[5:])):
+        st = int(d.name[5:])
+        names = scenes.names(st)
+        rows = []
+        for n in names:
+            f = d / (f"{n}.grad.json" if mode == "gradcheck" else f"{n}.json")
+            if not f.exists():
+                rows.append(dict(scene=n, done=False))
+                continue
+            r = json.loads(f.read_text())
+            row = dict(scene=n, done=True, passed=bool(r.get("passed")), error=bool(r.get("error")))
+            if mode == "validate":
+                row["verdict"] = r.get("verdict")
+                row["seconds"] = r.get("seconds")
+            else:
+                row["cosine"] = {k: b.get("cosine") for k, b in (r.get("blocks") or {}).items()}
+            rows.append(row)
+        done = [r for r in rows if r["done"]]
+        steps[st] = dict(scenes=len(names), done=len(done), passed=sum(r["passed"] for r in done),
+                         verdicts=dict(Counter(r.get("verdict") or ("pass" if r["passed"] else "fail") for r in done)),
+                         rows=rows)
+    sha, fp, w = run.split("-")
+    res = dict(engine=sha, fp64=fp == "fp1", worlds=int(w[1:]), mode=mode, cluster="clariden", steps=steps,
+               flags={k: v for k, v in os.environ.items() if k.startswith("DK_")})
+    (out / "summary.json").write_text(json.dumps(res, indent=1))
+    tot = sum(s["scenes"] for s in steps.values())
+    done = sum(s["done"] for s in steps.values())
+    ok = sum(s["passed"] for s in steps.values())
+    for st, s in steps.items():
+        print(f"step {st:2d}: {s['passed']}/{s['done']} pass, {s['scenes'] - s['done']} missing  {s['verdicts']}")
+    print(f"{run} {mode}: {ok}/{done} pass, {tot - done} of {tot} scenes missing")
+
+
+if __name__ == "__main__":
+    main()

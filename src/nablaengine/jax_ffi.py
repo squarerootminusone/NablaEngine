@@ -1522,7 +1522,7 @@ def _build(units, defines, arch, include, consts, unit_arch=None, prefix="libdk_
             if r.returncode:
                 hint = (f" (killed by signal {-r.returncode}: probably out of host memory; set DK_BUILD_JOBS lower than "
                         f"{build_jobs()})") if r.returncode < 0 else ""
-                raise RuntimeError(f"nvcc failed on {name}{hint}:\n{r.stdout[-4000:]}")
+                raise RuntimeError(f"nvcc failed on {name}{hint}:\n" + "\n".join([x for i, x in enumerate(r.stdout.splitlines()) if " error" in x or "error:" in x][:20]) + "\n" + r.stdout[-1500:])
         with ThreadPoolExecutor(max_workers=max(1, min(len(units), build_jobs()))) as ex:
             list(ex.map(compile_unit, sorted(units)))
         r = subprocess.run([nvcc, "-shared", f"-arch={arch}", "-o", str(work / "lib.so"),

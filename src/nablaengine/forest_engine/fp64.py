@@ -120,6 +120,9 @@ def transform(text, name=""):
     # the mixed float / double overloads under DK_CCD_DOUBLE_MATH all repeat the double ones: keep only the #define
     text = re.sub(r"(#ifndef DK_CCD_DOUBLE_MATH\n#define DK_CCD_DOUBLE_MATH[^\n]*\n)(?:__device__[^\n]*\n)+(#endif)",
                   r"\1\2", text)
+    # a float32 variable named fmax (the servo's force limit in the soft-limit code) would shadow fmax(), the double
+    # name of fmaxf, once rewritten: rename the variable first (the float32 text calls only fmaxf)
+    text = re.sub(r"\bfmax\b(?!\s*\()", "fmax_lim", text)
     text = _rewrite(text)
     # the constant upload copies the model's float arrays with byte counts written out (4 per word): 8 per word now
     def _bytes(mm):

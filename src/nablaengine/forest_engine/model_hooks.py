@@ -816,6 +816,8 @@ CCD_DOUBLE_THRESHOLDS = (
     (r"> -1e-10f", "> -1e-15", 2),                                # polygon clip: halfspace (mjMINVAL)
     (r"t_fabs\(dot\) < 1e-10f \?", "dot == 0.0 ?", 1),             # ... the edge parallel to the clipping plane
     (r"t > -CV_INTERSECT_TOL && t < 1\.f \+ CV_INTERSECT_TOL", "t >= 0.0 && t <= 1.0", 1),
+    (r"(?<!#define )\bCV_FACE_TOL\b", "0.996", 1),   # mjFACE_TOL, mjEDGE_TOL as doubles
+    (r"(?<!#define )\bCV_EDGE_TOL\b", "0.0888", 1),
 )
 
 

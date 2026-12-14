@@ -100,7 +100,8 @@ def core_text():
         if body.count(old) != 1:
             raise RuntimeError(f"cylccd: {old!r} not once in ccd.DEVICE's GJK")
         body = body.replace(old, new)
-    body = re.sub(r"\bEPA_(ITERATIONS|NV|NF|NH)\b", r"CY_EPA_\1", body)
+    body = re.sub(r"\bEPA_(ITERATIONS|NV|NF|NH|NHC|STK)\b", r"CY_EPA_\1", body)
+    body = body.replace("CV_GJK_HERE", "1")  # (MuJoCo C's gjkIntersect under CV_EPA_C: the mesh / cylinder path only)
     return body
 
 
@@ -124,8 +125,17 @@ MESH_SUPPORT = r"""#if CY_HAS_MESH
     } else {
       const int* gr = c_mgraph + ga;
       const int numvert = gr[0], vert_edgeadr = 2, vert_globalid = 2 + numvert, edge_localid = 2 + 2 * numvert;
-      int prev = -1, imax = g.index > -1 ? g.index : 0;
-      int q = va + gr[vert_globalid + imax];
+      // MuJoCo C 3.17's start (forest_engine.convex: the grid cell's extreme vertex, or the cached one if as far)
+      const int cx = (ld.x > 0.4f) - (ld.x < -0.4f) + 1, cy = (ld.y > 0.4f) - (ld.y < -0.4f) + 1,
+                cz = (ld.z > 0.4f) - (ld.z < -0.4f) + 1;
+      const int seed = c_mextrema[27 * g.mesh + cx * 9 + cy * 3 + cz];
+      int prev = -1, imax = seed;
+      int q = va + gr[vert_globalid + seed];
+      if (g.index > -1) {
+        const int qc = va + gr[vert_globalid + g.index];
+        if (!(dt3(ld, mk3(c_mvert[3 * q], c_mvert[3 * q + 1], c_mvert[3 * q + 2]))
+              > dt3(ld, mk3(c_mvert[3 * qc], c_mvert[3 * qc + 1], c_mvert[3 * qc + 2])))) { imax = g.index; q = qc; }
+      }
       max_dist = dt3(ld, mk3(c_mvert[3 * q], c_mvert[3 * q + 1], c_mvert[3 * q + 2]));
       while (imax != prev) {  // hill-climb until no change
         prev = imax;
@@ -453,6 +463,9 @@ __device__ int cy_polygon_clip(CyBuf& mb, const f3* face1, int nface1, const f3*
   for (int i = 0; i < nface1; i++) {
     f3 a = face1[i], b = face1[(i + 1) % nface1];
     f3 v3 = a + n, res = cr3(b - a, v3 - a);
+#if CV_EPA_C  // (MuJoCo C 3.17's planeNormal normalizes, "to avoid asymmetric rounding later on"; Warp does not)
+    res = nz3(res);
+#endif
     mb.pdist[i] = dt3(res, a);
     mb.pnormal[i] = res;
   }
@@ -463,17 +476,31 @@ __device__ int cy_polygon_clip(CyBuf& mb, const f3* face1, int nface1, const f3*
   for (int e = 0; e < nface1; e++) {
     for (int i = 0; i < npoly; i++) {
       f3 P = poly[i], Q = poly[(i + 1) % npoly];
+#if CV_EPA_C  // (MuJoCo C 3.17's halfspace: > -mjMINVAL; Warp: > -1e-10)
+      bool in1 = dt3(P - face1[e], mb.pnormal[e]) > -1e-15f, in2 = dt3(Q - face1[e], mb.pnormal[e]) > -1e-15f;
+#else
       bool in1 = dt3(P - face1[e], mb.pnormal[e]) > -1e-10f, in2 = dt3(Q - face1[e], mb.pnormal[e]) > -1e-10f;
+#endif
       if (!in1 && !in2) continue;
       if (in1 && in2) {
         if (nclip < 2 * CY_NPOLY) clip[nclip++] = Q; else over = 1;
         continue;
       }
+#if CV_EPA_C  // (MuJoCo C 3.17: skipped only for an exactly parallel edge; kept for t in [0, 1], not clamped)
+      float dot = dt3(mb.pnormal[e], Q - P);
+      if (dot != 0.f) {
+        float t = (mb.pdist[e] - dt3(mb.pnormal[e], P)) / dot;
+        if (t >= 0.f && t <= 1.f) {
+          if (nclip < 2 * CY_NPOLY) clip[nclip++] = P + t * (Q - P); else over = 1;
+        }
+      }
+#else
       float dot = dt3(mb.pnormal[e], Q - P), t = fabsf(dot) < 1e-10f ? CV_FLOAT_MAX : (mb.pdist[e] - dt3(mb.pnormal[e], P)) / dot;
       if (t > -CV_INTERSECT_TOL && t < 1.f + CV_INTERSECT_TOL) {
         t = fminf(fmaxf(t, 0.f), 1.f);
         if (nclip < 2 * CY_NPOLY) clip[nclip++] = P + t * (Q - P); else over = 1;
       }
+#endif
       if (in2) { if (nclip < 2 * CY_NPOLY) clip[nclip++] = Q; else over = 1; }
     }
     f3* tmp = poly; poly = clip; clip = tmp;
@@ -489,6 +516,14 @@ __device__ int cy_polygon_clip(CyBuf& mb, const f3* face1, int nface1, const f3*
       npoly++;
     }
   if (npoly < 1) return 0;
+#if CV_EPA_C  // (MuJoCo C 3.17 reduces a polygon of more than 4 vertices to 4 before the edge rule; Warp after it)
+  if (npoly > 4) {
+    int q[4];
+    cy_polygon_quad(poly, npoly, q);
+    for (int i = 0; i < 4; i++) cy_witness_on_face(poly[q[i]], face1[0], n, dir, &w1o[i], &w2o[i], &dists[i]);
+    return 4;
+  }
+#endif
   if (nface2 == 2 && npoly > 2) {
     int b1 = 0, b2 = 1;
     float max_d = 0.f;
@@ -743,7 +778,12 @@ __device__ void cy_pair(CGeom g1, CGeom g2, Sink& o, CyRec* rec, bool use) {
     if (pt.status) {
       dist = r.dist; x1 = r.x1; x2 = r.x2;  // (the origin on the boundary: not penetrating)
     } else {
-      midx = face_rec ? cy_face_rec(*rec, g1, g2, pt) : cv_epa(tol, CY_EPA_ITERATIONS, pt, g1, g2, is_discrete(g1.type, g2.type));
+      midx = face_rec ? cy_face_rec(*rec, g1, g2, pt) :
+#if CV_EPA_C
+                                       cv_epa_c(tol, CY_EPA_ITERATIONS, pt, g1, g2, is_discrete(g1.type, g2.type));
+#else
+                                       cv_epa(tol, CY_EPA_ITERATIONS, pt, g1, g2, is_discrete(g1.type, g2.type));
+#endif
       if (midx == -1) dist = CV_FLOAT_MAX;
       else dist = epa_witness(pt, midx, &x1, &x2);
       efid = midx;
@@ -793,7 +833,9 @@ __device__ void cy_pair(CGeom g1, CGeom g2, Sink& o, CyRec* rec, bool use) {
   float nrm[3] = {nv.x, nv.y, nv.z}, fr[9];
   make_frame(nrm, fr);
   for (int i = 0; i < nc; i++) {
-    const float di = nc > 1 ? dists[i] : dist;
+    // a clipped single point keeps the clip's depth, as MuJoCo C 3.17 (gjk.c witnessOnFace; MuJoCo Warp takes the
+    // GJK/EPA depth): mb.cset == 1 when the clip produced the points
+    const float di = nc > 1 || mb.cset == 1 ? dists[i] : dist;
     if (di < 0.f) sink_put(o, i, di, 0.5f * (w1[i] + w2[i]) + origin, nrm, fr);
   }
 }
@@ -865,7 +907,7 @@ __device__ __forceinline__ void sink_put(Sink& o, int slot, real dist, f3 pc, co
         if n[0] != len(outl):
             raise RuntimeError("cylccd.instantiate: not every out-of-line function of the D1 instance found")
     return ((head + body + tail).replace("@NS@", ns).replace("@REAL@", real)
-            .replace("@VAL@", "x" if real == "float" else "x.v"))
+            .replace("@VAL@", "x" if real == "float" else "(flt)x" if real == "double" else "x.v"))
 
 
 GLOBAL = r"""

@@ -1012,7 +1012,18 @@ __device__ void capsule_box(S& s, int pair, const float* cp, const float* axisw,
       dif[j] += bs[j] * x1;
       int ct = s1 * 3 + s2;
       float dsq = dot3(dif, dif);
-      if (dsq < bestdist - 1e-15f) {
+      bool take = dsq < bestdist - 1e-15f;
+      if (cltype >= 0 && cltype / 3 == 1 && ct / 3 == 1 && fabsf(dsq - bestdist) <= 1e-6f * bestdist) {
+        // two box edges at the same distance within float32 rounding (a capsule parallel to a face that it overhangs
+        // on both sides): exact arithmetic picks the edge the capsule leans towards, which is the one a second contact
+        // starts from; the first one found may be the other, and the second contact is then lost (MuJoCo C in float64
+        // returns both)
+        const int co = (axisdir ^ clcorner) & (7 - (1 << cledge));
+        const int cn = (axisdir ^ (i + (1 << j) * (ct / 6))) & (7 - (1 << j));
+        const bool ho = co == 1 || co == 2 || co == 4, hn = cn == 1 || cn == 2 || cn == 4;
+        if (ho != hn) take = hn;
+      }
+      if (take) {
         bestdist = dsq; bestseg = x2; bestbox = x1;
         clcorner = i + (1 << j) * (ct / 6); cledge = j; cltype = ct;
       }

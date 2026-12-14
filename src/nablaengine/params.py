@@ -7,9 +7,10 @@ import numpy as np
 
 WIDTHS = {"foot_solref": 2, "foot_solimp": 4, "dof_damping": "nv", "dof_armature": "nv", "dof_frictionloss": "nv",
           "frictionloss_solref": 2, "frictionloss_solimp": 4, "torso_mass": 1,
-          "torso_inertia": 3, "foot_torsional": 1, "object_size": 3, "gravity": 3, "xfrc": "xfrc",
+          "torso_inertia": 3, "foot_torsional": 1, "object_size": "osize", "gravity": 3, "xfrc": "xfrc",
           "body_inertial": "inertial", "sole_thickness": 1, "foot_offset": 4, "actuator_kp": "nu", "actuator_kv": "nu"}
 XFRC_WORDS = 9
+OSZ_STRIDE = 7  # object_size with several geoms: per geom its size (3), centre in the body frame (3), on (> 0.5) (1)
 INERTIAL_WORDS = 7
 INVWEIGHT0 = ("model", "per_world", "per_world_mass")
 FOOT_BODIES = ("left_ankle_roll_link", "right_ankle_roll_link")
@@ -21,6 +22,7 @@ class PhysicsParams:
     fields: tuple = ()
     size_geom: object = None
     object_size_max: tuple = None
+    object_pos_max: tuple = None
     xfrc_bodies: tuple = ()
     inertial_bodies: tuple = ()
     sole_geoms: tuple = ()
@@ -37,10 +39,33 @@ class PhysicsParams:
         if bad or len(set(f)) != len(f):
             raise ValueError(f"PhysicsParams fields {f}: each of {tuple(WIDTHS)} at most once")
         object.__setattr__(self, "fields", tuple(x for x in WIDTHS if x in f))
-        if "object_size" in f:
+        if "object_size" in f and isinstance(self.size_geom, (tuple, list)):
+            # several object geoms (boxes or cylinders on one moving body): each world's sizes, centres in the body
+            # frame and on/off flags (OSZ_STRIDE words per geom); object_size_max (K, 3) and object_pos_max (K,), the
+            # largest centre distance from the body origin, bound every world's
+            sg = _ids(self.size_geom)
+            if not sg or len(set(sg)) != len(sg) or not all(isinstance(x, (str, int)) and not isinstance(x, bool)
+                                                            for x in sg):
+                raise ValueError(f"PhysicsParams size_geom={self.size_geom!r}: distinct geom names or ids")
+            K = len(sg)
+            if self.object_size_max is None or self.object_pos_max is None:
+                raise ValueError("PhysicsParams object_size with several geoms: object_size_max (K, 3) and "
+                                 "object_pos_max (K,) are required (the collision bounds are built for them)")
+            mx = np.asarray(self.object_size_max, np.float64)
+            pm = np.asarray(self.object_pos_max, np.float64).reshape(-1)
+            if mx.shape != (K, 3) or pm.shape != (K,) or not (np.all(np.isfinite(mx)) and np.all(mx[:, :2] > 0)
+                                                              and np.all(mx >= 0) and np.all(pm >= 0)):
+                raise ValueError(f"PhysicsParams object_size_max {mx.shape} / object_pos_max {pm.shape}: (K, 3) "
+                                 f"positive sizes and (K,) distances >= 0 for K={K} geoms")
+            object.__setattr__(self, "size_geom", sg)
+            object.__setattr__(self, "object_size_max", tuple(tuple(float(v) for v in r) for r in mx))
+            object.__setattr__(self, "object_pos_max", tuple(float(v) for v in pm))
+        elif "object_size" in f:
             if self.object_size_max is None:
                 raise ValueError("PhysicsParams object_size: object_size_max=(x, y, z), the largest half-extents of "
                                  "any world, is required (the collision bounds are built for it)")
+            if self.object_pos_max is not None:
+                raise ValueError("PhysicsParams object_pos_max: only with several object geoms (size_geom a tuple)")
             mx = tuple(float(x) for x in np.broadcast_to(np.asarray(self.object_size_max, np.float64), (3,)))
             if not all(np.isfinite(x) and x > 0 for x in mx):
                 raise ValueError(f"PhysicsParams object_size_max={self.object_size_max}: three positive numbers")
@@ -49,8 +74,9 @@ class PhysicsParams:
                 object.__setattr__(self, "size_geom", int(self.size_geom))
             elif self.size_geom is not None and not isinstance(self.size_geom, str):
                 raise ValueError(f"PhysicsParams size_geom={self.size_geom!r}: a geom name or id")
-        elif self.size_geom is not None or self.object_size_max is not None:
-            raise ValueError("PhysicsParams size_geom / object_size_max belong to the object_size field")
+        elif self.size_geom is not None or self.object_size_max is not None or self.object_pos_max is not None:
+            raise ValueError("PhysicsParams size_geom / object_size_max / object_pos_max belong to the object_size "
+                             "field")
         xb = (self.xfrc_bodies,) if isinstance(self.xfrc_bodies, (str, int, np.integer)) else tuple(self.xfrc_bodies)
         xb = tuple(int(x) if isinstance(x, (int, np.integer)) and not isinstance(x, bool) else x for x in xb)
         if "xfrc" in f:
@@ -124,10 +150,17 @@ class PhysicsParams:
         for f in self.fields:
             w = (nv if WIDTHS[f] == "nv" else XFRC_WORDS * len(self.xfrc_bodies) if WIDTHS[f] == "xfrc"
                  else INERTIAL_WORDS * len(self.inertial_bodies) if WIDTHS[f] == "inertial"
-                 else self.nu if WIDTHS[f] == "nu" else WIDTHS[f])
+                 else self.nu if WIDTHS[f] == "nu" else self.osize_width() if WIDTHS[f] == "osize" else WIDTHS[f])
             out[f] = (o, w)
             o += w
         return out
+
+    def osize_multi(self):
+        """object_size with several geoms (size_geom a tuple)."""
+        return "object_size" in self.fields and isinstance(self.size_geom, tuple)
+
+    def osize_width(self):
+        return OSZ_STRIDE * len(self.size_geom) if self.osize_multi() else 3
 
     def width(self, nv):
         return sum(w for _, w in self.layout(nv).values())
@@ -138,7 +171,11 @@ class PhysicsParams:
         with actuator_kp / actuator_kv nu, and a per-world invweight0 (as the last entry)."""
         extra = {}
         if "object_size" in self.fields:
-            extra.update(size_geom=self.size_geom, object_size_max=list(self.object_size_max))
+            extra.update(size_geom=list(self.size_geom) if self.osize_multi() else self.size_geom,
+                         object_size_max=[list(r) for r in self.object_size_max] if self.osize_multi()
+                         else list(self.object_size_max))
+            if self.osize_multi():
+                extra.update(object_pos_max=list(self.object_pos_max))
         if "xfrc" in self.fields:
             extra.update(xfrc_bodies=list(self.xfrc_bodies))
         if "body_inertial" in self.fields:
@@ -179,7 +216,18 @@ class PhysicsParams:
                 o, w = lay[f]
                 if not np.all(out[:, o:o + w] >= 0):
                     raise ValueError(f"PhysicsParams.pack: {f} below 0 (or not a number)")
-        if "object_size" in lay:
+        if "object_size" in lay and self.osize_multi():
+            o, w = lay["object_size"]
+            blk = out[:, o:o + w].reshape(B, -1, OSZ_STRIDE)
+            mx = np.float32(np.asarray(self.object_size_max)) * np.float32(1 + 1e-6)
+            pm = np.float32(np.asarray(self.object_pos_max)) * np.float32(1 + 1e-6) + np.float32(1e-9)
+            on = blk[:, :, 6] > 0.5
+            sz_ok = np.all((blk[:, :, :3] >= 0) & (blk[:, :, :3] <= mx[None]), -1) & np.all(blk[:, :, :2] > 0, -1)
+            if not (np.all(sz_ok | ~on) and np.all(np.linalg.norm(blk[:, :, 3:6], axis=-1) <= pm[None])
+                    and np.all(np.isin(blk[:, :, 6], (0.0, 1.0)))):
+                raise ValueError("PhysicsParams.pack: object_size blocks need, per geom, sizes in (0, object_size_max] "
+                                 "(where on), centres within object_pos_max and on in {0, 1}")
+        elif "object_size" in lay:
             o, w = lay["object_size"]
             sz = out[:, o:o + w]
             if not (np.all(sz > 0) and np.all(sz <= np.float32(self.object_size_max) * np.float32(1 + 1e-6))):
@@ -259,7 +307,12 @@ class PhysicsParams:
         if "object_size" in self.fields:
             from nablaengine._optional import FOREST, load
             object_size = load("nablaengine.forest_engine", FOREST, "object_size")
-            out["object_size"] = np.asarray(m.geom_size[object_size.size_geom(m, self, com_body)], np.float32)
+            if self.osize_multi():
+                gs = object_size.size_geoms(m, self, com_body)
+                out["object_size"] = np.concatenate([np.concatenate([m.geom_size[g], m.geom_pos[g], [1.0]])
+                                                     for g in gs]).astype(np.float32)
+            else:
+                out["object_size"] = np.asarray(m.geom_size[object_size.size_geom(m, self, com_body)], np.float32)
         return out
 
 

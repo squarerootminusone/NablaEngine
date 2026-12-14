@@ -204,6 +204,7 @@ def apply_params(src, m, params, part, pw_off):
     src = (G.header(m, params, pw_off)
            + f"#define PW_DAMP_Q {0 if explicit else 1}  // the damping in Q (world_params)\n"
            + (f"#define PW_OSIZE {lay['object_size'][0]}  // the object's size (forest_engine.object_size)\n"
+              f"#define OSZ_W {lay['object_size'][1]}  // its words (forest_engine.object_size)\n"
               if "object_size" in lay else "")
            + _coop_safe(src, lambda t: G._apply(t, G.STATE + (G.ADJ[0], ADJ_COMPOSE, ADJ_GCTRL) + G.FOOT + PARTIALS)))
     if tors:

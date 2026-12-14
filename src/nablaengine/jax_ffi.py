@@ -1061,7 +1061,7 @@ def library_sources(m, foot_pairs, forward_unit=False, target=None, terrain=None
             raise ValueError("TerrainConfig.object_velocity: the forest engine only (this model goes to the G1 engine; "
                              "engines.prefer_forest or DK_ENGINE=forest)")
         ter = (terrain, _terrain.robot_terrain_geoms(m, foot_pairs, terrain.geoms))
-        if terrain.mode == "native" and any(int(m.geom_type[g]) == mujoco.mjtGeom.mjGEOM_BOX for g, _, _ in ter[1]):
+        if False and terrain.mode == "native":  # (NablaMimic 0013: native heightfields take boxes)
             raise ValueError("box robot geoms against the terrain: the analytic heightfield mode only (TerrainConfig("
                              "mode='analytic'); the native mode's prisms collide spheres and capsules)")
     consts, lays, sizes = (adjoint.engine_constants(m, foot_pairs, com_body, **({"terrain": ter} if ter else {}))
@@ -1758,6 +1758,13 @@ def set_terrain(terrain, devices=None, cell=1.0):
     if not _STATE["info"].get("terrain"):
         raise RuntimeError("nablaengine.jax_ffi: set_terrain needs a terrain build: init(terrain=TerrainConfig(...))")
     packed = terrain.pack(cell)
+    if real_dtype() == np.float64:
+        # (NablaMimic) the double build: the terrain's own float64 boxes, heightfield headers (pose, rotation, size) and
+        # heights, not pack's float32 roundings of them (a header rounded to float32 moves the surface by ~1e-9 m,
+        # a 1e-6 change of a contact force against MuJoCo C)
+        packed["boxes"] = np.asarray(terrain.boxes, np.float64).reshape(packed["boxes"].shape)
+        packed["hf_head"] = np.asarray(terrain.hf_head, np.float64).reshape(packed["hf_head"].shape)
+        packed["hf_data"] = np.asarray(terrain.hf_data, np.float64).reshape(-1)
     _terrain_material_check(packed)
     packed["material"] = terrain.material_upload(_STATE["info"].get("terrain"))
     _STATE["terrain_sand"] = packed["sand"]
@@ -1768,6 +1775,10 @@ def set_terrain(terrain, devices=None, cell=1.0):
             x = np.ascontiguousarray(packed[k]).reshape(-1)
             if x.size == 0:
                 x = np.zeros(1, x.dtype)
+            if x.dtype == np.float32 and real_dtype() == np.float64:
+                # (NablaMimic) the double build (DK_FP64=1) reads every device float as a double: the terrain's
+                # float32 words go up as float64, else its heights are garbage and no terrain contact is found
+                x = x.astype(np.float64)
             arrs.append(jax.device_put(jnp.asarray(x), d))
         for x in arrs:
             x.block_until_ready()

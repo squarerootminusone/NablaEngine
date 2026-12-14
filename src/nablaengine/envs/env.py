@@ -126,7 +126,7 @@ class Task:
         """B initial states with the original's randomization (key: a jax PRNGKey / a torch.Generator)."""
         out = self.spec.reset(self, self.rand(key), B)
         qpos, qvel, aux = out[:3]
-        warm = out[3] if len(out) > 3 else self.o.zeros((B, self.nv))
+        warm = out[3] if len(out) > 3 else self.o.zeros((B, self.nv + int(getattr(self, "info", {}).get("anchor_words", 0))))
         return self._attach(TaskState(qpos, qvel, warm, self.o.zeros((B,), dtype=np.int32), aux))
 
     def physics(self, qpos, qvel, warm, ctrl, substeps, contacts=False):

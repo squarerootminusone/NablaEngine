@@ -1,6 +1,11 @@
 """Per-world object size (nablaengine.params field object_size) in the forest engine's text: the half-extents of one box
 geom (PhysicsParams.size_geom, or com_body's single box collision geom) are each world's, read from its com row, in
-every place the engine reads that geom's size. A build without the field is unchanged."""
+every place the engine reads that geom's size. A build without the field is unchanged.
+
+With several object geoms (PhysicsParams size_geom a tuple: boxes or cylinders of one moving body) each world has, per
+geom, its size, its centre in the body frame (in place of geom_pos) and an on flag (OSZ_STRIDE words): a geom that is
+off in a world takes part in no pair there (the broad phase's pair_bound and collide_pair skip it, so it makes no
+contact and nothing on the tape). The build model's bounds come from object_size_max and object_pos_max."""
 import copy
 import re
 
@@ -13,11 +18,43 @@ def active(params):
     return bool(params) and FIELD in params.fields
 
 
+def multi(params):
+    return active(params) and isinstance(params.size_geom, tuple)
+
+
+def size_geoms(m, params, com_body=None):
+    """The object geoms' model ids: [size_geom()] for one geom; with several (multi), each named geom, checked to be a
+    box or cylinder collision geom, all on one moving body."""
+    if not multi(params):
+        return [size_geom(m, params, com_body)]
+    import mujoco
+    from nablaengine.forest_engine import step
+    ok = (int(mujoco.mjtGeom.mjGEOM_BOX), int(mujoco.mjtGeom.mjGEOM_CYLINDER))
+    cg = step.collision_geoms(m)
+    out = []
+    for g in params.size_geom:
+        gid = int(g) if not isinstance(g, str) else mujoco.mj_name2id(m, mujoco.mjtObj.mjOBJ_GEOM, g)
+        if not 0 <= gid < m.ngeom:
+            raise ValueError(f"PhysicsParams size_geom: no geom {g!r}")
+        if int(m.geom_type[gid]) not in ok:
+            raise ValueError(f"PhysicsParams size_geom: {g!r} is not a box or cylinder geom")
+        if gid not in cg:
+            raise ValueError(f"PhysicsParams size_geom: {g!r} is in no contact pair")
+        if int(m.geom_bodyid[gid]) == 0:
+            raise ValueError(f"PhysicsParams size_geom: {g!r} is a world geom (the object must be on a moving body)")
+        out.append(gid)
+    if len({int(m.geom_bodyid[g]) for g in out}) != 1:
+        raise ValueError("PhysicsParams size_geom: the object geoms must be on one body")
+    return out
+
+
 def size_geom(m, params, com_body=None):
     """The object geom's model id: PhysicsParams.size_geom (a geom name or id), else com_body's single box collision
     geom. ValueError where it is not a box collision geom on a moving body."""
     import mujoco
     from nablaengine.forest_engine import step
+    if multi(params):
+        raise ValueError("object_size with several geoms: size_geoms() names them (this use takes one geom)")
     box = int(mujoco.mjtGeom.mjGEOM_BOX)
     cg = step.collision_geoms(m)
     g = params.size_geom
@@ -47,10 +84,10 @@ def check(m, params, com_body, terrain=None):
     """ValueError where object_size does not apply to forest model m."""
     if not active(params):
         return
-    g = size_geom(m, params, com_body)
+    gs = size_geoms(m, params, com_body)
     if terrain is not None:
         from nablaengine import terrain as _terrain
-        if any(int(x) == g for x, _, _ in _terrain.robot_terrain_geoms(m, [], terrain.geoms)):
+        if any(int(x) in gs for x, _, _ in _terrain.robot_terrain_geoms(m, [], terrain.geoms)):
             raise ValueError("PhysicsParams object_size: the object geom against the terrain is not supported")
 
 
@@ -59,6 +96,8 @@ def resolve(m, params, com_body):
     if not active(params):
         return params
     import dataclasses
+    if multi(params):
+        return dataclasses.replace(params, size_geom=tuple(size_geoms(m, params, com_body)))
     return dataclasses.replace(params, size_geom=size_geom(m, params, com_body))
 
 
@@ -67,6 +106,23 @@ def bound_model(m, params):
     build's text and constants come from (module docstring). params: resolve()'s."""
     if not active(params):
         return m
+    if multi(params):
+        import mujoco
+        mb = copy.deepcopy(m)
+        cyl = int(mujoco.mjtGeom.mjGEOM_CYLINDER)
+        for g, mx, pm in zip(size_geoms(m, params), params.object_size_max, params.object_pos_max):
+            mx = np.asarray(mx, np.float64)
+            if int(m.geom_type[g]) == cyl:      # radius, half length
+                mx = np.array([mx[0], mx[1], 0.0])
+                half = np.array([mx[0], mx[0], mx[1]])
+            else:
+                half = mx
+            mb.geom_size[g] = mx
+            mb.geom_rbound[g] = float(np.linalg.norm(half))
+            mb.geom_aabb[g] = np.concatenate([np.zeros(3), half])
+            # the build's centre: only the body bounding radius (forest step's c_brad) reads it, as |pos| + rbound
+            mb.geom_pos[g] = [float(pm), 0.0, 0.0]
+        return mb
     g = size_geom(m, params)
     mb = copy.deepcopy(m)
     mx = np.asarray(params.object_size_max, np.float64)
@@ -80,6 +136,19 @@ def defines(m, params):
     """#defines of the object geom: OSZ_G (its index in the engine's geom table), GSZ, and (in world_params' header)
     PW_OSIZE."""
     from nablaengine.forest_engine import step
+    if multi(params):
+        from nablaengine.params import OSZ_STRIDE
+        cg = step.collision_geoms(m)
+        rows = [cg.index(g) for g in size_geoms(m, params)]
+        sz = " : ".join(f"(g) == {r} ? osz + {OSZ_STRIDE * k}" for k, r in enumerate(rows))
+        ps = " : ".join(f"(g) == {r} ? osz + {OSZ_STRIDE * k + 3}" for k, r in enumerate(rows))
+        on = " : ".join(f"(g) == {r} ? osz[{OSZ_STRIDE * k + 6}] > 0.5f" for k, r in enumerate(rows))
+        ix = " : ".join(f"(p) == osz + {OSZ_STRIDE * k} ? {r}" for k, r in enumerate(rows))
+        return (f"// forest_engine.object_size: object geoms (engine rows) {rows}, each world's size, centre and on flag\n"
+                f"#define GSZ(g) ({sz} : c_gsize + 3 * (g))  // a geom's size (object_size)\n"
+                f"#define GPS(g) ({ps} : c_gpos + 3 * (g))  // a geom's centre in its body (object_size)\n"
+                f"#define GON(g) ({on} : true)  // the geom takes part in this world (object_size)\n"
+                f"#define GIX(p) ({ix} : (int)((p) - c_gsize) / 3)  // the geom of a size pointer (object_size)\n")
     g = step.collision_geoms(m).index(size_geom(m, params))
     return (f"#define OSZ_G {g}  // the object geom (forest_engine.object_size: its size per world, osz)\n"
             "#define GSZ(g) ((g) == OSZ_G ? osz : c_gsize + 3 * (g))  // a geom's size (object_size)\n"
@@ -89,6 +158,8 @@ def defines(m, params):
 _FN = re.compile(r"(?:__device__|__global__)[^;{}()#]*?\b([A-Za-z_]\w*)\s*\(")
 _GSIZE = re.compile(r"c_gsize \+ 3 \* (\w+(?:\(\w+\))?)")
 _GINDEX = re.compile(r"\(int\)\((\w+) - c_gsize\) / 3")
+_GPOS = re.compile(r"c_gpos \+ 3 \* (\w+(?:\(\w+\))?)")
+_GATES = {"pair_bound": "false", "collide_pair": ""}
 _OSZ_ARG = "const float* osz, "
 
 
@@ -176,6 +247,23 @@ def engine(src, m, params):
         raise RuntimeError("object_size: no size read in the engine text")
     src = _GSIZE.sub(r"GSZ(\1)", src)
     src = _GINDEX.sub(r"GIX(\1)", src)
+    if multi(params):
+        if not _GPOS.search(src):
+            raise RuntimeError("object_size: no geom centre read in the engine text")
+        src = _GPOS.sub(r"GPS(\1)", src)
+        gated = 0
+        for name, start, (pa, pb), body in reversed(functions(src)):
+            if body is None or name not in _GATES:
+                continue
+            ints = re.findall(r"\bint\s+(\w+)", src[pa:pb])
+            if not ints:
+                raise RuntimeError(f"object_size: {name} has no pair argument")
+            p = ints[0]
+            src = (src[:body[0]] + f"\n  if (!GON(PG1({p})) || !GON(PG2({p}))) return {_GATES[name]};  "
+                   "// a geom switched off in this world (object_size)" + src[body[0]:]).replace("return ;", "return;")
+            gated += 1
+        if gated < 2:
+            raise RuntimeError(f"object_size: {gated} pair gates (pair_bound and collide_pair expected)")
     code = re.sub(r"//[^\n]*", "", src)
     rest = [x for x in re.findall(r"c_gsize[^\n]*", code) if not x.startswith("c_gsize[")]
     reads = re.findall(r"c_gsize\[[^\]]*\]", code)
@@ -186,7 +274,7 @@ def engine(src, m, params):
     if hand in src:
         if src.count(hand) != 1:
             raise RuntimeError("object_size: struct Hand's geom poses found more than once")
-        src = src.replace(hand, hand + "  float osz[3];  // the object's size (object_size)\n")
+        src = src.replace(hand, hand + "  float osz[OSZ_W];  // the object's size (object_size)\n")
     fns = functions(src)
     takes, local = set(), set()
     while True:
@@ -196,7 +284,7 @@ def engine(src, m, params):
             if body is None or name in takes or name in local:
                 continue
             b = src[body[0]:body[1]]
-            if "GSZ(" in b or "GIX(" in b or _calls(b, names):
+            if "GSZ(" in b or "GIX(" in b or "GPS(" in b or "GON(" in b or _calls(b, names):
                 if "__global__" in src[start:pa]:
                     raise RuntimeError(f"object_size: kernel {name} needs the object's size")
                 if _has_state(src[pa:pb]):
@@ -228,6 +316,7 @@ def host(src, engine_src):
     """The host kernels' text (k_pre_a, k_ccd) with the object's size: k_pre_a hands the world's size to k_ccd through
     Hand, k_ccd passes it to the functions that take it (those of engine_src, engine()'s text)."""
     takes = {name for name, _, (pa, pb), _ in functions(engine_src) if engine_src.startswith(_OSZ_ARG, pa)}
+    multi_host = "#define GPS(g)" in engine_src
     if not takes:
         raise RuntimeError("object_size: no function takes the object's size in the engine text")
     names = takes | _aliases(engine_src, takes) | _aliases(src, takes)
@@ -239,13 +328,14 @@ def host(src, engine_src):
             raise RuntimeError("object_size: k_ccd / k_pre_a anchors not found once")
         src = src.replace(old, old.replace("  Hand& g = work[w];\n", "  Hand& g = work[w];\n  const float* osz = g.osz;"
                                            "  // (object_size: k_pre_a's)\n"))
-        src = src.replace(copy_, copy_ + "  if (lane < 3) g.osz[lane] = s.pw[PW_OSIZE + lane];  // (object_size)\n")
+        src = src.replace(copy_, copy_ + "  for (int i = lane; i < OSZ_W; i += 32) g.osz[i] = s.pw[PW_OSIZE + i];  "
+                          "// (object_size)\n")
     for name, start, (pa, pb), body in reversed(functions(src)):
         if body is None:
             continue
         b = src[body[0]:body[1]]
-        if "GSZ(" in b or "c_gsize" in b:
-            raise RuntimeError(f"object_size: host function {name} reads a geom size")
+        if "GSZ(" in b or "c_gsize" in b or (multi_host and ("GPS(" in b or "GON(" in b or "c_gpos" in b)):
+            raise RuntimeError(f"object_size: host function {name} reads a geom size or centre")
         nb = re.sub(r"\b(" + "|".join(map(re.escape, names)) + r")(\s*\()", r"\1\2osz, ", b)
         if nb != b:
             if name != "k_ccd":
@@ -266,6 +356,10 @@ def queries(src, m, params, geoms, ns="DST_NS"):
     ns: the slot-count macro that ends that state's last row); unchanged without object_size or when the object is
     not a query geom."""
     if not active(params):
+        return src
+    if multi(params):
+        if set(size_geoms(m, params)) & {int(x) for x in geoms}:
+            raise NotImplementedError("object_size with several geoms: an object geom as a distance-query geom")
         return src
     g = size_geom(m, params)
     if g not in list(geoms):

@@ -21,11 +21,25 @@
   "status": "Clariden switched 14 Dec: engines/ne-894d07ac (same source, logs engine.txt per run); Lyra unchanged (no work planned)"
  },
  {
-  "repo": "play2perfect-timing, -grab, contact-adapt",
-  "use": "timing report, GRAB k1-k3, contact-adapt a1-a20",
+  "repo": "play2perfect-grab (grab-play)",
+  "use": "GRAB k1-k3",
   "engine": "legacy/p2p",
-  "dirs": "Clariden p2p-adapt-20261212/engines/NablaEngine-hs, Lyra p2p-time-20261213/NablaEngine",
-  "status": "contact-adapt checked the pin; switches when its next port starts. GRAB and timing: pins sent"
+  "dirs": "Clariden p2p-adapt-20261212/engines/NablaEngine-p2p-f5429d64b5b2",
+  "status": "switched 14 Dec (commit 27e0e57); smoke 4184490 bit-identical to k2/k3 at updates 0 and 250; logs <run>.engine"
+ },
+ {
+  "repo": "contact-adapt (play2perfect-adapt, supermimic-adapt)",
+  "use": "contact-adapt a1-a20",
+  "engine": "legacy/p2p",
+  "dirs": "Clariden p2p-adapt-20261212/engines/NablaEngine-hs",
+  "status": "pin checked (0 differences); switches when the hands/arms port starts"
+ },
+ {
+  "repo": "play2perfect-timing (timing)",
+  "use": "timing report",
+  "engine": "legacy/p2p",
+  "dirs": "Lyra p2p-time-20261213/NablaEngine",
+  "status": "not switched yet; owner session not found"
  },
  {
   "repo": "play2perfect-adapt (goal-chain)",
@@ -39,6 +53,6 @@
   "use": "Play2Perfect's 1,200 handle-and-head objects",
   "engine": "legacy/p2p-objects",
   "dirs": "Clariden p2p-obj-20261214/NablaEngine",
-  "status": "exact; training running"
+  "status": "exact; not switched yet (owner session not found, o-train6 running)"
  }
 ]

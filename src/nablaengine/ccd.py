@@ -86,8 +86,8 @@ __device__ __forceinline__ f3 rtmul(const float* R, f3 v) {
 #define CV_MIN_DIST3 1e-10f
 #define CV_MIN_DIST4 1e-17f
 #define CV_MIN_EPATOL 1e-7f
-#define CV_FACE_TOL 0.99605140f  // cos(0.0889)
-#define CV_EDGE_TOL 0.08878295f  // sin(0.0889)
+#define CV_FACE_TOL 0.996f   // MuJoCo C 3.17 mjFACE_TOL (MuJoCo Warp: cos(0.0889) = 0.99605140; between the two, about
+#define CV_EDGE_TOL 0.0888f  // 5.09 to 5.13 degrees of tilt, C clips face against face and Warp does not); mjEDGE_TOL
 #define CV_INTERSECT_TOL 0.0000003f
 #define EPA_NV (10 + 2 * EPA_ITERATIONS)  // polytope vertices (pairs: geom 1, geom 2)
 #define EPA_NF (6 + 5 * EPA_ITERATIONS)   // faces (MJ_MAX_EPAFACES = 5)

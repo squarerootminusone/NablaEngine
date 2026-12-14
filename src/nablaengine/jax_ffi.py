@@ -1469,6 +1469,11 @@ def _build(units, defines, arch, include, consts, unit_arch=None, prefix="libdk_
     if _fp64.enabled():
         units = {n: _fp64.transform(t, n) for n, t in units.items()}
         prefix += "_fp64"
+    else:  # DK_FP32_DEFINES="A=1 B": #defines ahead of every float32 unit (e.g. CV_EPA_C=1); unset leaves the text as is
+        ex = "".join(f"#define {d.partition('=')[0]} {d.partition('=')[2]}\n"
+                     for d in os.environ.get("DK_FP32_DEFINES", "").split())
+        if ex:
+            units = {n: ex + t for n, t in units.items()}
     nvcc = cuda.nvcc()
     ver = subprocess.run([nvcc, "--version"], check=True, stdout=subprocess.PIPE, universal_newlines=True).stdout
     if include is None:

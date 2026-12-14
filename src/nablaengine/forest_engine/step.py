@@ -463,6 +463,8 @@ def step_header(m, max_contacts=None, max_rows=None):
     return g1_step.clamp_implicit_defines() + f"""
 #define NPAIR {p}
 #define NGEOMC {g}
+#define HFC_ITERATIONS {int(m.opt.ccd_iterations)}  // (NablaMimic 0012: the heightfield's deep contacts by GJK, EPA)
+#define HFC_CCD_TOLERANCE {float(m.opt.ccd_tolerance):.9g}f
 #define MAXCON {max_contacts or maxcon(m)}
 #define CPL ((MAXCON + 31) / 32)  // contacts per lane (lane l: contacts l, l + 32, ..)
 #define HAS_CONDIM4 {int(bool((m.pair_dim == 4).any()))}  // pairs with torsional friction: 6 pyramid rows, a 4th frame row

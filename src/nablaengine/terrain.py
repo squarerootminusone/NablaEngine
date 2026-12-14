@@ -411,7 +411,7 @@ def robot_terrain_geoms(m, foot_pairs, which):
         if (sel is None and which == "feet" and p not in foot) or (sel is not None and g not in sel):
             continue
         if int(m.geom_type[g]) not in (mujoco.mjtGeom.mjGEOM_SPHERE, mujoco.mjtGeom.mjGEOM_CAPSULE,
-                                       mujoco.mjtGeom.mjGEOM_BOX):
+                                       mujoco.mjtGeom.mjGEOM_BOX, mujoco.mjtGeom.mjGEOM_MESH):  # (NablaMimic 0014)
             raise ValueError(f"terrain contacts of robot geom {m.geom(g).name or g} "
                              f"({mujoco.mjtGeom(int(m.geom_type[g])).name}): only spheres, capsules and boxes collide "
                              "with the terrain (TerrainConfig.geoms='feet' when only the feet are)")

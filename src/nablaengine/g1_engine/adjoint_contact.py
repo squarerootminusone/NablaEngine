@@ -564,7 +564,7 @@ __device__ __noinline__ int adj_terrain_geom(int slot, unsigned aux, int gt, con
   const float* pb = cot + 1;
   float cb[3];  // the material point's cotangent (world)
 #if TERRAIN_HF_NATIVE
-  if (!box && gt == 7) {  // (NablaMimic 0017) an ellipsoid: the prism's GJK and EPA replayed at the shifted pose
+  if (!box && (gt == 5 || gt == 7)) {  // (NablaMimic 0017, 0018) an ellipsoid or a cylinder: the prism's GJK and EPA replayed at the shifted pose
     const int jh = e - nbox;
     const float* hh = g_ter.hfh + 16 * jh;
     float nbar[3];
@@ -599,7 +599,7 @@ __device__ __noinline__ int adj_terrain_geom(int slot, unsigned aux, int gt, con
     if (ok) return br;
     for (int t = 0; t < 12; t++) gb[t] = 0.f;
   }
-  if (!box && (gt == 3 || gt == 4 || gt == 5)) {  // (NablaMimic 0015) the EPA face's features held: central differences along
+  if (!box && (gt == 3 || gt == 4 || gt == 5)) {  // (NablaMimic 0015; a cylinder reaches it only where the replay fails) the EPA face's features held: central differences along
     // the shape's translations and rotations (about p2)
     float feat[18];
     if (hfield_native_feat(e - nbox, gt, sz, p2, q2, aux, feat)) {

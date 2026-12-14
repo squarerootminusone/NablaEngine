@@ -46,16 +46,19 @@ def tree(ref):
 
 def load():
     runs = defaultdict(dict)        # src tree -> {(fp, worlds, mode): summary}
-    bench = {}
+    bench, p2p = {}, {}
     for f in sorted(RES.glob("*.json")):
         j = json.loads(f.read_text())
+        if f.name.endswith("-p2p.json"):
+            p2p[tree(f.name.split("-")[0]) or f.name.split("-")[0]] = j
+            continue
         if f.name.startswith("bench-"):
             sha = f.stem.split("-", 1)[1]
             bench[tree(sha) or sha] = j
             continue
         t = tree(j["engine"]) or j["engine"]
         runs[t][(j["fp64"], j["worlds"], j["mode"])] = j
-    return runs, bench
+    return runs, bench, p2p
 
 
 def cell(s):
@@ -66,6 +69,14 @@ def cell(s):
     return f'<td class="n"><span class="chip {cls}">{s["passed"]}/{s["scenes"]}</span>{miss}</td>'
 
 
+def p2pcell(j):
+    if not j:
+        return '<td class="n small">–</td>'
+    ok = [v.get("pass") for v in j.values() if isinstance(v, dict)]
+    n, k = len(ok), sum(bool(x) for x in ok)
+    return f'<td class="n"><span class="chip {"ok" if k == n else "bad"}">{k}/{n}</span></td>'
+
+
 def totals(summ):
     if not summ:
         return None
@@ -74,7 +85,7 @@ def totals(summ):
 
 
 def main():
-    runs, bench = load()
+    runs, bench, p2p = load()
     heads = [b for b in git("for-each-ref", "--format=%(refname:short)", "refs/heads").split("\n") if b]
     shown = ["main"] + sorted(b for b in heads if b.startswith("feat/")) + sorted(b for b in heads if b.startswith("legacy/"))
     snaps = sorted(b for b in heads if b.startswith("snap/"))
@@ -90,14 +101,14 @@ def main():
       "main and fails on it. <code>legacy/</code> branches are frozen copies of the engines that past results used. "
       "Checks: Clariden GH200, float64, 16 worlds per scene from step 3 on.</p>")
     w('<div class="wide"><div class="scroll"><table><tr><th>branch</th><th>what</th><th class=n>commits since 1.0.5</th>'
-      '<th class=n>matches MuJoCo C</th><th class=n>gradient check</th><th class=n>speed</th></tr>')
+      '<th class=n>matches MuJoCo C</th><th class=n>gradient check</th><th class=n>P2P objects</th><th class=n>speed</th></tr>')
     for b in shown:
         t = tree(b)
         r = runs.get(t, {})
         n = git("rev-list", "--count", f"8050a65..{b}")
         same = " (same engine as main)" if t == main_tree and b != "main" else ""
         w(f"<tr><td style='white-space:nowrap'><code>{esc(b)}</code></td><td>{esc(WHAT.get(b, ''))}{esc(same)}</td><td class=n>{n}</td>"
-          f"{cell(totals(r.get(key[0])))}{cell(totals(r.get(key[1])))}"
+          f"{cell(totals(r.get(key[0])))}{cell(totals(r.get(key[1])))}{p2pcell(p2p.get(t))}"
           f"<td class=n>{'yes' if t in bench else '–'}</td></tr>")
     w("</table></div></div>")
     # step matrix
@@ -139,6 +150,19 @@ def main():
                   f"<td><code>{esc(sc)}</code></td><td>{esc(what)}</td></tr>")
             w("</table></div>")
     # speed
+    if p2p:
+        w("<h2>Play2Perfect objects</h2><p>play2perfect-objects <code>tools/p2pcheck.py</code> in float64: one control "
+          "step of the hand (floating, and on the KUKA arm) with every pool distribution of Play2Perfect's objects, "
+          "against MuJoCo C, and the gradient against MuJoCo's central differences. A check passes when every one-step "
+          "difference stays within 3x MuJoCo's own floor and no gradient direction fails.</p>")
+        w('<div class=scroll><table><tr><th>engine</th><th>check</th><th>verdict</th><th>gradient directions</th></tr>')
+        for t, j in p2p.items():
+            label = ", ".join(b for b in shown if tree(b) == t) or t[:10]
+            for n, v in j.items():
+                if isinstance(v, dict):
+                    w(f"<tr><td><code>{esc(label)}</code></td><td>{esc(n)}</td><td>{'pass' if v.get('pass') else 'fail'}</td>"
+                      f"<td class=small>{esc(json.dumps(v.get('grad', {})))}</td></tr>")
+        w("</table></div>")
     if bench:
         w("<h2>Speed</h2><p>Milliseconds per control step of the whole batch, one GPU, kernels compiled beforehand. "
           "MuJoCo C runs one world on one CPU core.</p>")

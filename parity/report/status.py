@@ -122,17 +122,18 @@ def main():
     # merge steps
     tags = [x for x in git("tag", "--list", "m[0-9]*").split() if x]
     if tags:
-        base = runs.get(main_tree, {})
+        base = runs.get(tree("m0") if "m0" in tags else main_tree, {})
         w("<h2>Merging</h2><p>The <code>feat/</code> branches go into <code>integrate</code> one at a time. After each "
           "merge, every 4th scene of each step (about a quarter of the chain) is checked and compared scene by scene "
-          "with main. A merge that makes a scene worse is walked back and debugged. The full chain runs every couple "
+          "with m0, main before the first merge. A merge that makes a scene worse is walked back and debugged. The full chain runs every couple "
           "of merges. main moves to <code>integrate</code> once the check passes.</p>")
         w('<div class=scroll><table><tr><th>step</th><th>merged</th><th class=n>matches, 25%</th><th class=n>gradient, 25%</th>'
           '<th>against main</th></tr>')
         for tg in tags:
             t = tree(tg)
             r = runs.get(t, {})
-            msg = git("log", "-1", "--format=%s", tg).replace("Merge ", "")
+            msg = "baseline: main before the merges (1.0.5 + NablaMimic 0001-0003)" if tg == "m0" else \
+                git("log", "-1", "--format=%s", tg).replace("Merge ", "")
             notes = []
             for k in qkey:
                 mine, ref = r.get(k), base.get(k)

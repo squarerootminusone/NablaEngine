@@ -160,7 +160,15 @@ __device__ SupportPoint cv_support(const CGeom& g, f3 dir) {
   } else {
     const int* gr = c_mgraph + ga;
     const int numvert = gr[0], vert_edgeadr = 2, vert_globalid = 2 + numvert, edge_localid = 2 + 2 * numvert;
-    int prev = -1, imax = g.index > -1 ? g.index : 0;
+    // the start of MuJoCo C 3.17 (mjc_hillclimbSupport): the extreme vertex of the direction's 3x3x3 grid cell, or the
+    // cached vertex when that is at least as far (MuJoCo Warp starts at the cached vertex or vertex 0). On a face
+    // normal to the direction its vertices tie, and the start decides which one the climb ends on
+    const int cx = (ld.x > 0.4f) - (ld.x < -0.4f) + 1, cy = (ld.y > 0.4f) - (ld.y < -0.4f) + 1,
+              cz = (ld.z > 0.4f) - (ld.z < -0.4f) + 1;
+    const int seed = c_mextrema[27 * g.mesh + cx * 9 + cy * 3 + cz];
+    int prev = -1, imax = seed;
+    if (g.index > -1 && !(dt3(ld, mvert(g.mesh, gr[vert_globalid + seed]))
+                          > dt3(ld, mvert(g.mesh, gr[vert_globalid + g.index])))) imax = g.index;
     max_dist = dt3(ld, mvert(g.mesh, gr[vert_globalid + imax]));
     while (imax != prev) {  // hill-climb until no change
       prev = imax;

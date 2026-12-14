@@ -124,8 +124,17 @@ MESH_SUPPORT = r"""#if CY_HAS_MESH
     } else {
       const int* gr = c_mgraph + ga;
       const int numvert = gr[0], vert_edgeadr = 2, vert_globalid = 2 + numvert, edge_localid = 2 + 2 * numvert;
-      int prev = -1, imax = g.index > -1 ? g.index : 0;
-      int q = va + gr[vert_globalid + imax];
+      // MuJoCo C 3.17's start (forest_engine.convex: the grid cell's extreme vertex, or the cached one if as far)
+      const int cx = (ld.x > 0.4f) - (ld.x < -0.4f) + 1, cy = (ld.y > 0.4f) - (ld.y < -0.4f) + 1,
+                cz = (ld.z > 0.4f) - (ld.z < -0.4f) + 1;
+      const int seed = c_mextrema[27 * g.mesh + cx * 9 + cy * 3 + cz];
+      int prev = -1, imax = seed;
+      int q = va + gr[vert_globalid + seed];
+      if (g.index > -1) {
+        const int qc = va + gr[vert_globalid + g.index];
+        if (!(dt3(ld, mk3(c_mvert[3 * q], c_mvert[3 * q + 1], c_mvert[3 * q + 2]))
+              > dt3(ld, mk3(c_mvert[3 * qc], c_mvert[3 * qc + 1], c_mvert[3 * qc + 2])))) { imax = g.index; q = qc; }
+      }
       max_dist = dt3(ld, mk3(c_mvert[3 * q], c_mvert[3 * q + 1], c_mvert[3 * q + 2]));
       while (imax != prev) {  // hill-climb until no change
         prev = imax;

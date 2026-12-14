@@ -1479,6 +1479,12 @@ def _build(units, defines, arch, include, consts, unit_arch=None, prefix="libdk_
         from nablaengine.forest_engine import hscale as _hscale
         units = _hscale.apply(units)
         prefix += "_hs"
+    from nablaengine.forest_engine import anchor as _anchor
+    if _anchor.enabled():  # friction anchors (forest_engine.anchor, DK_ANCHOR=k): a position term on friction rows
+        if _fp64.enabled():
+            raise RuntimeError("nablaengine.jax_ffi: DK_ANCHOR needs the float32 build (DK_FP64=0)")
+        units = _anchor.apply(units)
+        prefix += "_anc"
     nvcc = cuda.nvcc()
     ver = subprocess.run([nvcc, "--version"], check=True, stdout=subprocess.PIPE, universal_newlines=True).stdout
     if include is None:
@@ -1707,7 +1713,7 @@ def init(model_dir=None, model=None, foot_pairs=None, terrain=None, com_body=Non
         info = dict(path=str(path), key=key, arch=arch, built=built, version=nablaengine.__version__, commit=commit,
                     dirty=dirty, engine=E.name, adj_stage=adj_stage(E, m), com_body=com,
                     com_layout=com_layout(m, terrain, params), rec_words=rec, nq=m.nq, nv=m.nv, nu=m.nu,
-                    nbody=m.nbody, kinematics_error=kin_error, maxcon=mc, nefc=nefc,
+                    nbody=m.nbody, kinematics_error=kin_error, maxcon=mc, nefc=nefc, anchor_words=_anchor_words(mc),
                     terrain=terrain.key() if terrain is not None else None,
                     elliptic=bool(int(m.opt.cone) == int(mujoco.mjtCone.mjCONE_ELLIPTIC)),
                     com_words=(((g1_step.com_words(m) if E.forest else 3) + (terrain.com_words() - 3 if terrain is not None else 0))
@@ -1856,6 +1862,19 @@ def tape_bytes(nworld, substeps=SUBSTEPS, steps=1):
     return 4 * rec_words() * substeps * nworld * steps
 
 
+def _anchor_words(maxcon):
+    """The friction anchors' table in the warm buffer (forest_engine.anchor, DK_ANCHOR): words per world, 0 when off."""
+    from nablaengine.forest_engine import anchor as _anchor
+    return _anchor.words(maxcon) if _anchor.enabled() else 0
+
+
+def warm_words():
+    """Words of the warm buffer per world: nv, plus the friction anchors' table with DK_ANCHOR (forest_engine.anchor).
+    A zero buffer is a cold start without anchors."""
+    info = init()
+    return int(info["nv"]) + int(info.get("anchor_words", 0))
+
+
 def _check(name, x, shape):
     if x.dtype != real_dtype() or tuple(x.shape) != tuple(shape):
         raise TypeError(f"nablaengine.jax_ffi: {name} must be {np.dtype(real_dtype()).name} {tuple(shape)}, got {x.dtype} {tuple(x.shape)}")
@@ -1926,7 +1945,8 @@ def forward(qpos, qvel, warm, ctrl, friction, com, *, iterations=ITERATIONS, sub
     lib = _kin_lib() if kinematics else init()
     B = qpos.shape[0]
     nq, nv, nu = lib["nq"], lib["nv"], lib["nu"]
-    for name, x, shape in (("qpos", qpos, (B, nq)), ("qvel", qvel, (B, nv)), ("warm", warm, (B, nv)),
+    nwm = nv + int(lib.get("anchor_words", 0))  # the warm buffer (warm_words())
+    for name, x, shape in (("qpos", qpos, (B, nq)), ("qvel", qvel, (B, nv)), ("warm", warm, (B, nwm)),
                            ("ctrl", ctrl, (B, nu)), ("friction", friction, (B,)), ("com", com, (B, _com_words()))):
         _check(name, x, shape)
     _act_check(lib, act, B)
@@ -1935,7 +1955,7 @@ def forward(qpos, qvel, warm, ctrl, friction, com, *, iterations=ITERATIONS, sub
         if kinematics:
             raise ValueError("nablaengine.jax_ffi: kinematics=True is not available with the BAM servo model yet")
         outs = [jax.ShapeDtypeStruct((B, nq), f32), jax.ShapeDtypeStruct((B, nv), f32),
-                jax.ShapeDtypeStruct((B, nv), f32), jax.ShapeDtypeStruct((B, _info_words()), jnp.int32),
+                jax.ShapeDtypeStruct((B, nwm), f32), jax.ShapeDtypeStruct((B, _info_words()), jnp.int32),
                 jax.ShapeDtypeStruct((B, con_width(lib, substeps)), f32)]
         if tape:
             outs.append(jax.ShapeDtypeStruct((B, substeps * lib["rec_words"]), f32))
@@ -1945,7 +1965,7 @@ def forward(qpos, qvel, warm, ctrl, friction, com, *, iterations=ITERATIONS, sub
                    substeps=np.int32(substeps))
         return (tuple(res[:3]) + (res[-1], res[3]) + ((res[4],) if contacts else ())
                 + ((res[5],) if tape else ()))
-    outs = [jax.ShapeDtypeStruct((B, nq), f32), jax.ShapeDtypeStruct((B, nv), f32), jax.ShapeDtypeStruct((B, nv), f32),
+    outs = [jax.ShapeDtypeStruct((B, nq), f32), jax.ShapeDtypeStruct((B, nv), f32), jax.ShapeDtypeStruct((B, nwm), f32),
             jax.ShapeDtypeStruct((B, _info_words()), jnp.int32),
             jax.ShapeDtypeStruct((B, con_width(lib, substeps)), f32)]
     if tape:
@@ -2265,7 +2285,7 @@ def _make_step_act(iterations, substeps, clamp_kv, normal, grad_decay, con=False
                                      act=act, g_act=g_a)
         if grad_decay != 1.0:
             dq, dv, da = dq * gd, dv * gd, da * gd
-        return dq, dv, jnp.zeros_like(dv), du, jnp.zeros_like(friction), jnp.zeros_like(com), da
+        return dq, dv, jnp.zeros((dv.shape[0], warm_words()), dv.dtype), du, jnp.zeros_like(friction), jnp.zeros_like(com), da
 
     step_fn.defvjp(step_fwd, step_bwd)
     return step_fn
@@ -2320,7 +2340,7 @@ def _make_step(iterations, substeps, clamp_kv, normal, clamp_soft, grad_decay, k
             gcom = gcom.at[:, com.shape[1] - npw - nom - nov:com.shape[1] - npw - nom].set(r[-1 - (nom > 0)])
         if nom:
             gcom = gcom.at[:, com.shape[1] - npw - nom:com.shape[1] - npw].set(r[-1])
-        return dq, dv, jnp.zeros_like(dv), du, gfr, gcom
+        return dq, dv, jnp.zeros((dv.shape[0], warm_words()), dv.dtype), du, gfr, gcom  # (warm: no gradient)
 
     step_fn.defvjp(step_fwd, step_bwd)
     return step_fn

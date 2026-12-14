@@ -1,0 +1,187 @@
+"""Build the NablaEngine status page (site/index.html) from parity results, bench results and the repo's branches.
+
+  python3 parity/report/status.py        # from the repo root; then publish parity/report/site
+
+Inputs: parity/results/<sha12>-fp<0|1>-w<worlds>-<mode>.json (summarize.py output), parity/results/bench-<sha12>.json,
+parity/report/consumers.json, and git (branches, the src/ tree each commit builds). Results attach to branches by
+the tree of src/, so a commit that only changes tools still shows its engine's results.
+"""
+import html
+import json
+import subprocess
+from collections import defaultdict
+from datetime import datetime, timezone
+from pathlib import Path
+
+HERE = Path(__file__).parent
+ROOT = HERE.parents[1]
+RES = ROOT / "parity" / "results"
+esc = html.escape
+exec((HERE / "_css.py").read_text())   # CSS, the tracker's plain research-notes style
+
+WHAT = {
+    "main": "1.0.5 and the three MuJoCo C parity changes (NablaMimic 0001-0003, PRs #1-#3)",
+    "feat/per-world-step": "0101: per-world step length (DK_HSCALE)",
+    "feat/friction-anchor": "0101 + 0102: friction anchor (DK_ANCHOR)",
+    "feat/p2p-objects": "0101 + 0102-0110: Play2Perfect objects per world",
+    "feat/plane-box": "candidate 0004: plane-box contacts as MuJoCo C",
+    "legacy/p2p-repro": "e1ec350 + 0001-0007: Play2Perfect repro, wmsim",
+    "legacy/p2p": "e1ec350 + 0001-0018 + 0101: timing, GRAB, contact-adapt",
+    "legacy/p2p-anchor": "legacy/p2p + friction anchor",
+    "legacy/p2p-objects": "legacy/p2p + 0102-0110",
+    "legacy/hoi-old": "e1ec350 + the old nabla 0001-0020 (pre-NablaMimic)",
+}
+
+
+def git(*a):
+    return subprocess.run(["git", "-C", str(ROOT), *a], capture_output=True, text=True, check=True).stdout.strip()
+
+
+def tree(ref):
+    try:
+        return git("rev-parse", f"{ref}:src")
+    except subprocess.CalledProcessError:
+        return None
+
+
+def load():
+    runs = defaultdict(dict)        # src tree -> {(fp, worlds, mode): summary}
+    bench = {}
+    for f in sorted(RES.glob("*.json")):
+        j = json.loads(f.read_text())
+        if f.name.startswith("bench-"):
+            sha = f.stem.split("-", 1)[1]
+            bench[tree(sha) or sha] = j
+            continue
+        t = tree(j["engine"]) or j["engine"]
+        runs[t][(j["fp64"], j["worlds"], j["mode"])] = j
+    return runs, bench
+
+
+def cell(s):
+    if not s:
+        return '<td class="n small">–</td>'
+    cls = "ok" if s["passed"] == s["scenes"] else "bad" if s["done"] == s["scenes"] else "run"
+    miss = f' <span class="small">({s["scenes"] - s["done"]} to run)</span>' if s["done"] < s["scenes"] else ""
+    return f'<td class="n"><span class="chip {cls}">{s["passed"]}/{s["scenes"]}</span>{miss}</td>'
+
+
+def totals(summ):
+    if not summ:
+        return None
+    st = summ["steps"].values()
+    return dict(scenes=sum(s["scenes"] for s in st), done=sum(s["done"] for s in st), passed=sum(s["passed"] for s in st))
+
+
+def main():
+    runs, bench = load()
+    heads = [b for b in git("for-each-ref", "--format=%(refname:short)", "refs/heads").split("\n") if b]
+    shown = ["main"] + sorted(b for b in heads if b.startswith("feat/")) + sorted(b for b in heads if b.startswith("legacy/"))
+    snaps = sorted(b for b in heads if b.startswith("snap/"))
+    main_tree = tree("main")
+    key = (True, 16, "validate"), (True, 16, "gradcheck")
+    out = []
+    w = out.append
+    now = datetime.now(timezone.utc).strftime("%-d %b %Y, %H:%M UTC")
+    w(f"<h1>NablaEngine status</h1><p class=sub>Branches of squarerootminusone/NablaEngine (private), checked against "
+      f"float64 MuJoCo C by the parity chain. Updated {esc(now)}; main at {esc(git('rev-parse', '--short', 'main'))}.</p>")
+    # branches
+    w("<h2>Branches</h2><p>A <code>feat/</code> branch merges into main once neither check has a scene that passes on "
+      "main and fails on it. <code>legacy/</code> branches are frozen copies of the engines that past results used. "
+      "Checks: Clariden GH200, float64, 16 worlds per scene from step 3 on.</p>")
+    w('<div class="wide"><div class="scroll"><table><tr><th>branch</th><th>what</th><th class=n>commits over 1.0.5</th>'
+      '<th class=n>matches MuJoCo C</th><th class=n>gradient check</th><th class=n>speed</th></tr>')
+    for b in shown:
+        t = tree(b)
+        r = runs.get(t, {})
+        n = git("rev-list", "--count", f"8050a65..{b}")
+        same = " (same engine as main)" if t == main_tree and b != "main" else ""
+        w(f"<tr><td><code>{esc(b)}</code></td><td>{esc(WHAT.get(b, ''))}{esc(same)}</td><td class=n>{n}</td>"
+          f"{cell(totals(r.get(key[0])))}{cell(totals(r.get(key[1])))}"
+          f"<td class=n>{'yes' if t in bench else '–'}</td></tr>")
+    w("</table></div></div>")
+    # step matrix
+    cols = [b for b in shown if runs.get(tree(b))]
+    if cols:
+        w("<h2>Step by step</h2><p>Scenes matching MuJoCo C per step of the chain, and the gradient check in the "
+          "second line of each cell.</p>")
+        w('<div class="wide"><div class="scroll"><table><tr><th>step</th>' +
+          "".join(f"<th class=n><code>{esc(b)}</code></th>" for b in cols) + "</tr>")
+        steps = sorted({int(s) for b in cols for k in key for s in (runs[tree(b)].get(k) or {}).get("steps", {})})
+        for st in steps:
+            w(f"<tr><td>{st}</td>")
+            for b in cols:
+                v = [(runs[tree(b)].get(k) or {}).get("steps", {}).get(str(st)) for k in key]
+                txt = " / ".join("–" if s is None else f'{s["passed"]}/{s["scenes"]}' + ("" if s["done"] == s["scenes"] else "*") for s in v)
+                w(f"<td class=n>{esc(txt)}</td>")
+            w("</tr>")
+        w("</table></div></div><p class=small>* not every scene has run yet.</p>")
+        # regressions against main
+        base = runs.get(main_tree, {})
+        rows = []
+        for b in cols:
+            if b == "main" or tree(b) == main_tree:
+                continue
+            for k in key:
+                mine, ref = runs[tree(b)].get(k), base.get(k)
+                if not mine or not ref:
+                    continue
+                pm = {r["scene"]: r for s in ref["steps"].values() for r in s["rows"] if r["done"]}
+                for s in mine["steps"].values():
+                    for r in s["rows"]:
+                        o = pm.get(r["scene"])
+                        if r["done"] and o and o["passed"] != r["passed"]:
+                            rows.append((b, k[2], r["scene"], "now fails" if o["passed"] else "now passes"))
+        if rows:
+            w("<h3>Differences from main</h3><div class=scroll><table><tr><th>branch</th><th>check</th><th>scene</th><th></th></tr>")
+            for b, mo, sc, what in rows:
+                w(f'<tr class="{"bad" if what == "now fails" else ""}"><td><code>{esc(b)}</code></td><td>{esc(mo)}</td>'
+                  f"<td><code>{esc(sc)}</code></td><td>{esc(what)}</td></tr>")
+            w("</table></div>")
+    # speed
+    if bench:
+        w("<h2>Speed</h2><p>Milliseconds per control step of the whole batch, one GPU, kernels compiled beforehand. "
+          "MuJoCo C runs one world on one CPU core.</p>")
+        for t, j in bench.items():
+            label = ", ".join(b for b in shown if tree(b) == t) or t[:10]
+            w(f"<h3><code>{esc(label)}</code> on {esc(j.get('gpu', ''))}</h3>")
+            w('<div class="wide"><div class="scroll"><table><tr><th>scene</th><th class=n>nv</th><th class=n>pairs</th>'
+              "<th class=n>precision</th><th class=n>256 worlds</th><th class=n>1,024</th><th class=n>4,096</th>"
+              "<th class=n>MuJoCo C, 1 world</th></tr>")
+            for r in j["scenes"]:
+                wv = r.get("worlds", {})
+                ms = lambda n: f'{wv[n]["ms_per_step"]:.2f}' if n in wv else "–"
+                w(f"<tr><td><code>{esc(r['scene'])}</code></td><td class=n>{r.get('nv', '')}</td><td class=n>{r.get('pairs', '')}</td>"
+                  f"<td class=n>{'float64' if r.get('fp64') else 'float32'}</td><td class=n>{ms('256')}</td><td class=n>{ms('1024')}</td>"
+                  f"<td class=n>{ms('4096')}</td><td class=n>{r.get('mujoco_c_ms_per_step', '–')}</td></tr>")
+            w("</table></div></div>")
+    # consumers
+    w("<h2>Who uses which engine</h2><p>Consumer repos pin a commit of this repo and build it with "
+      "<code>tools/build_ref.sh</code> from the cluster mirror. They keep no engine patch files. An engine change "
+      "goes back here as a <code>feat/</code> branch.</p>")
+    w('<div class="wide"><div class="scroll"><table><tr><th>repo</th><th>for</th><th>engine</th><th>engine dirs</th><th>state</th></tr>')
+    for c in json.loads((HERE / "consumers.json").read_text()):
+        w(f"<tr><td>{esc(c['repo'])}</td><td>{esc(c['use'])}</td><td><code>{esc(c['engine'])}</code></td>"
+          f"<td class=small>{esc(c['dirs'])}</td><td>{esc(c['status'])}</td></tr>")
+    w("</table></div></div>")
+    w(f"<h2>Snapshots</h2><p>Every engine dir found on Clariden and Lyra on 14 Dec 2026, copied exactly (tracked "
+      f"changes and untracked files) as one commit on its upstream base: {len(snaps)} branches under "
+      f"<code>snap/</code>, including probes and candidates that never had a patch file.</p><details><summary>list"
+      "</summary><ul>" + "".join(f"<li><code>{esc(s)}</code></li>" for s in snaps) + "</ul></details>")
+    w("<h2>Known gaps</h2><ul><li>Cylinder contacts follow MuJoCo Warp's native CCD, not MuJoCo C's libccd path "
+      "(1 contact against C's 3 coincident ones); exact when MuJoCo C also runs native CCD.</li><li>Rollout gradients "
+      "grow without bound past about 10 steps on two-hand scenes (median 0.1 at 10 steps, 4e8 at 150).</li>"
+      "<li>The heightfield line (candidates 0005-0015) waits for the nabla session's go before it becomes a "
+      "<code>feat/</code> branch; 0015 is still under test.</li></ul>")
+    site = HERE / "site"
+    site.mkdir(exist_ok=True)
+    (site / "index.html").write_text(
+        "<!DOCTYPE html><html lang=en><head><meta charset=utf-8><meta name=viewport content='width=device-width,"
+        "initial-scale=1'><title>NablaEngine status</title><meta name='claude:search' content='Status of the "
+        "consolidated NablaEngine fork: branches, MuJoCo C parity per step, gradient checks, speed per scene, which "
+        f"projects use which engine build.'><style>{CSS}</style></head><body><main>{''.join(out)}</main></body></html>")
+    print(f"wrote {site / 'index.html'}")
+
+
+if __name__ == "__main__":
+    main()

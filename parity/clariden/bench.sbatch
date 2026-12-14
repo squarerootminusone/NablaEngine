@@ -15,7 +15,7 @@ B=$P/engines/${REF:0:12}
 export ENGINE_DIR=$B
 SHA=$(awk '$1=="sha"{print substr($2,1,12)}' $B/ENGINE_COMMIT)
 O=$P/bench/$SHA; mkdir -p $O
-A=s1_push_cube,s2_rod_cube,s3_shadow_poke_cube,s28_shadow_poke_ball_hf
+A=s1_push_cube,s2_rod_cube,s3_shadow_poke_cube,s17_g1_largebox_rubble
 Z=s4_g1_smallbox,s5_grab_phone,s21_g1_largebox_artic
 echo "start $(date +%H:%M:%S) engine $SHA"
 i=0; for fp in 1 0; do for sc in $A $Z; do

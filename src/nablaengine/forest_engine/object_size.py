@@ -259,11 +259,18 @@ def engine(src, m, params):
             if not ints:
                 raise RuntimeError(f"object_size: {name} has no pair argument")
             p = ints[0]
+            if p not in ("pair", "pr", "p"):
+                raise RuntimeError(f"object_size: {name}'s first int argument is {p!r}, not the pair index")
             src = (src[:body[0]] + f"\n  if (!GON(PG1({p})) || !GON(PG2({p}))) return {_GATES[name]};  "
                    "// a geom switched off in this world (object_size)" + src[body[0]:]).replace("return ;", "return;")
             gated += 1
         if gated < 2:
             raise RuntimeError(f"object_size: {gated} pair gates (pair_bound and collide_pair expected)")
+        code_p = "\n".join(x for x in re.sub(r"//[^\n]*", "", src).splitlines() if not x.lstrip().startswith("#define"))
+        left = [x for x in re.findall(r"c_gpos[^\n]{0,40}", code_p)
+                if not re.match(r"c_gpos\[(\d+|NGEOMC \* 3)\]", x)]
+        if left:
+            raise RuntimeError(f"object_size: geom centre reads outside GPS left: {left[:5]}")
     code = re.sub(r"//[^\n]*", "", src)
     rest = [x for x in re.findall(r"c_gsize[^\n]*", code) if not x.startswith("c_gsize[")]
     reads = re.findall(r"c_gsize\[[^\]]*\]", code)

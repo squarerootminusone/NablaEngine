@@ -204,6 +204,16 @@ def apply_params(src, m, params, part, pw_off):
         src = G._apply(src, G.SPLIT + (TORS_SPLIT if tors else ()))
         src = src.replace(*G.TORSO_LOAD) if torso else src
         src = body_params.inertial(src, part) if inertial else src
+        from nablaengine.forest_engine import free_gyro
+        if torso and free_gyro.applies(m):  # free_gyro's per-world rows: the split forward's SimN.com (Hand::com)
+            if "s.qsm = g.qsm;" not in src:
+                raise RuntimeError("world_params (forest): the split forward's SimN setup (s.qsm = g.qsm) not found")
+            src = src.replace("s.qsm = g.qsm;", "s.qsm = g.qsm; s.com = g.fgcom;")
+            cp = "  for (int i = lane; i < NV; i += 32) { g.qsm[i] = s.qsm[i]; g.qacc0[i] = s.qacc0[i]"
+            if src.count(cp) != 1:
+                raise RuntimeError("world_params (forest): k_pre's Hand copy line not found once (free_gyro)")
+            w = "CIPW" if inertial else "7"
+            src = src.replace(cp, f"  for (int i = lane; i < {w}; i += 32) g.fgcom[i] = s.com[i];  // (free_gyro)\n" + cp)
         src = floss.apply(src, m, params, part)
         src = actuator_gains.apply(src, m, params, part, None)
         return body_params.iw_host(src) if body_params.iw_active(params) else src

@@ -34,7 +34,7 @@ def check(m, terrain):
     for g, _, _ in tg:
         if int(m.geom_type[g]) not in ok:
             raise ValueError(f"terrain geom {m.geom(g).name}: spheres, capsules and boxes collide with the terrain")
-    if has_box_geoms(m, terrain) and cfg.mode == "native":
+    if False and has_box_geoms(m, terrain) and cfg.mode == "native":  # (NablaMimic 0013: native takes boxes)
         raise ValueError("box robot geoms against the terrain: the analytic heightfield mode only")
 
 

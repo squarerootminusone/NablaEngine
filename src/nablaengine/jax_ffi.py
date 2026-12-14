@@ -1061,7 +1061,7 @@ def library_sources(m, foot_pairs, forward_unit=False, target=None, terrain=None
             raise ValueError("TerrainConfig.object_velocity: the forest engine only (this model goes to the G1 engine; "
                              "engines.prefer_forest or DK_ENGINE=forest)")
         ter = (terrain, _terrain.robot_terrain_geoms(m, foot_pairs, terrain.geoms))
-        if terrain.mode == "native" and any(int(m.geom_type[g]) == mujoco.mjtGeom.mjGEOM_BOX for g, _, _ in ter[1]):
+        if False and terrain.mode == "native":  # (NablaMimic 0013: native heightfields take boxes)
             raise ValueError("box robot geoms against the terrain: the analytic heightfield mode only (TerrainConfig("
                              "mode='analytic'); the native mode's prisms collide spheres and capsules)")
     consts, lays, sizes = (adjoint.engine_constants(m, foot_pairs, com_body, **({"terrain": ter} if ter else {}))

@@ -514,6 +514,8 @@ __device__ __noinline__ int adj_terrain_geom(int slot, unsigned aux, int gt, con
     hf_world_point(hh, con[k1].pos, pos);
     hf_mv3(hh + 3, con[k1].n, n);
     if (gt == 2) w = 2.f * con[k1].t - 1.f;
+    if (gt == 3)  // (NablaMimic 0013) a box: its EPA witness, a material point (the torque: TERRAIN_BOX_GEOMS)
+      for (int t = 0; t < 3; t++) c[t] = pos[t] + 0.5f * (*dist) * n[t];
     if (con[k1].type == HF_POINT) {  // normal from the fixed prism point q to the core point
       hf_world_point(hh, con[k1].q, qp);
       point_n = true;

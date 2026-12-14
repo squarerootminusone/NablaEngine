@@ -546,6 +546,22 @@ MESH_MVID = (
 )
 
 
+# (NablaMimic) MESH_MVID on a native terrain build, whose adjoint (forest_engine.terrain.ADJ_NATIVE_HOOKS, applied
+# before these hooks) calls adj_pair_geom through adj_pair_geom_aux: the mesh vertex goes through that wrapper too
+MESH_MVID_AUX = (
+    MESH_MVID[0],
+    ("                                                 const float* cot, float* gb) {\n  if (pair >= NPAIR)\n",
+     "                                                 const float* cot, float* gb, int* mvid) {\n  if (pair >= NPAIR)\n"),
+    ("  return adj_pair_geom(pair, slot, gx, gq, dist, pos, fr, nu, cot, gb);\n}\n",
+     "  return adj_pair_geom(pair, slot, gx, gq, dist, pos, fr, nu, cot, gb, mvid);\n}\n"),
+    ("  const int br = adj_pair_geom_aux(pair, slot, s.taux[c], s.gx, s.gq, &d, p, fr, &nu, nullptr, nullptr);\n",
+     "  int mvid = -1;  // (model_hooks.ADJ_MESH: the replay's plane-mesh vertex for the VJP's call)\n"
+     "  const int br = adj_pair_geom_aux(pair, slot, s.taux[c], s.gx, s.gq, &d, p, fr, &nu, nullptr, nullptr, &mvid);\n"),
+    ("    adj_pair_geom_aux(pair, slot, s.taux[c], s.gx, s.gq, &d2, p2, fr2, &nu2, cot, gb);\n",
+     "    adj_pair_geom_aux(pair, slot, s.taux[c], s.gx, s.gq, &d2, p2, fr2, &nu2, cot, gb, &mvid);\n"),
+)
+
+
 def has_floss(m):
     return bool((m.dof_frictionloss > 0).any())
 
@@ -702,7 +718,8 @@ def apply(src, m, part="engine", damped=False):
                    "plane-mesh)\n"
                    "    return adj_mesh_geom(g1, c_gtype[g1], g2, c_gtype[g2], slot, gx[g1], gq[g1], gx[g2], gq[g2], dist, "
                    "pos, fr, nu, cot, gb, mvid);\n#endif\n  return adj_contact_geom(", 1),)
-        hooks += tuple((a, b, 1) for a, b in MESH_MVID)
+        hooks += tuple((a, b, 1) for a, b in (MESH_MVID_AUX if "adj_pair_geom_aux(pair, slot, s.taux[c]" in src
+                                              else MESH_MVID))
     from nablaengine.forest_engine import cylinder
     hooks += cylinder.hooks(m, part, _ccd_fwd())
     from nablaengine.forest_engine import ellipsoid

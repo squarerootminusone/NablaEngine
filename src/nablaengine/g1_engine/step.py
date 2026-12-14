@@ -2717,6 +2717,9 @@ __device__ __noinline__ bool terrain_hfield_point(int j, int gt, const float* sz
 // (NablaMimic, as MuJoCo C's mjc_ConvexHField) one contact per penetrating prism, its deepest point (C's per-prism
 // penetration with one contact), in prism order, at most mjMAXCONPAIR = 50 per geom and heightfield, no selection
 #define HF_MAXCON 50
+#ifndef HF_DEEP_CCD
+#define HF_DEEP_CCD 1  // (NablaMimic 0012) HF_DEEP by GJK and EPA, as MuJoCo C
+#endif
 #define HF_FACE 0
 #define HF_POINT 1
 #define HF_DEEP 2
@@ -2856,6 +2859,13 @@ __device__ __forceinline__ void hf_prism(const float (*v)[3], float zb, const fl
     }
     float tdeep = ud > tol ? 0.f : (ud < -tol ? 1.f : 0.5f);
     if (tin <= tout) tdeep = ud > tol ? tin : (ud < -tol ? tout : 0.5f * (tin + tout));
+#if HF_DEEP_CCD
+    {  // (NablaMimic 0012) MuJoCo C's contact for the deep case: GJK and EPA on the prism and the full shape
+      float cd, cn[3], ct;
+      if (hfc_deep(P, a, d, r, &cd, cn, &ct)) emit(HF_DEEP, cd, cn, ct, 11);
+      return;
+    }
+#endif
     emit(HF_DEEP, RSUB(-best, r), bu, tdeep, 11);
     return;
   }
@@ -3587,6 +3597,121 @@ __device__ void collide_terrain(S& s, int lane) {
   }
 }
 """
+
+
+def _hf_ccd_text():
+    """(NablaMimic 0012) ccd.DEVICE's helpers, support, GJK, polytopes, EPA and witness under the prefix hfc_ (HFC_
+    macros; CV_EPA_C shared), with the heightfield prism as CGeom type 7 (MuJoCo C's mjc_prism_support over pv[6],
+    bottom 0..2, top 3..5), and hfc_deep: mjc_ccd's deep path for the prism and a sphere or capsule."""
+    import re as _re
+    from nablaengine import ccd
+    src = ccd.DEVICE
+    body = src[:src.index("// ------------------------------------------------------------------------------------- multicontact")]
+    body = body.replace("  return sp;  // (no meshes in this module)\n}", """  if (g.type == 7) {  // (NablaMimic 0012) heightfield prism: MuJoCo C's mjc_prism_support
+    const int i0 = dir.z < 0.f ? 0 : 3;
+    int ib = i0;
+    float best = dt3(g.pv[i0], dir);
+    for (int i = 1; i < 3; i++) { const float x = dt3(g.pv[i0 + i], dir); if (x > best) { ib = i0 + i; best = x; } }
+    sp.point = g.pv[ib];
+    sp.vidx = -1;  // (MuJoCo C: mjc_prism_support leaves vertindex at -1; EPA's repeat test then sees the other shape's index only)
+    return sp;
+  }
+  return sp;
+}""", 1)
+    body = body.replace("  int index;  // the support's cached vertex (MuJoCo Warp's geom.index)\n};",
+                        "  int index;  // the support's cached vertex (MuJoCo Warp's geom.index)\n"
+                        "  const f3* pv;  // (NablaMimic 0012) type 7: the prism's 6 vertices\n};", 1)
+    body = body.replace("CV_GJK_HERE", "1")
+    body = body.replace("GJK_ITERATIONS", "HFC_ITERATIONS").replace("EPA_ITERATIONS", "HFC_ITERATIONS")
+    names = set(_re.findall(r"__device__[^;{(]*?\b(\w+)\s*\(", body)) | set(_re.findall(r"\bstruct\s+(\w+)", body))
+    names -= {"operator"}
+    macros = set(_re.findall(r"#define\s+(\w+)", body)) - {"CV_EPA_C", "HFC_ITERATIONS"}
+    for n in sorted(names, key=len, reverse=True):
+        body = _re.sub(r"\b%s\b" % n, "hfc_" + n, body)
+    for n in sorted(macros, key=len, reverse=True):
+        body = _re.sub(r"\b%s\b" % n, "HFC_" + n, body)
+    # MuJoCo C's double build has thresholds of its own (gjk.c, the #else of mjUSESINGLE): as the forest engine's
+    # CCD_DOUBLE_THRESHOLDS, here under DK_FP64_UNIT (with the float32 ones EPA stops on a face off the hull)
+    for name, d64 in (("HFC_CV_MIN_EPATOL", "1e-15"), ("HFC_CV_MIN_DIST2", "1e-30"), ("HFC_CV_MIN_DIST3", "1e-30"),
+                      ("HFC_CV_MIN_DIST4", "1e-30")):
+        mt = _re.search(r"#define %s ([^\s]+)" % name, body)
+        body = body.replace(mt.group(0), f"#if DK_FP64_UNIT\n#define {name} {d64}\n#else\n{mt.group(0)}\n#endif", 1)
+    nvis = body.count("pt.face_norm2[i] > 1e-10f)")
+    if nvis != 1:
+        raise RuntimeError(f"hfc: the horizon's visibility test found {nvis} times")
+    body = body.replace("pt.face_norm2[i] > 1e-10f)", "pt.face_norm2[i] > HFC_VIS_TOL)")
+    body = ("#if DK_FP64_UNIT\n#define HFC_VIS_TOL 1e-15\n#else\n#define HFC_VIS_TOL 1e-10f\n#endif\n") + body
+    deep = r"""
+// (NablaMimic 0012) MuJoCo C's deep path (mjc_ccd: GJK from the centres on the full shapes, then EPA, one contact) for
+// the prism P (0..2 top, 3..5 bottom, hf_prism's order; C's order from the cell's triangle: tri0 C = top v2 v0 v1,
+// tri1 C = top v0 v2 v1) and the core a + t d (t in [0, 1]; d = 0 a sphere) of radius r, hfield frame: false where C
+// finds no contact; else the contact's dist (< 0), normal n (prism to geom) and core parameter t of its position
+__device__ __noinline__ bool hfc_deep(const float (*P)[3], const float* a, const float* d, float r, float* dist,
+                                      float* n, float* t) {
+  const bool tri0 = P[2][0] == P[0][0];  // (hf_tri: triangle 0's v2 is k2, above k0)
+  const int ord[3] = {tri0 ? 2 : 0, tri0 ? 0 : 2, 1};
+  hfc_f3 pv[6];
+  for (int i = 0; i < 3; i++) {
+    pv[3 + i] = hfc_mk3(P[ord[i]][0], P[ord[i]][1], P[ord[i]][2]);
+    pv[i] = hfc_mk3(P[ord[i]][0], P[ord[i]][1], P[3][2]);
+  }
+  hfc_CGeom g1, g2;
+  g1.pos = hfc_mk3(0.f, 0.f, 0.f);
+  for (int k = 0; k < 9; k++) g1.R[k] = (k % 4 == 0) ? 1.f : 0.f;
+  g1.size = hfc_mk3(0.f, 0.f, 0.f); g1.type = 7; g1.index = -1; g1.pv = pv;
+  const float dl = sqrtf(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]);
+  g2.pos = hfc_mk3(a[0] + 0.5f * d[0], a[1] + 0.5f * d[1], a[2] + 0.5f * d[2]);
+  g2.index = -1; g2.pv = 0;
+  if (dl > 0.f) {  // capsule: R's third column the axis (only it enters the support)
+    const hfc_f3 z = hfc_mk3(d[0] / dl, d[1] / dl, d[2] / dl);
+    const hfc_f3 h = fabsf(z.x) < 0.9f ? hfc_mk3(1.f, 0.f, 0.f) : hfc_mk3(0.f, 1.f, 0.f);
+    const hfc_f3 x = hfc_nz3(hfc_cr3(h, z)), y = hfc_cr3(z, x);
+    g2.R[0] = x.x; g2.R[1] = y.x; g2.R[2] = z.x; g2.R[3] = x.y; g2.R[4] = y.y; g2.R[5] = z.y;
+    g2.R[6] = x.z; g2.R[7] = y.z; g2.R[8] = z.z;
+    g2.size = hfc_mk3(r, 0.5f * dl, 0.f); g2.type = 2;
+  } else {
+    for (int k = 0; k < 9; k++) g2.R[k] = (k % 4 == 0) ? 1.f : 0.f;
+    g2.size = hfc_mk3(r, 0.f, 0.f); g2.type = 1;
+  }
+  hfc_f3 c1 = hfc_mk3(0.f, 0.f, 0.f);
+  for (int i = 0; i < 6; i++) c1 = c1 + pv[i];
+  c1 = c1 * (1.f / 6.f);  // (mjc_center: the sum scaled by 1/6)
+  const float tol = HFC_CCD_TOLERANCE;
+  hfc_GJKResult res;
+  hfc_cv_gjk(tol, HFC_ITERATIONS, g1, g2, c1, g2.pos, 0.f, false, res);
+  if (res.dist > tol || res.dim < 2 || res.separated) return false;
+  hfc_Polytope pt;
+  pt.nface = 0; pt.nvert = 0; pt.nhorizon = 0; pt.status = 0;
+  if (res.dim == 2) { hfc_polytope2(pt, res, g1, g2); if (pt.status == -1) res.dim = 3; }
+  else if (res.dim == 4) { hfc_polytope4(pt, res); if (pt.status == -1) res.dim = 3; }
+  if (res.dim == 3) { pt.nface = 0; pt.nvert = 0; pt.nhorizon = 0; pt.status = 0; hfc_polytope3(pt, res, g1, g2); }
+  if (pt.status) return false;
+#if CV_EPA_C
+  const int f = hfc_cv_epa_c(tol, HFC_ITERATIONS, pt, g1, g2, false);
+#else
+  const int f = hfc_cv_epa(tol, HFC_ITERATIONS, pt, g1, g2, false);
+#endif
+  if (f < 0) return false;
+  hfc_f3 x1, x2;
+  const float dd = hfc_epa_witness(pt, f, &x1, &x2);
+  if (!(dd < 0.f)) return false;
+  const hfc_f3 nv = hfc_nz3(x1 - x2), pos = 0.5f * (x1 + x2);
+  *dist = dd; n[0] = nv.x; n[1] = nv.y; n[2] = nv.z;
+  // the core point whose contact (hf_con_of: x - (r + dist / 2) n) is C's position, projected on the core
+  const float s = r + 0.5f * dd;
+  const float w[3] = {pos.x + s * nv.x - a[0], pos.y + s * nv.y - a[1], pos.z + s * nv.z - a[2]};
+  const float d2 = d[0] * d[0] + d[1] * d[1] + d[2] * d[2];
+  *t = d2 > 0.f ? fminf(fmaxf((w[0] * d[0] + w[1] * d[1] + w[2] * d[2]) / d2, 0.f), 1.f) : 0.f;
+  return true;
+}
+"""
+    defaults = ("#ifndef HFC_ITERATIONS\n#define HFC_ITERATIONS 50\n#endif\n"
+                "#ifndef HFC_CCD_TOLERANCE\n#define HFC_CCD_TOLERANCE 1e-6f\n#endif\n")
+    return "#ifndef HFC_DEFINED\n#define HFC_DEFINED\n" + defaults + body + deep + "#endif\n"
+
+
+_HFC_ANCHOR = "// the candidates of the core a + t d (t in [0, 1]; d = 0: a sphere) with radius r against the prism of top vertices"
+TERRAIN_DEVICE = TERRAIN_DEVICE.replace(_HFC_ANCHOR, _hf_ccd_text() + _HFC_ANCHOR, 1)
 
 TERRAIN_HOOKS = (
     ("""template <class S>

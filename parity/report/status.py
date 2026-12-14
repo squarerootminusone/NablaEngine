@@ -89,14 +89,14 @@ def main():
     w("<h2>Branches</h2><p>A <code>feat/</code> branch merges into main once neither check has a scene that passes on "
       "main and fails on it. <code>legacy/</code> branches are frozen copies of the engines that past results used. "
       "Checks: Clariden GH200, float64, 16 worlds per scene from step 3 on.</p>")
-    w('<div class="wide"><div class="scroll"><table><tr><th>branch</th><th>what</th><th class=n>commits over 1.0.5</th>'
+    w('<div class="wide"><div class="scroll"><table><tr><th>branch</th><th>what</th><th class=n>commits since 1.0.5</th>'
       '<th class=n>matches MuJoCo C</th><th class=n>gradient check</th><th class=n>speed</th></tr>')
     for b in shown:
         t = tree(b)
         r = runs.get(t, {})
         n = git("rev-list", "--count", f"8050a65..{b}")
         same = " (same engine as main)" if t == main_tree and b != "main" else ""
-        w(f"<tr><td><code>{esc(b)}</code></td><td>{esc(WHAT.get(b, ''))}{esc(same)}</td><td class=n>{n}</td>"
+        w(f"<tr><td style='white-space:nowrap'><code>{esc(b)}</code></td><td>{esc(WHAT.get(b, ''))}{esc(same)}</td><td class=n>{n}</td>"
           f"{cell(totals(r.get(key[0])))}{cell(totals(r.get(key[1])))}"
           f"<td class=n>{'yes' if t in bench else '–'}</td></tr>")
     w("</table></div></div>")

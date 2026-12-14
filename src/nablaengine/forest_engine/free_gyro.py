@@ -7,6 +7,8 @@ DEF_ANCHOR = "template <bool NARROW> struct ZWord { typedef unsigned T; };"
 ADJ_Y_ANCHOR = "  for (int i = lane; i < NV; i += 32) s.y[i] = s.abar[i];\n"
 ADJ_COMPOSE_ANCHOR = "__device__ void adj_compose(Adj& s, int lane) {\n"
 ADJ_COMPOSE_MOTOR = "__device__ void adj_compose(Adj& s, int lane, const float* rec) {\n"
+HAND_HEAD = "struct Hand {\n  float M[NTRI], qsm[NV], qacc0[NV];\n"
+SIMN_OUT = "  float *qpos, *qvel;  // the kernel's outputs (implicitfast only)\n"
 ADJ_DEF_ANCHOR = "// A1 / A2, from abar = a_adv bar: y = Q^-1 a_adv bar (L_Q)"
 
 
@@ -80,12 +82,13 @@ def constants(m):
     return np.asarray(out, np.float64)
 
 
-def _defs(m, damp):
+def _defs(m, damp, pw=False):
     bs = bodies(m)
     c = constants(m)
     dof = ", ".join(str(int(m.body_dofadr[b])) for b in bs)
     qad = ", ".join(str(int(m.jnt_qposadr[m.body_jntadr[b]])) for b in bs)
     vals = ",\n  ".join(", ".join(_f(x) for x in row) for row in c)
+    bid = ", ".join(str(int(b)) for b in bs)
     return rf"""#ifndef DK_FREE_GYRO
 #define DK_FREE_GYRO 1  // (forest_engine.free_gyro; sm_90: nablaengine.cuda.forest_hold_defines)
 #endif
@@ -93,10 +96,39 @@ def _defs(m, damp):
 // forest_engine.free_gyro: the standalone free bodies (MuJoCo 3.17's implicit free-body block): dof and qpos
 // addresses, mass, COM offset, inertia about the COM (body frame: xx yy zz xy xz yz)
 #define NFG {len(bs)}
-__device__ const int c_fg_dof[NFG] = {{{dof}}}, c_fg_qadr[NFG] = {{{qad}}};
+__device__ const int c_fg_dof[NFG] = {{{dof}}}, c_fg_qadr[NFG] = {{{qad}}}, c_fg_body[NFG] = {{{bid}}};
 __device__ const float c_fg[NFG * 10] = {{
   {vals}}};
 #define FG_DAMP(s, d) ({damp})
+#define FG_PW {int(pw)}  // the rows from the world's inertials (body_ipos: per-world mass, moments, COM offset)
+#if FG_PW
+#define FG_COM(s) ((s).com)
+#else
+#define FG_COM(s) ((const float*)0)
+#endif
+
+// body f's row p (mass, COM offset, inertia about the COM in the body frame: xx yy zz xy xz yz): c_fg's, or with
+// per-world inertials the world's (com: the state's com array), as body_ipos gives them to the rest of the step
+__device__ __forceinline__ void fg_row(int f, const float* com, float* p) {{
+#if FG_PW
+  const int b = c_fg_body[f];
+  float ip[7], col[3][3];
+  body_ipos(b, com, ip);
+  p[0] = ip[3]; p[1] = ip[0]; p[2] = ip[1]; p[3] = ip[2];
+  for (int k = 0; k < 3; k++) {{
+    float e[3] = {{0.f, 0.f, 0.f}};
+    e[k] = 1.f;
+    qrot(c_iquat + 4 * b, e, col[k]);  // column k of the inertia frame (body frame)
+  }}
+  const int ii[6] = {{0, 1, 2, 0, 0, 1}}, jj[6] = {{0, 1, 2, 1, 2, 2}};
+  for (int t = 0; t < 6; t++)
+    p[4 + t] = ip[4] * col[0][ii[t]] * col[0][jj[t]] + ip[5] * col[1][ii[t]] * col[1][jj[t]] +
+               ip[6] * col[2][ii[t]] * col[2][jj[t]];
+#else
+  (void)com;
+  for (int k = 0; k < 10; k++) p[k] = c_fg[10 * f + k];
+#endif
+}}
 
 // R (row-major) of the normalized quaternion q
 __device__ __forceinline__ void fg_rot(const float* q, float* R) {{
@@ -111,8 +143,7 @@ __device__ __forceinline__ void fg_rot(const float* q, float* R) {{
 }}
 
 // body f's K(w) = s w' - (w . s) I + [w x s]x and C(w) = -m [s]x K + [w]x I_c - [I_c w]x (body frame, row-major)
-__device__ __forceinline__ void fg_kc(int f, const float* w, float* K, float* C) {{
-  const float* p = c_fg + 10 * f;
+__device__ __forceinline__ void fg_kc(const float* p, const float* w, float* K, float* C) {{
   const float m = p[0], s[3] = {{p[1], p[2], p[3]}};
   const float I[9] = {{p[4], p[7], p[8], p[7], p[5], p[9], p[8], p[9], p[6]}};
   const float ws = w[0] * s[0] + w[1] * s[1] + w[2] * s[2];
@@ -133,10 +164,10 @@ __device__ __forceinline__ void fg_kc(int f, const float* w, float* K, float* C)
 }}
 
 // body f's h G columns 3..5 (6 x 3, row-major) at the local angular velocity w and rotation R
-__device__ __forceinline__ void fg_hg(int f, const float* w, const float* R, float h, float* G) {{
+__device__ __forceinline__ void fg_hg(const float* p, const float* w, const float* R, float h, float* G) {{
   float K[9], C[9];
-  fg_kc(f, w, K, C);
-  const float hm = -h * c_fg[10 * f];
+  fg_kc(p, w, K, C);
+  const float hm = -h * p[0];
   for (int i = 0; i < 3; i++)
     for (int j = 0; j < 3; j++) {{
       G[3 * i + j] = hm * (R[3 * i] * K[j] + R[3 * i + 1] * K[3 + j] + R[3 * i + 2] * K[6 + j]);
@@ -156,7 +187,9 @@ __device__ __forceinline__ void fg_solve(S& s, int f, float h) {{
   }}
   fg_rot(s.qpos + c_fg_qadr[f] + 3, R);
   const float w[3] = {{s.qvel[d0 + 3], s.qvel[d0 + 4], s.qvel[d0 + 5]}};
-  fg_hg(f, w, R, h, G);
+  float p[10];
+  fg_row(f, FG_COM(s), p);
+  fg_hg(p, w, R, h, G);
   for (int i = 0; i < 6; i++)
     for (int j = 0; j < 3; j++) A[i][3 + j] += G[3 * i + j];
   for (int k = 0; k < 6; k++) {{
@@ -194,7 +227,9 @@ __device__ __forceinline__ void fg_adj_cols(Adj& s, float* z0, float* z1, float*
     float R[9], G[18];
     fg_rot(s.q + c_fg_qadr[f] + 3, R);
     const float w[3] = {s.v[d0 + 3], s.v[d0 + 4], s.v[d0 + 5]};
-    fg_hg(f, w, R, h, G);
+    float p[10];
+    fg_row(f, FG_COM(s), p);
+    fg_hg(p, w, R, h, G);
     for (int i = 0; i < 6; i++) { z0[d0 + i] = G[3 * i]; z1[d0 + i] = G[3 * i + 1]; z2[d0 + i] = G[3 * i + 2]; }
   }
   __syncwarp();
@@ -222,7 +257,9 @@ __device__ __forceinline__ void fg_adj_compose(Adj& s, int lane) {
   const float h = c_misc[0];
   for (int f = lane; f < NFG; f += 32) {
     const int d0 = c_fg_dof[f];
-    const float m = c_fg[10 * f];
+    float p[10];
+    fg_row(f, FG_COM(s), p);
+    const float m = p[0];
     float R[9], K[9], C[9], y[6], a[3], u[3];
     fg_rot(s.q + c_fg_qadr[f] + 3, R);
     for (int i = 0; i < 6; i++) y[i] = -s.ny[d0 + i];
@@ -231,7 +268,7 @@ __device__ __forceinline__ void fg_adj_compose(Adj& s, int lane) {
     for (int k = 0; k < 3; k++) {  // d/dw_k: G is linear in w
       float e[3] = {0.f, 0.f, 0.f};
       e[k] = 1.f;
-      fg_kc(f, e, K, C);
+      fg_kc(p, e, K, C);
       float g = 0.f;
       for (int i = 0; i < 3; i++) {
         const float Ka = K[3 * i] * a[0] + K[3 * i + 1] * a[1] + K[3 * i + 2] * a[2];
@@ -241,7 +278,7 @@ __device__ __forceinline__ void fg_adj_compose(Adj& s, int lane) {
       s.Pv[d0 + 3 + k] += h * g;
     }
     const float w[3] = {s.v[d0 + 3], s.v[d0 + 4], s.v[d0 + 5]};
-    fg_kc(f, w, K, C);
+    fg_kc(p, w, K, C);
     float Ka[3];
     for (int i = 0; i < 3; i++) Ka[i] = K[3 * i] * a[0] + K[3 * i + 1] * a[1] + K[3 * i + 2] * a[2];
     const float hm = -h * m;  // d/d(theta) of -m y_l' R [theta]x K a: -m (K a) x (R' y_l)
@@ -269,7 +306,19 @@ def apply(src, m):
         return src
     check(m)
     damp = "s.dampw[d]" if "s.dampw[i]" in src else "c_damp[d]"
-    src = _once(src, DEF_ANCHOR, _defs(m, damp.replace("[d]", "[(d)]")) + DEF_ANCHOR)
+    # per-world inertials (world_params' body_ipos with mass and moments, out[7]): the rows from the world's values;
+    # their cotangents through this block are not added (d/d inertials of the implicit gyroscopic term)
+    pw = "out[4 + k]" in src[src.index("void body_ipos("):src.index("void body_ipos(") + 900] \
+        if "void body_ipos(" in src else False
+    if pw and src.index("void body_ipos(") > src.index(DEF_ANCHOR):
+        raise RuntimeError("free_gyro: body_ipos is defined after the free-body block's anchor")
+    src = _once(src, DEF_ANCHOR, _defs(m, damp.replace("[d]", "[(d)]"), pw) + DEF_ANCHOR)
+    if pw:  # the split forward's SimNT reads the world's com words through a pointer into its Hand (as qsm)
+        src = _once(src, SIMN_OUT, SIMN_OUT + "  const float* com;  // (free_gyro: Hand::com, the world's inertials)\n")
+        # and the world's Hand keeps a copy of the words (k_pre copies them, k_post points SimN at them: the host
+        # kernel's edits, world_params.apply_params part "host")
+        w = "CIPW" if "#define CIPW" in src else "7"
+        src = _once(src, HAND_HEAD, HAND_HEAD + f"  float fgcom[{w}];  // (free_gyro: the world's com words, for SimN)\n")
     src = _once(src, ADJ_DEF_ANCHOR, ADJ_DEVICE + ADJ_DEF_ANCHOR)
     src = _once(src, FWD_ANCHOR, "#if DK_FREE_GYRO  // (forest_engine.free_gyro: a_adv of the standalone free bodies)\n"
                 "  __syncwarp();\n  for (int f = lane; f < NFG; f += 32) fg_solve(s, f, h);\n  __syncwarp();\n#endif\n"

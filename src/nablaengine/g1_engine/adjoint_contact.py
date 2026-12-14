@@ -490,6 +490,8 @@ __device__ __noinline__ int adj_terrain_geom(int slot, unsigned aux, int gt, con
     for (int t = 0; t < 12; t++) gb[t] = 0.f;
   float n[3], c[3] = {p2[0], p2[1], p2[2]}, axis[3] = {0.f, 0.f, 0.f}, w = 0.f, qp[3];
   bool point_n = false;  // native heightfield HF_POINT: n = (c - qp) / |c - qp|
+  bool edge_q = false;    // (NablaMimic) qp on a prism edge's interior, direction ew (world): it slides as c moves
+  float ew[3] = {0.f, 0.f, 0.f}, slide_ab[3] = {0.f, 0.f, 0.f};  // (and the axis cotangent of the slides)
   if (gt == 2) zaxis_rn(q2, axis);
   if (box) {
     const float* b = ter_box(e);
@@ -512,9 +514,13 @@ __device__ __noinline__ int adj_terrain_geom(int slot, unsigned aux, int gt, con
     hf_world_point(hh, con[k1].pos, pos);
     hf_mv3(hh + 3, con[k1].n, n);
     if (gt == 2) w = 2.f * con[k1].t - 1.f;
+    if (gt == 3 || gt == 4)  // (NablaMimic 0013, 0014) a box or mesh: its EPA witness, a material point
+      for (int t = 0; t < 3; t++) c[t] = pos[t] + 0.5f * (*dist) * n[t];
     if (con[k1].type == HF_POINT) {  // normal from the fixed prism point q to the core point
       hf_world_point(hh, con[k1].q, qp);
       point_n = true;
+      float el[3];
+      if (hf_point_edge(e - nbox, aux, con[k1].q, el)) { hf_mv3(hh + 3, el, ew); edge_q = true; }
     }
 #else
     if (!terrain_hfield_point(e - nbox, gt, sz, p2, q2, k, dist, pos, n)) return -1;
@@ -555,6 +561,37 @@ __device__ __noinline__ int adj_terrain_geom(int slot, unsigned aux, int gt, con
     make_frame_vjp(fr, cot + 4, nbar);
     for (int t = 0; t < 3; t++) cb[t] = 0.f;
     sphere_core_vjp(n, *dist + sz[0], *dist, 0.f, cot[0], pb, nbar, qb, cb);
+    const float tq = (w + 1.f) * 0.5f;
+    if (gt == 2 && tq > 0.f && tq < 1.f) {
+      // (NablaMimic) a capsule's core point inside its segment: it slides along the axis a as the geom moves, as the
+      // prism point slides along its edge e (or stays, at a vertex). Their parameters (w, s) keep g = c - q normal to a
+      // (and to e): L dw - (a.e) ds = -(a.dp) - (g.da), L (a.e) dw - ds = -(e.dp) - w L (e.da), with c = p + w L a,
+      // L the half length. The cotangents of the slides, lw = L (a.cbar) and ls = e.qbar, go back through that system:
+      // mu = M^-T (lw, ls), then pbar -= mu1 a + mu2 e and abar -= mu1 g + mu2 w L e (abar: as w L cbar, a torque below)
+      const float L = sz[1], lw = L * dot3(axis, cb), ls = edge_q ? dot3(ew, qb) : 0.f, hg = *dist + sz[0];
+      float mu1 = 0.f, mu2 = 0.f;
+      bool ok = true;
+      if (edge_q) {
+        const float ae = dot3(axis, ew), den = L * (1.f - ae * ae);
+        if (den > 1e-9f * L) { mu1 = (lw + L * ae * ls) / den; mu2 = -ls - ae * mu1; }
+        else ok = false;  // (axis parallel to the edge: no unique pair; held as before)
+      } else {
+        mu1 = lw / L;
+      }
+      if (ok) {
+        for (int t = 0; t < 3; t++) {  // (cb feeds abar as w L cb below: the slides' own pbar is taken out of it)
+          const float pe = -(mu1 * axis[t] + mu2 * ew[t]);
+          cb[t] += pe;
+          slide_ab[t] = -(mu1 * n[t] * hg + mu2 * w * L * ew[t]) - w * L * pe;
+        }
+      } else if (edge_q) {
+        const float eq = dot3(ew, qb);
+        for (int t = 0; t < 3; t++) cb[t] += ew[t] * eq;
+      }
+    } else if (edge_q) {  // q = a + e e'(c - a) on the edge: cbar += e (e . qbar) (NablaMimic; it was held fixed, as a vertex)
+      const float eq = dot3(ew, qb);
+      for (int t = 0; t < 3; t++) cb[t] += ew[t] * eq;
+    }
     fixed_n = false;
   }
   if (fixed_n) {  // dist = n . c - const, pos = c - n (r + dist / 2): cbar = pbar - n (n . pbar) / 2 + n dbar
@@ -564,8 +601,12 @@ __device__ __noinline__ int adj_terrain_geom(int slot, unsigned aux, int gt, con
   for (int t = 0; t < 3; t++) gb[6 + t] = cb[t];
   if (gt == 2) {  // c = p2 + w l axis: axis bar = w l cbar, as a torque
     float ab[3];
-    for (int t = 0; t < 3; t++) ab[t] = w * sz[1] * cb[t];
+    for (int t = 0; t < 3; t++) ab[t] = w * sz[1] * cb[t] + slide_ab[t];
     cross(axis, ab, gb + 9);
+  }
+  if (gt == 4 && !box) {  // (NablaMimic 0014) a mesh's witness c = x + R c_l: tbar = (c - x) x cbar
+    float rc[3] = {c[0] - p2[0], c[1] - p2[1], c[2] - p2[2]};
+    cross(rc, cb, gb + 9);
   }
   return br;
 }

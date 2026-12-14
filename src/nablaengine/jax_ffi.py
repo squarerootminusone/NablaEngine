@@ -1369,8 +1369,11 @@ def build_plan(m, foot_pairs, arch, terrain=None, com_body=None, params=None, ma
         cap["noslip_pairs"] = noslip_pairs
     if capacity_diag:
         cap["capacity_diag"] = True
-    units, consts, defines = library_sources(m, foot_pairs, forward_unit=split, target=arch, terrain=terrain,
-                                              com_body=com_body, **({"params": params} if params else {}), **cap)
+    from nablaengine.forest_engine import fp64 as _fp64
+    import contextlib
+    with (_fp64.wide_numpy() if _fp64.enabled() else contextlib.nullcontext()):
+        units, consts, defines = library_sources(m, foot_pairs, forward_unit=split, target=arch, terrain=terrain,
+                                                  com_body=com_body, **({"params": params} if params else {}), **cap)
     fu = FWD_UNIT if split else _tag(FWD_VARIANT)
     fwd_defines = [d for d in defines[f"{fu}.cu"]
                    if not d.startswith(("-DDK_ADJ_CLAMP_KV=", "-DDK_ADJ_NORMAL="))]
@@ -1454,7 +1457,18 @@ def cache_dir():
     return d
 
 
+def real_dtype():
+    """The engine's floating type: float32, or float64 in a DK_FP64=1 process (forest_engine.fp64; the JAX side then
+    needs jax_enable_x64)."""
+    from nablaengine.forest_engine import fp64 as _fp64
+    return np.float64 if _fp64.enabled() else np.float32
+
+
 def _build(units, defines, arch, include, consts, unit_arch=None, prefix="libdk_g1"):
+    from nablaengine.forest_engine import fp64 as _fp64
+    if _fp64.enabled():
+        units = {n: _fp64.transform(t, n) for n, t in units.items()}
+        prefix += "_fp64"
     nvcc = cuda.nvcc()
     ver = subprocess.run([nvcc, "--version"], check=True, stdout=subprocess.PIPE, universal_newlines=True).stdout
     if include is None:
@@ -1633,7 +1647,7 @@ def init(model_dir=None, model=None, foot_pairs=None, terrain=None, com_body=Non
         lib = ctypes.cdll.LoadLibrary(str(path))
         STATS["loads"] += 1
         lib.dk_set_constants.argtypes = [ctypes.c_void_p, ctypes.c_longlong]
-        c = np.ascontiguousarray(consts, np.float32)
+        c = np.ascontiguousarray(consts, real_dtype())
         rc = lib.dk_set_constants(c.ctypes.data, len(c))
         if rc:
             raise RuntimeError(f"nablaengine.jax_ffi: dk_set_constants failed ({rc})")
@@ -1833,8 +1847,8 @@ def tape_bytes(nworld, substeps=SUBSTEPS, steps=1):
 
 
 def _check(name, x, shape):
-    if x.dtype != np.float32 or tuple(x.shape) != tuple(shape):
-        raise TypeError(f"nablaengine.jax_ffi: {name} must be float32 {tuple(shape)}, got {x.dtype} {tuple(x.shape)}")
+    if x.dtype != real_dtype() or tuple(x.shape) != tuple(shape):
+        raise TypeError(f"nablaengine.jax_ffi: {name} must be {np.dtype(real_dtype()).name} {tuple(shape)}, got {x.dtype} {tuple(x.shape)}")
 
 
 def _forest_kin():
@@ -1906,7 +1920,7 @@ def forward(qpos, qvel, warm, ctrl, friction, com, *, iterations=ITERATIONS, sub
                            ("ctrl", ctrl, (B, nu)), ("friction", friction, (B,)), ("com", com, (B, _com_words()))):
         _check(name, x, shape)
     _act_check(lib, act, B)
-    f32 = jnp.float32
+    f32 = jnp.dtype(real_dtype())
     if act is not None:
         if kinematics:
             raise ValueError("nablaengine.jax_ffi: kinematics=True is not available with the BAM servo model yet")

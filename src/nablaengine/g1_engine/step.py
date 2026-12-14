@@ -2713,6 +2713,9 @@ __device__ __noinline__ bool terrain_hfield_point(int j, int gt, const float* sz
 // the prism's arrays (indexed by constants once unrolled) stay in registers; the forward keeps only its candidates in
 // local memory
 #define HF_MAXCAND 24
+// (NablaMimic, as MuJoCo C's mjc_ConvexHField) one contact per penetrating prism, its deepest point (C's per-prism
+// penetration with one contact), in prism order, at most mjMAXCONPAIR = 50 per geom and heightfield, no selection
+#define HF_MAXCON 50
 #define HF_FACE 0
 #define HF_POINT 1
 #define HF_DEEP 2
@@ -3029,8 +3032,9 @@ __device__ __forceinline__ void hf_world_point(const float* hh, const float* p, 
   for (int k = 0; k < 3; k++) o[k] = RADD(o[k], hh[k]);
 }
 
-// the native contacts of robot geom (type gt, size sz, pose gp / gq) and heightfield j: out[0..n-1] in MuJoCo's order
-// (deepest, farthest, ...; hfield frame), returns n (0..4); *over: candidates beyond HF_MAXCAND were dropped
+// the native contacts of robot geom (type gt, size sz, pose gp / gq) and heightfield j: out[0..n-1] in MuJoCo C's
+// prism order, one per penetrating prism (its deepest candidate; hfield frame), returns n (0..HF_MAXCON); *over: a prism
+// emitted more than HF_MAXCAND candidates
 __device__ __noinline__ int hfield_native(int j, int gt, const float* sz, const float* gp, const float* gq,
                                           HfCon* out, int* over) {
   const float* hh = g_ter.hfh + 16 * j;
@@ -3047,22 +3051,33 @@ __device__ __noinline__ int hfield_native(int j, int gt, const float* sz, const 
   const int cmin = max(0, int(floorf((lo[0] + hs[0]) * xs))), cmax = min(ncol - 1, int(ceilf((hi3[0] + hs[0]) * xs)));
   const int rmin = max(0, int(floorf((lo[1] + hs[1]) * ys))), rmax = min(nrow - 1, int(ceilf((hi3[1] + hs[1]) * ys)));
   const float dx = 2.f * hs[0] / float(ncol - 1), dy = 2.f * hs[1] / float(nrow - 1);
-  HfCand cand[HF_MAXCAND];
+  HfCand cand[HF_MAXCON + HF_MAXCAND];
   HfEmitAll em{cand, 0, 0, 0u};
-  for (int rr = rmin; rr < rmax; rr++)
-    for (int cc = cmin + 1; cc <= cmax; cc++) {
+  for (int rr = rmin; rr < rmax && em.nc < HF_MAXCON; rr++)
+    for (int cc = cmin + 1; cc <= cmax && em.nc < HF_MAXCON; cc++) {
       float k[4][3];
       hf_cell(hs, hd, ncol, dx, dy, rr, cc, k);
 #pragma unroll 1
-      for (int i = 0; i < 2; i++) {
+      for (int i = 0; i < 2 && em.nc < HF_MAXCON; i++) {
         float v[3][3];
         if (!hf_tri(k, i, lo[2], v)) continue;
         em.tag = (unsigned)((rr * ncol + cc) << 1 | i) << 4;
+        const int nc0 = em.nc;
+        em.cand = cand + nc0;   // (this prism's candidates from cand[nc0]: room for HF_MAXCAND of them)
+        em.nc = 0;
         hf_prism(v, -hs[3], a, d, r, em);
+        int kb = -1;
+        for (int q = 0; q < em.nc; q++) if (kb < 0 || cand[nc0 + q].dist < cand[nc0 + kb].dist) kb = q;
+        if (kb > 0) cand[nc0] = cand[nc0 + kb];
+        em.cand = cand;
+        em.nc = nc0 + (kb >= 0 ? 1 : 0);
       }
     }
   *over = em.over;
   int nc = em.nc;
+  if (nc == 0) return 0;
+  for (int q = 0; q < nc; q++) hf_con_of(cand[q], a, d, r, out + q);
+  return nc;
   // keep the candidates whose prism point is a closest point of the heightfield surface (the prisms' top triangles):
   // a prism's own edge next to a neighbouring triangle (an edge inside a flat or concave part of the surface) gives a
   // farther point than that triangle and is dropped; convex ridges and peaks stay. A candidate inside the core
@@ -3371,7 +3386,7 @@ __device__ void terrain_hfield(S& s, int pair, int g, int j, int nbox) {
   mtv3(hh + 3, d, pl);
   if (pl[2] - c_grbound[g] > hh[14]) return;  // above the heightfield's top
 #if TERRAIN_HF_NATIVE
-  HfCon con[4];
+  HfCon con[HF_MAXCON];
   int over;
   const int nn = hfield_native(j, c_gtype[g], c_gsize + 3 * g, s.gx[g], s.gq[g], con, &over);
   if (over) atomicOr(&s.unsupported, 4);  // candidates dropped (counted as a contact overflow)

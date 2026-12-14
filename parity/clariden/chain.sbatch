@@ -25,13 +25,15 @@ PREF=${PREF:-$REF}; PB=$P/engines/${PREF:0:12}
 [ -f $PB/ENGINE_COMMIT ] || bash <(git --git-dir=$NABLAENGINE_MIRROR show "$PREF:tools/build_ref.sh") $PREF $PB
 export PARITY_DIR=$PB
 SHA=$(awk '$1=="sha"{print substr($2,1,12)}' $B/ENGINE_COMMIT)
-O=$P/out/$SHA-fp${DK_FP64:-1}-w$WIN/$MODE; mkdir -p $O $P/logs/$SHA
+Q=${PARITY_SUBSET:-1}; QS=; [ $Q -gt 1 ] && QS=-q$Q   # PARITY_SUBSET=K: every Kth scene of each step (subset.py)
+export PARITY_SUBSET=$Q
+O=$P/out/$SHA-fp${DK_FP64:-1}-w$WIN$QS/$MODE; mkdir -p $O $P/logs/$SHA
 F='--iterations 200 --tolerance 0 --ls-iterations 50 --ccd-iterations 200 --ccd-tolerance 1e-10'
 [ $MODE = gradcheck ] && F=''
 echo "start $(date +%H:%M:%S) engine $SHA parity ${PREF:0:12} mode $MODE steps $(echo $STEPS | tr '\n' ' ') worlds $WIN"
 for s in $STEPS; do mkdir -p $O/stage$s; rm -f $O/stage$s/*.lock; done
 for g in 0 1 2 3; do rev=""; [ $MODE = validate ] && [ $((g % 2)) = 1 ] && rev=--reverse
-  bash $PB/parity/clariden/run.sh "for s in $(echo $STEPS | tr '\n' ' '); do W=; [ \$s -ge 3 ] && W=$WIN; HOI_WORLDS=\$W HOI_CHUNK=512 CUDA_VISIBLE_DEVICES=$g timeout \$((${TLIM:-1680} - SECONDS)) python -m hoi.$MODE --stage \$s $rev --jobs 2 --out $O/stage\$s $F || break; done" > $P/logs/$SHA/${MODE}_w${WIN}_g$g.log 2>&1 &
+  bash $PB/parity/clariden/run.sh "for s in $(echo $STEPS | tr '\n' ' '); do W=; [ \$s -ge 3 ] && W=$WIN; HOI_WORLDS=\$W HOI_CHUNK=512 CUDA_VISIBLE_DEVICES=$g timeout \$((${TLIM:-1680} - SECONDS)) python subset.py $MODE --stage \$s $rev --jobs 2 --out $O/stage\$s $F || break; done" > $P/logs/$SHA/${MODE}_w${WIN}${QS}_g$g.log 2>&1 &
 done; wait
 bash $PB/parity/clariden/run.sh "python summarize.py $O ${PREF:0:12}" | tail -3
 echo "end $(date +%H:%M:%S)"

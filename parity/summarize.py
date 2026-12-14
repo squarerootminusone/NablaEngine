@@ -11,12 +11,15 @@ from collections import Counter
 from pathlib import Path
 
 from hoi import scenes
+from subset import install
+
+install()
 
 
 def main():
     out = Path(sys.argv[1])
     mode = out.name
-    run = out.parent.name                                   # <sha12>-fp<0|1>-w<worlds>
+    run = out.parent.name                                   # <sha12>-fp<0|1>-w<worlds>[-q<K>]
     steps = {}
     for d in sorted(out.glob("stage*"), key=lambda p: int(p.name[5:])):
         st = int(d.name[5:])
@@ -39,8 +42,8 @@ def main():
         steps[st] = dict(scenes=len(names), done=len(done), passed=sum(r["passed"] for r in done),
                          verdicts=dict(Counter(r.get("verdict") or ("pass" if r["passed"] else "fail") for r in done)),
                          rows=rows)
-    sha, fp, w = run.split("-")
-    res = dict(engine=sha, parity=sys.argv[2] if len(sys.argv) > 2 else sha, fp64=fp == "fp1", worlds=int(w[1:]), mode=mode, cluster="clariden", steps=steps,
+    sha, fp, w = run.split("-")[:3]
+    res = dict(subset=int(os.environ.get("PARITY_SUBSET") or 1), engine=sha, parity=sys.argv[2] if len(sys.argv) > 2 else sha, fp64=fp == "fp1", worlds=int(w[1:]), mode=mode, cluster="clariden", steps=steps,
                flags={k: v for k, v in os.environ.items() if k.startswith("DK_")})
     (out / "summary.json").write_text(json.dumps(res, indent=1))
     tot = sum(s["scenes"] for s in steps.values())

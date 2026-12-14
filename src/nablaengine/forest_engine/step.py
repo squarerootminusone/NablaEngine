@@ -816,14 +816,17 @@ __device__ __forceinline__ float plane_point(const float* p1, const float* n, co
   return dist;
 }
 
-// the frame of a plane-capsule contact: rows n, b = the capsule axis projected on the plane and normalized (make_frame's
-// basis vector where the projection is shorter than 0.5), n x b; returns the projection's length
+// the frame of a plane-capsule contact: rows n, b = the capsule axis projected on the plane and normalized, n x b;
+// returns the projection's length. MuJoCo C (mjc_PlaneCapsule, mju_makeFrame) keeps the projected axis at every tilt:
+// its 0.5 test is on the axis before the projection, which has length 1. MuJoCo Warp tests the projection and falls
+// back to make_frame's basis below 0.5, which turns the friction pyramid of a capsule tilted more than 60 degrees.
+// Below 1e-6 the projection has no direction in float32 (an upright capsule) and make_frame's basis is used.
 __device__ __forceinline__ float plane_capsule_frame(const float* n, const float* axis, float* fr) {
   float na = dot3_rn(n, axis), b[3];
   for (int k = 0; k < 3; k++) b[k] = RFMS(n[k], na, axis[k]);
   float bn = sqrtf(dot3_rn(b, b));
   if (bn > 0.f) for (int k = 0; k < 3; k++) b[k] /= bn;
-  if (bn < 0.5f) {
+  if (bn < 1e-6f) {
     b[0] = 0.f; b[1] = 0.f; b[2] = 0.f;
     if (-0.5f < n[1] && n[1] < 0.5f) b[1] = 1.f; else b[2] = 1.f;
   }

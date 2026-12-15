@@ -997,7 +997,7 @@ __device__ __noinline__ int cyc_adj(int t1, const float* p1, const float* q1, co
   float nbar[3], R1[9], R2[9];
   make_frame_vjp(fr, cot + 4, nbar);
 #if CY_SMOOTH_FD
-  if (!use && (t1 == 7 || t2 == 7)) {  // (NablaMimic 0020) a pair with an ellipsoid (no faces: no record, the full
+  if (!use && (t1 == 7 || t2 == 7) && t1 != 6 && t2 != 6) {  // (NablaMimic 0020) a pair with an ellipsoid, not a mesh (no faces: no record, the full
     // replay): differentiating GJK's and EPA's iterates over D1 grows without bound as EPA's faces shrink (converged
     // collision); instead central differences of the RF replay at the shifted poses, the one-sided guard of 0019
 #if DK_FP64_UNIT

@@ -36,7 +36,7 @@ F='--iterations 200 --tolerance 0 --ls-iterations 50 --ccd-iterations 200 --ccd-
 echo "start $(date +%H:%M:%S) engine $SHA parity ${PREF:0:12} mode $MODE steps $(echo $STEPS | tr '\n' ' ') worlds $WIN"
 for s in $STEPS; do mkdir -p $O/stage$s; rm -f $O/stage$s/*.lock; done
 for g in 0 1 2 3; do rev=""; [ $MODE = validate ] && [ $((g % 2)) = 1 ] && rev=--reverse
-  bash $PB/parity/clariden/run.sh "for s in $(echo $STEPS | tr '\n' ' '); do W=; [ \$s -ge 3 ] && W=$WIN; HOI_WORLDS=\$W HOI_CHUNK=512 CUDA_VISIBLE_DEVICES=$g timeout \$((${TLIM:-1680} - SECONDS)) python subset.py $MODE --stage \$s $rev ${MATCH:+--match $MATCH} --jobs ${JOBS:-2} --out $O/stage\$s $F || break; done" > $P/logs/$SHA/${MODE}_w${WIN}${QS}_g$g.log 2>&1 &
+  bash $PB/parity/clariden/run.sh "for s in $(echo $STEPS | tr '\n' ' '); do W=; [ \$s -ge 3 ] && W=$WIN; HOI_WORLDS=\$W HOI_CHUNK=512 CUDA_VISIBLE_DEVICES=$g timeout \$((${TLIM:-1680} - SECONDS)) python subset.py $MODE --stage \$s $rev ${MATCH:+--match $MATCH} --jobs ${JOBS:-2} --out $O/stage\$s $F || break; done" > $P/logs/$SHA/${MODE}_w${WIN}${QS}${TAG:+-$TAG}_g$g.log 2>&1 &
 done; wait
 bash $PB/parity/clariden/run.sh "python summarize.py $O ${PREF:0:12}" | tail -3
 echo "end $(date +%H:%M:%S)"

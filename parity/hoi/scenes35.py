@@ -18,17 +18,21 @@ from .scenes3 import viz
 LO, HI = -0.004, 0.008
 
 
-def table_hf(name, base, seed=35, what=""):
+def table_hf(name, base, seed=35, what="", stage=35, max_contacts=None):
     from . import scenes
     sc = scenes.get(base)
     m0 = mujoco.MjModel.from_xml_string(sc.xml)
     t = m0.geom("table")
     cx, cy = float(m0.geom_pos[t.id][0]), float(m0.geom_pos[t.id][1])
     hx, hy = float(m0.geom_size[t.id][0]), float(m0.geom_size[t.id][1])
-    size = max(hx, hy)
+    # (the heightfield covers the table top exactly, x and y half-sizes apart: a square one stuck out past the long
+    # edges as an invisible flat ledge at the table's height, which objects rolling off the table landed on)
+    # (rows along y, N of them; columns along x as many as keep the cells about square, as wide as on the square
+    # field: finer cells put more of them under an object, each a contact, and overflowed the contact capacity)
+    nc = max(2, int(round(N * hx / hy)))
     h = heights(seed, 0.0, 1.0, (0.02, 0.06), 64) * (HI - LO) + LO
-    xs = np.linspace(-size, size, N)
-    X, Y = np.meshgrid(xs + cx, xs + cy)
+    h = h[:, np.round(np.linspace(0, N - 1, nc)).astype(int)]
+    X, Y = np.meshgrid(np.linspace(-hx, hx, nc) + cx, np.linspace(-hy, hy, N) + cy)
     h = np.where((np.abs(X - cx) < hx - 0.005) & (np.abs(Y - cy) < hy - 0.005), h, LO)   # (bumps on the table only)
     # (the engine's terrain takes a shape's contact parameters from its pair with the floor plane, and these scenes
     # pair most shapes with the table box: every table partner without a floor pair gets one with the table pair's
@@ -51,7 +55,7 @@ def table_hf(name, base, seed=35, what=""):
                 extra.append(re.sub(r'\sname="[^"]*"', "", q))
     assert xml0.count("</contact>") == 1
     xml0 = xml0.replace("</contact>", "".join(extra) + "</contact>", 1)
-    xml, shapes = add_hfield(xml0, h, LO, float(h.max()), centre=(cx, cy), size=size, only=set(partners))
+    xml, shapes = add_hfield(xml0, h, LO, float(h.max()), centre=(cx, cy), size=(hx, hy), only=set(partners))
     m = mujoco.MjModel.from_xml_string(xml)
     q, v = sc.qpos0.astype(np.float64).copy(), sc.qvel0.astype(np.float64).copy()
     d = mujoco.MjData(m)
@@ -69,8 +73,10 @@ def table_hf(name, base, seed=35, what=""):
     sc.xml, sc.viz_xml = xml, viz(xml)
     sc.qpos0, sc.qvel0 = q.astype(np.float32), v.astype(np.float32)
     sc.meta = dict(sc.meta, hfield=dict(geom="hf", geoms=shapes, mode="native"),
-                   terrain=dict(sc.meta.get("terrain") or {}, heightfield=f"{N} x {N} on the table, up to {1000 * HI:g} mm"))
-    sc.name, sc.stage, sc.what = name, 35, what
+                   terrain=dict(sc.meta.get("terrain") or {}, heightfield=f"{nc} x {N} on the table, up to {1000 * HI:g} mm"))
+    sc.name, sc.stage, sc.what = name, stage, what
+    if max_contacts:   # (steps 35, 36: objects on the bumps pass the base scene's cap; MuJoCo C reaches 181 of 160)
+        sc.meta["max_contacts"] = int(max_contacts)
     return sc
 
 
@@ -86,5 +92,5 @@ def stage35():
         # (step 16's binoculars and bowl among an apple and a cup left out: on the bumps objects fell off the table)
     ]
     for n, base, w in spec:
-        S[n] = (lambda n=n, base=base, w=w: table_hf(n, base, what=w))
+        S[n] = (lambda n=n, base=base, w=w: table_hf(n, base, what=w, max_contacts=255))
     return S

@@ -49,7 +49,8 @@ def add_hfield(xml, h, lo, hi, centre=(0.0, 0.0), size=None, only=None, base="fl
     elev = " ".join(f"{(v - lo) / (hi - lo):.6f}" for v in h[::-1].ravel())
     # (a checker of 5 cm squares on it, for the clips: the grid's bends show the bumps; no effect on the physics)
     size = SIZE if size is None else size
-    asset = (f'<hfield name="hfield" nrow="{N}" ncol="{N}" size="{size} {size} {hi - lo} 0.05" elevation="{elev}"/>'
+    sx, sy = size if isinstance(size, (tuple, list)) else (size, size)   # (step 36: half-sizes in x and y)
+    asset = (f'<hfield name="hfield" nrow="{h.shape[0]}" ncol="{h.shape[1]}" size="{sx} {sy} {hi - lo} 0.05" elevation="{elev}"/>'
              '<texture name="hfgrid" type="2d" builtin="checker" rgb1="0.78 0.74 0.66" rgb2="0.58 0.54 0.47" '
              'width="256" height="256"/><material name="hfmat" texture="hfgrid" texrepeat="24 24"/>')
     xml = (xml.replace("<asset>", "<asset>" + asset, 1) if "<asset>" in xml

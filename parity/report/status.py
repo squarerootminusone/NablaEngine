@@ -53,6 +53,9 @@ CHANGES = [
      "with converged collision (0024).", "every build (gradient)", "m8", ""),
     ("Heightfields with many pairs", "Terrain on models with more than 2,048 contact pairs (0025); step 35 needs it.",
      "heightfield scenes over 2,048 pairs", "m9", ""),
+    ("Cooperative contact gradients", "Box-box primitive and cylinder contacts replayed by the whole warp instead of one "
+     "lane: backward 2.2× faster on cylinders (13.1 → 6.0 ms), 1.5× on a cube; capsule object geoms. "
+     "DK_FOREST_CONTACT_COOP=0 restores the old path.", "every build (gradient)", "m10", ""),
 ]
 
 # Open upgrade directions: (direction, metric key, metric label, status, next step). Metrics come from tracker.json.
@@ -69,13 +72,10 @@ OPEN = [
      "diagnose piles with near-tied contacts"),
     ("Scene size", "256", "geoms per scene max (255 contacts per world)", "open",
      "widen the pair index and contact cap"),
-    ("Collision cost of mixed primitives", "7.2×", "slower backward with P2P's tools than a cube (k_adjoint 13.0 vs "
-     "1.8 ms per control step, 1,024 worlds; collision k_pre 9×)", "open",
-     "1. capsule handles, as P2P: k_adjoint 1.77 ms, k_pre 0.175 ms, matches MuJoCo C to 5e-11 (feat/collision-speed, "
-     "capsule geoms); 2. cooperative adjoint passes for box-box and cylinder contacts: cylinders 13.1 → 6.0 ms, cube 1.8 → "
-     "1.2 ms, parity 25% unchanged (feat/collision-speed, not merged); cylinder pairs per type in k_ccd: k_pre 0.84 → "
-     "0.52 ms (opt-in DK_DEFER_CYL); 3. contacts cached across substeps, PhysX-style, closed-form backward (design note "
-     "docs/notes/contact-caching.md)"),
+    ("Collision cost of mixed primitives", "4.9×", "slower backward with P2P's cylinder tools than a cube after m10 "
+     "(k_adjoint 5.97 vs 1.23 ms, 1,024 worlds; was 7.2×)", "open",
+     "cylinder pairs per type in k_ccd (opt-in DK_DEFER_CYL, k_pre 0.84 → 0.52 ms); capsule handles where the task "
+     "allows (1.77 ms); contacts cached across substeps (docs/notes/contact-caching.md)"),
 ]
 
 # What makes training harder, in particular the gradients more ill-behaved: (what, why, seen, what helps). Kept as
@@ -431,7 +431,8 @@ AIM = {"m1": ("per-world step and friction anchor", "cases"), "m2": ("plane agai
        "m3": ("objects per world", "cases"), "m4": ("heightfields 0005-0015", "accuracy, cases"),
        "m5": ("heightfields 0016-0018: cylinders, ellipsoids", "cases"), "m6": ("heightfield replay guard 0019", "accuracy"),
        "m7": ("smooth-pair gradient 0022, shared memory 0023", "accuracy, speed"),
-       "m8": ("warp sync 0024: converged-collision crash", "cases"), "m9": ("heightfields over 2,048 pairs 0025", "cases")}
+       "m8": ("warp sync 0024: converged-collision crash", "cases"), "m9": ("heightfields over 2,048 pairs 0025", "cases"),
+       "m10": ("cooperative contact gradients, capsule geoms", "speed")}
 
 
 def svg_lines(xs, series, ymin, ymax, h=210):

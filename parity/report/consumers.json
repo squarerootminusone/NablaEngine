@@ -11,7 +11,7 @@
   "use": "Play2Perfect reproduction, BPTT ablations r1-r3",
   "engine": "legacy/p2p-repro",
   "dirs": "Clariden p2p-bptt-20261210/NablaEngine",
-  "status": "exact; owner (Play2Perfect benchmarks session) switches at its next safe point, after Clariden job 4195717"
+  "status": "not switched yet; owner switches at its next restart (no job reads the old dir now)"
  },
  {
   "repo": "wmsim (world model vs simulator)",
@@ -39,7 +39,7 @@
   "use": "timing report",
   "engine": "legacy/p2p",
   "dirs": "Lyra p2p-time-20261213/NablaEngine",
-  "status": "not switched yet; owner (Play2Perfect benchmarks session) switches at its next safe point, after Clariden job 4195717"
+  "status": "not switched yet; owner switches at its next restart (no job reads the old dir now)"
  },
  {
   "repo": "play2perfect-adapt (goal-chain)",
@@ -53,6 +53,6 @@
   "use": "Play2Perfect's 1,200 handle-and-head objects",
   "engine": "legacy/p2p-objects",
   "dirs": "Clariden p2p-obj-20261214/NablaEngine",
-  "status": "exact; owner (Play2Perfect benchmarks session) switches at its next safe point, after Clariden job 4195717"
+  "status": "switched 15 Dec (commit 5539289): engines/ne-92cd9780e2b9 from the mirror, diff -r identical to the old dir, replay gives the same episodes; jobs log engine=sha"
  }
 ]

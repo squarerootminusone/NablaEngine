@@ -1922,10 +1922,10 @@
   },
   "5": {
    "scenes": 77,
-   "done": 72,
-   "passed": 72,
+   "done": 77,
+   "passed": 77,
    "verdicts": {
-    "pass": 72
+    "pass": 77
    },
    "rows": [
     {
@@ -1985,7 +1985,14 @@
     },
     {
      "scene": "s5_grab_apple",
-     "done": false
+     "done": true,
+     "passed": true,
+     "error": false,
+     "cosine": {
+      "pose": 0.9999992689089117,
+      "velocity": 0.9999993616467495,
+      "control": 0.9999999680925299
+     }
     },
     {
      "scene": "s5_grab_stapler",
@@ -2066,7 +2073,14 @@
     },
     {
      "scene": "s5_grab_banana",
-     "done": false
+     "done": true,
+     "passed": true,
+     "error": false,
+     "cosine": {
+      "pose": 0.9999989978041298,
+      "velocity": 0.999999963933702,
+      "control": 0.9999998482420464
+     }
     },
     {
      "scene": "s5_grab_knife",
@@ -2169,7 +2183,14 @@
     },
     {
      "scene": "s5_grabns_apple",
-     "done": false
+     "done": true,
+     "passed": true,
+     "error": false,
+     "cosine": {
+      "pose": 0.9999999272571135,
+      "velocity": 0.9999999808298363,
+      "control": 0.9999996455661234
+     }
     },
     {
      "scene": "s5_grabns_stapler",
@@ -2206,7 +2227,14 @@
     },
     {
      "scene": "s5_grabns_toruslarge",
-     "done": false
+     "done": true,
+     "passed": true,
+     "error": false,
+     "cosine": {
+      "pose": 0.999868442033094,
+      "velocity": 0.9998021399582243,
+      "control": 0.9999999213959146
+     }
     },
     {
      "scene": "s5_grabns_teapot",
@@ -2243,7 +2271,14 @@
     },
     {
      "scene": "s5_grabns_banana",
-     "done": false
+     "done": true,
+     "passed": true,
+     "error": false,
+     "cosine": {
+      "pose": 0.9999998506417751,
+      "velocity": 0.9999997838989502,
+      "control": 0.9999999021553605
+     }
     },
     {
      "scene": "s5_grabns_knife",
@@ -3227,15 +3262,22 @@
   },
   "8": {
    "scenes": 10,
-   "done": 5,
-   "passed": 5,
+   "done": 10,
+   "passed": 10,
    "verdicts": {
-    "pass": 5
+    "pass": 10
    },
    "rows": [
     {
      "scene": "s8_clutter2_phone",
-     "done": false
+     "done": true,
+     "passed": true,
+     "error": false,
+     "cosine": {
+      "pose": 0.9999995423542487,
+      "velocity": 0.999998895697505,
+      "control": 0.9999999470425693
+     }
     },
     {
      "scene": "s8_clutter2_mug",
@@ -3261,11 +3303,25 @@
     },
     {
      "scene": "s8_clutter2_cup",
-     "done": false
+     "done": true,
+     "passed": true,
+     "error": false,
+     "cosine": {
+      "pose": 0.999999512270498,
+      "velocity": 0.9999987974829355,
+      "control": 0.9999998991014986
+     }
     },
     {
      "scene": "s8_clutter2_hammer",
-     "done": false
+     "done": true,
+     "passed": true,
+     "error": false,
+     "cosine": {
+      "pose": 0.9999997090380457,
+      "velocity": 0.9999999916852701,
+      "control": 0.9999996382608859
+     }
     },
     {
      "scene": "s8_clutter3_phone",
@@ -3280,7 +3336,14 @@
     },
     {
      "scene": "s8_clutter3_mug",
-     "done": false
+     "done": true,
+     "passed": true,
+     "error": false,
+     "cosine": {
+      "pose": 0.9999999986483354,
+      "velocity": 0.9999990452033928,
+      "control": 0.999999930061805
+     }
     },
     {
      "scene": "s8_clutter4_phone",
@@ -3306,16 +3369,23 @@
     },
     {
      "scene": "s8_clutter2ns_phone",
-     "done": false
+     "done": true,
+     "passed": true,
+     "error": false,
+     "cosine": {
+      "pose": 0.9999998868844385,
+      "velocity": 0.9999998628512012,
+      "control": 0.9999999636636593
+     }
     }
    ]
   },
   "9": {
    "scenes": 11,
-   "done": 10,
-   "passed": 9,
+   "done": 11,
+   "passed": 10,
    "verdicts": {
-    "pass": 9,
+    "pass": 10,
     "fail": 1
    },
    "rows": [
@@ -3354,7 +3424,14 @@
     },
     {
      "scene": "s9_tilt5_cup",
-     "done": false
+     "done": true,
+     "passed": true,
+     "error": false,
+     "cosine": {
+      "pose": 0.9999981178376307,
+      "velocity": 0.9999995824574832,
+      "control": 0.99999999872757
+     }
     },
     {
      "scene": "s9_tilt10_phone",
@@ -3644,15 +3721,22 @@
   },
   "12": {
    "scenes": 5,
-   "done": 4,
-   "passed": 4,
+   "done": 5,
+   "passed": 5,
    "verdicts": {
-    "pass": 4
+    "pass": 5
    },
    "rows": [
     {
      "scene": "s12_clutter4_phone",
-     "done": false
+     "done": true,
+     "passed": true,
+     "error": false,
+     "cosine": {
+      "pose": 0.999999267913198,
+      "velocity": 0.9999993276876983,
+      "control": 0.9999999018878001
+     }
     },
     {
      "scene": "s12_clutter4_mug",
@@ -3941,10 +4025,10 @@
   },
   "16": {
    "scenes": 4,
-   "done": 2,
-   "passed": 2,
+   "done": 4,
+   "passed": 4,
    "verdicts": {
-    "pass": 2
+    "pass": 4
    },
    "rows": [
     {
@@ -3960,7 +4044,14 @@
     },
     {
      "scene": "s16_twohands_binoculars_bowl_clutter2",
-     "done": false
+     "done": true,
+     "passed": true,
+     "error": false,
+     "cosine": {
+      "pose": 0.9999997618023043,
+      "velocity": 0.9999912787812054,
+      "control": 0.9999863750446351
+     }
     },
     {
      "scene": "s16_twohands_phone_mug_tilt5_clutter3",
@@ -3975,7 +4066,14 @@
     },
     {
      "scene": "s16_twohands_hammer_stapler_plank_clutter2",
-     "done": false
+     "done": true,
+     "passed": true,
+     "error": false,
+     "cosine": {
+      "pose": 0.9999995985592929,
+      "velocity": 0.9999999872970012,
+      "control": 0.9999930340018861
+     }
     }
    ]
   },
@@ -4416,10 +4514,10 @@
   },
   "22": {
    "scenes": 4,
-   "done": 3,
-   "passed": 3,
+   "done": 4,
+   "passed": 4,
    "verdicts": {
-    "pass": 3
+    "pass": 4
    },
    "rows": [
     {
@@ -4435,7 +4533,14 @@
     },
     {
      "scene": "s22_twohands_teapot_toruslarge_plank_artic",
-     "done": false
+     "done": true,
+     "passed": true,
+     "error": false,
+     "cosine": {
+      "pose": 0.9999730816549343,
+      "velocity": 0.9998889725418046,
+      "control": 0.9999705712948349
+     }
     },
     {
      "scene": "s22_twohands_hammer_stapler_tilt5_artic",

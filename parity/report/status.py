@@ -21,8 +21,7 @@ ROOT = HERE.parents[1]
 RES = ROOT / "parity" / "results"
 esc = html.escape
 STEPS = json.loads((HERE / "steps.json").read_text())
-CLIPS = [("the nabla session's tracker, with clips of steps 1 to 13", "https://claude.ai/artifact/CxcrU9MXi2d3xrPFTkU4rs"),
-         ("clips of steps 14 to 37", "https://claude.ai/artifact/V19nzfRc9ciXpmBZjeJP5a")]
+CLIPS = [("the validation tracker, every scene with clips of both simulators", "validation/")]
 
 # What main adds to sailab-ai's NablaEngine, in merge order: (name, what it changes, when it applies, merge tag, upstream)
 CHANGES = [
@@ -248,7 +247,8 @@ def main():
         title = STEPS.get(str(s), {}).get("title", "")
         eng = vt if vt == gt or not gt else f"{vt} / {gt}"
         w(f'<tr class="step" data-step="{s}" tabindex="0" role="button" aria-expanded="false"><td><span class="chev" '
-          f'aria-hidden="true"></span>Step {s}: {esc(title)}</td><td>{n}</td><td class="mix">{bar(vc, n)}</td>'
+          f'aria-hidden="true"></span>Step {s}: {esc(title)} <a class="clips" href="validation/#step-{s}" '
+          f'onclick="event.stopPropagation()">clips</a></td><td>{n}</td><td class="mix">{bar(vc, n)}</td>'
           f'<td class="mix">{bar(gc, n)}</td><td>{esc(eng)}</td></tr>')
         grows = {r["scene"]: r for r in (g["rows"] if g else [])}
         vrows = {r["scene"]: r for r in (v["rows"] if v else [])}
@@ -486,7 +486,7 @@ CSS = """
 body{margin:0;background:var(--paper);color:var(--ink);font:16px/1.55 var(--sans)}
 main{max-width:1240px;margin:0 auto;padding:36px 22px 80px;display:flex;flex-direction:column;gap:30px}
 h1{font-size:30px;line-height:1.2;margin:0;font-weight:600;letter-spacing:-.01em;text-wrap:balance}
-h2{font-size:20px;margin:0;font-weight:600}p{margin:0;max-width:74ch}a{color:var(--accent)}
+h2{font-size:20px;margin:0;font-weight:600}p{margin:0;max-width:74ch}a{color:var(--accent)}a.clips{font-weight:400;font-size:13px;margin-left:6px}
 code{font:500 13px var(--mono)}
 .stack{display:flex;flex-direction:column;gap:12px}.lede{font-size:17px}.meta{color:var(--muted);font-size:14px}
 .cap{font-size:12.5px;color:var(--muted)}

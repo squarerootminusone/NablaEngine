@@ -1,6 +1,8 @@
 # The status page: how it is built
 
-Live at https://paulm.ist/NablaEngine/ (GitHub Pages, branch `gh-pages`). The URL sits on paulm.ist because the
+Live at https://paulm.ist/NablaEngine/ (GitHub Pages, branch `gh-pages`). Under `validation/` the same branch holds
+the nabla session's validation tracker (its `nabla/report/preview.py` site: every scene with clips of both
+simulators, per-step notes); each step row here links to `validation/#step-N`. The URL sits on paulm.ist because the
 account's user site has that custom domain, and GitHub serves project pages under it.
 
 ## What it shows
@@ -40,14 +42,17 @@ a step ran twice, the run with the newer scene set (parity commit) wins. Files w
 ```bash
 python3 parity/collect.py --cscs <ssh wrapper for Clariden>   # copy new summaries and benches into parity/results/
 git add parity/results && git commit -m "results: ..."
-bash tools/publish_status.sh                                  # build site/index.html, push it to gh-pages
+bash tools/publish_status.sh                                  # rebuild index.html, keep validation/
+bash tools/publish_status.sh --validation <built tracker dir>  # also replace validation/
+bash tools/publish_status.sh --validation <dir> --no-status    # only validation/ (what the nabla session runs)
 ```
 
-`tools/publish_status.sh` runs `status.py` and replaces the `gh-pages` branch with one commit holding `index.html`
-(the only force push in this repo). Pages rebuilds within a minute.
+`gh-pages` is always one commit, so clips do not pile up in history. The script starts from what `gh-pages` holds,
+replaces only the parts it is given, and force-pushes with a lease on the commit it started from: two publishes at
+once cannot drop each other's part, the later one fails and is rerun. Pages rebuilds within a minute.
 
 Text that is not computed lives in `status.py`: `CHANGES` (add a row per merged change), `AIM` and `NOTE` (one
-entry per new merge tag), `GAPS`, `EARLY`, `CLIPS` (links to the nabla session's clip pages). A new step needs its
+entry per new merge tag), `GAPS`, `EARLY`, `CLIPS` (the link to `validation/`). A new step needs its
 title in `steps.json`.
 
 ## Not on the page

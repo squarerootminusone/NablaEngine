@@ -334,7 +334,11 @@ def main():
       "in the forward check.</li>"
       "<li><code>s36_twohands_binoculars_bowl_clutter2_hf</code> (8,030 pairs) passes the standard gradient check but "
       "runs out of GPU memory in <code>k_adjoint</code> with converged collision (<code>HOI_GRAD_TIGHT=4</code> or 5), "
-      "at any <code>HOI_CHUNK</code>.</li></ul>")
+      "at any <code>HOI_CHUNK</code>. Cause: <code>k_adjoint</code>'s per-thread stack frame (ptxas, float64, sm_90): "
+      "441,936 B converged against 369,072 B at the standard 35 iterations; hammer converged, 352,176 B, still launches. "
+      "The local-memory reservation for that frame exceeds the GH200's memory. The big locals (polytope, GJK result, "
+      "heightfield candidate arrays) sit in inlined callers and grow with the CCD iteration count. A fix is engine "
+      "work: one shared polytope buffer, or per-world global scratch.</li></ul>")
     site = HERE / "site"
     site.mkdir(exist_ok=True)
     (site / "index.html").write_text(

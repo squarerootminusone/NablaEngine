@@ -69,7 +69,58 @@ OPEN = [
      "diagnose piles with near-tied contacts"),
     ("Scene size", "256", "geoms per scene max (255 contacts per world)", "open",
      "widen the pair index and contact cap"),
+    ("Collision cost of mixed primitives", "7.2×", "slower backward with P2P's tools than a cube (k_adjoint 13.0 vs "
+     "1.8 ms per control step, 1,024 worlds; collision k_pre 9×)", "open",
+     "1. capsule handles, as P2P (scene change, profiling); 2. collision per pair type across worlds, and the contact "
+     "replay in its own kernel (feat/); 3. contacts cached across substeps, PhysX-style, closed-form backward"),
 ]
+
+# What makes training harder, in particular the gradients more ill-behaved: (what, why, seen, what helps). Kept as
+# measured in our runs or in the cited papers; extend when a run shows a new one.
+HAZARDS = [
+    ("Stiff contacts", "a short solref time constant or solimp near 1 makes the step Jacobian large; products over "
+     "the window blow up although each step's gradient is exact",
+     "timeconst 0.005 s: 5% of per-sample gradients over 1000× the median, training diverges without clipping, "
+     "return 0.92 → 0.77 with it; 0.0025 s: 10-step gradient norm 39 → 1.9e4 (arXiv 2612.14423)",
+     "per-sample clipping; timeconst ≥ 0.01 s; shorter or adaptive windows (AHAC); a softer adjoint than forward"),
+    ("Soft contacts the policy can use", "MuJoCo's resting depth is (1−d)/d · F/m · (dτζ)²: a light object pressed "
+     "hard sinks, and the policy learns to press it into the table",
+     "a 0.1 kg tool sinks 1.9 cm under ~130 N in the P2P runs; dmax 0.99 and τ 13.4 ms cut the worst case to 4 mm",
+     "stiffer object contacts (solimp/solref per object geom); a finger-force penalty; check in a rigid simulator"),
+    ("Conditioning as contacts harden", "R = (1−d)/d · Â shrinks 5× from d 0.95 to 0.99: in float32 with few solver "
+     "iterations the forward is less converged and the implicit adjoint stops matching it",
+     "hand scenes off in float32 and fine in float64 (Open directions)",
+     "Newton with more iterations, fp64 for stiff rows, or a larger R in the adjoint only"),
+    ("Long windows through contact", "the window's Jacobian product grows like ‖∂f/∂x‖^H; through stick–slip and "
+     "impacts the dynamics are close to chaotic",
+     "median gradient error 0.1 at 10 steps, 4e8 at 150 (Open directions); SHAC/Schwarke: > 16 steps explode",
+     "32-step windows plus a critic; cut the window at stiff contacts; gradient-norm clipping"),
+    ("Contact onset and mode switches", "no force before touching gives no gradient to approach; d0 > 0 or sticking "
+     "→ sliding make the force jump", "first-order estimates biased at onset (Suh et al. ICML 2022)",
+     "solimp d0 = 0; forces at a distance in the backward only (DiffMJX CFD); mixing with zeroth-order estimates"),
+    ("Near-tied collision features", "when the witness face, edge or vertex of a GJK/EPA or box-box contact is about "
+     "to change, the contact point and normal jump, and the replayed derivative is one-sided",
+     "curved shapes on bumps fail the gradient check (steps 32–34); f64 differences in piles with near-tied contacts",
+     "smooth support functions (capsules, spheres) where the task allows; replay at converged collision"),
+    ("Non-unique forces at rest", "several contacts carrying one load: only R picks the split, so as R → 0 the "
+     "split and its derivative become ill-conditioned", "a tool lying flat on the table: four box–plane contacts",
+     "keep R > 0 (no hard limit d → 1); least-norm choice as in Nimble if R is ever dropped"),
+    ("Slow worlds", "not a gradient error but fewer updates per hour: one world with an expensive collision pair sets "
+     "the time of a single-wave launch", "P2P tools: k_adjoint 7.2×, k_pre 9× a cube (Open directions)",
+     "the collision direction above"),
+]
+
+
+def hazards(w):
+    w('<section class="stack" aria-labelledby="h-hz"><h2 id="h-hz">What makes training harder</h2>'
+      '<p class="meta">Things that make the gradients ill-behaved or training slower, as seen in our runs or in the '
+      "cited papers.</p>"
+      '<div class="scroll"><table class="ops hz"><thead><tr><th>What</th><th>Why</th><th>Seen</th><th>What helps</th>'
+      "</tr></thead><tbody>")
+    for t, why, seen, helps in HAZARDS:
+        w(f'<tr><td><b>{esc(t)}</b></td><td class="cap">{esc(why)}</td><td class="cap">{esc(seen)}</td>'
+          f'<td class="cap">{esc(helps)}</td></tr>')
+    w("</tbody></table></div></section>")
 
 
 def open_dirs(w, T):
@@ -246,6 +297,7 @@ def main():
         + "".join(f'<div class="tile"><b>{esc(a)}</b><span>{esc(b)}</span></div>' for a, b in tiles) + "</div>")
 
     open_dirs(w, T)
+    hazards(w)
     tracker_section(w, T, per)
     history(w, T)
 
@@ -568,7 +620,7 @@ body{margin:0;background:var(--paper);color:var(--ink);font:16px/1.55 var(--sans
 main{max-width:1240px;margin:0 auto;padding:36px 22px 80px;display:flex;flex-direction:column;gap:30px}
 h1{display:flex;align-items:center;gap:12px;font-size:30px;line-height:1.2;margin:0;font-weight:600;letter-spacing:-.01em;text-wrap:balance}
 h2{font-size:20px;margin:0;font-weight:600}p{margin:0;max-width:74ch}a{color:var(--accent)}a.clips{font-weight:400;font-size:13px;margin-left:6px}
-code{font:500 13px var(--mono)}.two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.4fr);gap:18px}@media (max-width:900px){.two{grid-template-columns:1fr}}table.ops td{vertical-align:middle}table.ops td:nth-child(2),table.ops th:nth-child(2){text-align:right}table.ops td.big{font-size:20px;font-weight:600}table.ops td.cap{font-size:13.5px}table td.l,table th.l,table.ops td.cap,table.ops th:nth-child(3),table.ops th:nth-child(5){text-align:left}table.ops td.cap{white-space:normal}.logo svg{width:40px;height:40px;display:block}
+code{font:500 13px var(--mono)}.two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.4fr);gap:18px}@media (max-width:900px){.two{grid-template-columns:1fr}}table.ops td{vertical-align:middle}table.ops td:nth-child(2),table.ops th:nth-child(2){text-align:right}table.ops td.big{font-size:20px;font-weight:600}table.ops td.cap{font-size:13.5px}table td.l,table th.l,table.ops td.cap,table.ops th:nth-child(3),table.ops th:nth-child(5){text-align:left}table.ops td.cap{white-space:normal}table.hz td{vertical-align:top;text-align:left!important;font-size:13.5px}table.hz th{text-align:left!important}table.hz td:first-child{white-space:nowrap}.logo svg{width:40px;height:40px;display:block}
 .stack{display:flex;flex-direction:column;gap:12px}.lede{font-size:17px}.meta{color:var(--muted);font-size:14px}
 .cap{font-size:12.5px;color:var(--muted)}
 .pbox{padding:0 0 0 20px;max-width:86ch;margin:0}

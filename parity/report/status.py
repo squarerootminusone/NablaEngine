@@ -72,10 +72,16 @@ OPEN = [
      "diagnose piles with near-tied contacts"),
     ("Scene size", "256", "geoms per scene max (255 contacts per world)", "open",
      "widen the pair index and contact cap"),
-    ("Collision cost of mixed primitives", "4.9×", "slower backward with P2P's cylinder tools than a cube after m10 "
-     "(k_adjoint 5.97 vs 1.23 ms, 1,024 worlds; was 7.2×)", "open",
-     "cylinder pairs per type in k_ccd (opt-in DK_DEFER_CYL, k_pre 0.84 → 0.52 ms); capsule handles where the task "
-     "allows (1.77 ms); contacts cached across substeps (docs/notes/contact-caching.md)"),
+    ("Collision cost of mixed primitives", "2.7×", "slower backward with P2P's cylinder tools than a cube with the "
+     "opt-in cylinder pool (feat/perf2, DK_CY_POOL=1: 3.23 vs 1.21 ms per backward in training, 1,024 worlds; 4.2× "
+     "without, was 7.2× before m10); training window 422 → 335 ms per update with DK_CY_POOL + DK_DEFER_CYL", "open",
+     "pool with DK_CCD_NT=2 (1.82 ms standalone, same math); fewer dual directions per pair do not help (the longest "
+     "search sets the time); a feature-level cylinder record (no dual search); contacts cached across substeps "
+     "(docs/notes/contact-caching.md)"),
+    ("Forward solve latency (k_post)", "9%", "achieved occupancy of k_post with P2P at 1,024 worlds (one warp per "
+     "world, 168 registers; 35 ms per update, as much as k_adjoint with capsule tools)", "open",
+     "more than one warp per world in the Newton solve, or fewer registers; Newton factor reuse is already on "
+     "(DK_FOREST_CHOL_WIDE=1)"),
 ]
 
 # What makes training harder, in particular the gradients more ill-behaved: (what, why, seen, what helps). Kept as

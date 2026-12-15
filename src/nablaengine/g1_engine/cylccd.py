@@ -1032,7 +1032,7 @@ __device__ __noinline__ bool sp_ift(int t1, const float* c1, const float* q1, co
   sp_mv(M, b2, Mb2);
   const float m11 = dot3(b1, Mb1), m12 = dot3(b1, Mb2), m21 = dot3(b2, Mb1), m22 = dot3(b2, Mb2);
   const float det = m11 * m22 - m12 * m21, sc = fabsf(m11 * m22) + fabsf(m12 * m21);
-  if (side >= 0 ? !(fabsf(m22) > 1e-9f * (fabsf(m11) + fabsf(m22))) : !(fabsf(det) > 1e-9f * sc)) return false;
+  if (side >= 0 ? !(fabsf(m22) > 1e-6f * (fabsf(m11) + fabsf(m22))) : !(fabsf(det) > 1e-6f * sc)) return false;
   for (int j = 0; j < 12; j++) {
     const int g = j / 6, jj = j % 6;
     float dc1[3] = {0.f, 0.f, 0.f}, om1[3] = {0.f, 0.f, 0.f}, dc2[3] = {0.f, 0.f, 0.f}, om2[3] = {0.f, 0.f, 0.f};
@@ -1064,6 +1064,8 @@ __device__ __noinline__ bool sp_ift(int t1, const float* c1, const float* q1, co
       a1 = (rb1 * m22 - m12 * rb2) / det;
       a2 = (m11 * rb2 - m21 * rb1) / det;
     }
+    if (!(fabsf(a1) < 1e4f && fabsf(a2) < 1e4f)) return false;  // (0022: a turn of the normal of more than 1e4 per
+    // unit move, a curvature radius under 0.1 mm or a nearly singular system: the replay instead)
     float dn[3], Hd1[3], Hd2[3], dp1[3], dp2[3];
     for (int k = 0; k < 3; k++) dn[k] = a1 * b1[k] + a2 * b2[k];
     sp_mv(H1, dn, Hd1);

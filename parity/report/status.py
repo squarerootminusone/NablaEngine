@@ -345,45 +345,52 @@ def main():
     w("</tbody></table></div></section>")
 
     js = """
-function openTo(id){var el=document.getElementById(id);if(!el)return;var d=el.closest('details');if(d)d.open=true;
-  el.scrollIntoView({behavior:'smooth',block:'start'});}
-document.querySelectorAll('tr.grp').forEach(function(tr){
-  function t(){var o=tr.getAttribute('aria-expanded')!=='true';tr.setAttribute('aria-expanded',o);
-    document.querySelectorAll('tr.step[data-g="'+tr.dataset.g+'"]').forEach(function(r){r.hidden=!o;
-      if(!o){r.setAttribute('aria-expanded',false);document.querySelectorAll('tr.cat[data-of="'+r.dataset.step+'"]').forEach(function(c){c.hidden=true;});}});}
-  tr.addEventListener('click',t);
-  tr.addEventListener('keydown',function(e){if(e.key==='Enter'||e.key===' '){e.preventDefault();t();}});
-});
-document.querySelectorAll('tr.step').forEach(function(tr){
-  function t(){var o=tr.getAttribute('aria-expanded')!=='true';tr.setAttribute('aria-expanded',o);
-    document.querySelectorAll('tr.cat[data-of="'+tr.dataset.step+'"]').forEach(function(r){r.hidden=!o;});}
-  tr.addEventListener('click',t);
-  tr.addEventListener('keydown',function(e){if(e.key==='Enter'||e.key===' '){e.preventDefault();t();}});
-});
-document.querySelectorAll('tr.cat').forEach(function(tr){
-  function go(){openTo('cat-'+tr.dataset.cat);}
-  tr.addEventListener('click',go);
-  tr.addEventListener('keydown',function(e){if(e.key==='Enter'||e.key===' '){e.preventDefault();go();}});
-});
-if(location.hash)openTo(location.hash.slice(1));
-window.addEventListener('hashchange',function(){openTo(location.hash.slice(1));});
+function $$(q){return Array.prototype.slice.call(document.querySelectorAll(q));}
+function setCat(k,o){$$('tr.cat[data-cat="'+k+'"]').forEach(function(r){r.setAttribute('aria-expanded',o);});
+  $$('tr.cards[data-cat="'+k+'"]').forEach(function(r){r.hidden=!o;});}
+function setStep(s,o){$$('tr.step[data-step="'+s+'"]').forEach(function(r){r.setAttribute('aria-expanded',o);});
+  $$('tr.cat[data-of="'+s+'"]').forEach(function(r){r.hidden=!o;if(!o)setCat(r.dataset.cat,false);});}
+function setGrp(g,o){$$('tr.grp[data-g="'+g+'"]').forEach(function(r){r.setAttribute('aria-expanded',o);});
+  $$('tr.step[data-g="'+g+'"]').forEach(function(r){r.hidden=!o;if(!o)setStep(r.dataset.step,false);});}
+function showCat(k){var c=document.querySelector('tr.cat[data-cat="'+k+'"]');if(!c)return;
+  var st=document.querySelector('tr.step[data-step="'+c.dataset.of+'"]');setGrp(st.dataset.g,true);setStep(c.dataset.of,true);setCat(k,true);}
+function go(el){if(el)el.scrollIntoView({block:'start',behavior:'instant'});}
+function key(el,f){el.addEventListener('click',f);el.addEventListener('keydown',function(e){
+  if(e.key==='Enter'||e.key===' '){e.preventDefault();f();}});}
+$$('tr.grp').forEach(function(r){key(r,function(){setGrp(r.dataset.g,r.getAttribute('aria-expanded')!=='true');});});
+$$('tr.step').forEach(function(r){key(r,function(){setStep(r.dataset.step,r.getAttribute('aria-expanded')!=='true');});});
+$$('tr.cat').forEach(function(r){key(r,function(){setCat(r.dataset.cat,r.getAttribute('aria-expanded')!=='true');});});
+function hash(){var h=location.hash.slice(1);if(!h)return;var el=document.getElementById(h);if(!el)return;
+  if(el.classList.contains('step')){setGrp(el.dataset.g,true);setStep(el.dataset.step,true);}
+  else if(el.classList.contains('cat'))showCat(el.dataset.cat);
+  else if(el.classList.contains('card'))showCat(el.closest('tr.cards').dataset.cat);
+  go(el);}
+hash();window.addEventListener('hashchange',hash);
 var io=new IntersectionObserver(function(es){es.forEach(function(e){if(e.isIntersecting){var v=e.target;
   if(!v.src){v.src=v.dataset.src;v.preload='metadata';}io.unobserve(v);}});},{rootMargin:'300px'});
-document.querySelectorAll('video[data-src]').forEach(function(v){io.observe(v);});
-document.querySelectorAll('.card .tab').forEach(function(b){b.addEventListener('click',function(){
+$$('video[data-src]').forEach(function(v){io.observe(v);});
+$$('.card .tab').forEach(function(b){b.addEventListener('click',function(){
   var c=b.closest('.card'),v=c.querySelector('video');v.src=b.dataset.src;v.play();
   c.querySelectorAll('.tab').forEach(function(x){x.setAttribute('aria-pressed',x===b);});});});
-var mode='all',q=document.getElementById('q'),cnt=document.getElementById('count');
-function filt(){var t=(q.value||'').toLowerCase(),n=0;
-  document.querySelectorAll('.card').forEach(function(c){var ok=(mode==='all'||c.dataset.f.split(' ').indexOf(mode)>=0)
-    &&(!t||c.dataset.name.indexOf(t)>=0);c.hidden=!ok;if(ok)n++;});
-  document.querySelectorAll('.catsec').forEach(function(s){s.hidden=!s.querySelector('.card:not([hidden])');});
-  document.querySelectorAll('.stepsec').forEach(function(s){s.hidden=!s.querySelector('.card:not([hidden])');});
-  if(mode!=='all'||t)document.querySelectorAll('details.sgrp').forEach(function(d){d.open=!!d.querySelector('.card:not([hidden])');});
-  cnt.textContent=n+' scenes';}
-document.querySelectorAll('button.chip').forEach(function(b){b.addEventListener('click',function(){mode=b.dataset.f;
-  document.querySelectorAll('button.chip').forEach(function(x){x.setAttribute('aria-pressed',x===b);});filt();});});
-q.addEventListener('input',filt);filt();
+var rows=$$('#fbody tr'),cnt=document.getElementById('count');
+function val(id){return document.getElementById(id).value;}
+function filt(){var q=(document.getElementById('q').value||'').toLowerCase(),g=val('fg'),a=val('f64'),b=val('f32'),
+  gr=val('fgr'),h=val('fh'),nt=document.getElementById('fn').checked,n=0;
+  rows.forEach(function(r){var d=r.dataset,ok=(!g||d.g===g)&&(!a||d.f64===a)&&(!b||d.f32===b)&&(!gr||d.gr===gr)
+    &&(!h||+d.hard*100>=+h)&&(!nt||d.note==='1')&&(!q||d.txt.indexOf(q)>=0);r.hidden=!ok;if(ok)n++;});
+  cnt.textContent=n+' of '+rows.length+' scenes';}
+['fg','f64','f32','fgr','fh','fn','q'].forEach(function(i){var e=document.getElementById(i);
+  e.addEventListener(i==='q'?'input':'change',filt);});
+var dir={};
+$$('table.find th[data-k]').forEach(function(th,ci){th.style.cursor='pointer';th.addEventListener('click',function(){
+  var k=th.dataset.k;dir[k]=-(dir[k]||(k==='hard'?1:-1));var tb=document.getElementById('fbody');
+  rows.sort(function(x,y){var u,v;if(k==='hard'){u=+x.dataset.hard;v=+y.dataset.hard;}
+    else if(k==='step'){u=+x.dataset.step;v=+y.dataset.step;}else if(k==='name'){u=x.dataset.sc;v=y.dataset.sc;}
+    else{u=x.children[ci].dataset.v||9;v=y.children[ci].dataset.v||9;}
+    return (u<v?-1:u>v?1:0)*dir[k];});rows.forEach(function(r){tb.appendChild(r);});});});
+rows.forEach(function(r){r.style.cursor='pointer';r.addEventListener('click',function(){
+  showCat(r.dataset.cat);go(document.getElementById('sc-'+r.dataset.sc));});});
+filt();
 """
     site = HERE / "site"
     site.mkdir(exist_ok=True)
@@ -503,48 +510,66 @@ def tracker_section(w, T, per):
             mv = main.get("validate", (None, ""))[0]
             mg = main.get("gradcheck", (None, ""))[0]
             mtxt = " · ".join(f'{x["passed"]}/{x["scenes"]}' for x in (mv, mg) if x) or "–"
-            w(f'<tr class="step" data-step="{s}" data-g="{esc(g["key"])}" hidden tabindex="0" role="button" aria-expanded="false"><td><span class="chev" '
+            w(f'<tr class="step" id="step-{s}" data-step="{s}" data-g="{esc(g["key"])}" hidden tabindex="0" role="button" aria-expanded="false"><td><span class="chev" '
               f'aria-hidden="true"></span>Step {s}: {esc(st.get("title", ""))}</td>{cols(by_step[s])}<td>{esc(mtxt)}</td></tr>')
             for c in cats:
                 if c["step"] == s and by_cat[c["key"]]:
-                    w(f'<tr class="cat" data-of="{s}" data-cat="{esc(c["key"])}" hidden tabindex="0" role="button">'
-                      f'<td>{esc(c["title"])}</td>{cols(by_cat[c["key"]])}<td></td></tr>')
+                    w(f'<tr class="cat" id="cat-{esc(c["key"])}" data-of="{s}" data-cat="{esc(c["key"])}" hidden tabindex="0" '
+                      f'role="button" aria-expanded="false"><td><span class="chev" aria-hidden="true"></span>{esc(c["title"])}</td>'
+                      f'{cols(by_cat[c["key"]])}<td></td></tr>')
+                    w(f'<tr class="cards" data-cat="{esc(c["key"])}" hidden><td colspan="7"><p class="cap">{esc(c.get("line", ""))} '
+                      f'Clips: MuJoCo C and engine overlaid, typical world then worst.</p><div class="grid">'
+                      + "".join(card(r) for r in by_cat[c["key"]]) + "</div></td></tr>")
     w(f'<tr class="tot"><td><b>All {len(steps)} steps</b></td>{cols(R)}<td></td></tr></tbody></table></div></section>')
 
-    # scene cards
-    w('<section class="stack" aria-labelledby="h-scenes"><h2 id="h-scenes">Scenes and clips</h2>')
-    w('<p class="meta">Clips: MuJoCo C and engine overlaid, typical world then worst.</p>')
-    w('<div class="controls"><div class="group"><span>Show</span>'
-      '<button class="chip" data-f="all" aria-pressed="true">all</button>'
-      '<button class="chip" data-f="bad" aria-pressed="false">differ in float64</button>'
-      '<button class="chip" data-f="gfail" aria-pressed="false">fail the gradient check</button>'
-      '<button class="chip" data-f="note" aria-pressed="false">with a note</button></div>'
-      '<input type="search" id="q" placeholder="scene name" aria-label="Filter scenes by name">'
-      '<span class="count" id="count"></span></div>')
-    for g in T["groups"]:
-        w(f'<details class="sgrp" data-steps="{" ".join(map(str, g["steps"]))}"><summary><h3>{esc(g["title"])}</h3> '
-          f'<span class="cap">{esc(g["span"])}, {sum(len(by_step[s]) for s in g["steps"])} scenes</span></summary>')
-        for s in g["steps"]:
-            st = steps.get(str(s), {})
-            w(f'<section class="stepsec" id="step-{s}"><header><span class="eyebrow">Step {s}</span>'
-              f'<h3>{esc(st.get("title", ""))}</h3><p class="cap">{esc(st.get("line", ""))}</p></header>')
-            for c in cats:
-                rows = by_cat[c["key"]] if c["step"] == s else []
-                if not rows:
-                    continue
-                w(f'<div class="catsec" id="cat-{esc(c["key"])}"><p><b>{esc(c["title"])}</b> '
-                  f'<span class="cap">{esc(c.get("line", ""))}</span></p><div class="grid">')
-                for r in rows:
-                    w(card(r))
-                w("</div></div>")
-            w("</section>")
-        w("</details>")
-    w("</section>")
+    # search over every scene
+    def lim(r):
+        fm = max(r.get("fmed") or 0, r.get("cmed") or 0)
+        fp = max(r.get("fp99") or 0, r.get("cp99") or 0, r.get("sp99") or 0)
+        a = (r.get("dmed") or 0) / max(1e-5, 3 * fm)
+        b = (r.get("dp99") or 0) / max(1e-3, 3 * fp)
+        return max(a, b)
+    gof = {x: g["key"] for g in T["groups"] for x in g["steps"]}
+    w('<section class="stack" aria-labelledby="h-find"><h2 id="h-find">Find scenes</h2>')
+    sel = lambda i, lab, opts: (f'<label>{lab}<select id="{i}">' + "".join(f'<option value="{v}">{t}</option>' for v, t in opts)
+                                + "</select></label>")
+    w('<div class="controls">'
+      + sel("fg", "Group", [("", "all")] + [(g["key"], g["title"]) for g in T["groups"]])
+      + sel("f64", "Float64", [("", "any"), ("ok", "match"), ("tol", "within tolerance"), ("bad", "differ")])
+      + sel("f32", "Float32", [("", "any"), ("ok", "match"), ("tol", "within tolerance"), ("bad", "differ"), ("na", "not run")])
+      + sel("fgr", "Gradient", [("", "any"), ("1", "passes"), ("0", "fails")])
+      + sel("fh", "Difficulty", [("", "any"), ("50", "≥ 50% of the match limit"), ("20", "≥ 20%")])
+      + '<label><input type="checkbox" id="fn"> with a note</label>'
+      + '<input type="search" id="q" placeholder="scene name or words" aria-label="Search scenes">'
+      + '<span class="count" id="count"></span></div>')
+    w('<p class="meta">Difficulty: the float64 one-step error as a share of its match limit (3× the largest of MuJoCo C\'s own floors). A scene can '
+      "still differ below 100% through contact counts or the free run. "
+      "Sorted hardest first; click a column to sort, a scene to open its card.</p>")
+    w('<div class="scroll"><table class="find"><thead><tr><th class="l" data-k="name">Scene</th><th data-k="step">Step</th>'
+      '<th class="l" data-k="f64">Float64</th><th class="l" data-k="f32">Float32</th><th class="l" data-k="gr">Gradient</th>'
+      '<th data-k="hard">Difficulty</th><th class="l">Note</th></tr></thead><tbody id="fbody">')
+    rank = {"ok": 0, "tol": 1, "bad": 2, "na": 3}
+    for r in sorted(R, key=lambda r: -lim(r)):
+        dv, fv = r.get("dverdict") or "not run", ("not run" if r.get("f64only") else r.get("verdict") or "not run")
+        gf = r.get("dgrad")
+        h = lim(r)
+        w(f'<tr data-sc="{esc(r["scene"])}" data-cat="{esc(r["cat"])}" data-g="{gof.get(r["step"], "")}" '
+          f'data-f64="{kind(dv)}" data-f32="{kind(fv)}" data-gr="{"" if gf is None else int(gf)}" data-hard="{h:.4f}" '
+          f'data-step="{r["step"]}" data-note="{1 if r.get("note") else 0}" '
+          f'data-txt="{esc((r["scene"] + " " + r.get("what", "") + " " + (r.get("note") or "")).lower())}">'
+          f'<td class="l"><code>{esc(r["scene"])}</code></td><td>{r["step"]}</td>'
+          f'<td class="l" data-v="{rank[kind(dv)]}"><span class="pill {VCLS[kind(dv)]}">{esc(dv)}</span></td>'
+          f'<td class="l" data-v="{rank[kind(fv)]}"><span class="pill {VCLS[kind(fv)]}">{esc(fv)}</span></td>'
+          f'<td class="l" data-v="{"" if gf is None else int(gf)}">'
+          + ("–" if gf is None else f'<span class="pill {"v-matches" if gf else "v-differs"}">{"passes" if gf else "fails"}</span>')
+          + f'</td><td><span class="hbar"><i style="width:{min(h, 1) * 100:.0f}%;background:'
+          f'{"var(--bad)" if h >= 1 else "var(--tol)" if h >= .5 else "var(--ok)"}"></i></span> {h * 100:.0f}%</td>'
+          f'<td class="l cap note1">{esc((r.get("note") or "")[:90])}{"…" if len(r.get("note") or "") > 90 else ""}</td></tr>')
+    w("</tbody></table></div></section>")
     notes = T.get("notes") or []
     if notes:
         w('<details class="older"><summary>About these results (the nabla session\'s notes)</summary><div class="stack">'
           + "".join(f"<p>{esc(n)}</p>" for n in notes) + "</div></details>")
-
 
 def card(r):
     sc = r["scene"]
@@ -585,7 +610,7 @@ def card(r):
     if gb:
         dl.append(("gradient, float64", "; ".join(f"{k} {v[1] * 100:.0f}% of {v[2]}" for k, v in gb.items() if v)))
     note = f'<p class="note">{esc(r["note"])}</p>' if r.get("note") else ""
-    return (f'<article class="card" data-name="{esc(sc)}" data-f="{" ".join(flags)}">{media}<div class="body">'
+    return (f'<article class="card" id="sc-{esc(sc)}" data-name="{esc(sc)}" data-f="{" ".join(flags)}">{media}<div class="body">'
             f'<div class="name">{esc(sc)}</div><div class="what">{esc(r.get("what", ""))}</div>'
             f'<div class="row">{"".join(pills)}</div><dl class="num">'
             + "".join(f"<dt>{esc(a)}</dt><dd>{esc(b)}</dd>" for a, b in dl) + f"</dl>{note}</div></article>")
@@ -620,7 +645,7 @@ body{margin:0;background:var(--paper);color:var(--ink);font:16px/1.55 var(--sans
 main{max-width:1240px;margin:0 auto;padding:36px 22px 80px;display:flex;flex-direction:column;gap:30px}
 h1{display:flex;align-items:center;gap:12px;font-size:30px;line-height:1.2;margin:0;font-weight:600;letter-spacing:-.01em;text-wrap:balance}
 h2{font-size:20px;margin:0;font-weight:600}p{margin:0;max-width:74ch}a{color:var(--accent)}a.clips{font-weight:400;font-size:13px;margin-left:6px}
-code{font:500 13px var(--mono)}.two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.4fr);gap:18px}@media (max-width:900px){.two{grid-template-columns:1fr}}table.ops td{vertical-align:middle}table.ops td:nth-child(2),table.ops th:nth-child(2){text-align:right}table.ops td.big{font-size:20px;font-weight:600}table.ops td.cap{font-size:13.5px}table td.l,table th.l,table.ops td.cap,table.ops th:nth-child(3),table.ops th:nth-child(5){text-align:left}table.ops td.cap{white-space:normal}table.hz td{vertical-align:top;text-align:left!important;font-size:13.5px}table.hz th{text-align:left!important}table.hz td:first-child{white-space:nowrap}.logo svg{width:40px;height:40px;display:block}
+code{font:500 13px var(--mono)}.two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.4fr);gap:18px}@media (max-width:900px){.two{grid-template-columns:1fr}}table.ops td{vertical-align:middle}html{scroll-behavior:auto}tr.cards>td{background:#fafbfc;white-space:normal;text-align:left;padding:14px}tr.cards .grid{margin-top:8px}.controls label{font-size:13.5px;color:var(--muted);display:flex;gap:6px;align-items:center}.controls select{font:inherit;font-size:13.5px;padding:3px 6px;border:1px solid var(--line);border-radius:6px;background:#fff;color:var(--ink)}.hbar{display:inline-block;width:60px;height:6px;background:var(--wash);border-radius:3px;vertical-align:middle;overflow:hidden}.hbar i{display:block;height:100%}table.find td.note1{white-space:normal;min-width:14em;max-width:22em;font-size:12.5px}table.find tbody tr:hover td{background:#f5f7f9}table.ops td:nth-child(2),table.ops th:nth-child(2){text-align:right}table.ops td.big{font-size:20px;font-weight:600}table.ops td.cap{font-size:13.5px}table td.l,table th.l,table.ops td.cap,table.ops th:nth-child(3),table.ops th:nth-child(5){text-align:left}table.ops td.cap{white-space:normal}table.hz td{vertical-align:top;text-align:left!important;font-size:13.5px}table.hz th{text-align:left!important}table.hz td:first-child{white-space:nowrap}.logo svg{width:40px;height:40px;display:block}
 .stack{display:flex;flex-direction:column;gap:12px}.lede{font-size:17px}.meta{color:var(--muted);font-size:14px}
 .cap{font-size:12.5px;color:var(--muted)}
 .pbox{padding:0 0 0 20px;max-width:86ch;margin:0}
@@ -681,7 +706,7 @@ details.sgrp>summary::before{content:'\\25B8';color:var(--muted)}details.sgrp[op
 .stepsec{display:flex;flex-direction:column;gap:10px;margin:18px 0;scroll-margin-top:70px}
 .catsec{display:flex;flex-direction:column;gap:8px;scroll-margin-top:70px}
 .eyebrow{font-size:12.5px;color:var(--muted);font-weight:500;letter-spacing:.04em;text-transform:uppercase}
-.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(400px,1fr));gap:14px}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(340px,1fr));gap:14px}
 @media (max-width:520px){.grid{grid-template-columns:1fr}}
 .card{background:var(--card);border:1px solid var(--line);border-radius:10px;overflow:hidden;display:flex;flex-direction:column;min-width:0}
 .card .vid{position:relative;aspect-ratio:4/3;background:var(--wash)}

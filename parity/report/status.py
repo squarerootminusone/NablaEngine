@@ -331,7 +331,10 @@ def main():
       "except the G1 scenes where a cylinder rests exactly flat (MuJoCo's own kink, as with step 1's pucks) and step "
       "33's G1 small box (15 pose directions). Step 34: every usable direction is within 10%, but boxes on bumps flip "
       "their contact set within eps, so only 2-18 directions survive against the minimum of 20. All 20 match MuJoCo C "
-      "in the forward check.</li></ul>")
+      "in the forward check.</li>"
+      "<li><code>s36_twohands_binoculars_bowl_clutter2_hf</code> (8,030 pairs) passes the standard gradient check but "
+      "runs out of GPU memory in <code>k_adjoint</code> with converged collision (<code>HOI_GRAD_TIGHT=4</code> or 5), "
+      "at any <code>HOI_CHUNK</code>.</li></ul>")
     site = HERE / "site"
     site.mkdir(exist_ok=True)
     (site / "index.html").write_text(

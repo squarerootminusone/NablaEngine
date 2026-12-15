@@ -322,8 +322,14 @@ def main():
       "<li>Ellipsoid-pair adjoint by finite differences (heightfield 0020/0021) fixes a converged-collision outlier but "
       "crashes some step-31/32 scenes at the default ccd tolerance; parked on <code>feat/ellipsoid-pair-adjoint</code>, "
       "not merged.</li>"
-      "<li>G1 cylinder scenes of step 32 fail the gradient check where a cylinder rests exactly flat on the floor, "
-      "MuJoCo's own kink, as with step 1's pucks.</li></ul>")
+      "<li>Steps 32-35 pass the standard gradient check in 3 of 20 scenes (both of step 35 and "
+      "<code>s33_shadow_wrap_pill_crowd_hf</code>), the same 3 as the nabla session's tracker at the same settings. "
+      "Steps 32-33: MuJoCo C at its default ccd tolerance stops EPA at a polytope around cylinders and ellipsoids, so "
+      "its finite differences follow the polytope; with both sides converged (<code>HOI_GRAD_TIGHT=4</code>) they pass, "
+      "except the G1 scenes where a cylinder rests exactly flat (MuJoCo's own kink, as with step 1's pucks) and step "
+      "33's G1 small box (15 pose directions). Step 34: every usable direction is within 10%, but boxes on bumps flip "
+      "their contact set within eps, so only 2-18 directions survive against the minimum of 20. All 20 match MuJoCo C "
+      "in the forward check.</li></ul>")
     site = HERE / "site"
     site.mkdir(exist_ok=True)
     (site / "index.html").write_text(

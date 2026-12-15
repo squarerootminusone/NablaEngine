@@ -34,6 +34,19 @@ Results attach to an engine by the git tree of `src/`, not by commit: a commit t
 a step ran twice, the run with the newer scene set (parity commit) wins. Files with an extra tag in their name
 (`-cans-`, `-tight4-`: scene filters and side questions) are kept in `results/` but left off the page.
 
+## What to update when
+
+| you did | update | how |
+|---|---|---|
+| ran the parity chain or a bench on Clariden | tiles, Check on main, Speed | `parity/collect.py`, commit `parity/results/` |
+| new tracker data (nabla session) | Results, Scenes and clips, How the engine got here | `tools/sync_tracker.sh <commit>`; new clips: `--clips DIR` |
+| merged an engine change into main | `CHANGES` row (+ `NEEDS` if it opens new cases) | edit `status.py` |
+| found, fixed or parked an engine problem | `OPEN` row (direction, measured value, status, next) | edit `status.py`; take the number from a run, never guess |
+| opened or closed an upstream PR | `CHANGES` upstream column | edit `status.py` |
+
+Then `bash tools/publish_status.sh`. Any session may publish: the lease makes a clash fail instead of overwriting,
+so just rerun. Check the page renders (headless Chrome) before publishing a layout change.
+
 ## How to update it
 
 ```bash

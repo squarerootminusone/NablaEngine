@@ -4,6 +4,9 @@ A fork of [sailab-ai/NablaEngine](https://github.com/sailab-ai/NablaEngine) that
 projects need in one place, each checked against MuJoCo C before it lands on `main`. For the engine itself (install,
 API, robots, benchmarks, paper) read upstream's README, copied at [`docs/upstream-README.md`](docs/upstream-README.md).
 
+Status page (results per step, engineering progress, speed): https://paulm.ist/NablaEngine/, rebuilt and
+published by `tools/publish_status.sh`.
+
 ## What `main` adds to upstream
 
 | change | what it does | switch |
@@ -44,8 +47,8 @@ On the clusters, set `NABLAENGINE_MIRROR` to the local bare mirror first (see `C
 
 `parity/` runs a ladder of 37 steps of scenes (single objects, hands, the G1, heightfields) against MuJoCo C in float64:
 one-step and free-run agreement (`validate`) and gradients against finite differences (`gradcheck`).
-`parity/clariden/chain.sbatch` runs it on Clariden; `parity/results/` holds the summaries and `parity/report/status.py`
-builds the status page from them.
+`parity/clariden/chain.sbatch` runs it on Clariden; `parity/results/` holds the summaries; `tools/publish_status.sh`
+builds the status page from them and publishes it to the `gh-pages` branch.
 
 ## Keeping up with upstream
 

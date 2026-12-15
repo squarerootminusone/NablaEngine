@@ -1301,6 +1301,9 @@ def library_sources(m, foot_pairs, forward_unit=False, target=None, terrain=None
         _cvjp.units(units, cspec, len(VARIANTS))
     if _capd is not None:
         units["dk_ffi.cu"] = _capd.ffi(units["dk_ffi.cu"])
+    from nablaengine import ffi_cmdbuf
+    if ffi_cmdbuf.enabled():  # ($DK_FFI_CMDBUF=1: handlers XLA may record into CUDA graphs)
+        units["dk_ffi.cu"] = ffi_cmdbuf.ffi_unit(units["dk_ffi.cu"])
     defines["dk_ffi.cu"] = []
     return units, consts, defines
 
@@ -1679,6 +1682,17 @@ def init(model_dir=None, model=None, foot_pairs=None, terrain=None, com_body=Non
             assert tuple(row[2:9]) == (rec, m.nq, m.nv, mc, v[0], v[1], g1_tape.layout(m)["flags"][0]), (v, row)
         lib.dk_launch_info.argtypes = [ctypes.c_int, ctypes.c_void_p]
         lib.dk_last_slots.argtypes = [ctypes.c_void_p]
+        from nablaengine import ffi_cmdbuf
+        cmdbuf = ffi_cmdbuf.enabled()
+        if cmdbuf:  # the per-device upload now, outside any graph capture (ffi_cmdbuf)
+            lib.dk_prepare.argtypes = [ctypes.c_int]
+            lib.dk_cmdbuf_work_bytes.argtypes = [ctypes.c_longlong]
+            lib.dk_cmdbuf_work_bytes.restype = ctypes.c_longlong
+            for d in jax.local_devices():
+                if d.platform == "gpu":
+                    rc = lib.dk_prepare(int(d.local_hardware_id))
+                    if rc:
+                        raise RuntimeError(f"nablaengine.jax_ffi: dk_prepare({d}) failed ({rc})")
         targets = {}
         for kind, sym in (("step", "DkStep"), ("fwd", "DkStepFwd"), ("bwd", "DkStepBwd"), ("bwd_soft", "DkStepBwdSoft"),
                           ("diag", "DkDiag"), ("last", "DkLast"), ("step_kin", "DkStepKin"), ("fwd_kin", "DkStepFwdKin"),
@@ -1735,7 +1749,7 @@ def init(model_dir=None, model=None, foot_pairs=None, terrain=None, com_body=Non
                     foot_pairs=[int(p) for p in fp], consts_sha256=chash,
                     arch_flags=dict(forward=fwd_flags, adjoint=adj_flags), forward_defines=fwd_defines,
                     forward_unit=FWD_UNIT if split else _tag(FWD_VARIANT),
-                    forward="fused" if "-DDK_SPLIT=0" in fwd_defines else "split")
+                    forward="fused" if "-DDK_SPLIT=0" in fwd_defines else "split", ffi_cmdbuf=cmdbuf)
         if unit_arch or arch in cuda.N7_VIRTUAL:
             info["front_end"] = {k: cuda.nvvm_version(cuda.virtual_arch(u, arch) or "compute_" + arch[3:])
                                  for k, u in (("forward", "forward"), ("adjoint", None))}
@@ -1984,8 +1998,13 @@ def forward(qpos, qvel, warm, ctrl, friction, com, *, iterations=ITERATIONS, sub
         outs.append(jax.ShapeDtypeStruct((B, substeps * lib["rec_words"]), f32))
     if kinematics:
         outs += _kin_structs(lib, B)
+    wk = lib.get("ffi_cmdbuf") and not kinematics  # (DK_FFI_CMDBUF: the work memory as one more result, dropped)
+    if wk:
+        outs.append(jax.ShapeDtypeStruct((max(1, int(_STATE["lib"].dk_cmdbuf_work_bytes(B))),), jnp.uint8))
     call = jax.ffi.ffi_call(_STATE["targets"][("fwd" if tape else "step") + ("_kin" if kinematics else "")], outs)
     res = call(qpos, qvel, warm, ctrl, friction, com, iterations=np.int32(iterations), substeps=np.int32(substeps))
+    if wk:
+        res = res[:-1]
     return tuple(res[:4]) + ((res[4],) if contacts else ()) + tuple(res[5:])
 
 

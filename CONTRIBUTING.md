@@ -18,7 +18,7 @@ of this repo.
   - `legacy/p2p-anchor`: `legacy/p2p` + 0102 friction anchor (`DK_ANCHOR`). Clariden `engines/NablaEngine-anc-26c8c908`.
   - `legacy/p2p-objects`: `legacy/p2p` + 0102-0110 (per-world objects). Clariden `p2p-obj-20261214/NablaEngine`.
   The trees equal those dirs except the `.patched` marker file that `setup.sh` wrote.
-- `snap/<cluster>/<root>/<dir>`: an exact copy of every engine dir found on 14 Dec 2026 (tracked changes and untracked
+- `snap/<cluster>/<root>/<dir>` (tags; branches until 15 Dec): an exact copy of every engine dir found on 14 Dec 2026 (tracked changes and untracked
   files, one commit on the upstream base), including probes and candidates that have no patch file.
 
 e1ec350 is 1.0.5 plus six upstream commits (Metal and MLX fixes, README), not an older engine.
@@ -49,7 +49,7 @@ e1ec350 is 1.0.5 plus six upstream commits (Metal and MLX fixes, README), not an
 
 ## Mirrors
 
-The clusters can't read this private repo, so each has a bare mirror: an exact copy of GitHub's branches and tags,
+Each cluster has a bare mirror (no GitHub keys on the clusters, and builds don't depend on GitHub being reachable): an exact copy of GitHub's branches and tags,
 refreshed from a machine with GitHub access by `tools/push_mirrors.sh` (safe for anyone to run: it never force-pushes
 to GitHub, and the mirrors copy GitHub, not the local clone). By hand:
 

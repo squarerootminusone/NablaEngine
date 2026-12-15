@@ -121,14 +121,14 @@ def main():
     heads += list(REF)
     rf = lambda b: REF.get(b, b)
     shown = ["main"] + sorted(b for b in heads if b.startswith("feat/")) + sorted(b for b in heads if b.startswith("legacy/"))
-    snaps = sorted(b for b in heads if b.startswith("snap/"))
+    snaps = sorted(t for t in git("tag", "--list", "snap/*").split() if t)   # (tags since 15 Dec; branches before)
     main_tree = tree("main")
     key = (True, 16, 1, "validate"), (True, 16, 1, "gradcheck")
     qkey = (True, 16, 4, "validate"), (True, 16, 4, "gradcheck")
     out = []
     w = out.append
     now = datetime.now(timezone.utc).strftime("%-d %b %Y, %H:%M UTC")
-    w(f"<h1>NablaEngine status</h1><p class=sub>Branches of squarerootminusone/NablaEngine (private), checked against "
+    w(f"<h1>NablaEngine status</h1><p class=sub>Branches of squarerootminusone/NablaEngine (a fork of sailab-ai/NablaEngine), checked against "
       f"float64 MuJoCo C by the parity chain. Updated {esc(now)}; main at {esc(git('rev-parse', '--short', 'main'))}.</p>")
     # branches
     w("<h2>Branches</h2><p>A <code>feat/</code> branch merges into main once neither check has a scene that passes on "
@@ -307,7 +307,7 @@ def main():
           f"<td class=small>{esc(c['dirs'])}</td><td>{esc(c['status'])}</td></tr>")
     w("</table></div></div>")
     w(f"<h2>Snapshots</h2><p>Every engine dir found on Clariden and Lyra on 14 Dec 2026, copied exactly (tracked "
-      f"changes and untracked files) as one commit on its upstream base: {len(snaps)} branches under "
+      f"changes and untracked files) as one commit on its upstream base: {len(snaps)} tags under "
       f"<code>snap/</code>, including probes and candidates that never had a patch file.</p><details><summary>list"
       "</summary><ul>" + "".join(f"<li><code>{esc(s)}</code></li>" for s in snaps) + "</ul></details>")
     w("<h2>Known gaps</h2><ul><li><code>s3_inspire_wrap_prism</code> differs from MuJoCo C on main in float64 (one-step "

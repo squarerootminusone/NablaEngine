@@ -722,6 +722,8 @@ def apply(src, m, part="engine", damped=False):
                                               else MESH_MVID))
     from nablaengine.forest_engine import cylinder
     hooks += cylinder.hooks(m, part, _ccd_fwd())
+    from nablaengine.forest_engine import defer_cyl
+    hooks += defer_cyl.hooks(m, part, _ccd_fwd())
     from nablaengine.forest_engine import ellipsoid
     hooks += ellipsoid.hooks(m, part, _ccd_fwd())
     if part in ("engine", "forward"):
@@ -734,6 +736,9 @@ def apply(src, m, part="engine", damped=False):
         if ccd_pairs(m)[1] and not sbb_boxbox(m):
             from nablaengine.forest_engine import ccd_coop
             src = ccd_coop.apply(src)
+    if part == "engine":  # the cooperative VJP passes of box-box primitive and cylinder CCD contacts
+        from nablaengine.forest_engine import contact_coop
+        src = contact_coop.apply(src, box_prim(m), cylinder.ccd_pairs(m))
     if part == "forward":
         from nablaengine.g1_engine import exact_replay
         src = exact_replay.apply(src, m)

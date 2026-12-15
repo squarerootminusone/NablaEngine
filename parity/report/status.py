@@ -221,10 +221,6 @@ def main():
       f"tolerance; most of the rest differ only where finger links press on each other through stiff contacts.</li>")
     w(f"<li>This repo's own check of <code>main</code> ({esc(msha)}, MuJoCo C at its default settings, 16 worlds per "
       f"scene): {tot['vok']} of {tot['n']} match, {tot['vtol']} within tolerance; gradient check {tot['gok']} of {gn}.</li>")
-    if last:
-        w(f"<li>{int(last[1:])} merges of engine changes, one at a time (m1 to {esc(last)}), each checked against main before "
-          f"them: {'no scene got worse' if not worse else f'{len(worse)} scenes worse'}"
-          + (f", {len(better)} better ({esc(', '.join(sorted(better)))})" if better else "") + ".</li>")
     if nr:
         st = T["steps"][str(newest)]
         w(f"<li>Newest, step {newest}: {esc(st['title'])}: {sum(kind(r.get('dverdict')) == 'ok' for r in nr)} of {len(nr)} "
@@ -241,12 +237,11 @@ def main():
              (f"{sum(1 for r in dg if r['dgrad'])}/{len(dg)}", "pass the gradient check, float64"),
              (str(nst), "steps of scenes"),
              (str(len(CHANGES)), "engine changes on top of upstream"),
-             (f"{statistics.median(x64):.0f}x" if x64 else "–", "median speed vs one MuJoCo C core, 4,096 worlds"),
-             ("0" if not worse else str(len(worse)), "scenes made worse by a merge")]
+             (f"{statistics.median(x64):.0f}x" if x64 else "–", "median speed vs one MuJoCo C core, 4,096 worlds")]
     w('<div class="tiles">' + "".join(f'<div class="tile"><b>{esc(a)}</b><span>{esc(b)}</span></div>' for a, b in tiles) + "</div>")
 
+    history(w, T)
     tracker_section(w, T, per)
-    progress(w, runs, bench, labels)
 
     # speed
     if sp:
@@ -354,6 +349,12 @@ NOTE = {"m4": "steps 27 to 29 (heightfields with spheres, capsules, boxes) run f
         "m7": "with both simulators converged, step 31's ellipsoids go from 98.8% to 100% of pose directions right",
         "m8": "s31_hf_drop_all with converged collision ran into a CUDA crash; it now passes",
         "m9": "step 35 (two hands at a bumpy table, 3,900 and 4,400 pairs) builds and passes both checks"}
+# The engine change each group of steps needed
+NEEDS = {"basic": "MuJoCo C's primitive and convex contacts (0001, 0002) and float64 (0003)",
+         "hands": "MuJoCo C's EPA and mesh hill climb (0002); hands' stiff self-contacts still differ in float32",
+         "clutter": "objects per world and the global-memory fallback when shared memory runs out",
+         "artic": "plane against box as MuJoCo C (0004)",
+         "hf": "heightfields as MuJoCo C (0005-0019), the smooth-pair gradient (0022), the warp sync (0024), heightfields over 2,048 pairs (0025)"}
 # What each merge was for: tag -> (change, aim)
 AIM = {"m1": ("per-world step and friction anchor", "cases"), "m2": ("plane against box as MuJoCo C", "accuracy"),
        "m3": ("objects per world", "cases"), "m4": ("heightfields 0005-0015", "accuracy, cases"),
@@ -531,96 +532,27 @@ def card(r):
             + "".join(f"<dt>{esc(a)}</dt><dd>{esc(b)}</dd>" for a, b in dl) + f"</dl>{note}</div></article>")
 
 
-def progress(w, runs, bench, labels):
-    """Engineering progress: accuracy, cases the engine runs, and speed, merge by merge."""
-    tags = sorted(set(labels.values()), key=lambda x: int(x[1:]))
-    q = lambda tg, m: runs.get(tree(tg), {}).get((True, 16, 4, m))
-    rows, prev = [], {}
-    for tg in tags:
-        r = {}
-        for m in ("validate", "gradcheck"):
-            s = q(tg, m)
-            if s:
-                st = s["steps"].values()
-                r[m] = dict(n=sum(x["scenes"] for x in st), done=sum(x["done"] for x in st),
-                            ok=sum(x["passed"] for x in st), rows={x["scene"]: x for y in st for x in y["rows"]})
-            elif m in prev:
-                r[m] = dict(prev[m], carried=True)
-        rows.append((tg, r))
-        prev = r
-    date = lambda tg: git("log", "-1", "--format=%cd", "--date=format:%-d %b %H:%M", tg)
-    xs = [(tg, date(tg)) for tg, _ in rows]
-    w('<section class="stack" aria-labelledby="h-prog"><h2 id="h-prog">Engineering progress</h2>')
-    w('<p class="meta" style="max-width:84ch">Merge by merge since main became this repo (m0, 14 Dec): on the same '
-      "quarter of the scenes (every 4th scene of steps 1 to 31, 119 scenes), how many the engine runs at all, how many "
-      "match MuJoCo C, and how many pass the gradient check. A merge that changes only the gradient (m6, m8) carries "
-      "the forward numbers over. Before m4 the engine could not run heightfield scenes.</p>")
-    vals = lambda m, f: [r[m][f] if m in r else None for _, r in rows]
-    w('<div class="tkey"><span><i style="background:#8a939e"></i>scenes the engine runs</span>'
-      '<span><i style="background:var(--ok)"></i>match MuJoCo C</span>'
-      '<span><i style="background:var(--accent)"></i>pass the gradient check</span></div>')
-    w('<div class="tchart">' + svg_lines(xs, [("runs", "#8a939e", vals("validate", "done")),
-                                              ("match MuJoCo C", "#1b7f5c", vals("validate", "ok")),
-                                              ("gradient check", "#23467a", vals("gradcheck", "ok"))], 100, 120) + "</div>")
-    # timeline: what each merge did
-    w('<ol class="ptl">')
-    for i, (tg, r) in enumerate(rows):
-        if tg == "m0":
-            w(f'<li class="ok"><time>{esc(date(tg))} · m0</time>Starting point: 1.0.5 with the MuJoCo C contact fixes and '
-              f'the float64 option.</li>')
-            continue
-        pr = rows[i - 1][1]
-        eff = []
-        for m, lab in (("validate", "match MuJoCo C"), ("gradcheck", "pass the gradient check")):
-            a, b = pr.get(m), r.get(m)
-            if not a or not b or b.get("carried"):
-                continue
-            newrun = [s for s, x in b["rows"].items() if x["done"] and not (a["rows"].get(s) or {}).get("done")]
-            fixed = [s for s, x in b["rows"].items() if x.get("passed") and (a["rows"].get(s) or {}).get("done")
-                     and not a["rows"][s].get("passed")]
-            broke = [s for s, x in b["rows"].items() if x["done"] and not x.get("passed") and (a["rows"].get(s) or {}).get("passed")]
-            if newrun and m == "validate":
-                eff.append(f"{len(newrun)} more scenes run ({', '.join(newrun[:3])})")
-            if fixed:
-                eff.append(f"{len(fixed)} more {lab} ({', '.join(fixed[:3])})")
-            if broke:
-                eff.append(f"{len(broke)} worse ({', '.join(broke[:3])})")
-        what, aim = AIM.get(tg, ("", ""))
-        w(f'<li class="{"bad" if any("worse" in e for e in eff) else "ok"}"><time>{esc(date(tg))} · {esc(tg)} · aim: '
-          f'{esc(aim)}</time>{esc(what[:1].upper() + what[1:])}. '
-          + (esc("; ".join(eff)) + "." if eff else "No verdict changed on the quarter sample; nothing got worse.")
-          + (f" Beyond it: {esc(NOTE[tg])}." if tg in NOTE else "") + "</li>")
-    w("</ol>")
-    # before the repo
-    w('<details class="older"><summary>Before this repo: the contact fixes on the 212-scene validation set (12-13 Dec)</summary>'
-      '<div class="scroll"><table><thead><tr><th>Engine</th><th>Match MuJoCo C</th><th>Gradient check</th></tr></thead><tbody>'
+def history(w, T):
+    """How the engine got here: accuracy as the contact fixes went in, and the cases (scene steps) it handles."""
+    R = T["rows"]
+    w('<section class="stack" aria-labelledby="h-hist"><h2 id="h-hist">How the engine got here</h2>')
+    w('<p class="meta" style="max-width:84ch">Accuracy: the nabla session\'s 212-scene validation set as the contact '
+      "fixes went in (12-13 Dec). Cases: the scene steps the engine runs today, each one harder than the last, and "
+      "the engine change it needed.</p>")
+    w('<div class="scroll"><table><thead><tr><th>Engine</th><th>Match MuJoCo C</th><th>Gradient check</th></tr></thead><tbody>'
       + "".join(f"<tr><td>{esc(a)}</td><td>{b} of 212</td><td>{c} of 212</td></tr>" for a, b, c in EARLY)
-      + "</tbody></table></div></details>")
-    # speed by engine
-    sp = []
-    for t, j in bench.items():
-        for r in j["scenes"]:
-            w4, mj = r.get("worlds", {}).get("4096"), r.get("mujoco_c_ms_per_step")
-            if w4 and mj:
-                sp.append((labels.get(t, "main"), bool(r.get("fp64")), r["scene"], w4["ms_per_step"], 4096 * mj / w4["ms_per_step"]))
-    if sp:
-        eng = sorted({e for e, *_ in sp}, key=lambda x: int(x[1:]) if x[1:].isdigit() else 99)
-        w('<h3>Speed by engine</h3><p class="meta" style="max-width:84ch">Median over the benchmark scenes, 4,096 worlds on '
-          "one GH200, as worlds stepped per second against one MuJoCo C core. The merges so far aimed at accuracy and "
-          "cases; 0023 is the one change for speed (more shared memory for 55 to 64 dofs in double).</p>")
-        w('<div class="scroll"><table><thead><tr><th>Engine</th><th>float64</th><th>float32</th><th>float64 cost</th>'
-          "<th>Scenes</th></tr></thead><tbody>")
-        for e in eng:
-            a = [x for en, fp, sc, ms, x in sp if en == e and fp]
-            b = [x for en, fp, sc, ms, x in sp if en == e and not fp]
-            cost = statistics.median([ms64 / ms32 for (en, fp, sc, ms64, _) in sp if en == e and fp
-                                      for (en2, fp2, sc2, ms32, _) in sp if en2 == e and not fp2 and sc2 == sc] or [0])
-            w(f"<tr><td>{esc(e)} ({esc(date(e)) if e[1:].isdigit() else 'now'})</td>"
-              f"<td>{statistics.median(a):.0f}x</td><td>{statistics.median(b):.0f}x</td>"
-              f"<td>{cost:.2f}x the float32 time</td><td>{len(set(sc for en, _, sc, *_ in sp if en == e))}</td></tr>"
-              if a and b else "")
-        w("</tbody></table></div>")
-    w("</section>")
+      + f"<tr><td>Today, all {len(T['steps'])} steps, float64, both simulators converged</td>"
+      f"<td>{sum(kind(r.get('dverdict')) in ('ok', 'tol') for r in R)} of {len(R)}</td>"
+      f"<td>{sum(1 for r in R if r.get('dgrad'))} of {sum(1 for r in R if r.get('dgrad') is not None)}</td></tr>"
+      "</tbody></table></div>")
+    w('<ol class="ptl">')
+    for g in T["groups"]:
+        n = sum(1 for r in R if r["step"] in g["steps"])
+        ok = sum(1 for r in R if r["step"] in g["steps"] and kind(r.get("dverdict")) in ("ok", "tol"))
+        need = NEEDS.get(g["key"], "")
+        w(f'<li class="ok"><time>{esc(g["span"])}</time><b>{esc(g["title"])}</b>: {n} scenes, {ok} match in float64'
+          + (f". Needed: {esc(need)}" if need else "") + ".</li>")
+    w("</ol></section>")
 
 
 CSS = """

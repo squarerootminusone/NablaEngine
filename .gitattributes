@@ -7,3 +7,5 @@
 *.sh text eol=lf
 # language statistics: documentation is not the project's code
 docs/** linguist-documentation
+# our README stays ours when upstream changes theirs (driver set by tools/sync_upstream.sh)
+README.md merge=ours

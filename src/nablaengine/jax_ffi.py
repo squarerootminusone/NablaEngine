@@ -1222,7 +1222,7 @@ def library_sources(m, foot_pairs, forward_unit=False, target=None, terrain=None
     defs = [f"#define {k} {val}" for k, val in (
         ("NQ", m.nq), ("NV", m.nv), ("NU", m.nu), ("NB", m.nbody), ("MAXCON", mc),
         ("REC_WORDS", g1_tape.rec_words(m, mc, g1_tape.kind(ter), mr_in, **({"motor": True} if motor else {}))
-         + (_bam_tape_words(m) if bam is not None else 0) + _gain_tape_words(m, params)),
+         + (_bam_tape_words(m) if bam is not None else 0) + _gain_tape_words(m, params) + _iw_tape_words(m, params)),
         ("OFF_FLAGS", g1_tape.layout(m)["flags"][0]), ("TAPE_REFACT", f"{g1_tape.FLAG_REFACT}u"),
         ("TAPE_NONCONV", f"{g1_tape.FLAG_NONCONV}u"), ("TAPE_SINGULAR", f"{g1_tape.FLAG_SINGULAR}u"),
         ("ADJ_REPLAY_MISMATCH", adjoint.ADJ_REPLAY_MISMATCH), ("NONFINITE_QPOS", NONFINITE_QPOS),
@@ -1301,6 +1301,10 @@ def library_sources(m, foot_pairs, forward_unit=False, target=None, terrain=None
         _cvjp.units(units, cspec, len(VARIANTS))
     if _capd is not None:
         units["dk_ffi.cu"] = _capd.ffi(units["dk_ffi.cu"])
+    if E.forest and _iw_hoist(m, params):  # ($DK_IW_HOIST=1: the parameter-cotangent flag in substeps' bit 16)
+        if fused:
+            raise ValueError("DK_IW_HOIST=1 needs the split forward (k_iw writes the tape); unset DK_FOREST_FUSED")
+        units["dk_ffi.cu"] = body_params.hoist_ffi(units["dk_ffi.cu"])
     from nablaengine import ffi_cmdbuf
     if ffi_cmdbuf.enabled():  # ($DK_FFI_CMDBUF=1: handlers XLA may record into CUDA graphs)
         units["dk_ffi.cu"] = ffi_cmdbuf.ffi_unit(units["dk_ffi.cu"])
@@ -1332,6 +1336,17 @@ def _gain_tape_words(m, params):
         return 0
     from nablaengine._optional import FOREST, load as _load
     return _load("nablaengine.forest_engine", FOREST, "actuator_gains").tape_words(m, params)
+
+
+def _iw_tape_words(m, params):
+    if not params or not engines.is_forest(m):
+        return 0
+    from nablaengine._optional import FOREST, load as _load
+    return _load("nablaengine.forest_engine", FOREST, "body_params").iw_tape_words(m, params)
+
+
+def _iw_hoist(m, params):
+    return _iw_tape_words(m, params) > 0
 
 
 def _bam_tape_words(m):
@@ -1677,7 +1692,7 @@ def init(model_dir=None, model=None, foot_pairs=None, terrain=None, com_body=Non
         rec = g1_tape.rec_words(m, mc, g1_tape.kind(terrain), mr_in, **({"motor": True} if motor else {}))
         if bam is not None:
             rec += _bam_tape_words(m)
-        rec += _gain_tape_words(m, params)
+        rec += _gain_tape_words(m, params) + _iw_tape_words(m, params)
         for v, row in zip(VARIANTS, sz):
             assert tuple(row[2:9]) == (rec, m.nq, m.nv, mc, v[0], v[1], g1_tape.layout(m)["flags"][0]), (v, row)
         lib.dk_launch_info.argtypes = [ctypes.c_int, ctypes.c_void_p]
@@ -1749,7 +1764,8 @@ def init(model_dir=None, model=None, foot_pairs=None, terrain=None, com_body=Non
                     foot_pairs=[int(p) for p in fp], consts_sha256=chash,
                     arch_flags=dict(forward=fwd_flags, adjoint=adj_flags), forward_defines=fwd_defines,
                     forward_unit=FWD_UNIT if split else _tag(FWD_VARIANT),
-                    forward="fused" if "-DDK_SPLIT=0" in fwd_defines else "split", ffi_cmdbuf=cmdbuf)
+                    forward="fused" if "-DDK_SPLIT=0" in fwd_defines else "split", ffi_cmdbuf=cmdbuf,
+                    iw_hoist=_iw_hoist(m, params))
         if unit_arch or arch in cuda.N7_VIRTUAL:
             info["front_end"] = {k: cuda.nvvm_version(cuda.virtual_arch(u, arch) or "compute_" + arch[3:])
                                  for k, u in (("forward", "forward"), ("adjoint", None))}
@@ -2126,7 +2142,7 @@ def _sur_lib(lib, sur):
 
 def backward(tape, friction, com, g_qpos, g_qvel, *, substeps=SUBSTEPS, clamp_kv=CLAMP_KV, normal=NORMAL, ctrl=None,
              clamp_soft=None, kinematics=None, act=None, g_act=None, cone_mu=0.0, impulse_clip=None,
-             g_contacts=None):
+             g_contacts=None, param_grad=True):
     """The adjoint of one control step from its tape and the cotangents of (qpos', qvel'): (g_qpos (B, nq), g_qvel (B,
     nv), g_ctrl (B, nu), info (B,) int32: the adjoint's flags | NONFINITE_* << NONFINITE_SHIFT). clamp_kv 2 (the soft
     clamp, delta clamp_soft: None for CLAMP_SOFT) needs the step's ctrl (B, nu); 0 and 1 ignore ctrl. kinematics:
@@ -2223,8 +2239,10 @@ def backward(tape, friction, com, g_qpos, g_qvel, *, substeps=SUBSTEPS, clamp_kv
         r = tuple(call(tape, friction, com, ctrl, *kin, substeps=np.int32(substeps), normal=np.int32(normal),
                        clamp_soft=np.float32(soft)))
     else:
+        # (DK_IW_HOIST: param_grad False skips the invweight0 path's parameter cotangents: bit 16 of substeps)
+        sflag = (1 << 16) if (not param_grad and lib.get("iw_hoist") and not kinematics) else 0
         call = jax.ffi.ffi_call(_STATE["targets"]["bwd" + sfx], outs)
-        r = tuple(call(tape, friction, com, *kin, substeps=np.int32(substeps), clamp_kv=np.int32(clamp_kv),
+        r = tuple(call(tape, friction, com, *kin, substeps=np.int32(substeps | sflag), clamp_kv=np.int32(clamp_kv),
                        normal=np.int32(normal)))
     ov = (r[2][:, gw - nom - nov:gw - nom],) if nov else ()
     ov += (r[2][:, gw - nom:],) if nom else ()
@@ -2351,13 +2369,13 @@ def _make_step(iterations, substeps, clamp_kv, normal, clamp_soft, grad_decay, k
 
     cgrad = con and bool(_STATE["info"].get("contact_grad"))
 
-    def step_bwd(res, cot):
+    def step_bwd(res, cot, param_grad=True):
         tp, friction, com = res[:3]
         g_q, g_v = cot[:2]
         kc = tuple(res[3:5]) + tuple(cot[3 + con:]) if kin else None
         r = backward(tp, friction, com, g_q, g_v, substeps=substeps, clamp_kv=clamp_kv, normal=normal,
                      ctrl=res[-1] if soft else None, clamp_soft=clamp_soft, kinematics=kc, cone_mu=cone_mu,
-                     impulse_clip=impulse_clip, **({"g_contacts": cot[3]} if cgrad else {}))
+                     impulse_clip=impulse_clip, param_grad=param_grad, **({"g_contacts": cot[3]} if cgrad else {}))
         dq, dv, du = r[:3]
         if grad_decay != 1.0:
             dq, dv = dq * gd, dv * gd
@@ -2373,7 +2391,25 @@ def _make_step(iterations, substeps, clamp_kv, normal, clamp_soft, grad_decay, k
             gcom = gcom.at[:, com.shape[1] - npw - nom:com.shape[1] - npw].set(r[-1])
         return dq, dv, jnp.zeros((dv.shape[0], warm_words()), dv.dtype), du, gfr, gcom  # (warm: no gradient)
 
-    step_fn.defvjp(step_fwd, step_bwd)
+    if not _STATE["info"].get("iw_hoist") or kin:
+        step_fn.defvjp(step_fwd, step_bwd)
+        return step_fn
+
+    # DK_IW_HOIST: custom_vjp with symbolic zeros tells whether com (the per-world parameters) is perturbed; when it is
+    # not, the backward skips the invweight0 path's parameter cotangents (nothing reads them)
+    from jax.custom_derivatives import SymbolicZero
+
+    def fwd_sz(*args):
+        pg = bool(args[5].perturbed)
+        outs, res = step_fwd(*(a.value for a in args))
+        return outs, (res, (jnp.zeros((0,), jnp.float32),) if pg else ())
+
+    def bwd_sz(res2, cot):
+        res, mk = res2
+        cot = tuple(jnp.zeros(c.shape, c.dtype) if isinstance(c, SymbolicZero) else c for c in cot)
+        return step_bwd(res, cot, param_grad=len(mk) > 0)
+
+    step_fn.defvjp(fwd_sz, bwd_sz, symbolic_zeros=True)
     return step_fn
 
 

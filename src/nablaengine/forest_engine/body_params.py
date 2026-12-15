@@ -1004,9 +1004,11 @@ def iw(src, m, params=None):
 def iw_host(src):
     src = _sub(_sub(src, *IW_SUBSTEP), *IW_PRE)
     if src.count(IW_LAUNCH[0]) == 1:
-        return _sub(_sub(src, *IW_KERNEL), *IW_LAUNCH)
-    return _sub(_sub(src, *IW_KERNEL), IW_LAUNCH[0].replace("\n#if CV_DEFER\n    if (dk_split_only != 2) {", "\n"),
-                IW_LAUNCH[1].replace("\n#if CV_DEFER\n    if (dk_split_only != 2) {", "\n"))
+        src = _sub(_sub(src, *IW_KERNEL), *IW_LAUNCH)
+    else:
+        src = _sub(_sub(src, *IW_KERNEL), IW_LAUNCH[0].replace("\n#if CV_DEFER\n    if (dk_split_only != 2) {", "\n"),
+                   IW_LAUNCH[1].replace("\n#if CV_DEFER\n    if (dk_split_only != 2) {", "\n"))
+    return hoist_host(src) if hoist_enabled() else src
 
 
 def engine(src, m, params, foot_pairs=()):
@@ -1018,4 +1020,139 @@ def engine(src, m, params, foot_pairs=()):
         src = sole(src)
     if iw_active(params):
         src = iw_grad(iw(src, m, params), m, params)
+        if hoist_enabled():
+            src = hoist_engine(src, m, params)
     return defines(m, params, foot_pairs) + src
+
+
+# ---- DK_IW_HOIST=1 (per_world / per_world_mass): the inverse weights out of the per-step path --------------------------
+# - k_iw keeps each world's values in a device cache (g_iwc, by world index up to IWC_CAP) keyed by the world's whole com
+#   row (bitwise): it runs iw0_world only when the row changed (a reset with another object), else it copies.
+# - k_iw writes the values into the first substep's tape record (OFF_IW, NB + NV words): k_adjoint loads them there
+#   in place of its own iw0_world at qpos0 (the same function of the same row: the same bits).
+# - k_adjoint skips iw0_grad (the invweight0 path's parameter cotangents) when its caller says the parameter
+#   cotangents are not wanted: jax_ffi's step VJP passes that flag in bit 16 of the substeps attribute when com is not
+#   perturbed (custom_vjp symbolic zeros); every other output is unchanged, and with com perturbed nothing changes.
+HOIST_VAR = "DK_IW_HOIST"
+
+
+def hoist_enabled():
+    import os
+    v = (os.environ.get(HOIST_VAR) or "0").strip()
+    if v not in ("0", "1"):
+        raise ValueError(f"${HOIST_VAR}={v!r}: 0 or 1")
+    return v == "1"
+
+
+def hoist_active(params):
+    return iw_active(params) and hoist_enabled()
+
+
+def iw_tape_words(m, params):
+    """Words each tape record gets with DK_IW_HOIST (NB + NV, padded to the record alignment; else 0)."""
+    if not hoist_active(params):
+        return 0
+    from nablaengine.forest_engine import tape
+    return -(-(int(m.nbody) + int(m.nv)) // tape.ALIGN) * tape.ALIGN
+
+
+IWH_LOAD_DEVICE = r"""
+// body_params (DK_IW_HOIST): the world's inverse weights from the first record of the call (k_iw's)
+__device__ __forceinline__ void iw_load(const float* rec0, int lane, float* biw, float* diw) {
+  __syncwarp();
+  for (int i = lane; i < NB; i += 32) biw[i] = __ldcs(rec0 + OFF_IW + i);
+  for (int i = lane; i < NV; i += 32) diw[i] = __ldcs(rec0 + OFF_IW + NB + i);
+  __syncwarp();
+}
+"""
+IWH_ADJ_CALL = "iw0_world(s.com, s.com + 7, s.pw, lane, dk_biw, dk_diw, s.iwsh);"
+IWH_ADJ_NEW = "iw_load(tape + (size_t)w * nsub * REC_WORDS, lane, dk_biw, dk_diw);  /* (DK_IW_HOIST) */"
+IWH_ADJ_TOP = "  if (w >= nw) return;\n#ifdef DK_PROFILE\n  if (lane < NAPROF) s.aprof[lane] = 0;\n"
+IWH_ADJ_TOP_NEW = ("  if (w >= nw) return;\n" + "  const int iw_nopg = (nsub >> 16) & 1;  // (body_params DK_IW_HOIST: no parameter "
+                   "cotangents wanted)\n  nsub &= 0xFFFF;\n" + IWH_ADJ_TOP[len("  if (w >= nw) return;\n"):])
+IWH_GRAD = "  iw0_grad(s, lane);  // (body_params: the invweight0 path's cotangents)\n"
+IWH_GRAD_NEW = ("  if (!iw_nopg) iw0_grad(s, lane);  // (body_params: the invweight0 path's cotangents; DK_IW_HOIST: "
+                "skipped when unused)\n")
+
+
+def hoist_engine(src, m, params):
+    """DK_IW_HOIST's edits of the final engine text (after iw / iw_grad)."""
+    import re
+    mt = re.search(r"^#define REC_WORDS (\d+)", src, re.M)
+    if mt is None or len(re.findall(r"^#define REC_WORDS ", src, re.M)) != 1:
+        raise RuntimeError("body_params (DK_IW_HOIST): the tape's REC_WORDS")
+    src = re.sub(r"REC_WORDS - (OFF_\w+)", r"OFF_IW - \1", src)
+    old, w = int(mt.group(1)), iw_tape_words(m, params)
+    src = src.replace(mt.group(0), f"#define OFF_IW {old}  // the world's inverse weights, first record only "
+                                   f"(body_params DK_IW_HOIST), NB + NV words\n#define REC_WORDS {old + w}", 1)
+    src = _sub(src, "__global__ void k_adjoint(", IWH_LOAD_DEVICE.lstrip("\n") + "\n__global__ void k_adjoint(")
+    src = _sub(src, IWH_ADJ_CALL, IWH_ADJ_NEW)
+    src = _sub(src, IWH_ADJ_TOP, IWH_ADJ_TOP_NEW)
+    return _sub(src, IWH_GRAD, IWH_GRAD_NEW)
+
+
+IWH_KERNEL_OLD = ("__global__ void __launch_bounds__(128) k_iw(int nw, const float* com, Hand* work) {  // (body_params)\n"
+                  "  const int lane = threadIdx.x & 31, w = blockIdx.x * 4 + (threadIdx.x >> 5);\n"
+                  "  if (w >= nw) return;  // (a whole warp)\n"
+                  "  __shared__ double sh[4][NV * IW_MAXDEP];  // the warps' factor rows\n"
+                  "  const float* row = com + (size_t)w * COM_STRIDE;\n"
+                  "  iw0_world(row, row + IW_INR, row + PW_OFF, lane, work[w].iwb, work[w].iwd, sh[threadIdx.x >> 5]);\n"
+                  "}\n")
+IWH_KERNEL_NEW = r"""#define IWC_CAP 16384  // (body_params DK_IW_HOIST) worlds the inverse-weight cache keeps
+#define IWC_W (1 + COM_STRIDE + NB + NV)  // a cache entry: marker, the com row it was computed from, the values
+#define IWC_MARK 0x1A2B3C4Du
+__device__ float g_iwc[(size_t)IWC_CAP * IWC_W];
+__global__ void __launch_bounds__(128) k_iw(int nw, const float* com, Hand* work, float* tape, int nsub) {  // (body_params)
+  const int lane = threadIdx.x & 31, w = blockIdx.x * 4 + (threadIdx.x >> 5);
+  if (w >= nw) return;  // (a whole warp)
+  __shared__ double sh[4][NV * IW_MAXDEP];  // the warps' factor rows
+  const float* row = com + (size_t)w * COM_STRIDE;
+  float* ce = w < IWC_CAP ? g_iwc + (size_t)w * IWC_W : nullptr;
+  bool same = ce != nullptr && __float_as_uint(ce[0]) == IWC_MARK;
+  if (ce)
+    for (int i = lane; i < COM_STRIDE; i += 32) same = same && __float_as_uint(ce[1 + i]) == __float_as_uint(row[i]);
+  const bool hit = __all_sync(0xffffffffu, same);
+  if (hit) {  // (DK_IW_HOIST) this row's values, computed by an earlier call
+    for (int i = lane; i < NB; i += 32) work[w].iwb[i] = ce[1 + COM_STRIDE + i];
+    for (int i = lane; i < NV; i += 32) work[w].iwd[i] = ce[1 + COM_STRIDE + NB + i];
+    __syncwarp();
+  } else {
+    iw0_world(row, row + IW_INR, row + PW_OFF, lane, work[w].iwb, work[w].iwd, sh[threadIdx.x >> 5]);
+    if (ce) {
+      if (lane == 0) ce[0] = 0.f;
+      __threadfence();
+      __syncwarp();
+      for (int i = lane; i < COM_STRIDE; i += 32) ce[1 + i] = row[i];
+      for (int i = lane; i < NB; i += 32) ce[1 + COM_STRIDE + i] = work[w].iwb[i];
+      for (int i = lane; i < NV; i += 32) ce[1 + COM_STRIDE + NB + i] = work[w].iwd[i];
+      __threadfence();
+      __syncwarp();
+      if (lane == 0) ce[0] = __uint_as_float(IWC_MARK);
+    }
+  }
+  if (tape) {  // (DK_IW_HOIST) into the first record, for k_adjoint
+    float* r0 = tape + (size_t)w * nsub * REC_WORDS + OFF_IW;
+    for (int i = lane; i < NB; i += 32) r0[i] = work[w].iwb[i];
+    for (int i = lane; i < NV; i += 32) r0[NB + i] = work[w].iwd[i];
+  }
+}
+"""
+
+
+def hoist_host(src):
+    src = _sub(src, IWH_KERNEL_OLD, IWH_KERNEL_NEW)
+    return _sub(src, "k_iw<<<(nw + 3) / 4, 128, 0, st>>>(nw, com, hand);",
+                "k_iw<<<(nw + 3) / 4, 128, 0, st>>>(nw, com, hand, tape, nsub);  /* (DK_IW_HOIST) */")
+
+
+IWH_FFI = ("  auto d = tape.dimensions();\n  if (substeps < 1 || d.size() != 2 || d[1] != (int64_t)substeps * REC_WORDS)\n",
+           "  const int32_t iw_pf = (substeps >> 16) & 1;  // (body_params DK_IW_HOIST: no parameter cotangents wanted)\n"
+           "  substeps &= 0xFFFF;\n"
+           "  auto d = tape.dimensions();\n  if (substeps < 1 || d.size() != 2 || d[1] != (int64_t)substeps * REC_WORDS)\n")
+IWH_FFI_CALL = ("  int rc = adj(st, (int)B, substeps, tape.typed_data(),",
+                "  int rc = adj(st, (int)B, substeps | (iw_pf << 16), tape.typed_data(),")
+
+
+def hoist_ffi(t):
+    t = _sub(t, *IWH_FFI)
+    return _sub(t, *IWH_FFI_CALL)

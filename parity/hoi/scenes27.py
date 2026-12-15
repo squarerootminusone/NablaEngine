@@ -112,7 +112,7 @@ def drop(name, n_sph, n_cap, spread=0.3, lo=0.01, hi=0.04, sig=(0.1, 0.3), B=16,
 
 # (nb 16 at first: the robot touched a bump in at most 94 of 2,400 states per shape, landing mostly on flat floor)
 def g1_hf(name, obj, lo=-0.005, hi=0.04, size=2.0, sig=(0.05, 0.15), nb=48, seed=27, B=16, what="", meshes=False,
-          stage=27, types=(), artic=()):
+          stage=27, types=(), artic=(), mode="free"):
     """(step 27) The free G1 of step 4 (its pelvis free: it falls) with its clip's object, over a heightfield of size x
     size half-extent centred on the worlds' start, bumps up to hi, its base lo below the floor plane so that the plane
     carries whatever is flat. The robot's spheres and capsules have heightfield pairs; its boxes and mesh hand bases,
@@ -122,20 +122,28 @@ def g1_hf(name, obj, lo=-0.005, hi=0.04, size=2.0, sig=(0.05, 0.15), nb=48, seed
     import json
     from pathlib import Path
     from .scenes4 import DATA, g1_scene
-    sc = g1_scene(name, obj, mode="free", stage=stage, max_contacts=255, B=B, what=what, **({"artic": artic} if artic else {}))
+    # (step 37: mode "puppet", the pelvis on step 4's servo base following the clip: the robot has no floor pairs, so
+    # only the object and the loose objects meet the bumps; the bumps are flat under each world's object at its start,
+    # where the clip has it on the floor, and nothing is lifted but the loose objects)
+    puppet = mode == "puppet"
+    sc = g1_scene(name, obj, mode=mode, stage=stage, max_contacts=255, B=B, what=what, **({"artic": artic} if artic else {}))
     m0 = mujoco.MjModel.from_xml_string(sc.xml)
     a_obj = int(m0.jnt_qposadr[m0.joint("obj").id])
-    a_root = int(m0.jnt_qposadr[m0.joint("floating_base_joint").id])
+    a_root = int(m0.jnt_qposadr[m0.joint("base_x" if puppet else "floating_base_joint").id])
     q = sc.qpos0.astype(np.float64).copy()
-    centre = np.r_[q[:, a_root:a_root + 2], q[:, a_obj:a_obj + 2]].mean(0)
+    rxy = (np.c_[q[:, a_root], q[:, int(m0.jnt_qposadr[m0.joint("base_y").id])]] if puppet
+           else q[:, a_root:a_root + 2])
+    centre = np.r_[rxy, q[:, a_obj:a_obj + 2]].mean(0)
     info = json.loads((Path(DATA) / obj / "asset.json").read_text())
     orad = float(np.linalg.norm(np.abs(np.array(info["bounds"])[:, :2]).max(0)))
     h = heights(seed, 0.0, hi - lo, sig, nb) + lo   # (lo .. hi)
     xs = np.linspace(-size, size, N)
     X, Y = np.meshgrid(xs + centre[0], xs + centre[1])
-    for b in range(len(q) if not meshes else 0):   # flat (at lo, under the floor) around every world's object
+    f0, f1 = (0.02, 0.08) if puppet else (0.15, 0.30)   # (step 37: only just under the clip's object at its start, so
+    # that it and the loose objects land on bumps once moved; 0.15 / 0.30 m left the suitcase's clips on flat floor)
+    for b in range(len(q) if (not meshes or puppet) else 0):   # flat (at lo, under the floor) around every world's object
         r = np.hypot(X - q[b, a_obj], Y - q[b, a_obj + 1])
-        h = np.where(r < orad + 0.15, lo, np.where(r < orad + 0.30, np.minimum(h, lo + (h - lo) * (r - orad - 0.15) / 0.15), h))
+        h = np.where(r < orad + f0, lo, np.where(r < orad + f1, np.minimum(h, lo + (h - lo) * (r - orad - f0) / (f1 - f0)), h))
     P = {int(mujoco.mjtGeom.mjGEOM_SPHERE), int(mujoco.mjtGeom.mjGEOM_CAPSULE)}
     if meshes:   # (step 30, candidate 0014: the object's convex mesh pieces and the hands' meshes meet the bumps too)
         P.add(int(mujoco.mjtGeom.mjGEOM_MESH))
@@ -147,13 +155,14 @@ def g1_hf(name, obj, lo=-0.005, hi=0.04, size=2.0, sig=(0.05, 0.15), nb=48, seed
     xml, shapes = add_hfield(sc.xml, h, lo, float(h.max()), centre=centre, size=size, only=robot)
     for b in range(len(q)):   # the pelvis up by the highest bump within 0.8 m of it, and the object with it (a hand
         # under it would otherwise start inside it; it falls onto the floor plane)
-        r = np.hypot(X - q[b, a_root], Y - q[b, a_root + 1])
-        near = r < 0.8
-        if meshes:   # (and the bumps under the object's footprint)
-            near |= np.hypot(X - q[b, a_obj], Y - q[b, a_obj + 1]) < orad + 0.05
-        lift = max(0.0, float(h[near].max(initial=0.0))) + 0.005
-        q[b, a_root + 2] += lift
-        q[b, a_obj + 2] += lift
+        if not puppet:
+            r = np.hypot(X - q[b, a_root], Y - q[b, a_root + 1])
+            near = r < 0.8
+            if meshes:   # (and the bumps under the object's footprint)
+                near |= np.hypot(X - q[b, a_obj], Y - q[b, a_obj + 1]) < orad + 0.05
+            lift = max(0.0, float(h[near].max(initial=0.0))) + 0.005
+            q[b, a_root + 2] += lift
+            q[b, a_obj + 2] += lift
         for art in artic:   # (step 32) loose objects: up by the bumps under their footprint
             aa = int(m0.jnt_qposadr[m0.joint(art["root"]).id])
             under = np.hypot(X - q[b, aa], Y - q[b, aa + 1]) < art["radius"]

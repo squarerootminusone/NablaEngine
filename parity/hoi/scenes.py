@@ -403,6 +403,11 @@ def registry():
         R.update(scenes36.stage36())
     except ImportError:
         pass
+    try:
+        from . import scenes37
+        R.update(scenes37.stage37())
+    except ImportError:
+        pass
     return R
 
 

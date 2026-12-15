@@ -10,7 +10,7 @@ of this repo.
   `patches/nablaengine/0001-0003` and the draft PRs sailab-ai/NablaMimic #1-#3. Tag `mimic-v1`.
 - `feat/<name>`: one change per branch, off `main`. It goes into `main` only after the parity chain (`parity/`) shows no
   scene getting worse, in float64 on Clariden.
-- `legacy/*`: frozen, never merged. They rebuild the engines that past results used, patch by patch:
+- `legacy/*` (tags; branches until 15 Dec): frozen, never merged. They rebuild the engines that past results used, patch by patch:
   - `legacy/p2p-repro`: e1ec350 + play2perfect 0001-0007. Clariden `p2p-bptt-20261210/NablaEngine` (wmsim results
     11-12 Dec) and Lyra `nabla-hoi-20261209/NablaEngine`.
   - `legacy/p2p`: e1ec350 + 0001-0018 + 0101 (per-world step). Clariden `p2p-adapt-20261212/engines/NablaEngine-hs`

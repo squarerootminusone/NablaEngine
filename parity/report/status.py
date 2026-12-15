@@ -120,7 +120,7 @@ def main():
     REF = {b: r for b, r in REF.items() if b not in heads}
     heads += list(REF)
     rf = lambda b: REF.get(b, b)
-    shown = ["main"] + sorted(b for b in heads if b.startswith("feat/")) + sorted(b for b in heads if b.startswith("legacy/"))
+    shown = ["main"] + sorted(b for b in heads if b.startswith("feat/")) + sorted(t for t in git("tag", "--list", "legacy/*").split() if t)   # (tags since 15 Dec)
     snaps = sorted(t for t in git("tag", "--list", "snap/*").split() if t)   # (tags since 15 Dec; branches before)
     main_tree = tree("main")
     key = (True, 16, 1, "validate"), (True, 16, 1, "gradcheck")
@@ -132,7 +132,7 @@ def main():
       f"float64 MuJoCo C by the parity chain. Updated {esc(now)}; main at {esc(git('rev-parse', '--short', 'main'))}.</p>")
     # branches
     w("<h2>Branches</h2><p>A <code>feat/</code> branch merges into main once neither check has a scene that passes on "
-      "main and fails on it. <code>legacy/</code> branches are frozen copies of the engines that past results used. "
+      "main and fails on it. <code>legacy/</code> tags are frozen copies of the engines that past results used. "
       "Checks: Clariden GH200, float64, 16 worlds per scene from step 3 on.</p>")
     w('<div class="wide"><div class="scroll"><table><tr><th>branch</th><th>what</th><th class=n>commits since 1.0.5</th>'
       '<th class=n>matches MuJoCo C</th><th class=n>gradient check</th><th class=n>matches, 25%</th><th class=n>gradient, 25%</th>'

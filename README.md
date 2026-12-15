@@ -27,7 +27,7 @@ The first three are open upstream as sailab-ai/NablaEngine
 
 - `main`: upstream plus the changes above. Merges carry tags `m0` to `m9`.
 - `feat/<name>`: one change, off `main`. It is merged once the parity chain shows no scene worse.
-- `legacy/*`: frozen engines that past results were run on. Never merged; pin them by full SHA.
+- `legacy/*` tags: frozen engines that past results were run on (branches until 15 Dec). Never merged; pin them by full SHA.
 - `snap/*` tags: exact copies of engine directories found on the clusters on 14 Dec 2026.
 
 ## Using it

@@ -22,10 +22,10 @@ P=/iopsstor/scratch/cscs/paulmist/nablaengine-parity
 export NABLAENGINE_MIRROR=/iopsstor/scratch/cscs/paulmist/NablaEngine.git
 MODE=${MODE:-validate}; STEPS=${STEPS:-$(seq 1 31)}; WIN=${WIN:-16}
 B=$P/engines/${REF:0:12}
-[ -f $B/ENGINE_COMMIT ] || bash <(git --git-dir=$NABLAENGINE_MIRROR show $REF:tools/build_ref.sh) $REF $B
+[ -f $B/ENGINE_COMMIT ] || bash <(git --git-dir=$NABLAENGINE_MIRROR show main:tools/build_ref.sh) $REF $B   # main's: legacy/ and snap/ have none
 export ENGINE_DIR=$B
 PREF=${PREF:-$REF}; PB=$P/engines/${PREF:0:12}
-[ -f $PB/ENGINE_COMMIT ] || bash <(git --git-dir=$NABLAENGINE_MIRROR show "$PREF:tools/build_ref.sh") $PREF $PB
+[ -f $PB/ENGINE_COMMIT ] || bash <(git --git-dir=$NABLAENGINE_MIRROR show main:tools/build_ref.sh) $PREF $PB
 export PARITY_DIR=$PB
 SHA=$(awk '$1=="sha"{print substr($2,1,12)}' $B/ENGINE_COMMIT)
 Q=${PARITY_SUBSET:-1}; QS=; [ $Q -gt 1 ] && QS=-q$Q   # PARITY_SUBSET=K: every Kth scene of each step (subset.py)

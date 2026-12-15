@@ -705,6 +705,8 @@ def apply(src, m, part="engine", damped=False):
         hooks += tuple((a, b, 1) for a, b in MESH_MVID)
     from nablaengine.forest_engine import cylinder
     hooks += cylinder.hooks(m, part, _ccd_fwd())
+    from nablaengine.forest_engine import defer_cyl
+    hooks += defer_cyl.hooks(m, part, _ccd_fwd())
     from nablaengine.forest_engine import ellipsoid
     hooks += ellipsoid.hooks(m, part, _ccd_fwd())
     if part in ("engine", "forward"):

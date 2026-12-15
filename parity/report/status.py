@@ -21,9 +21,10 @@ esc = html.escape
 exec((HERE / "_css.py").read_text())   # CSS, the tracker's plain research-notes style
 
 WHAT = {
-    "main": "1.0.5, NablaMimic 0001-0003 (PRs #1-#3), and the merged feat/ branches: per-world step, friction anchor, plane-box, P2P objects, heightfield 0005-0019, smooth-pair adjoint 0022-0024",
+    "main": "1.0.5, NablaMimic 0001-0003 (PRs #1-#3), and the merged feat/ branches: per-world step, friction anchor, plane-box, P2P objects, heightfield 0005-0019, smooth-pair adjoint 0022-0024, terrain with pair groups 0025",
     "feat/heightfield": "candidates 0005-0019: heightfield contacts and adjoint (nabla session)",
     "feat/smooth-pair-ift": "0022: smooth-pair implicit adjoint; 0023: split-forward shared memory, opt-in; 0024: contact adjoint warp sync",
+    "feat/terrain-groups-2": "0025: terrain builds with the grouped broad phase (over 2048 pairs; step 35)",
     "feat/ellipsoid-pair-adjoint": "0020-0021: ellipsoid-pair central-difference adjoint; parked, not merged",
     "feat/per-world-step": "0101: per-world step length (DK_HSCALE)",
     "feat/friction-anchor": "0101 + 0102: friction anchor (DK_ANCHOR)",

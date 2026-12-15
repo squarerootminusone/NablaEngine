@@ -1027,14 +1027,17 @@ __device__ __noinline__ int cyc_adj(int t1, const float* p1, const float* q1, co
         else cyc_pair_r(t1, g1, p1, q1, s1, t2, g2, gp, gq, s2, o);
         int c = -1;
         for (int i = 0; i < o.n; i++) if (o.slot[i] == slot) c = i;
-        if (c < 0) { ok = false; break; }
+        if (c < 0 || o.unsupported) { ok = false; break; }
         val[sg] = cot[0] * o.dist[c] + dot3(cot + 1, o.pos[c]) + nbar[0] * o.fr[c][0] + nbar[1] * o.fr[c][1]
                   + nbar[2] * o.fr[c][2];
+        if (!isfinite(val[sg])) { ok = false; break; }  // (NablaMimic 0021) a replay that is not a contact: the D1 replay
       }
+      if (!ok) break;
       const float dp = (val[0] - vc) / h, dm = (vc - val[1]) / h;
       gfd[j] = fabsf(dp - dm) > 0.1f * (fabsf(dp) + fabsf(dm)) + 1e-12f ? (fabsf(dp) < fabsf(dm) ? dp : dm)
                                                                        : (val[0] - val[1]) / (2.f * h);
     }
+    for (int j = 0; j < 12 && ok; j++) ok = isfinite(gfd[j]);  // (NablaMimic 0021)
     if (ok) {
       for (int j = 0; j < 12; j++) gb[j] = gfd[j];
       return 0;

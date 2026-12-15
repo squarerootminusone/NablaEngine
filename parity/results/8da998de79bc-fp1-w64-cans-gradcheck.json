@@ -1,0 +1,220 @@
+{
+ "subset": 1,
+ "engine": "8da998de79bc",
+ "parity": "f16263d30409",
+ "fp64": true,
+ "worlds": 64,
+ "mode": "gradcheck",
+ "cluster": "clariden",
+ "steps": {
+  "3": {
+   "scenes": 34,
+   "done": 8,
+   "passed": 0,
+   "verdicts": {
+    "fail": 8
+   },
+   "rows": [
+    {
+     "scene": "s3_shadow_poke_cube",
+     "done": false
+    },
+    {
+     "scene": "s3_shadow_poke_can",
+     "done": true,
+     "passed": false,
+     "error": false,
+     "cosine": {
+      "pose": 0.9995446704040998,
+      "velocity": 0.9999989862285262,
+      "control": 0.9999990278346723
+     }
+    },
+    {
+     "scene": "s3_shadow_poke_ball",
+     "done": false
+    },
+    {
+     "scene": "s3_shadow_wrap_box",
+     "done": false
+    },
+    {
+     "scene": "s3_shadow_wrap_pill",
+     "done": false
+    },
+    {
+     "scene": "s3_shadow_wrap_can",
+     "done": true,
+     "passed": false,
+     "error": false,
+     "cosine": {
+      "pose": 0.9999029953307318,
+      "velocity": 0.9999938682848954,
+      "control": 0.999998987196297
+     }
+    },
+    {
+     "scene": "s3_shadow_wrap_thincan",
+     "done": true,
+     "passed": false,
+     "error": false,
+     "cosine": {
+      "pose": 0.9998445857296588,
+      "velocity": 0.9999852428211918,
+      "control": 0.9999995470958697
+     }
+    },
+    {
+     "scene": "s3_shadow_wrap_prism",
+     "done": false
+    },
+    {
+     "scene": "s3_shadow_fist_box",
+     "done": false
+    },
+    {
+     "scene": "s3_shadow_fist_pill",
+     "done": false
+    },
+    {
+     "scene": "s3_shadow_fist_can",
+     "done": true,
+     "passed": false,
+     "error": false,
+     "cosine": {
+      "pose": 0.9999053158761885,
+      "velocity": 0.9999935609732314,
+      "control": 0.9999986439598686
+     }
+    },
+    {
+     "scene": "s3_inspire_poke_cube",
+     "done": false
+    },
+    {
+     "scene": "s3_inspire_poke_can",
+     "done": true,
+     "passed": false,
+     "error": false,
+     "cosine": {
+      "pose": 0.9998717172274291,
+      "velocity": 0.9999999878593865,
+      "control": 0.9999999658701253
+     }
+    },
+    {
+     "scene": "s3_inspire_poke_ball",
+     "done": false
+    },
+    {
+     "scene": "s3_inspire_wrap_box",
+     "done": false
+    },
+    {
+     "scene": "s3_inspire_wrap_pill",
+     "done": false
+    },
+    {
+     "scene": "s3_inspire_wrap_can",
+     "done": true,
+     "passed": false,
+     "error": false,
+     "cosine": {
+      "pose": 0.9998084476981667,
+      "velocity": 0.9999964323909771,
+      "control": 0.9999998168784455
+     }
+    },
+    {
+     "scene": "s3_inspire_wrap_thincan",
+     "done": true,
+     "passed": false,
+     "error": false,
+     "cosine": {
+      "pose": 0.9999907738804806,
+      "velocity": 0.9999986504419139,
+      "control": 0.9999999125608596
+     }
+    },
+    {
+     "scene": "s3_inspire_wrap_prism",
+     "done": false
+    },
+    {
+     "scene": "s3_inspire_fist_box",
+     "done": false
+    },
+    {
+     "scene": "s3_inspire_fist_pill",
+     "done": false
+    },
+    {
+     "scene": "s3_inspire_fist_can",
+     "done": true,
+     "passed": false,
+     "error": false,
+     "cosine": {
+      "pose": 0.999658369609832,
+      "velocity": 0.9999809566340038,
+      "control": 0.9999998698818352
+     }
+    },
+    {
+     "scene": "s3_shadow_wrap_box_pyramidal",
+     "done": false
+    },
+    {
+     "scene": "s3_shadow_wrap_box_torsion",
+     "done": false
+    },
+    {
+     "scene": "s3_shadow_wrap_box_heavy",
+     "done": false
+    },
+    {
+     "scene": "s3_shadow_wrap_pill_pyramidal",
+     "done": false
+    },
+    {
+     "scene": "s3_shadow_wrap_pill_torsion",
+     "done": false
+    },
+    {
+     "scene": "s3_shadow_wrap_pill_heavy",
+     "done": false
+    },
+    {
+     "scene": "s3_shadow_poke_ball_nofl",
+     "done": false
+    },
+    {
+     "scene": "s3_shadow_wrap_box_single",
+     "done": false
+    },
+    {
+     "scene": "s3_inspire_wrap_box_single",
+     "done": false
+    },
+    {
+     "scene": "s3_shadow_poke_ball_far2",
+     "done": false
+    },
+    {
+     "scene": "s3_shadow_poke_ball_far8",
+     "done": false
+    },
+    {
+     "scene": "s3_shadow_poke_ball_pyramidal",
+     "done": false
+    }
+   ]
+  }
+ },
+ "flags": {
+  "DK_CCD_DOUBLE": "1",
+  "DK_FP64": "1",
+  "DK_FOREST_CCD_COOP": "1",
+  "DK_FOREST_FREE_GYRO": "1",
+  "DK_CACHE_DIR": "/iopsstor/scratch/cscs/paulmist/nablaengine-parity/cache/8da998de79bc-fp1"
+ }
+}

@@ -8,6 +8,7 @@ the tree of src/, so a commit that only changes tools still shows its engine's r
 """
 import html
 import json
+import re
 import subprocess
 from collections import defaultdict
 from datetime import datetime, timezone
@@ -20,7 +21,10 @@ esc = html.escape
 exec((HERE / "_css.py").read_text())   # CSS, the tracker's plain research-notes style
 
 WHAT = {
-    "main": "1.0.5, NablaMimic 0001-0003 (PRs #1-#3), and the merged feat/ branches: per-world step, friction anchor, plane-box, P2P objects, heightfield 0005-0019",
+    "main": "1.0.5, NablaMimic 0001-0003 (PRs #1-#3), and the merged feat/ branches: per-world step, friction anchor, plane-box, P2P objects, heightfield 0005-0019, smooth-pair adjoint 0022-0023",
+    "feat/heightfield": "candidates 0005-0019: heightfield contacts and adjoint (nabla session)",
+    "feat/smooth-pair-ift": "0022: smooth-pair implicit adjoint; 0023: split-forward shared memory, opt-in",
+    "feat/ellipsoid-pair-adjoint": "0020-0021: ellipsoid-pair central-difference adjoint; parked, not merged",
     "feat/per-world-step": "0101: per-world step length (DK_HSCALE)",
     "feat/friction-anchor": "0101 + 0102: friction anchor (DK_ANCHOR)",
     "feat/p2p-objects": "0101 + 0102-0110: Play2Perfect objects per world",
@@ -56,6 +60,8 @@ def load():
             sha = f.stem.split("-", 1)[1]
             bench[tree(sha) or sha] = j
             continue
+        if not re.fullmatch(r"[0-9a-f]{12}-fp\d-w\d+(-q\d+)?-(validate|gradcheck)\.json", f.name):
+            continue                # TAG runs (MATCH scene filters, side questions) are not chain results
         t = tree(j["engine"]) or j["engine"]
         runs[t][(j["fp64"], j["worlds"], j.get("subset", 1), j["mode"])] = j
     return runs, bench, p2p
@@ -107,6 +113,11 @@ def totals(summ):
 def main():
     runs, bench, p2p = load()
     heads = [b for b in git("for-each-ref", "--format=%(refname:short)", "refs/heads").split("\n") if b]
+    # feat/ branches other sessions push to GitHub without a local copy here
+    REF = {r[len("origin/"):]: r for r in git("for-each-ref", "--format=%(refname:short)", "refs/remotes/origin/feat").split()}
+    REF = {b: r for b, r in REF.items() if b not in heads}
+    heads += list(REF)
+    rf = lambda b: REF.get(b, b)
     shown = ["main"] + sorted(b for b in heads if b.startswith("feat/")) + sorted(b for b in heads if b.startswith("legacy/"))
     snaps = sorted(b for b in heads if b.startswith("snap/"))
     main_tree = tree("main")
@@ -134,7 +145,7 @@ def main():
         labels.setdefault(c, tg)
     def name(t):
         """Branches, else merge tags, with this engine source; main counts for the newest tag it equals."""
-        bs = [b for b in shown if tree(b) == t and not (b.startswith("feat/") and b in merged)]
+        bs = [b for b in shown if tree(rf(b)) == t and not (b.startswith("feat/") and b in merged)]
         tg = sorted({x for c, x in labels.items() if tree(c) == t})
         mt = latest_tree = next((tree(c) for c in git("rev-list", "--first-parent", "-n", "40", "main").split()
                                  if tree(c) in {tree(x) for x in labels}), None)
@@ -142,14 +153,19 @@ def main():
             bs = ["main"] + bs
         return ", ".join(bs + tg) or t[:10]
 
-    merged = set(git("branch", "--merged", "main", "--format=%(refname:short)").split())
+    merged = {b for b in shown if b != "main" and subprocess.run(
+        ["git", "-C", str(ROOT), "merge-base", "--is-ancestor", rf(b), "main"]).returncode == 0}
     for b in shown:
-        t = tree(b)
+        t = tree(rf(b))
         r = runs.get(t, {})
-        n = git("rev-list", "--count", f"8050a65..{b}")
+        n = git("rev-list", "--count", f"8050a65..{rf(b)}")
         same = " (same engine as main)" if t == main_tree and b != "main" else ""
+        if b == "feat/ellipsoid-pair-adjoint" and b in merged:
+            w(f"<tr><td style='white-space:nowrap'><code>{esc(b)}</code></td><td style='min-width:18em'>{esc(WHAT.get(b, ''))}</td><td class=n>{n}</td>"
+              f"<td class=small colspan=6>parked: in main's history but reverted there (feat/smooth-pair-ift)</td></tr>")
+            continue
         if b.startswith("feat/") and b in merged:
-            w(f"<tr><td style='white-space:nowrap'><code>{esc(b)}</code></td><td>{esc(WHAT.get(b, ''))}</td><td class=n>{n}</td>"
+            w(f"<tr><td style='white-space:nowrap'><code>{esc(b)}</code></td><td style='min-width:18em'>{esc(WHAT.get(b, ''))}</td><td class=n>{n}</td>"
               f"<td class=small colspan=6>merged into main (see Merging)</td></tr>")
             continue
         cs = []
@@ -164,7 +180,7 @@ def main():
             pt = next((p2p[tree(c)] for c in git("rev-list", "--first-parent", "-n", "40", "main").split() if tree(c) in p2p), None)
         if b == "main" and not bt:
             bt = any(tree(c) in bench for c in git("rev-list", "--first-parent", "-n", "40", "main").split())
-        w(f"<tr><td style='white-space:nowrap'><code>{esc(b)}</code></td><td>{esc(WHAT.get(b, ''))}{esc(same)}</td><td class=n>{n}</td>"
+        w(f"<tr><td style='white-space:nowrap'><code>{esc(b)}</code></td><td style='min-width:18em'>{esc(WHAT.get(b, ''))}{esc(same)}</td><td class=n>{n}</td>"
           f"{''.join(cs)}{p2pcell(pt)}<td class=n>{'yes' if bt else '–'}</td></tr>")
     w("</table></div></div>")
     # merge steps

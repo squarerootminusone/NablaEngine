@@ -9,7 +9,7 @@ project pages under it.
 
 1. **Title and tiles**: this repo's own check of `main` (scenes matching, gradient passes, steps), engine changes on
    top of upstream, median speed, scenes made worse by a merge.
-2. **Open directions** (`OPEN`): what still needs engine work, each with what is open now and the way forward.
+2. **Open directions** (`OPEN`): a table, one row per open engine problem: measured value now, status, next step.
    Counts in it come from `tracker.json`.
 3. **Results**: groups, then steps, then categories, with float64 and float32 bars, gradient checks and *Check on
    main*. A group opens its steps, a step its categories, a category jumps to its scene cards.

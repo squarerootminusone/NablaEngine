@@ -55,54 +55,44 @@ CHANGES = [
      "heightfield scenes over 2,048 pairs", "m9", ""),
 ]
 
-# Open upgrade directions: (title, what is open now, the way forward). {..} fields are filled from tracker.json.
+# Open upgrade directions: (direction, metric key, metric label, status, next step). Metrics come from tracker.json.
 OPEN = [
-    ("Stiffer contacts in float32",
-     "The Shadow hand's contacts between its own links reach full stiffness within 0.1 mm with a 5 ms time constant, "
-     "on light links, so every single-precision rounding is amplified: {hand32} hand and dataset scenes differ from "
-     "MuJoCo C in float32 that match in float64. Softening only those contacts in both simulators shrinks the "
-     "difference up to five times. MuJoCo Warp, MuJoCo's own float32 GPU build, is further off on the same scenes.",
-     "Solve stiff contacts in float64 inside a float32 step, or a softer adjoint regularisation for stiff contacts "
-     "(the Play2Perfect session may open a branch for it)."),
-    ("Gradients over long contact rollouts",
-     "Gradients through hand contact are right per step but grow without bound past about 10 control steps "
-     "(two-hand teapot: median 0.1 at 10 steps, 4e8 at 150).",
-     "Bound the adjoint through contact (truncation or damping) and check it against MuJoCo C finite differences "
-     "over the rollout, not one step."),
-    ("Gradients with converged collision on big scenes",
-     "The gradient kernel's per-thread stack is 442 KB with converged EPA and runs out of GPU memory on the "
-     "binoculars scenes of steps 36 and 38.",
-     "One shared polytope buffer, or per-world scratch in global memory."),
-    ("Curved shapes on bumps: gradient check",
-     "Steps 32 to 34 fail the gradient check in {curved} scenes. MuJoCo C at its default tolerance stops EPA at a "
-     "polytope around cylinders and ellipsoids, so its finite differences follow the polytope; converged, they pass "
-     "except where a cylinder rests flat. Step 34: boxes on bumps change contacts within the finite-difference step.",
-     "The ellipsoid pair adjoint (branch feat/ellipsoid-pair-adjoint, parked) and a checker that uses converged "
-     "MuJoCo C here."),
-    ("The scenes that still differ in float64",
-     "{bad64}",
-     "Diagnose one by one; most are piles (boxes on heightfields, clutter with a phone) where near-tied contacts "
-     "are picked differently."),
-    ("Bigger scenes",
-     "A scene holds at most 256 geoms (8-bit geom index in a contact pair), a world at most 255 contacts.",
-     "Widen the pair index and the contact cap for full rooms and two-robot scenes."),
+    ("Stiffer contacts in float32", "hand32", "hand scenes off in f32, fine in f64", "open",
+     "stiff contacts in f64 inside the f32 step, or a softer adjoint"),
+    ("Long-rollout gradients", "4e8", "median grad error at 150 steps (0.1 at 10)", "open",
+     "bound the adjoint through contact"),
+    ("Gradient memory, converged collision", "oom", "scenes out of GPU memory (442 KB stack)", "open",
+     "shared polytope buffer or global scratch"),
+    ("Curved shapes on bumps, gradients", "curved", "steps 32–34 failing the gradient check", "parked",
+     "feat/ellipsoid-pair-adjoint; converged MuJoCo C in the checker"),
+    ("Float64 differences", "bad64", "scenes still differing in f64", "open",
+     "diagnose piles with near-tied contacts"),
+    ("Scene size", "256", "geoms per scene max (255 contacts per world)", "open",
+     "widen the pair index and contact cap"),
 ]
 
 
 def open_dirs(w, T):
     R = T["rows"]
     hands = {s for g in T["groups"] if g["key"] == "hands" for s in g["steps"]}
-    fill = {
+    m = {
         "hand32": sum(1 for r in R if r["step"] in hands and not r.get("f64only") and kind(r.get("verdict")) == "bad"
                       and kind(r.get("dverdict")) != "bad"),
         "curved": sum(1 for r in R if r["step"] in (32, 33, 34) and r.get("dgrad") is False),
-        "bad64": f"{sum(1 for r in R if kind(r.get('dverdict')) == 'bad')} scenes: "
-                 + ", ".join(r["scene"] for r in R if kind(r.get("dverdict")) == "bad") + ".",
+        "bad64": sum(1 for r in R if kind(r.get("dverdict")) == "bad"),
+        "oom": sum(1 for r in R if r["step"] in (36, 38) and "binoculars" in r["scene"]),
     }
-    w('<section class="stack" aria-labelledby="h-open"><h2 id="h-open">Open directions</h2><ol class="open">')
-    for t, now, nxt in OPEN:
-        w(f"<li><b>{esc(t)}</b><p>{esc(now.format(**fill))}</p><p class=\"cap\">Next: {esc(nxt)}</p></li>")
-    w("</ol></section>")
+    bad = ", ".join(r["scene"] for r in R if kind(r.get("dverdict")) == "bad")
+    w('<section class="stack" aria-labelledby="h-open"><h2 id="h-open">Open directions</h2>'
+      '<div class="scroll"><table class="ops"><thead><tr><th>Direction</th><th>Now</th><th></th><th>Status</th>'
+      "<th>Next</th></tr></thead><tbody>")
+    for t, key, lab, st, nxt in OPEN:
+        v = m.get(key, key)
+        tip = f' title="{esc(bad)}"' if key == "bad64" else ""
+        w(f'<tr><td><b>{esc(t)}</b></td><td class="big"{tip}>{esc(str(v))}</td><td class="cap">{esc(lab)}</td>'
+          f'<td><span class="pill {"v-differs" if st == "open" else "v-na"}">{esc(st)}</span></td>'
+          f'<td class="cap">{esc(nxt)}</td></tr>')
+    w("</tbody></table></div></section>")
 
 
 def git(*a):
@@ -263,8 +253,7 @@ def main():
     if sp:
         mx = max(r["x"] for r in sp)
         w('<section class="stack" aria-labelledby="h-speed"><h2 id="h-speed">Speed</h2>')
-        w('<p class="meta" style="max-width:80ch">Worlds stepped per second at 4,096 worlds on one GPU, against MuJoCo C '
-          "stepping one world on one CPU core (both a full control step with its substeps). Kernels compiled beforehand.</p>")
+        w('<p class="meta">× one MuJoCo C core · 4,096 worlds · one GH200 · full control step</p>')
         w('<div class="tkey"><span><i style="background:var(--accent)"></i>float64</span>'
           '<span><i style="background:var(--eng)"></i>float32</span></div><div class="tchart">')
         by = defaultdict(dict)
@@ -295,8 +284,7 @@ def main():
 
     # changes
     w('<section class="stack" aria-labelledby="h-chg"><h2 id="h-chg">What main changes in the engine</h2>')
-    w('<p class="meta" style="max-width:80ch">On top of sailab-ai/NablaEngine. Each went in on its own and was checked '
-      "against main before it (merge tags m1 to m9); m0 is the starting point, 1.0.5 with the first three.</p>")
+    w('<p class="meta">on top of sailab-ai/NablaEngine · each merged alone after a parity check (tags m1–m9)</p>')
     w('<div class="scroll"><table class="tw"><thead><tr><th>Change</th><th>When it applies</th><th>Merged</th>'
       "<th>Upstream</th></tr></thead><tbody>")
     for name, what, when, tg, up in CHANGES:
@@ -360,9 +348,9 @@ q.addEventListener('input',filt);filt();
 
 
 # Before this repo: the nabla session's 212-scene validation set (12-13 Dec), as published in sailab-ai/NablaMimic #2, #3
-EARLY = [("Engine 1.0.5 with MuJoCo Warp's contact search, float32", 145, 148),
-         ("MuJoCo C's primitive and convex contacts (#7, #8), float32", 166, 156),
-         ("The same in float64 (#9)", 208, 192)]
+EARLY = [("1.0.5, Warp contact search, f32", 145, 148),
+         ("+ MuJoCo C contacts (#7, #8), f32", 166, 156),
+         ("+ float64 (#9)", 208, 192)]
 # Effects outside the quarter sample (steps 32-37, converged collision), from the runs and the nabla session's checks
 NOTE = {"m4": "steps 27 to 29 (heightfields with spheres, capsules, boxes) run for the first time",
         "m5": "step 31's cylinders and ellipsoids on heightfields run",
@@ -370,11 +358,11 @@ NOTE = {"m4": "steps 27 to 29 (heightfields with spheres, capsules, boxes) run f
         "m8": "s31_hf_drop_all with converged collision ran into a CUDA crash; it now passes",
         "m9": "step 35 (two hands at a bumpy table, 3,900 and 4,400 pairs) builds and passes both checks"}
 # The engine change each group of steps needed
-NEEDS = {"basic": "MuJoCo C's primitive and convex contacts (0001, 0002) and float64 (0003)",
-         "hands": "MuJoCo C's EPA and mesh hill climb (0002); hands' stiff self-contacts still differ in float32",
-         "clutter": "objects per world and the global-memory fallback when shared memory runs out",
-         "artic": "plane against box as MuJoCo C (0004)",
-         "hf": "heightfields as MuJoCo C (0005-0019), the smooth-pair gradient (0022), the warp sync (0024), heightfields over 2,048 pairs (0025)"}
+NEEDS = {"basic": "primitive + convex contacts, float64",
+         "hands": "EPA, mesh hill climb",
+         "clutter": "objects per world, global-memory fallback",
+         "artic": "plane vs box",
+         "hf": "heightfields, smooth-pair gradient, warp sync, >2,048 pairs"}
 # What each merge was for: tag -> (change, aim)
 AIM = {"m1": ("per-world step and friction anchor", "cases"), "m2": ("plane against box as MuJoCo C", "accuracy"),
        "m3": ("objects per world", "cases"), "m4": ("heightfields 0005-0015", "accuracy, cases"),
@@ -443,12 +431,8 @@ def tracker_section(w, T, per):
                 f"<td{'' if g32 else ' class=z'}>{gtxt(g32, 'grad')}</td>")
 
     w('<section class="stack" aria-labelledby="h-res"><h2 id="h-res">Results</h2>')
-    w('<p class="meta" style="max-width:86ch"><b style="color:var(--ok)">match</b> · <b style="color:var(--tol)">within '
-      'MuJoCo C\'s own tolerances</b> · <b style="color:var(--bad)">differ</b> · grey: not run. <i>Engine in float64</i>: '
-      "the engine in double, both simulators converged. <i>Float32</i>: single precision, as used for training (not run "
-      "from step 17 on). <i>Check on main</i>: this repo's parity chain on the current engine, MuJoCo C at its default "
-      "settings (scenes matching, then passing the gradient check). Click a group for its steps, a step for its "
-      "categories, a category for its scenes and clips.</p>")
+    w('<p class="meta"><b style="color:var(--ok)">■ match</b> · <b style="color:var(--tol)">■ within tolerance</b> · '
+      '<b style="color:var(--bad)">■ differ</b> · <span style="color:#b3bac3">■ not run</span> · click a row to open it</p>')
     w('<div class="scroll"><table class="res"><thead><tr><th>Group, step, category</th><th>Scenes</th>'
       '<th class="mix">Engine in float64</th><th class="mix">Float32</th><th>Gradient, float64</th>'
       "<th>Gradient, float32</th><th>Check on main</th></tr></thead><tbody>")
@@ -477,11 +461,7 @@ def tracker_section(w, T, per):
 
     # scene cards
     w('<section class="stack" aria-labelledby="h-scenes"><h2 id="h-scenes">Scenes and clips</h2>')
-    w('<p class="meta" style="max-width:86ch">Each clip overlays both simulators: MuJoCo C and the engine (contact '
-      "markers red for MuJoCo, yellow for the engine in the close-ups), first the typical world, then the worst. "
-      "Numbers: one control step's velocity difference against MuJoCo C's own floor, contact-count mismatches, the "
-      "object's end position after a free 3 s run, and the gradient check per block (share of directions within 10%, "
-      "usable directions).</p>")
+    w('<p class="meta">Clips: MuJoCo C and engine overlaid, typical world then worst.</p>')
     w('<div class="controls"><div class="group"><span>Show</span>'
       '<button class="chip" data-f="all" aria-pressed="true">all</button>'
       '<button class="chip" data-f="bad" aria-pressed="false">differ in float64</button>'
@@ -563,24 +543,20 @@ def history(w, T):
     """How the engine got here: accuracy as the contact fixes went in, and the cases (scene steps) it handles."""
     R = T["rows"]
     w('<section class="stack" aria-labelledby="h-hist"><h2 id="h-hist">How the engine got here</h2>')
-    w('<p class="meta" style="max-width:84ch">Accuracy: the nabla session\'s 212-scene validation set as the contact '
-      "fixes went in (12-13 Dec). Cases: the scene steps the engine runs today, each one harder than the last, and "
-      "the engine change it needed.</p>")
-    w('<div class="scroll"><table><thead><tr><th>Engine</th><th>Match MuJoCo C</th><th>Gradient check</th></tr></thead><tbody>'
-      + "".join(f"<tr><td>{esc(a)}</td><td>{b} of 212</td><td>{c} of 212</td></tr>" for a, b, c in EARLY)
-      + f"<tr><td>Today, all {len(T['steps'])} steps, float64, both simulators converged</td>"
-      f"<td>{sum(kind(r.get('dverdict')) in ('ok', 'tol') for r in R)} of {len(R)}</td>"
-      f"<td>{sum(1 for r in R if r.get('dgrad'))} of {sum(1 for r in R if r.get('dgrad') is not None)}</td></tr>"
-      "</tbody></table></div>")
-    w('<ol class="ptl">')
+    w('<div class="two"><div class="scroll"><table><thead><tr><th>Engine (212-scene set)</th><th>Match</th><th>Gradient</th>'
+      "</tr></thead><tbody>"
+      + "".join(f"<tr><td>{esc(a)}</td><td>{b}</td><td>{c}</td></tr>" for a, b, c in EARLY)
+      + f"<tr><td><b>Today</b> ({len(R)} scenes, f64)</td>"
+      f"<td><b>{sum(kind(r.get('dverdict')) in ('ok', 'tol') for r in R)}</b></td>"
+      f"<td><b>{sum(1 for r in R if r.get('dgrad'))}</b></td></tr></tbody></table></div>")
+    w('<div class="scroll"><table><thead><tr><th>Cases</th><th>Steps</th><th>Match f64</th><th class="l">Engine change it needed</th>'
+      "</tr></thead><tbody>")
     for g in T["groups"]:
         n = sum(1 for r in R if r["step"] in g["steps"])
         ok = sum(1 for r in R if r["step"] in g["steps"] and kind(r.get("dverdict")) in ("ok", "tol"))
-        need = NEEDS.get(g["key"], "")
-        w(f'<li class="ok"><time>{esc(g["span"])}</time><b>{esc(g["title"])}</b>: {n} scenes, {ok} match in float64'
-          + (f". Needed: {esc(need)}" if need else "") + ".</li>")
-    w("</ol></section>")
-
+        w(f'<tr><td>{esc(g["title"])}</td><td class="cap">{esc(g["span"].replace("steps ", ""))}</td>'
+          f'<td>{ok}/{n}</td><td class="cap l" style="white-space:normal">{esc(NEEDS.get(g["key"], ""))}</td></tr>')
+    w("</tbody></table></div></div></section>")
 
 CSS = """
 :root{--paper:#fff;--card:#fff;--ink:#1c2430;--muted:#5d6876;--line:#dfe3e8;--wash:#f1f3f5;--accent:#23467a;
@@ -592,7 +568,7 @@ body{margin:0;background:var(--paper);color:var(--ink);font:16px/1.55 var(--sans
 main{max-width:1240px;margin:0 auto;padding:36px 22px 80px;display:flex;flex-direction:column;gap:30px}
 h1{display:flex;align-items:center;gap:12px;font-size:30px;line-height:1.2;margin:0;font-weight:600;letter-spacing:-.01em;text-wrap:balance}
 h2{font-size:20px;margin:0;font-weight:600}p{margin:0;max-width:74ch}a{color:var(--accent)}a.clips{font-weight:400;font-size:13px;margin-left:6px}
-code{font:500 13px var(--mono)}ol.open{margin:0;padding-left:22px;display:flex;flex-direction:column;gap:12px;max-width:90ch}ol.open p{margin:2px 0 0}.logo svg{width:40px;height:40px;display:block}
+code{font:500 13px var(--mono)}.two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.4fr);gap:18px}@media (max-width:900px){.two{grid-template-columns:1fr}}table.ops td{vertical-align:middle}table.ops td:nth-child(2),table.ops th:nth-child(2){text-align:right}table.ops td.big{font-size:20px;font-weight:600}table.ops td.cap{font-size:13.5px}table td.l,table th.l,table.ops td.cap,table.ops th:nth-child(3),table.ops th:nth-child(5){text-align:left}table.ops td.cap{white-space:normal}.logo svg{width:40px;height:40px;display:block}
 .stack{display:flex;flex-direction:column;gap:12px}.lede{font-size:17px}.meta{color:var(--muted);font-size:14px}
 .cap{font-size:12.5px;color:var(--muted)}
 .pbox{padding:0 0 0 20px;max-width:86ch;margin:0}

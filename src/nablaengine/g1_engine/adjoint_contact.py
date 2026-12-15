@@ -545,7 +545,7 @@ __device__ __noinline__ int adj_terrain_geom(int slot, unsigned aux, int gt, con
     hf_world_point(hh, con[k1].pos, pos);
     hf_mv3(hh + 3, con[k1].n, n);
     if (gt == 2) w = 2.f * con[k1].t - 1.f;
-    if (gt == 3 || gt == 4)  // (NablaMimic 0013, 0014) a box or mesh: its EPA witness, a material point
+    if (gt == 3 || gt == 4 || gt == 5 || gt == 7)  // (NablaMimic 0013, 0014, 0016) box, mesh, cylinder, ellipsoid: EPA witness, a material point
       for (int t = 0; t < 3; t++) c[t] = pos[t] + 0.5f * (*dist) * n[t];
     if (con[k1].type == HF_POINT) {  // normal from the fixed prism point q to the core point
       hf_world_point(hh, con[k1].q, qp);
@@ -564,7 +564,42 @@ __device__ __noinline__ int adj_terrain_geom(int slot, unsigned aux, int gt, con
   const float* pb = cot + 1;
   float cb[3];  // the material point's cotangent (world)
 #if TERRAIN_HF_NATIVE
-  if (!box && (gt == 3 || gt == 4)) {  // (NablaMimic 0015) the EPA face's features held: central differences along
+  if (!box && (gt == 5 || gt == 7)) {  // (NablaMimic 0017, 0018) an ellipsoid or a cylinder: the prism's GJK and EPA replayed at the shifted pose
+    const int jh = e - nbox;
+    const float* hh = g_ter.hfh + 16 * jh;
+    float nbar[3];
+    make_frame_vjp(fr, cot + 4, nbar);
+#if DK_FP64_UNIT
+    const float h = fmaxf(1e-6f, sqrtf(HFC_CCD_TOLERANCE));
+#else
+    const float h = fmaxf(1e-3f, sqrtf(HFC_CCD_TOLERANCE));
+#endif
+    bool ok = true;
+    for (int dir = 0; dir < 6 && ok; dir++) {
+      float val[2] = {0.f, 0.f};
+      for (int sg = 0; sg < 2 && ok; sg++) {
+        const float hs = sg ? -h : h;
+        float gp[3] = {p2[0], p2[1], p2[2]}, gq[4] = {q2[0], q2[1], q2[2], q2[3]};
+        if (dir < 3) gp[dir] += hs;
+        else {  // a rotation by hs about world axis dir - 3, about the centre: dq q
+          float dq[4] = {cosf(0.5f * hs), 0.f, 0.f, 0.f};
+          dq[dir - 2] = sinf(0.5f * hs);
+          qmul(dq, q2, gq);
+        }
+        HfCon o[1];
+        ok = hfield_native_one(jh, gt, sz, gp, gq, aux, o);
+        if (!ok) break;
+        float pp[3], nn[3];
+        hf_world_point(hh, o[0].pos, pp);
+        hf_mv3(hh + 3, o[0].n, nn);
+        val[sg] = cot[0] * o[0].dist + dot3(pb, pp) + dot3(nbar, nn);
+      }
+      gb[6 + dir] = (val[0] - val[1]) / (2.f * h);
+    }
+    if (ok) return br;
+    for (int t = 0; t < 12; t++) gb[t] = 0.f;
+  }
+  if (!box && (gt == 3 || gt == 4 || gt == 5)) {  // (NablaMimic 0015; a cylinder reaches it only where the replay fails) the EPA face's features held: central differences along
     // the shape's translations and rotations (about p2)
     float feat[18];
     if (hfield_native_feat(e - nbox, gt, sz, p2, q2, aux, feat)) {
@@ -679,7 +714,7 @@ __device__ __noinline__ int adj_terrain_geom(int slot, unsigned aux, int gt, con
     for (int t = 0; t < 3; t++) ab[t] = w * sz[1] * cb[t] + slide_ab[t];
     cross(axis, ab, gb + 9);
   }
-  if (gt == 4 && !box) {  // (NablaMimic 0014) a mesh's witness c = x + R c_l: tbar = (c - x) x cbar
+  if ((gt == 4 || gt == 5 || gt == 7) && !box) {  // (NablaMimic 0014, 0016) the witness c = x + R c_l: tbar = (c - x) x cbar
     float rc[3] = {c[0] - p2[0], c[1] - p2[1], c[2] - p2[2]};
     cross(rc, cb, gb + 9);
   }

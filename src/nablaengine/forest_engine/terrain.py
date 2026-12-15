@@ -33,6 +33,7 @@ def check(m, terrain):
     ok = {int(mujoco.mjtGeom.mjGEOM_SPHERE), int(mujoco.mjtGeom.mjGEOM_CAPSULE), int(mujoco.mjtGeom.mjGEOM_BOX)}
     if cfg.mode == "native":  # (NablaMimic 0014: meshes on the native heightfield)
         ok.add(int(mujoco.mjtGeom.mjGEOM_MESH))
+        ok |= {int(mujoco.mjtGeom.mjGEOM_CYLINDER), int(mujoco.mjtGeom.mjGEOM_ELLIPSOID)}  # (NablaMimic 0016)
     for g, _, _ in tg:
         if int(m.geom_type[g]) not in ok:
             raise ValueError(f"terrain geom {m.geom(g).name}: spheres, capsules and boxes collide with the terrain")

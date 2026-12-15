@@ -1,0 +1,50 @@
+{
+ "subset": 1,
+ "engine": "4432849b739f",
+ "parity": "51565ebbfe3e",
+ "fp64": true,
+ "worlds": 16,
+ "mode": "gradcheck",
+ "cluster": "clariden",
+ "steps": {
+  "31": {
+   "scenes": 4,
+   "done": 1,
+   "passed": 1,
+   "verdicts": {
+    "pass": 1
+   },
+   "rows": [
+    {
+     "scene": "s31_hf_drop_cylinders",
+     "done": false
+    },
+    {
+     "scene": "s31_hf_drop_ellipsoids",
+     "done": false
+    },
+    {
+     "scene": "s31_hf_drop_all",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "cosine": {
+      "pose": 0.9999173138486318,
+      "velocity": 1.0
+     }
+    },
+    {
+     "scene": "s31_hf_rough",
+     "done": false
+    }
+   ]
+  }
+ },
+ "flags": {
+  "DK_CCD_DOUBLE": "1",
+  "DK_FP64": "1",
+  "DK_FOREST_CCD_COOP": "1",
+  "DK_FOREST_FREE_GYRO": "1",
+  "DK_CACHE_DIR": "/iopsstor/scratch/cscs/paulmist/nablaengine-parity/cache/4432849b739f-fp1"
+ }
+}

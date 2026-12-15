@@ -16,7 +16,7 @@
 # TLIM=<seconds the workers may run> (default 1680, for the 30-minute debug limit).
 # MATCH: only scenes whose name contains it (with TAG=<name>, written to a separate out dir).
 # JOBS: scenes per GPU at once (default 2). Heavy scenes can run out of memory in k_adjoint when paired; resubmit
-# with JOBS=1 to redo just the scenes that errored. Converged solver settings for both simulators.
+# with JOBS=1 to redo just the scenes that errored. Step 8 (clutter2 pairs) always runs one at a time. Converged solver settings for both simulators.
 set -u
 P=/iopsstor/scratch/cscs/paulmist/nablaengine-parity
 export NABLAENGINE_MIRROR=/iopsstor/scratch/cscs/paulmist/NablaEngine.git
@@ -36,7 +36,7 @@ F='--iterations 200 --tolerance 0 --ls-iterations 50 --ccd-iterations 200 --ccd-
 echo "start $(date +%H:%M:%S) engine $SHA parity ${PREF:0:12} mode $MODE steps $(echo $STEPS | tr '\n' ' ') worlds $WIN"
 for s in $STEPS; do mkdir -p $O/stage$s; rm -f $O/stage$s/*.lock; done
 for g in 0 1 2 3; do rev=""; [ $MODE = validate ] && [ $((g % 2)) = 1 ] && rev=--reverse
-  bash $PB/parity/clariden/run.sh "for s in $(echo $STEPS | tr '\n' ' '); do W=; [ \$s -ge 3 ] && W=$WIN; HOI_WORLDS=\$W HOI_CHUNK=512 CUDA_VISIBLE_DEVICES=$g timeout \$((${TLIM:-1680} - SECONDS)) python subset.py $MODE --stage \$s $rev ${MATCH:+--match $MATCH} --jobs ${JOBS:-2} --out $O/stage\$s $F || break; done" > $P/logs/$SHA/${MODE}_w${WIN}${QS}${TAG:+-$TAG}_g$g.log 2>&1 &
+  bash $PB/parity/clariden/run.sh "for s in $(echo $STEPS | tr '\n' ' '); do W=; [ \$s -ge 3 ] && W=$WIN; J=${JOBS:-2}; [ \$s = 8 ] && J=1; HOI_WORLDS=\$W HOI_CHUNK=512 CUDA_VISIBLE_DEVICES=$g timeout \$((${TLIM:-1680} - SECONDS)) python subset.py $MODE --stage \$s $rev ${MATCH:+--match $MATCH} --jobs \$J --out $O/stage\$s $F || break; done" > $P/logs/$SHA/${MODE}_w${WIN}${QS}${TAG:+-$TAG}_g$g.log 2>&1 &
 done; wait
 bash $PB/parity/clariden/run.sh "python summarize.py $O ${PREF:0:12}" | tail -3
 echo "end $(date +%H:%M:%S)"

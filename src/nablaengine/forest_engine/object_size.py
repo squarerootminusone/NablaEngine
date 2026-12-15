@@ -2,7 +2,7 @@
 geom (PhysicsParams.size_geom, or com_body's single box collision geom) are each world's, read from its com row, in
 every place the engine reads that geom's size. A build without the field is unchanged.
 
-With several object geoms (PhysicsParams size_geom a tuple: boxes or cylinders of one moving body) each world has, per
+With several object geoms (PhysicsParams size_geom a tuple: boxes, cylinders or capsules of one moving body) each world has, per
 geom, its size, its centre in the body frame (in place of geom_pos) and an on flag (OSZ_STRIDE words): a geom that is
 off in a world takes part in no pair there (the broad phase's pair_bound and collide_pair skip it, so it makes no
 contact and nothing on the tape). The build model's bounds come from object_size_max and object_pos_max."""
@@ -24,12 +24,12 @@ def multi(params):
 
 def size_geoms(m, params, com_body=None):
     """The object geoms' model ids: [size_geom()] for one geom; with several (multi), each named geom, checked to be a
-    box or cylinder collision geom, all on one moving body."""
+    box, cylinder or capsule collision geom, all on one moving body."""
     if not multi(params):
         return [size_geom(m, params, com_body)]
     import mujoco
     from nablaengine.forest_engine import step
-    ok = (int(mujoco.mjtGeom.mjGEOM_BOX), int(mujoco.mjtGeom.mjGEOM_CYLINDER))
+    ok = (int(mujoco.mjtGeom.mjGEOM_BOX), int(mujoco.mjtGeom.mjGEOM_CYLINDER), int(mujoco.mjtGeom.mjGEOM_CAPSULE))
     cg = step.collision_geoms(m)
     out = []
     for g in params.size_geom:
@@ -37,7 +37,7 @@ def size_geoms(m, params, com_body=None):
         if not 0 <= gid < m.ngeom:
             raise ValueError(f"PhysicsParams size_geom: no geom {g!r}")
         if int(m.geom_type[gid]) not in ok:
-            raise ValueError(f"PhysicsParams size_geom: {g!r} is not a box or cylinder geom")
+            raise ValueError(f"PhysicsParams size_geom: {g!r} is not a box, cylinder or capsule geom")
         if gid not in cg:
             raise ValueError(f"PhysicsParams size_geom: {g!r} is in no contact pair")
         if int(m.geom_bodyid[gid]) == 0:
@@ -109,16 +109,21 @@ def bound_model(m, params):
     if multi(params):
         import mujoco
         mb = copy.deepcopy(m)
-        cyl = int(mujoco.mjtGeom.mjGEOM_CYLINDER)
+        cyl, cap = int(mujoco.mjtGeom.mjGEOM_CYLINDER), int(mujoco.mjtGeom.mjGEOM_CAPSULE)
         for g, mx, pm in zip(size_geoms(m, params), params.object_size_max, params.object_pos_max):
             mx = np.asarray(mx, np.float64)
+            rb = None
             if int(m.geom_type[g]) == cyl:      # radius, half length
                 mx = np.array([mx[0], mx[1], 0.0])
                 half = np.array([mx[0], mx[0], mx[1]])
+            elif int(m.geom_type[g]) == cap:    # radius, half length of the cylinder part; bounding sphere as MuJoCo's
+                mx = np.array([mx[0], mx[1], 0.0])
+                half = np.array([mx[0], mx[0], mx[1] + mx[0]])
+                rb = float(mx[0] + mx[1])
             else:
                 half = mx
             mb.geom_size[g] = mx
-            mb.geom_rbound[g] = float(np.linalg.norm(half))
+            mb.geom_rbound[g] = float(np.linalg.norm(half)) if rb is None else rb
             mb.geom_aabb[g] = np.concatenate([np.zeros(3), half])
             # the build's centre: only the body bounding radius (forest step's c_brad) reads it, as |pos| + rbound
             mb.geom_pos[g] = [float(pm), 0.0, 0.0]

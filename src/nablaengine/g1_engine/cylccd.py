@@ -996,51 +996,6 @@ __device__ __noinline__ int cyc_adj(int t1, const float* p1, const float* q1, co
   const bool use = rec->kind > 0;
   float nbar[3], R1[9], R2[9];
   make_frame_vjp(fr, cot + 4, nbar);
-#if CY_SMOOTH_FD
-  if (!use && (t1 == 7 || t2 == 7)) {  // (NablaMimic 0020) a pair with an ellipsoid (no faces: no record, the full
-    // replay): differentiating GJK's and EPA's iterates over D1 grows without bound as EPA's faces shrink (converged
-    // collision); instead central differences of the RF replay at the shifted poses, the one-sided guard of 0019
-#if DK_FP64_UNIT
-    const float h = fmaxf(1e-6f, sqrtf(CY_CCD_TOLERANCE));
-#else
-    const float h = fmaxf(1e-3f, sqrtf(CY_CCD_TOLERANCE));
-#endif
-    const float vc = cot[0] * (*dist) + dot3(cot + 1, pos) + nbar[0] * fr[0] + nbar[1] * fr[1] + nbar[2] * fr[2];
-    float gfd[12];
-    bool ok = true;
-    for (int j = 0; j < 12 && ok; j++) {
-      const int g = j / 6, jj = j % 6;
-      float val[2] = {0.f, 0.f};
-      for (int sg = 0; sg < 2 && ok; sg++) {
-        const float hs = sg ? -h : h;
-        float gp[3] = {(g ? p2 : p1)[0], (g ? p2 : p1)[1], (g ? p2 : p1)[2]};
-        const float* q0 = g ? q2 : q1;
-        float gq[4] = {q0[0], q0[1], q0[2], q0[3]};
-        if (jj < 3) gp[jj] += hs;
-        else {  // a rotation by hs about world axis jj - 3, about the centre: dq q
-          float dq[4] = {cosf(0.5f * hs), 0.f, 0.f, 0.f};
-          dq[jj - 2] = sinf(0.5f * hs);
-          qmul(dq, q0, gq);
-        }
-        CSink o;
-        if (g == 0) cyc_pair_r(t1, g1, gp, gq, s1, t2, g2, p2, q2, s2, o);
-        else cyc_pair_r(t1, g1, p1, q1, s1, t2, g2, gp, gq, s2, o);
-        int c = -1;
-        for (int i = 0; i < o.n; i++) if (o.slot[i] == slot) c = i;
-        if (c < 0) { ok = false; break; }
-        val[sg] = cot[0] * o.dist[c] + dot3(cot + 1, o.pos[c]) + nbar[0] * o.fr[c][0] + nbar[1] * o.fr[c][1]
-                  + nbar[2] * o.fr[c][2];
-      }
-      const float dp = (val[0] - vc) / h, dm = (vc - val[1]) / h;
-      gfd[j] = fabsf(dp - dm) > 0.1f * (fabsf(dp) + fabsf(dm)) + 1e-12f ? (fabsf(dp) < fabsf(dm) ? dp : dm)
-                                                                       : (val[0] - val[1]) / (2.f * h);
-    }
-    if (ok) {
-      for (int j = 0; j < 12; j++) gb[j] = gfd[j];
-      return 0;
-    }
-  }
-#endif
   quat2mat(q1, R1);
   quat2mat(q2, R2);
 #if CY_NT > 1
@@ -1149,9 +1104,6 @@ NT_HEAD = """#ifndef CY_NT
 
 
 CYREC = r"""
-#ifndef CY_SMOOTH_FD
-#define CY_SMOOTH_FD 1  // (NablaMimic 0020) a pair with an ellipsoid differentiated by central differences of its replay
-#endif
 #ifndef CY_REC
 #define CY_REC 1  // (0: cyc_adj without its record, model_hooks' DK_CCD_FLOAT experiment)
 #endif

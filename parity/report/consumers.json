@@ -2,9 +2,9 @@
  {
   "repo": "supermimic nabla/ (branch nablamimic-contacts)",
   "use": "the step chain itself; heightfield candidates 0005-0015",
-  "engine": "main, plus candidate builds (snap/clariden/nabla-hoi-20261209/NablaEngine-hf*)",
+  "engine": "feat/heightfield (merged into main through 0019); candidates on feat/smooth-pair-ift",
   "dirs": "Clariden nabla-hoi-20261209/NablaEngine-mimic, -pbox, -hf..hf12",
-  "status": "builds from NablaMimic main via nabla/engine.sh; switches to this repo after its step 29/30 chain"
+  "status": "pushes feat/ branches itself (heightfield 0005-0019 merged as M4-M6); switching nabla/engine.sh to build_ref.sh"
  },
  {
   "repo": "play2perfect-repro (main)",

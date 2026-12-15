@@ -1019,6 +1019,10 @@ __device__ __forceinline__ float adj_contact_one(Adj& s, int c, int pair, int sl
   for (int t = 0; t < 12; t++) fg[t] = 0.f;
   if (zone) {  // the primitive's VJP (it replays again) and the geoms' pose cotangents on their bodies
     float d2, p2[3], fr2[9], nu2, gb[12];
+    // (NablaMimic 0024) the active lanes reconverge before the replay of the VJP: without it the converged convex
+    // collision (ccd_tolerance 1e-12) crashed this kernel in some heightfield scenes with a shared-memory read far
+    // out of bounds on this call, which a compiler barrier here does not prevent and a warp sync does (nvcc 12)
+    __syncwarp(__activemask());
     adj_pair_geom(pair, slot, s.gx, s.gq, &d2, p2, fr2, &nu2, cot, gb);
     if (b1) geom_to_body_vjp(s.gx[g1], s.X[b1], gb, gb + 3, fg, fg + 3);
     geom_to_body_vjp(s.gx[g2], s.X[b2], gb + 6, gb + 9, fg + 6, fg + 9);

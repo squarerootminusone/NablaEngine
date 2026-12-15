@@ -4,8 +4,14 @@
 
 *Pronounced "Nabla Engine".*
 
+**Paper:** [NablaEngine: Efficient Differentiable Simulation with Exact Gradients of Convex Soft-Contact Dynamics for Robotics](https://arxiv.org/abs/2612.14423) (arXiv:2612.14423)
+
 ## News
 
+- **2026-12-09:** the NablaEngine paper is on arXiv: [NablaEngine: Efficient Differentiable Simulation with Exact Gradients of Convex Soft-Contact Dynamics for Robotics](https://arxiv.org/abs/2612.14423).
+- **2026-12-02:** [∇PO (NablaPO)](https://github.com/sailab-ai/NablaPO), policy learning through the engine's gradients:
+  humanoid tracking, joystick walking, terrain, object interaction and control benchmarks
+  ([paper](https://arxiv.org/abs/2611.39503), [project page](https://sailab.ai/nablapo/)).
 - **2026-11-28, 1.0.5:** the PyTorch and MLX interfaces on Apple GPUs (Metal, experimental; `docs/api_torch.md`), per-world
   actuator gains on the forest engine, fixes.
 - **2026-11-23, 1.0.2:** on PyPI: `pip install nablaengine`.
@@ -38,17 +44,20 @@ for first-order policy learning, trajectory optimization and system identificati
 (`jax.jit`, `jax.grad`, `lax.scan`) and PyTorch (`torch.autograd`, CUDA graphs, `torch.compile`) as a differentiable
 function, with bitwise the same results in both.
 
-- **Fast.** One control step of 4096 worlds in 1.21 ms, its gradient in 1.78 ms, and the full 71x99 Jacobian of the
-  step in 9.7 µs per world (RTX PRO 6000, the G1 engine).
+- **Fast.** 2.3 million humanoid steps per second with gradients on one RTX PRO 6000: one control step of 4096
+  worlds in 1.21 ms, the step and its gradient in 1.78 ms, and the full 71x99 Jacobian of the step in 9.7 µs per
+  world (the G1 engine).
 - **Exact.** Against float64 MuJoCo on 16,384 held-out states: forward median relative error 8.5e-7, gradient median
   relative errors 3.6e-5 / 1.0e-5 / 1.9e-6 (qpos / qvel / ctrl) against float64 finite differences
   (`docs/results/paper_accuracy_heldout_v100.md`).
 - **Deterministic.** Outputs and gradients are bitwise identical from run to run.
 
-**Used by.** [∇Mimic (NablaMimic)](https://github.com/sailab-ai/NablaMimic), whole-body motion tracking learned with
-the engine's simulation gradients.
+**Used by.** [∇PO (NablaPO)](https://github.com/sailab-ai/NablaPO), policy learning through the engine's gradients, and
+[∇Mimic (NablaMimic)](https://github.com/sailab-ai/NablaMimic), whole-body motion tracking built on it.
 
-**Paper.** [∇Mimic: Ultra-Efficient Humanoid Control with Differentiable Simulation](https://sailab.ai/nablamimic/assets/nablamimic.pdf) ([project page](https://sailab.ai/nablamimic/))
+**Papers.** [NablaEngine: Efficient Differentiable Simulation with Exact Gradients of Convex Soft-Contact Dynamics for Robotics](https://arxiv.org/abs/2612.14423) ·
+[∇PO: Ultra-Efficient Policy Optimization Through Environment Gradients](https://arxiv.org/abs/2611.39503) ([project page](https://sailab.ai/nablapo/)) ·
+[∇Mimic: Ultra-Efficient Humanoid Control with Differentiable Simulation](https://arxiv.org/abs/2610.41654) ([project page](https://sailab.ai/nablamimic/))
 
 ## Scope
 
@@ -79,8 +88,8 @@ JAX interface is CUDA only. Details:
 ## What you can simulate
 
 - **Humanoids on mixed terrain**: the Unitree G1 and other humanoids on stairs, steps, boxes and rough heightfields,
-  with a height scan and moving platforms (`docs/terrain.md`, `docs/robots.md`). Motion tracking built on the engine:
-  [∇Mimic](https://github.com/sailab-ai/NablaMimic).
+  with a height scan and moving platforms (`docs/terrain.md`, `docs/robots.md`). Policies trained on the engine:
+  [∇PO](https://github.com/sailab-ai/NablaPO), [∇Mimic](https://github.com/sailab-ai/NablaMimic).
 - **Humanoid-object interaction and loco-manipulation**: humanoids and arms with free objects in one scene (forest
   engine): contacts with boxes and convex meshes, per-world objects, contact forces and distance queries with gradients
   (`docs/engines.md`, `docs/api.md`; example scene `scripts/forest/models/g1box.xml`).
@@ -190,19 +199,23 @@ fall) drops the extra ones and is flagged and counted (`docs/api.md`, Diagnostic
 
 ## Licence
 
-Apache License 2.0 (`LICENSE`), Copyright 2026 The NablaEngine Authors. `NOTICE` and `THIRD_PARTY_NOTICES.md` list the
+Apache License 2.0 (`LICENSE`), Copyright 2026 The NablaEngine Authors (`AUTHORS`: the people listed there and every
+contributor whose changes are merged). `NOTICE` and `THIRD_PARTY_NOTICES.md` list the
 code derived from MuJoCo Warp and MuJoCo (Apache-2.0) and the model, which is derived from MuJoCo Menagerie's Unitree
 G1 (BSD-3-Clause, `fixtures/mjlab/LICENSE`) with mjlab's configuration (Apache-2.0).
 
 ## Citation
 
-A paper reference will be added here. Until then, please cite the software (`CITATION.cff`):
+If you use NablaEngine, please cite the paper:
 
 ```bibtex
-@software{nablaengine,
-  title  = {NablaEngine: fast and exact differentiable physics simulation for embodied AI},
-  author = {{The NablaEngine Authors}},
-  year   = {2026},
-  url    = {https://github.com/sailab-ai/NablaEngine}
+@article{lu2026nablaengine,
+  title   = {NablaEngine: Efficient Differentiable Simulation with Exact Gradients of Convex Soft-Contact Dynamics for Robotics},
+  author  = {Lu, Weyl and Yao, Shaoxiong and Zhu, Gao and Lai, Weijie and Chen, Yubei},
+  journal = {arXiv preprint arXiv:2612.14423},
+  year    = {2026},
+  url     = {https://arxiv.org/abs/2612.14423}
 }
 ```
+
+The software entry is in `CITATION.cff`.

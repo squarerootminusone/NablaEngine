@@ -1,0 +1,71 @@
+{
+ "subset": 1,
+ "engine": "4e84d2979f06",
+ "parity": "4e84d2979f06",
+ "fp64": true,
+ "worlds": 16,
+ "mode": "validate",
+ "cluster": "clariden",
+ "steps": {
+  "37": {
+   "scenes": 3,
+   "done": 3,
+   "passed": 2,
+   "verdicts": {
+    "within solver tolerance": 1,
+    "matches": 2
+   },
+   "rows": [
+    {
+     "scene": "s37_g1_smallbox_hf_puppet_crowd",
+     "done": true,
+     "passed": false,
+     "error": false,
+     "verdict": "within solver tolerance",
+     "seconds": {
+      "mujoco": 64.92981457710266,
+      "engine": 46.4852659702301,
+      "mujoco_one_step": 166.05836844444275,
+      "engine_build": 252.06929278373718,
+      "engine_first_step": 1.672844648361206
+     }
+    },
+    {
+     "scene": "s37_g1_largebox_hf_puppet_crowd",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 58.15219783782959,
+      "engine": 98.82797193527222,
+      "mujoco_one_step": 152.43128442764282,
+      "engine_build": 272.2989103794098,
+      "engine_first_step": 3.48543381690979
+     }
+    },
+    {
+     "scene": "s37_g1_suitcase_hf_puppet_crowd",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 44.84326386451721,
+      "engine": 94.72795367240906,
+      "mujoco_one_step": 116.1120707988739,
+      "engine_build": 321.97913551330566,
+      "engine_first_step": 3.4599192142486572
+     }
+    }
+   ]
+  }
+ },
+ "flags": {
+  "DK_CCD_DOUBLE": "1",
+  "DK_FP64": "1",
+  "DK_FOREST_CCD_COOP": "1",
+  "DK_FOREST_FREE_GYRO": "1",
+  "DK_CACHE_DIR": "/iopsstor/scratch/cscs/paulmist/nablaengine-parity/cache/4e84d2979f06-fp1"
+ }
+}

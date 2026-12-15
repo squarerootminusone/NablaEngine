@@ -52,7 +52,7 @@ def tree(ref):
 
 def load():
     runs = defaultdict(dict)        # src tree -> {(fp, worlds, mode): summary}
-    bench, p2p = {}, {}
+    bench, p2p, chain = {}, {}, []
     for f in sorted(RES.glob("*.json")):
         j = json.loads(f.read_text())
         if f.name.endswith("-p2p.json"):
@@ -64,8 +64,20 @@ def load():
             continue
         if not re.fullmatch(r"[0-9a-f]{12}-fp\d-w\d+(-q\d+)?-(validate|gradcheck)\.json", f.name):
             continue                # TAG runs (MATCH scene filters, side questions) are not chain results
+        chain.append(j)
+    # runs of one engine source (step ranges on commits that differ only outside src/) join step by step; for a step
+    # run twice, the run with the newer parity commit (scene set) wins
+    def when(j):
+        try:
+            return int(git("log", "-1", "--format=%ct", j.get("parity") or j["engine"]))
+        except subprocess.CalledProcessError:
+            return 0
+    for j in sorted(chain, key=when):
         t = tree(j["engine"]) or j["engine"]
-        runs[t][(j["fp64"], j["worlds"], j.get("subset", 1), j["mode"])] = j
+        k = (j["fp64"], j["worlds"], j.get("subset", 1), j["mode"])
+        if k in runs[t]:
+            j = dict(j, steps={**runs[t][k]["steps"], **j["steps"]})
+        runs[t][k] = j
     return runs, bench, p2p
 
 
@@ -228,7 +240,7 @@ def main():
         cols.append(("main" + (f" (at {', '.join(sorted(ats))})" if ats else ""), {k: v[0] for k, v in mr.items()}))
     if cols:
         w("<h2>Step by step, full chain</h2><p>Scenes matching MuJoCo C per step, then scenes passing the gradient check. "
-          "Full runs only: m0 is main before the merges. Steps 32-35 joined the chain at m9 and have only run there so far.</p>")
+          "Full runs only: m0 is main before the merges. Steps 32-37 joined the chain at m9 and have only run on that engine source so far (steps 27-37, column m9).</p>")
         w('<div class="wide"><div class="scroll"><table><tr><th>step</th>' +
           "".join(f"<th class=n><code>{esc(lab)}</code></th>" for lab, _ in cols) + "</tr>")
         steps = sorted({int(x) for _, rr in cols for v in rr.values() if v for x in v["steps"]})

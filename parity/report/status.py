@@ -21,7 +21,6 @@ ROOT = HERE.parents[1]
 RES = ROOT / "parity" / "results"
 esc = html.escape
 STEPS = json.loads((HERE / "steps.json").read_text())
-CLIPS = [("the validation tracker, every scene with clips of both simulators", "validation/")]
 
 # What main adds to sailab-ai's NablaEngine, in merge order: (name, what it changes, when it applies, merge tag, upstream)
 CHANGES = [
@@ -195,81 +194,59 @@ def main():
     out = []
     w = out.append
     now = datetime.now(timezone.utc).strftime("%-d %b %Y, %H:%M UTC")
+    T = json.loads((HERE / "tracker.json").read_text())
+    R = T["rows"]
+    f64 = defaultdict(int)
+    for r in R:
+        f64[kind(r.get("dverdict"))] += 1
+    f32rows = [r for r in R if not r.get("f64only") and r.get("verdict") != "not run"]
+    f32 = defaultdict(int)
+    for r in f32rows:
+        f32[kind(r.get("verdict"))] += 1
+    dg = [r for r in R if r.get("dgrad") is not None]
+    nst = len(T["steps"])
+    newest = max(int(s) for s in T["steps"])
+    nr = [r for r in R if r["step"] == newest]
     w('<header class="stack"><h1>NablaEngine, checked against MuJoCo C</h1>')
     w('<p class="lede">The <a href="https://github.com/squarerootminusone/NablaEngine">squarerootminusone/NablaEngine</a> '
-      "fork of sailab-ai's engine, step by step against MuJoCo 3.17 in double precision. A scene matches when one "
-      "control step, the contact counts and a free rollout agree with MuJoCo C as closely as MuJoCo C agrees with "
-      "itself; its gradient check passes when the engine's gradients agree with MuJoCo C's finite differences.</p>")
+      "fork of sailab-ai's differentiable simulator, scene by scene against MuJoCo 3.17 in double precision on the CPU, "
+      "from the same states with the same controls. A scene matches when one control step, the contact counts and a "
+      "free 3 s rollout agree with MuJoCo C as closely as MuJoCo C agrees with itself; its gradient check passes when "
+      "the engine's gradients agree with MuJoCo C's finite differences.</p>")
     w('<ul class="pbox" style="list-style:disc;padding-left:34px">')
-    w(f"<li><code>main</code> ({esc(msha)}), float64, Clariden GH200: <b>{tot['vok']} of {tot['n']}</b> scenes match "
-      f"MuJoCo C, {tot['vtol']} more are within its own tolerances, {tot['vbad']} differ"
-      + (f", {tot['vna']} have no result" if tot["vna"] else "") + f". Gradient check: <b>{tot['gok']} of {gn}</b> pass.</li>")
+    w(f"<li>Engine in float64, both simulators converged: <b>{f64['ok']} of {len(R)}</b> scenes match MuJoCo C, "
+      f"{f64['tol']} more are within its own tolerances, {f64['bad']} differ. Gradient check: "
+      f"<b>{sum(1 for r in dg if r['dgrad'])} of {len(dg)}</b> pass.</li>")
+    w(f"<li>Same engine in float32, as used for training: {f32['ok']} of {len(f32rows)} match, {f32['tol']} within "
+      f"tolerance; most of the rest differ only where finger links press on each other through stiff contacts.</li>")
+    w(f"<li>This repo's own check of <code>main</code> ({esc(msha)}, MuJoCo C at its default settings, 16 worlds per "
+      f"scene): {tot['vok']} of {tot['n']} match, {tot['vtol']} within tolerance; gradient check {tot['gok']} of {gn}.</li>")
     if last:
-        w(f"<li>{int(last[1:])} merges, one at a time (m1 to {esc(last)}), each checked against main before them on a "
-          f"quarter of the scenes: {'none' if not worse else len(worse)} worse"
-          + (f"; {len(better)} better ({esc(', '.join(sorted(better)))})" if better else "") + ".</li>")
-    new = [s for s in steps if s >= 35]
-    if new:
-        w("<li>Newest: " + "; ".join(
-            f"step {s}, {esc(STEPS.get(str(s), {}).get('title', ''))}: "
-            f"{per[s]['validate'][0]['passed'] if 'validate' in per[s] else '–'} of {per[s]['validate'][0]['scenes'] if 'validate' in per[s] else '–'} match, "
-            f"{per[s]['gradcheck'][0]['passed'] if 'gradcheck' in per[s] else '–'} pass the gradient check" for s in new) + ".</li>")
+        w(f"<li>{int(last[1:])} merges of engine changes, one at a time (m1 to {esc(last)}), each checked against main before "
+          f"them: {'no scene got worse' if not worse else f'{len(worse)} scenes worse'}"
+          + (f", {len(better)} better ({esc(', '.join(sorted(better)))})" if better else "") + ".</li>")
+    if nr:
+        st = T["steps"][str(newest)]
+        w(f"<li>Newest, step {newest}: {esc(st['title'])}: {sum(kind(r.get('dverdict')) == 'ok' for r in nr)} of {len(nr)} "
+          f"match in float64, {sum(1 for r in nr if r.get('dgrad'))} pass the gradient check.</li>")
     if x64:
         w(f"<li>Speed, float64, 4,096 worlds on one GH200: {min(x64):.0f} to {max(x64):.0f} times one MuJoCo C core "
-          f"(median {statistics.median(x64):.0f}x) on {len(x64)} heavy scenes.</li>")
-    w("<li>Upstream: synced with sailab-ai/NablaEngine main; the MuJoCo C contact fixes and the float64 option are "
-      'open there as <a href="https://github.com/sailab-ai/NablaEngine/pull/7">#7</a>, '
+          f"(median {statistics.median(x64):.0f}x).</li>")
+    w('<li>Upstream: the MuJoCo C contact fixes and the float64 option are open at sailab-ai/NablaEngine as '
+      '<a href="https://github.com/sailab-ai/NablaEngine/pull/7">#7</a>, '
       '<a href="https://github.com/sailab-ai/NablaEngine/pull/8">#8</a> and '
       '<a href="https://github.com/sailab-ai/NablaEngine/pull/9">#9</a>.</li></ul>')
-    w(f'<p class="meta">Updated {esc(now)}. Clips of every scene, both simulators overlaid: '
-      + ", ".join(f'<a href="{u}">{esc(n)}</a>' for n, u in CLIPS) + ".</p></header>")
-
-    # tiles
-    tiles = [(f"{tot['vok'] + tot['vtol']}/{tot['n']}", "match MuJoCo C or within its tolerance"),
-             (f"{tot['gok']}/{gn}", "pass the gradient check"),
-             (str(len(steps)), "steps of scenes"),
-             (str(len(CHANGES)), "changes on top of upstream"),
+    w(f'<p class="meta">Updated {esc(now)}; validation data {esc(T.get("updated", ""))}.</p></header>')
+    tiles = [(f"{f64['ok'] + f64['tol']}/{len(R)}", "scenes match MuJoCo C in float64 (or within its tolerance)"),
+             (f"{sum(1 for r in dg if r['dgrad'])}/{len(dg)}", "pass the gradient check, float64"),
+             (str(nst), "steps of scenes"),
+             (str(len(CHANGES)), "engine changes on top of upstream"),
              (f"{statistics.median(x64):.0f}x" if x64 else "–", "median speed vs one MuJoCo C core, 4,096 worlds"),
              ("0" if not worse else str(len(worse)), "scenes made worse by a merge")]
     w('<div class="tiles">' + "".join(f'<div class="tile"><b>{esc(a)}</b><span>{esc(b)}</span></div>' for a, b in tiles) + "</div>")
 
+    tracker_section(w, T, per)
     progress(w, runs, bench, labels)
-
-    # results by step
-    w('<section class="stack" aria-labelledby="h-steps"><h2 id="h-steps">Results by step</h2>')
-    w('<p class="meta" style="max-width:80ch"><b style="color:var(--ok)">match / pass</b> · <b style="color:var(--tol)">'
-      'within MuJoCo C\'s own tolerances</b> · <b style="color:var(--bad)">differ / fail</b> · grey: no result. Float64, '
-      "16 worlds per scene from step 3 on. Click a step for its scenes. <i>Engine</i> is the merge tag the run was on "
-      "(main's latest full run is m7; steps 27 to 37 reran on m9).</p>")
-    w('<div class="scroll"><table class="steps"><thead><tr><th>Step</th><th>Scenes</th><th class="mix">Matches MuJoCo C</th>'
-      '<th class="mix">Gradient check</th><th>Engine</th></tr></thead><tbody>')
-    for s, n, vc, gc, v, g, vt, gt in srows:
-        title = STEPS.get(str(s), {}).get("title", "")
-        eng = vt if vt == gt or not gt else f"{vt} / {gt}"
-        w(f'<tr class="step" data-step="{s}" tabindex="0" role="button" aria-expanded="false"><td><span class="chev" '
-          f'aria-hidden="true"></span>Step {s}: {esc(title)} <a class="clips" href="validation/#step-{s}" '
-          f'onclick="event.stopPropagation()">clips</a></td><td>{n}</td><td class="mix">{bar(vc, n)}</td>'
-          f'<td class="mix">{bar(gc, n)}</td><td>{esc(eng)}</td></tr>')
-        grows = {r["scene"]: r for r in (g["rows"] if g else [])}
-        vrows = {r["scene"]: r for r in (v["rows"] if v else [])}
-        for sc in sorted(set(vrows) | set(grows)):
-            vr, gr = vrows.get(sc), grows.get(sc)
-            vv = (vr.get("verdict") or ("error" if vr.get("error") else "")) if vr and vr["done"] else "no result"
-            pill = f'<span class="pill v-{ {"ok": "matches", "tol": "tol", "bad": "differs"}.get(kind(vv), "na")}">{esc(vv)}</span>'
-            if gr and gr["done"] and not gr.get("error"):
-                cos = gr.get("cosine") or {}
-                gtxt = ("pass" if gr["passed"] else "fail") + (f" · pose cos {cos['pose']:.4f}" if "pose" in cos else "")
-                gp = f'<span class="pill {"v-matches" if gr["passed"] else "v-differs"}">{esc(gtxt)}</span>'
-            else:
-                gp = '<span class="pill v-na">no result</span>'
-            secs = (vr or {}).get("seconds", {})
-            tt = f'{secs["engine"]:.0f} s engine, {secs["mujoco"]:.0f} s MuJoCo C' if "engine" in secs and "mujoco" in secs else ""
-            w(f'<tr class="scene" data-of="{s}" hidden><td><code>{esc(sc)}</code></td><td></td><td class="mix">{pill}</td>'
-              f'<td class="mix">{gp}</td><td class="cap">{esc(tt)}</td></tr>')
-    w(f'<tr class="tot"><td><b>All {len(steps)} steps</b></td><td><b>{tot["n"]}</b></td>'
-      f'<td class="mix">{bar({k: tot["v" + k] for k in ("ok", "tol", "bad", "na")}, tot["n"])}</td>'
-      f'<td class="mix">{bar({k: tot["g" + k] for k in ("ok", "tol", "bad", "na")}, gn)}</td><td></td></tr>')
-    w("</tbody></table></div></section>")
 
     # speed
     if sp:
@@ -321,12 +298,39 @@ def main():
       + "".join(f"<li>{g}</li>" for g in GAPS) + "</ul></section>")
 
     js = """
+function openTo(id){var el=document.getElementById(id);if(!el)return;var d=el.closest('details');if(d)d.open=true;
+  el.scrollIntoView({behavior:'smooth',block:'start'});}
 document.querySelectorAll('tr.step').forEach(function(tr){
   function t(){var o=tr.getAttribute('aria-expanded')!=='true';tr.setAttribute('aria-expanded',o);
-    document.querySelectorAll('tr.scene[data-of="'+tr.dataset.step+'"]').forEach(function(r){r.hidden=!o;});}
+    document.querySelectorAll('tr.cat[data-of="'+tr.dataset.step+'"]').forEach(function(r){r.hidden=!o;});}
   tr.addEventListener('click',t);
   tr.addEventListener('keydown',function(e){if(e.key==='Enter'||e.key===' '){e.preventDefault();t();}});
-});"""
+});
+document.querySelectorAll('tr.cat').forEach(function(tr){
+  function go(){openTo('cat-'+tr.dataset.cat);}
+  tr.addEventListener('click',go);
+  tr.addEventListener('keydown',function(e){if(e.key==='Enter'||e.key===' '){e.preventDefault();go();}});
+});
+if(location.hash)openTo(location.hash.slice(1));
+window.addEventListener('hashchange',function(){openTo(location.hash.slice(1));});
+var io=new IntersectionObserver(function(es){es.forEach(function(e){if(e.isIntersecting){var v=e.target;
+  if(!v.src){v.src=v.dataset.src;v.preload='metadata';}io.unobserve(v);}});},{rootMargin:'300px'});
+document.querySelectorAll('video[data-src]').forEach(function(v){io.observe(v);});
+document.querySelectorAll('.card .tab').forEach(function(b){b.addEventListener('click',function(){
+  var c=b.closest('.card'),v=c.querySelector('video');v.src=b.dataset.src;v.play();
+  c.querySelectorAll('.tab').forEach(function(x){x.setAttribute('aria-pressed',x===b);});});});
+var mode='all',q=document.getElementById('q'),cnt=document.getElementById('count');
+function filt(){var t=(q.value||'').toLowerCase(),n=0;
+  document.querySelectorAll('.card').forEach(function(c){var ok=(mode==='all'||c.dataset.f.split(' ').indexOf(mode)>=0)
+    &&(!t||c.dataset.name.indexOf(t)>=0);c.hidden=!ok;if(ok)n++;});
+  document.querySelectorAll('.catsec').forEach(function(s){s.hidden=!s.querySelector('.card:not([hidden])');});
+  document.querySelectorAll('.stepsec').forEach(function(s){s.hidden=!s.querySelector('.card:not([hidden])');});
+  if(mode!=='all'||t)document.querySelectorAll('details.sgrp').forEach(function(d){d.open=!!d.querySelector('.card:not([hidden])');});
+  cnt.textContent=n+' scenes';}
+document.querySelectorAll('button.chip').forEach(function(b){b.addEventListener('click',function(){mode=b.dataset.f;
+  document.querySelectorAll('button.chip').forEach(function(x){x.setAttribute('aria-pressed',x===b);});filt();});});
+q.addEventListener('input',filt);filt();
+"""
     site = HERE / "site"
     site.mkdir(exist_ok=True)
     (site / "index.html").write_text(
@@ -383,6 +387,148 @@ def svg_lines(xs, series, ymin, ymax, h=210):
             o.append(f'<text x="{a - 4:.1f}" y="{b - 8:.1f}" text-anchor="end" font-size="11.5" fill="{col}" font-weight="600">{v:g}</text>')
     o.append("</svg>")
     return "".join(o)
+
+
+def num(x, mm=False):
+    if x is None:
+        return "–"
+    if mm:
+        return f"{x:.3g}"
+    return "0" if x == 0 else f"{x:.1e}" if abs(x) < 1e-2 or abs(x) >= 1e4 else f"{x:.3g}"
+
+
+VCLS = {"ok": "v-matches", "tol": "v-tol", "bad": "v-differs", "na": "v-na"}
+
+
+def tracker_section(w, T, per):
+    """The validation tracker (nabla session's runs): results by group, step and category, then a card per scene."""
+    R, steps, cats = T["rows"], T["steps"], T["cats"]
+    by_step, by_cat = defaultdict(list), defaultdict(list)
+    for r in R:
+        by_step[r["step"]].append(r)
+        by_cat[r["cat"]].append(r)
+
+    def cols(rows):
+        n = len(rows)
+        a, b = defaultdict(int), defaultdict(int)
+        for r in rows:
+            a[kind(r.get("dverdict"))] += 1
+            b[kind(r.get("verdict")) if not r.get("f64only") else "na"] += 1
+        g64 = [r for r in rows if r.get("dgrad") is not None]
+        g32 = [r for r in rows if r.get("grad") is not None]
+        gtxt = lambda g, k: f"{sum(1 for r in g if r[k])} of {len(g)}" if g else "–"
+        f32 = f'<td class="mix">{bar(b, n)}</td>' if any(not r.get("f64only") for r in rows) else '<td class="mix z">float64 only</td>'
+        return (f"<td>{n}</td><td class=\"mix\">{bar(a, n)}</td>{f32}<td>{gtxt(g64, 'dgrad')}</td>"
+                f"<td{'' if g32 else ' class=z'}>{gtxt(g32, 'grad')}</td>")
+
+    w('<section class="stack" aria-labelledby="h-res"><h2 id="h-res">Results</h2>')
+    w('<p class="meta" style="max-width:86ch"><b style="color:var(--ok)">match</b> · <b style="color:var(--tol)">within '
+      'MuJoCo C\'s own tolerances</b> · <b style="color:var(--bad)">differ</b> · grey: not run. <i>Engine in float64</i>: '
+      "the engine in double, both simulators converged. <i>Float32</i>: single precision, as used for training (not run "
+      "from step 17 on). <i>Check on main</i>: this repo's parity chain on the current engine, MuJoCo C at its default "
+      "settings (scenes matching, then passing the gradient check). Click a step for its categories, a category for "
+      "its scenes and clips.</p>")
+    w('<div class="scroll"><table class="res"><thead><tr><th>Group, step, category</th><th>Scenes</th>'
+      '<th class="mix">Engine in float64</th><th class="mix">Float32</th><th>Gradient, float64</th>'
+      "<th>Gradient, float32</th><th>Check on main</th></tr></thead><tbody>")
+    for g in T["groups"]:
+        w(f'<tr class="grp"><td colspan="7">{esc(g["title"])} <span class="cap">{esc(g["span"])}</span></td></tr>')
+        for s in g["steps"]:
+            st = steps.get(str(s), {})
+            main = per.get(s, {})
+            mv = main.get("validate", (None, ""))[0]
+            mg = main.get("gradcheck", (None, ""))[0]
+            mtxt = " · ".join(f'{x["passed"]}/{x["scenes"]}' for x in (mv, mg) if x) or "–"
+            w(f'<tr class="step" data-step="{s}" tabindex="0" role="button" aria-expanded="false"><td><span class="chev" '
+              f'aria-hidden="true"></span>Step {s}: {esc(st.get("title", ""))}</td>{cols(by_step[s])}<td>{esc(mtxt)}</td></tr>')
+            for c in cats:
+                if c["step"] == s and by_cat[c["key"]]:
+                    w(f'<tr class="cat" data-of="{s}" data-cat="{esc(c["key"])}" hidden tabindex="0" role="button">'
+                      f'<td>{esc(c["title"])}</td>{cols(by_cat[c["key"]])}<td></td></tr>')
+    w(f'<tr class="tot"><td><b>All {len(steps)} steps</b></td>{cols(R)}<td></td></tr></tbody></table></div></section>')
+
+    # scene cards
+    w('<section class="stack" aria-labelledby="h-scenes"><h2 id="h-scenes">Scenes and clips</h2>')
+    w('<p class="meta" style="max-width:86ch">Each clip overlays both simulators: MuJoCo C and the engine (contact '
+      "markers red for MuJoCo, yellow for the engine in the close-ups), first the typical world, then the worst. "
+      "Numbers: one control step's velocity difference against MuJoCo C's own floor, contact-count mismatches, the "
+      "object's end position after a free 3 s run, and the gradient check per block (share of directions within 10%, "
+      "usable directions).</p>")
+    w('<div class="controls"><div class="group"><span>Show</span>'
+      '<button class="chip" data-f="all" aria-pressed="true">all</button>'
+      '<button class="chip" data-f="bad" aria-pressed="false">differ in float64</button>'
+      '<button class="chip" data-f="gfail" aria-pressed="false">fail the gradient check</button>'
+      '<button class="chip" data-f="note" aria-pressed="false">with a note</button></div>'
+      '<input type="search" id="q" placeholder="scene name" aria-label="Filter scenes by name">'
+      '<span class="count" id="count"></span></div>')
+    for g in T["groups"]:
+        w(f'<details class="sgrp" data-steps="{" ".join(map(str, g["steps"]))}"><summary><h3>{esc(g["title"])}</h3> '
+          f'<span class="cap">{esc(g["span"])}, {sum(len(by_step[s]) for s in g["steps"])} scenes</span></summary>')
+        for s in g["steps"]:
+            st = steps.get(str(s), {})
+            w(f'<section class="stepsec" id="step-{s}"><header><span class="eyebrow">Step {s}</span>'
+              f'<h3>{esc(st.get("title", ""))}</h3><p class="cap">{esc(st.get("line", ""))}</p></header>')
+            for c in cats:
+                rows = by_cat[c["key"]] if c["step"] == s else []
+                if not rows:
+                    continue
+                w(f'<div class="catsec" id="cat-{esc(c["key"])}"><p><b>{esc(c["title"])}</b> '
+                  f'<span class="cap">{esc(c.get("line", ""))}</span></p><div class="grid">')
+                for r in rows:
+                    w(card(r))
+                w("</div></div>")
+            w("</section>")
+        w("</details>")
+    w("</section>")
+    notes = T.get("notes") or []
+    if notes:
+        w('<details class="older"><summary>About these results (the nabla session\'s notes)</summary><div class="stack">'
+          + "".join(f"<p>{esc(n)}</p>" for n in notes) + "</div></details>")
+
+
+def card(r):
+    sc = r["scene"]
+    dv, fv = r.get("dverdict") or "not run", r.get("verdict") or "not run"
+    gf = r.get("dgrad")
+    flags = (["bad"] if kind(dv) == "bad" else []) + (["gfail"] if gf is False else []) + (["note"] if r.get("note") else [])
+    vids = []
+    if r.get("clips64"):
+        vids.append(("float64", f"vid/{sc}.f64.mp4", r["clips64"]))
+    if r.get("clips"):
+        vids.append(("float32", f"vid/{sc}.f32.mp4", r["clips"]))
+    if vids:
+        tabs = "".join(f'<button class="tab" data-src="{u}" aria-pressed="{str(i == 0).lower()}">{n}</button>'
+                       for i, (n, u, _) in enumerate(vids)) if len(vids) > 1 else ""
+        c = vids[0][2]
+        cap = (f"typical world {c['typ'][0]}: {num(c['typ'][1], True)} mm apart at the end; worst world {c['worst'][0]}: "
+               f"{num(c['worst'][1], True)} mm" if c.get("typ") and c.get("worst") else "")
+        miss = " · float32 clip not kept" if (r.get("f32same") or r.get("f32drop")) and not r.get("clips") else ""
+        media = (f'<div class="vid"><video data-src="{vids[0][1]}" controls muted loop playsinline preload="none"></video>'
+                 f'</div><div class="row cap">{tabs}<span>{esc(cap)}{miss}</span></div>')
+    else:
+        media = '<div class="vid"><div class="none">no clip</div></div>'
+    pills = [f'<span class="pill {VCLS[kind(dv)]}">float64: {esc(dv)}</span>']
+    if not r.get("f64only"):
+        pills.append(f'<span class="pill {VCLS[kind(fv)]}">float32: {esc(fv)}</span>')
+    if gf is not None:
+        pills.append(f'<span class="pill {"v-matches" if gf else "v-differs"}">gradient {"passes" if gf else "fails"}</span>')
+    if r.get("warp_ok") is not None:
+        pills.append(f'<span class="pill v-na">{"as close as" if r["warp_ok"] else "less close than"} MuJoCo Warp</span>')
+    dl = [("one step, float64 (median, p99)", f'{num(r.get("dmed"))}, {num(r.get("dp99"))}')]
+    if not r.get("f64only"):
+        dl.append(("one step, float32", f'{num(r.get("med"))}, {num(r.get("p99"))}'))
+    dl += [("MuJoCo C's own floor", f'{num(r.get("fmed"))}, {num(r.get("fp99"))}'),
+           ("contact count differs", f'{num(r.get("mism"))} of states (floor {num(r.get("cmism"))})'),
+           ("free run, end apart (mm)", f'{num(r.get("end"), True)} median, {num(r.get("end90"), True)} p90 '
+                                        f'(MuJoCo vs itself {num(r.get("fend"), True)}, {num(r.get("fend90"), True)})')]
+    gb = r.get("dgradb") or {}
+    if gb:
+        dl.append(("gradient, float64", "; ".join(f"{k} {v[1] * 100:.0f}% of {v[2]}" for k, v in gb.items() if v)))
+    note = f'<p class="note">{esc(r["note"])}</p>' if r.get("note") else ""
+    return (f'<article class="card" data-name="{esc(sc)}" data-f="{" ".join(flags)}">{media}<div class="body">'
+            f'<div class="name">{esc(sc)}</div><div class="what">{esc(r.get("what", ""))}</div>'
+            f'<div class="row">{"".join(pills)}</div><dl class="num">'
+            + "".join(f"<dt>{esc(a)}</dt><dd>{esc(b)}</dd>" for a, b in dl) + f"</dl>{note}</div></article>")
 
 
 def progress(w, runs, bench, labels):
@@ -530,6 +676,37 @@ h3{font-size:16px;margin:6px 0 0;font-weight:600}
 .ptl li.ok::before{background:var(--ok)}.ptl li.bad::before{background:var(--bad)}
 .ptl time{display:block;font-size:12.5px;font-weight:600;color:var(--muted)}
 details.older>summary{cursor:pointer;color:var(--muted);font-size:14px;margin:4px 0 10px}
+
+tr.grp td{background:#fff;font-weight:600;color:var(--accent);border-top:2px solid var(--line);font-size:14px}
+tr.cat{cursor:pointer}tr.cat td:first-child{padding-left:30px}tr.cat:hover td,tr.cat:focus-visible td{background:#f6f8fb}
+td.z{color:#b3bac3}
+.controls{position:sticky;top:0;z-index:5;background:var(--paper);padding:10px 0;border-bottom:1px solid var(--line);display:flex;flex-wrap:wrap;gap:10px 18px;align-items:center}
+.group{display:flex;flex-wrap:wrap;gap:6px;align-items:center}.group>span{font-size:13px;color:var(--muted);margin-right:2px}
+button.chip,button.tab{font:inherit;font-size:13.5px;padding:4px 11px;border-radius:999px;border:1px solid var(--line);background:var(--card);color:var(--ink);cursor:pointer}
+button.tab{font-size:12px;padding:1px 8px}
+button.chip[aria-pressed=true],button.tab[aria-pressed=true]{background:var(--accent);border-color:var(--accent);color:#fff}
+input[type=search]{font:inherit;font-size:14px;padding:5px 10px;border:1px solid var(--line);border-radius:8px;background:var(--card);width:190px}
+.count{font-size:13.5px;color:var(--muted);margin-left:auto}
+details.sgrp{border-top:1px solid var(--line);padding-top:8px}
+details.sgrp>summary{cursor:pointer;list-style:none;display:flex;gap:12px;align-items:baseline}
+details.sgrp>summary::-webkit-details-marker{display:none}
+details.sgrp>summary::before{content:'\\25B8';color:var(--muted)}details.sgrp[open]>summary::before{content:'\\25BE'}
+.stepsec{display:flex;flex-direction:column;gap:10px;margin:18px 0;scroll-margin-top:70px}
+.catsec{display:flex;flex-direction:column;gap:8px;scroll-margin-top:70px}
+.eyebrow{font-size:12.5px;color:var(--muted);font-weight:500;letter-spacing:.04em;text-transform:uppercase}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(400px,1fr));gap:14px}
+@media (max-width:520px){.grid{grid-template-columns:1fr}}
+.card{background:var(--card);border:1px solid var(--line);border-radius:10px;overflow:hidden;display:flex;flex-direction:column;min-width:0}
+.card .vid{position:relative;aspect-ratio:4/3;background:var(--wash)}
+.card video{width:100%;height:100%;display:block;object-fit:contain;background:#000}
+.card .none{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:var(--muted);font-size:14px}
+.card .body{padding:10px 12px 12px;display:flex;flex-direction:column;gap:7px}
+.card .name{font:500 13px var(--mono);overflow-wrap:anywhere}.card .what{font-size:14px;line-height:1.4}
+.card .row.cap{padding:6px 12px 0}
+.row{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.note{font-size:13.5px;background:var(--wash);border-radius:6px;padding:6px 9px;margin:0}
+dl.num{display:grid;grid-template-columns:minmax(10em,max-content) minmax(0,1fr);gap:3px 12px;margin:0;font-size:13px;font-variant-numeric:tabular-nums}
+dl.num dt{color:var(--muted)}dl.num dd{margin:0;font-family:var(--mono);font-size:12.5px;overflow-wrap:anywhere}
 @media (max-width:700px){.tr{grid-template-columns:1fr}}
 """
 

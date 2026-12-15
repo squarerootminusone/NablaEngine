@@ -466,6 +466,25 @@ static inline size_t dk_work_bytes(int nw) {
 }
 static int dk_split_only = 0;  // timing experiments (engine_step_check.py): 1 / 2 launches only k_pre / k_post, on the
                               // state the previous launches left (the results are not a forward then)
+// (NablaMimic 0023) a per-world state over the 48 KB launch default below nv128's range (in double: about 55 to 64
+// dofs with 128 contacts) needs the opt-in too, else the launch fails with an invalid argument
+static inline void dk_smem_optin(size_t pre, size_t post) {
+  static size_t setp[64] = {}, seto[64] = {};
+  int dev = 0;
+  cudaGetDevice(&dev);
+  if (dev < 0 || dev >= 64) return;
+  if (pre > 49152 && pre > setp[dev]) {
+    setp[dev] = pre;
+    cudaFuncSetAttribute(k_pre, cudaFuncAttributeMaxDynamicSharedMemorySize, (int)pre);
+#if CV_DEFER
+    cudaFuncSetAttribute(k_pre_a, cudaFuncAttributeMaxDynamicSharedMemorySize, (int)pre);
+#endif
+  }
+  if (post > 49152 && post > seto[dev]) {
+    seto[dev] = post;
+    cudaFuncSetAttribute(k_post, cudaFuncAttributeMaxDynamicSharedMemorySize, (int)post);
+  }
+}
 // one control step (k_substep's arguments) on stream st; work: dk_work_bytes(nw) bytes (16-byte aligned); smem_pre /
 // smem_post: the kernels' dynamic shared memory (at least sizeof(SimP) / sizeof(SimN); more caps the worlds per SM,
 // and above 48 KB needs the cudaFuncAttributeMaxDynamicSharedMemorySize opt-in)
@@ -474,6 +493,7 @@ static inline cudaError_t dk_forward_split(cudaStream_t st, int nw, const float*
                                            int iterations, int nsub, float* oqpos, float* oqvel, float* owarm,
                                            int* info, float* ocon, float* tape, void* work,
                                            size_t smem_pre = sizeof(SimP), size_t smem_post = sizeof(SimN)) {
+  dk_smem_optin(smem_pre, smem_post);  // (NablaMimic 0023)
   Hand* hand = reinterpret_cast<Hand*>(work);
 #if DK_SPLIT_ORDER
   if (nsub > SPLIT_MAXSUB) return cudaErrorInvalidValue;

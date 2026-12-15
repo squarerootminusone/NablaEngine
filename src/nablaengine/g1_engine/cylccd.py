@@ -946,6 +946,140 @@ FWD = """  if """ + COND + """ {  // convex pairs with a cylinder (g1_engine.cyl
 """
 
 ADJ_FN = r"""
+
+// (NablaMimic 0022) a smooth pair's contact differentiated by the implicit function theorem on the support condition
+// (an ellipsoid against a sphere, capsule or ellipsoid; Montaut et al. 2023's system, the envelope theorem for the
+// depth): n the normal from geom 1 to 2, phi the signed distance, p1 = s1(n), p2 = s2(-n), p2 - p1 = phi n
+__device__ __forceinline__ void sp_hess(int t, const float* c, const float* q, const float* sz, const float* u,
+                                        float* H) {  // the support's Hessian (world) of geom type t at unit u
+  if (t == 7) {  // ellipsoid: H = R S (I - w w') S R' / |S d|, d = R'u, w = S d / |S d|
+    float R[9];
+    quat2mat(q, R);
+    float d[3], sd[3];
+    for (int k = 0; k < 3; k++) d[k] = R[k] * u[0] + R[3 + k] * u[1] + R[6 + k] * u[2];
+    for (int k = 0; k < 3; k++) sd[k] = sz[k] * d[k];
+    const float ln = sqrtf(sd[0] * sd[0] + sd[1] * sd[1] + sd[2] * sd[2]);
+    float w[3] = {sd[0] / ln, sd[1] / ln, sd[2] / ln}, L[9];
+    for (int i = 0; i < 3; i++)
+      for (int j = 0; j < 3; j++) L[3 * i + j] = sz[i] * ((i == j ? 1.f : 0.f) - w[i] * w[j]) * sz[j] / ln;
+    for (int i = 0; i < 3; i++)
+      for (int j = 0; j < 3; j++) {
+        float a = 0.f;
+        for (int k = 0; k < 3; k++)
+          for (int l = 0; l < 3; l++) a += R[3 * i + k] * L[3 * k + l] * R[3 * j + l];
+        H[3 * i + j] = a;
+      }
+  } else {  // sphere, a capsule's cap: r (I - u u')
+    const float r = sz[0];
+    for (int i = 0; i < 3; i++)
+      for (int j = 0; j < 3; j++) H[3 * i + j] = r * ((i == j ? 1.f : 0.f) - u[i] * u[j]);
+  }
+}
+__device__ __forceinline__ void sp_mv(const float* H, const float* x, float* y) {
+  for (int i = 0; i < 3; i++) y[i] = H[3 * i] * x[0] + H[3 * i + 1] * x[1] + H[3 * i + 2] * x[2];
+}
+// gb (12) of the contact (dist, pos, fr) of geoms (t1, p1, q1, s1), (t2, p2, q2, s2) with cotangent cot (nbar: the
+// normal's); false where the system is singular or the pair is not one this covers (the caller replays instead)
+__device__ __noinline__ bool sp_ift(int t1, const float* c1, const float* q1, const float* s1, int t2, const float* c2,
+                                   const float* q2, const float* s2, float dist, const float* pos, const float* fr,
+                                   const float* cot, const float* nbar, float* gb) {
+  const bool ok1 = t1 == 1 || t1 == 2 || t1 == 7, ok2 = t2 == 1 || t2 == 2 || t2 == 7;
+  if (!ok1 || !ok2 || (t1 != 7 && t2 != 7)) return false;
+  const float n[3] = {fr[0], fr[1], fr[2]}, phi = dist;
+  float w1[3], w2[3];  // the witness points
+  for (int k = 0; k < 3; k++) { w1[k] = pos[k] - 0.5f * phi * n[k]; w2[k] = pos[k] + 0.5f * phi * n[k]; }
+  const float mn[3] = {-n[0], -n[1], -n[2]};
+  // a capsule touching with its side (the witness inside its segment): n stays normal to its axis
+  int side = -1;
+  float ax[3] = {0.f, 0.f, 0.f};
+  for (int g = 0; g < 2; g++) {
+    if ((g ? t2 : t1) != 2) continue;
+    float R[9];
+    quat2mat(g ? q2 : q1, R);
+    float a[3] = {R[2], R[5], R[8]};
+    const float* c = g ? c2 : c1;
+    const float* w = g ? w2 : w1;
+    const float tt = a[0] * (w[0] - c[0]) + a[1] * (w[1] - c[1]) + a[2] * (w[2] - c[2]);
+    if (fabsf(tt) < (g ? s2 : s1)[1] * (1.f - 1e-6f)) { side = g; ax[0] = a[0]; ax[1] = a[1]; ax[2] = a[2]; }
+  }
+  float H1[9], H2[9];
+  sp_hess(t1, c1, q1, s1, n, H1);
+  sp_hess(t2, c2, q2, s2, mn, H2);
+  if (side >= 0) {  // that capsule's Hessian as an infinite cylinder's: r (I - a a' - n n')
+    float* H = side ? H2 : H1;
+    const float r = (side ? s2 : s1)[0];
+    for (int i = 0; i < 3; i++)
+      for (int j = 0; j < 3; j++) H[3 * i + j] = r * ((i == j ? 1.f : 0.f) - ax[i] * ax[j] - n[i] * n[j]);
+  }
+  float M[9];  // K + phi I
+  for (int e = 0; e < 9; e++) M[e] = H1[e] + H2[e] + (e % 4 == 0 ? phi : 0.f);
+  // a tangent basis: b1 along the capsule's axis where it touches with its side, else any
+  float b1[3], b2[3];
+  if (side >= 0) {
+    const float an = dot3(ax, n);
+    for (int k = 0; k < 3; k++) b1[k] = ax[k] - an * n[k];
+  } else {
+    const float e0[3] = {1.f, 0.f, 0.f}, e1[3] = {0.f, 1.f, 0.f};
+    const float* e = fabsf(n[0]) < 0.6f ? e0 : e1;
+    const float en = dot3(e, n);
+    for (int k = 0; k < 3; k++) b1[k] = e[k] - en * n[k];
+  }
+  const float l1 = sqrtf(dot3(b1, b1));
+  for (int k = 0; k < 3; k++) b1[k] /= l1;
+  cross(n, b1, b2);
+  float Mb1[3], Mb2[3];
+  sp_mv(M, b1, Mb1);
+  sp_mv(M, b2, Mb2);
+  const float m11 = dot3(b1, Mb1), m12 = dot3(b1, Mb2), m21 = dot3(b2, Mb1), m22 = dot3(b2, Mb2);
+  const float det = m11 * m22 - m12 * m21, sc = fabsf(m11 * m22) + fabsf(m12 * m21);
+  if (side >= 0 ? !(fabsf(m22) > 1e-6f * (fabsf(m11) + fabsf(m22))) : !(fabsf(det) > 1e-6f * sc)) return false;
+  for (int j = 0; j < 12; j++) {
+    const int g = j / 6, jj = j % 6;
+    float dc1[3] = {0.f, 0.f, 0.f}, om1[3] = {0.f, 0.f, 0.f}, dc2[3] = {0.f, 0.f, 0.f}, om2[3] = {0.f, 0.f, 0.f};
+    float* dc = g ? dc2 : dc1;
+    float* om = g ? om2 : om1;
+    if (jj < 3) dc[jj] = 1.f; else om[jj - 3] = 1.f;
+    float r1[3], r2[3], x[3], y[3];  // rigid moves of the witness points
+    for (int k = 0; k < 3; k++) { x[k] = w1[k] - c1[k]; y[k] = w2[k] - c2[k]; }
+    cross(om1, x, r1);
+    cross(om2, y, r2);
+    for (int k = 0; k < 3; k++) { r1[k] += dc1[k]; r2[k] += dc2[k]; }
+    float on1[3], on2[3], h1[3], h2[3];  // the supports' fixed-direction partials: ds1 = r1 - H1 (om1 x n), ds2 = r2 + H2 (om2 x n)
+    cross(om1, n, on1);
+    cross(om2, n, on2);
+    sp_mv(H1, on1, h1);
+    sp_mv(H2, on2, h2);
+    float ds1[3], ds2[3], rhs[3];
+    for (int k = 0; k < 3; k++) { ds1[k] = r1[k] - h1[k]; ds2[k] = r2[k] + h2[k]; rhs[k] = -(ds1[k] - ds2[k]); }
+    const float dphi = dot3(n, r2) - dot3(n, r1);
+    const float rb1 = dot3(b1, rhs), rb2 = dot3(b2, rhs);
+    float a1, a2;
+    if (side >= 0) {  // a . dn = -n . (om x a): the capsule's axis turns with it
+      const float* oc = side ? om2 : om1;
+      float oa[3];
+      cross(oc, ax, oa);
+      a1 = -dot3(n, oa) / l1;
+      a2 = (rb2 - a1 * m21) / m22;
+    } else {
+      a1 = (rb1 * m22 - m12 * rb2) / det;
+      a2 = (m11 * rb2 - m21 * rb1) / det;
+    }
+    if (!(fabsf(a1) < 1e4f && fabsf(a2) < 1e4f)) return false;  // (0022: a turn of the normal of more than 1e4 per
+    // unit move, a curvature radius under 0.1 mm or a nearly singular system: the replay instead)
+    float dn[3], Hd1[3], Hd2[3], dp1[3], dp2[3];
+    for (int k = 0; k < 3; k++) dn[k] = a1 * b1[k] + a2 * b2[k];
+    sp_mv(H1, dn, Hd1);
+    sp_mv(H2, dn, Hd2);
+    for (int k = 0; k < 3; k++) { dp1[k] = ds1[k] + Hd1[k]; dp2[k] = ds2[k] - Hd2[k]; }
+    if (side == 0) for (int k = 0; k < 3; k++) dp1[k] = dp2[k] - dphi * n[k] - phi * dn[k];
+    if (side == 1) for (int k = 0; k < 3; k++) dp2[k] = dp1[k] + dphi * n[k] + phi * dn[k];
+    float gj = cot[0] * dphi;
+    for (int k = 0; k < 3; k++) gj += cot[1 + k] * 0.5f * (dp1[k] + dp2[k]) + nbar[k] * dn[k];
+    if (!isfinite(gj)) return false;
+    gb[j] = gj;
+  }
+  return true;
+}
 // the forward's contact `slot` of a convex pair with a cylinder (dist, pos, fr: its bits) and, with cot, its VJP onto
 // the geoms' poses gb (g1_engine.cylccd): the pair replayed over D1 once per pose direction of each geom (position;
 // rotation about the world axes about the geom's centre: the rotation's columns turn with it). Returns -1 when the
@@ -996,6 +1130,9 @@ __device__ __noinline__ int cyc_adj(int t1, const float* p1, const float* q1, co
   const bool use = rec->kind > 0;
   float nbar[3], R1[9], R2[9];
   make_frame_vjp(fr, cot + 4, nbar);
+#if CY_SMOOTH_IFT
+  if (!use && sp_ift(t1, p1, q1, s1, t2, p2, q2, s2, *dist, pos, fr, cot, nbar, gb)) return 0;  // (NablaMimic 0022)
+#endif
   quat2mat(q1, R1);
   quat2mat(q2, R2);
 #if CY_NT > 1
@@ -1104,6 +1241,9 @@ NT_HEAD = """#ifndef CY_NT
 
 
 CYREC = r"""
+#ifndef CY_SMOOTH_IFT
+#define CY_SMOOTH_IFT 1  // (NablaMimic 0022) an ellipsoid against a sphere, capsule or ellipsoid: sp_ift, not the D1 replay
+#endif
 #ifndef CY_REC
 #define CY_REC 1  // (0: cyc_adj without its record, model_hooks' DK_CCD_FLOAT experiment)
 #endif

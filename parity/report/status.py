@@ -17,6 +17,10 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 HERE = Path(__file__).parent
+# the page's icon: a nabla (downward triangle) on the accent colour, as favicon and next to the title
+ICON = ('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="14" fill="#23467a"/>'
+        '<path d="M14 18h36L32 50z" fill="none" stroke="#fff" stroke-width="5" stroke-linejoin="round"/>'
+        '<path d="M24 24h16L32 40z" fill="#1f9e54"/></svg>')
 ROOT = HERE.parents[1]
 RES = ROOT / "parity" / "results"
 esc = html.escape
@@ -207,13 +211,13 @@ def main():
     nst = len(T["steps"])
     newest = max(int(s) for s in T["steps"])
     nr = [r for r in R if r["step"] == newest]
-    w('<header class="stack"><h1>NablaEngine, checked against MuJoCo C</h1>')
+    w('<header class="stack"><h1><span class="logo">' + ICON + '</span>NablaEngine, checked against MuJoCo C</h1><!--TILES-->')
     w('<p class="lede">The <a href="https://github.com/squarerootminusone/NablaEngine">squarerootminusone/NablaEngine</a> '
       "fork of sailab-ai's differentiable simulator, scene by scene against MuJoCo 3.17 in double precision on the CPU, "
       "from the same states with the same controls. A scene matches when one control step, the contact counts and a "
       "free 3 s rollout agree with MuJoCo C as closely as MuJoCo C agrees with itself; its gradient check passes when "
       "the engine's gradients agree with MuJoCo C's finite differences.</p>")
-    w('<ul class="pbox" style="list-style:disc;padding-left:34px">')
+    w('<ul class="pbox">')
     w(f"<li>Engine in float64, both simulators converged: <b>{f64['ok']} of {len(R)}</b> scenes match MuJoCo C, "
       f"{f64['tol']} more are within its own tolerances, {f64['bad']} differ. Gradient check: "
       f"<b>{sum(1 for r in dg if r['dgrad'])} of {len(dg)}</b> pass.</li>")
@@ -233,12 +237,15 @@ def main():
       '<a href="https://github.com/sailab-ai/NablaEngine/pull/8">#8</a> and '
       '<a href="https://github.com/sailab-ai/NablaEngine/pull/9">#9</a>.</li></ul>')
     w(f'<p class="meta">Updated {esc(now)}; validation data {esc(T.get("updated", ""))}.</p></header>')
-    tiles = [(f"{f64['ok'] + f64['tol']}/{len(R)}", "scenes match MuJoCo C in float64 (or within its tolerance)"),
-             (f"{sum(1 for r in dg if r['dgrad'])}/{len(dg)}", "pass the gradient check, float64"),
-             (str(nst), "steps of scenes"),
-             (str(len(CHANGES)), "engine changes on top of upstream"),
-             (f"{statistics.median(x64):.0f}x" if x64 else "–", "median speed vs one MuJoCo C core, 4,096 worlds")]
-    w('<div class="tiles">' + "".join(f'<div class="tile"><b>{esc(a)}</b><span>{esc(b)}</span></div>' for a, b in tiles) + "</div>")
+    tiles = [(f"{tot['vok'] + tot['vtol']}/{tot['n']}", "match MuJoCo C or within its tolerance"),
+             (f"{tot['gok']}/{gn}", "pass the gradient check"),
+             (str(len(steps)), "steps of scenes"),
+             (str(len(CHANGES)), "changes on top of upstream"),
+             (f"{statistics.median(x64):.0f}x" if x64 else "–", "median speed vs one MuJoCo C core, 4,096 worlds"),
+             ("0" if not worse else str(len(worse)), "scenes made worse by a merge")]
+    out[out.index('<header class="stack"><h1><span class="logo">' + ICON + '</span>NablaEngine, checked against MuJoCo C</h1><!--TILES-->')] = (
+        '<header class="stack"><h1><span class="logo">' + ICON + '</span>NablaEngine, checked against MuJoCo C</h1><div class="tiles">'
+        + "".join(f'<div class="tile"><b>{esc(a)}</b><span>{esc(b)}</span></div>' for a, b in tiles) + "</div>")
 
     history(w, T)
     tracker_section(w, T, per)
@@ -295,6 +302,13 @@ def main():
     js = """
 function openTo(id){var el=document.getElementById(id);if(!el)return;var d=el.closest('details');if(d)d.open=true;
   el.scrollIntoView({behavior:'smooth',block:'start'});}
+document.querySelectorAll('tr.grp').forEach(function(tr){
+  function t(){var o=tr.getAttribute('aria-expanded')!=='true';tr.setAttribute('aria-expanded',o);
+    document.querySelectorAll('tr.step[data-g="'+tr.dataset.g+'"]').forEach(function(r){r.hidden=!o;
+      if(!o){r.setAttribute('aria-expanded',false);document.querySelectorAll('tr.cat[data-of="'+r.dataset.step+'"]').forEach(function(c){c.hidden=true;});}});}
+  tr.addEventListener('click',t);
+  tr.addEventListener('keydown',function(e){if(e.key==='Enter'||e.key===' '){e.preventDefault();t();}});
+});
 document.querySelectorAll('tr.step').forEach(function(tr){
   function t(){var o=tr.getAttribute('aria-expanded')!=='true';tr.setAttribute('aria-expanded',o);
     document.querySelectorAll('tr.cat[data-of="'+tr.dataset.step+'"]').forEach(function(r){r.hidden=!o;});}
@@ -330,7 +344,8 @@ q.addEventListener('input',filt);filt();
     site.mkdir(exist_ok=True)
     (site / "index.html").write_text(
         "<!DOCTYPE html><html lang=en><head><meta charset=utf-8><meta name=viewport content='width=device-width,"
-        "initial-scale=1'><title>NablaEngine status</title><meta name='claude:search' content='NablaEngine fork "
+        "initial-scale=1'><title>NablaEngine status</title><link rel='icon' type='image/svg+xml' href='data:image/svg+xml,"
+        + ICON.replace('"', "'").replace("#", "%23").replace("<", "%3C").replace(">", "%3E") + "'><meta name='claude:search' content='NablaEngine fork "
         "checked against MuJoCo C: a summary, results per step with stacked bars that open into scenes, speed against "
         "MuJoCo C per scene, the engine changes on main and known gaps. Light dashboard with tables and bar charts.'>"
         '<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>'
@@ -427,20 +442,27 @@ def tracker_section(w, T, per):
       'MuJoCo C\'s own tolerances</b> · <b style="color:var(--bad)">differ</b> · grey: not run. <i>Engine in float64</i>: '
       "the engine in double, both simulators converged. <i>Float32</i>: single precision, as used for training (not run "
       "from step 17 on). <i>Check on main</i>: this repo's parity chain on the current engine, MuJoCo C at its default "
-      "settings (scenes matching, then passing the gradient check). Click a step for its categories, a category for "
-      "its scenes and clips.</p>")
+      "settings (scenes matching, then passing the gradient check). Click a group for its steps, a step for its "
+      "categories, a category for its scenes and clips.</p>")
     w('<div class="scroll"><table class="res"><thead><tr><th>Group, step, category</th><th>Scenes</th>'
       '<th class="mix">Engine in float64</th><th class="mix">Float32</th><th>Gradient, float64</th>'
       "<th>Gradient, float32</th><th>Check on main</th></tr></thead><tbody>")
     for g in T["groups"]:
-        w(f'<tr class="grp"><td colspan="7">{esc(g["title"])} <span class="cap">{esc(g["span"])}</span></td></tr>')
+        grows = [r for r in R if r["step"] in g["steps"]]
+        mv = [per.get(x, {}).get("validate", (None, ""))[0] for x in g["steps"]]
+        mg = [per.get(x, {}).get("gradcheck", (None, ""))[0] for x in g["steps"]]
+        agg = lambda xs: f'{sum(x["passed"] for x in xs if x)}/{sum(x["scenes"] for x in xs if x)}' if any(xs) else None
+        mtxt = " · ".join(t for t in (agg(mv), agg(mg)) if t) or "–"
+        w(f'<tr class="grp" data-g="{esc(g["key"])}" tabindex="0" role="button" aria-expanded="false"><td><span class="chev" '
+          f'aria-hidden="true"></span>{esc(g["title"])} <span class="cap">{esc(g["span"])}</span></td>{cols(grows)}'
+          f'<td>{esc(mtxt)}</td></tr>')
         for s in g["steps"]:
             st = steps.get(str(s), {})
             main = per.get(s, {})
             mv = main.get("validate", (None, ""))[0]
             mg = main.get("gradcheck", (None, ""))[0]
             mtxt = " · ".join(f'{x["passed"]}/{x["scenes"]}' for x in (mv, mg) if x) or "–"
-            w(f'<tr class="step" data-step="{s}" tabindex="0" role="button" aria-expanded="false"><td><span class="chev" '
+            w(f'<tr class="step" data-step="{s}" data-g="{esc(g["key"])}" hidden tabindex="0" role="button" aria-expanded="false"><td><span class="chev" '
               f'aria-hidden="true"></span>Step {s}: {esc(st.get("title", ""))}</td>{cols(by_step[s])}<td>{esc(mtxt)}</td></tr>')
             for c in cats:
                 if c["step"] == s and by_cat[c["key"]]:
@@ -556,36 +578,36 @@ def history(w, T):
 
 
 CSS = """
-:root{--paper:#fbfbf9;--card:#fff;--ink:#1c2430;--muted:#5d6876;--line:#dfe3e8;--wash:#f1f3f5;--accent:#23467a;
+:root{--paper:#fff;--card:#fff;--ink:#1c2430;--muted:#5d6876;--line:#dfe3e8;--wash:#f1f3f5;--accent:#23467a;
 --eng:#1f9e54;--ok:#1b7f5c;--ok-bg:#e3f3ec;--tol:#2f66a8;--tol-bg:#e4edf8;--bad:#b8352b;--bad-bg:#f9e5e2;--na:#6b7480;
 --na-bg:#eceef1;--sans:"IBM Plex Sans",Inter,system-ui,-apple-system,"Segoe UI",sans-serif;
 --mono:"IBM Plex Mono",ui-monospace,Menlo,monospace;color-scheme:light}
 *{box-sizing:border-box}html{scrollbar-gutter:stable}
 body{margin:0;background:var(--paper);color:var(--ink);font:16px/1.55 var(--sans)}
 main{max-width:1240px;margin:0 auto;padding:36px 22px 80px;display:flex;flex-direction:column;gap:30px}
-h1{font-size:30px;line-height:1.2;margin:0;font-weight:600;letter-spacing:-.01em;text-wrap:balance}
+h1{display:flex;align-items:center;gap:12px;font-size:30px;line-height:1.2;margin:0;font-weight:600;letter-spacing:-.01em;text-wrap:balance}
 h2{font-size:20px;margin:0;font-weight:600}p{margin:0;max-width:74ch}a{color:var(--accent)}a.clips{font-weight:400;font-size:13px;margin-left:6px}
-code{font:500 13px var(--mono)}
+code{font:500 13px var(--mono)}.logo svg{width:40px;height:40px;display:block}
 .stack{display:flex;flex-direction:column;gap:12px}.lede{font-size:17px}.meta{color:var(--muted);font-size:14px}
 .cap{font-size:12.5px;color:var(--muted)}
-.pbox{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:14px 18px 14px 34px;max-width:86ch;margin:0}
+.pbox{padding:0 0 0 20px;max-width:86ch;margin:0}
 .pbox li{margin:0 0 6px;font-size:14.5px}
 .tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px}
-.tile{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:12px 14px}
+.tile{border-left:3px solid var(--line);padding:2px 0 2px 12px}
 .tile b{display:block;font-size:26px;font-weight:600;font-variant-numeric:tabular-nums;line-height:1.15}
 .tile span{color:var(--muted);font-size:13.5px}
 .scroll{overflow-x:auto}
-table{border-collapse:collapse;width:100%;font-size:14.5px;font-variant-numeric:tabular-nums;background:var(--card);border:1px solid var(--line);border-radius:10px}
+table{border-collapse:collapse;width:100%;font-size:14.5px;font-variant-numeric:tabular-nums}
 th,td{padding:7px 12px;text-align:right;border-bottom:1px solid var(--line);white-space:nowrap}
 th:first-child,td:first-child{text-align:left;white-space:normal;min-width:240px}
-thead th{font-weight:500;color:var(--muted);font-size:13px;background:var(--wash)}
+thead th{font-weight:500;color:var(--muted);font-size:13px;border-bottom:1px solid var(--ink)}
 td.mix,th.mix{width:26%;text-align:left}
-tr.step td{background:var(--wash);font-weight:600;cursor:pointer}
-tr.step:hover td,tr.step:focus-visible td{background:#e9eef5}
+tr.step{cursor:pointer}tr.step td:first-child{padding-left:28px}
+tr.step:hover td,tr.step:focus-visible td,tr.grp:hover td,tr.grp:focus-visible td{background:#f5f7f9}
 tr.step:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
 tr.scene td:first-child{padding-left:30px}tr.tot td{border-top:2px solid var(--line);border-bottom:0}
 .chev{display:inline-block;width:0;height:0;margin:0 9px 1px 1px;border-style:solid;border-width:5px 0 5px 7px;border-color:transparent transparent transparent currentColor;transition:transform .15s}
-tr.step[aria-expanded="true"] .chev{transform:rotate(90deg)}
+tr[aria-expanded="true"] .chev{transform:rotate(90deg)}
 .bar{display:flex;width:100%;max-width:220px;height:9px;border-radius:5px;overflow:hidden;background:var(--na-bg)}
 .bar i{display:block;height:100%}
 .ks{display:flex;gap:10px;margin-top:4px;font-size:13px}.k.ok{color:var(--ok)}.k.tol{color:var(--tol)}.k.bad{color:var(--bad)}.k.na{color:var(--na)}
@@ -594,7 +616,7 @@ tr.step[aria-expanded="true"] .chev{transform:rotate(90deg)}
 .v-differs{color:var(--bad);background:var(--bad-bg)}.v-na{color:var(--na);background:var(--na-bg)}
 .tkey{display:flex;flex-wrap:wrap;gap:6px 18px;font-size:13.5px}.tkey span{display:inline-flex;align-items:center;gap:6px}
 .tkey i{width:12px;height:12px;border-radius:3px;display:inline-block}
-.tchart{display:flex;flex-direction:column;gap:10px;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:14px 16px}
+.tchart{display:flex;flex-direction:column;gap:10px}
 .tr{display:grid;grid-template-columns:minmax(14em,24em) minmax(0,1fr);gap:4px 16px;align-items:center}
 .tl{font-size:14px}.tl span{display:block;font-size:12.5px;color:var(--muted)}
 .tb{display:flex;height:20px;margin:2px 0}
@@ -609,8 +631,8 @@ h3{font-size:16px;margin:6px 0 0;font-weight:600}
 .ptl time{display:block;font-size:12.5px;font-weight:600;color:var(--muted)}
 details.older>summary{cursor:pointer;color:var(--muted);font-size:14px;margin:4px 0 10px}
 
-tr.grp td{background:#fff;font-weight:600;color:var(--accent);border-top:2px solid var(--line);font-size:14px}
-tr.cat{cursor:pointer}tr.cat td:first-child{padding-left:30px}tr.cat:hover td,tr.cat:focus-visible td{background:#f6f8fb}
+tr.grp{cursor:pointer}tr.grp td{font-weight:600}
+tr.cat{cursor:pointer}tr.cat td:first-child{padding-left:52px;color:var(--muted)}tr.cat:hover td,tr.cat:focus-visible td{background:#f6f8fb}
 td.z{color:#b3bac3}
 .controls{position:sticky;top:0;z-index:5;background:var(--paper);padding:10px 0;border-bottom:1px solid var(--line);display:flex;flex-wrap:wrap;gap:10px 18px;align-items:center}
 .group{display:flex;flex-wrap:wrap;gap:6px;align-items:center}.group>span{font-size:13px;color:var(--muted);margin-right:2px}

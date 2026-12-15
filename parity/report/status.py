@@ -20,7 +20,7 @@ esc = html.escape
 exec((HERE / "_css.py").read_text())   # CSS, the tracker's plain research-notes style
 
 WHAT = {
-    "main": "1.0.5 and the three MuJoCo C parity changes (NablaMimic 0001-0003, PRs #1-#3)",
+    "main": "1.0.5, NablaMimic 0001-0003 (PRs #1-#3), and the merged feat/ branches: per-world step, friction anchor, plane-box, P2P objects, heightfield 0005-0019",
     "feat/per-world-step": "0101: per-world step length (DK_HSCALE)",
     "feat/friction-anchor": "0101 + 0102: friction anchor (DK_ANCHOR)",
     "feat/p2p-objects": "0101 + 0102-0110: Play2Perfect objects per world",
@@ -61,12 +61,27 @@ def load():
     return runs, bench, p2p
 
 
-def cell(s):
+def cell(s, at=""):
+    """Pass count; green only when every scene passes. Red is kept for scenes a change made worse (Merging)."""
     if not s:
         return '<td class="n small">–</td>'
-    cls = "ok" if s["passed"] == s["scenes"] else "bad" if s["done"] == s["scenes"] else "run"
-    miss = f' <span class="small">({s["scenes"] - s["done"]} to run)</span>' if s["done"] < s["scenes"] else ""
-    return f'<td class="n"><span class="chip {cls}">{s["passed"]}/{s["scenes"]}</span>{miss}</td>'
+    num = f'{s["passed"]}/{s["scenes"]}'
+    num = f'<span class="chip ok">{num}</span>' if s["passed"] == s["scenes"] else f"<b>{num}</b>"
+    miss = f' <span class="small">({s["scenes"] - s["done"]} without a result)</span>' if s["done"] < s["scenes"] else ""
+    at = f' <span class="small">at {esc(at)}</span>' if at else ""
+    return f'<td class="n">{num}{miss}{at}</td>'
+
+
+def latest(runs, ref, k, labels):
+    """The newest run of kind k on ref or, failing that, on its nearest first-parent ancestor (label says which)."""
+    for i, c in enumerate(git("rev-list", "--first-parent", "-n", "40", ref).split()):
+        r = runs.get(tree(c), {}).get(k)
+        if r:
+            if i == 0:
+                return r, ""
+            same = [tg for x, tg in sorted(labels.items(), key=lambda kv: kv[1]) if tree(x) == tree(c)]
+            return r, same[0] if same else labels.get(c, c[:7])
+    return None, ""
 
 
 def speedup(r):
@@ -109,15 +124,48 @@ def main():
     w('<div class="wide"><div class="scroll"><table><tr><th>branch</th><th>what</th><th class=n>commits since 1.0.5</th>'
       '<th class=n>matches MuJoCo C</th><th class=n>gradient check</th><th class=n>matches, 25%</th><th class=n>gradient, 25%</th>'
       '<th class=n>P2P objects</th><th class=n>speed</th></tr>')
+    labels = {}
+    for tg in git("tag", "--list", "m[0-9]*").split():
+        labels[git("rev-parse", tg + "^{commit}")] = tg
+    for c in git("rev-list", "--first-parent", "-n", "40", "main").split():
+        for tg in git("tag", "--points-at", c).split():
+            labels.setdefault(c, tg)
+    for c, tg in list(labels.items()):
+        labels.setdefault(c, tg)
+    def name(t):
+        """Branches, else merge tags, with this engine source; main counts for the newest tag it equals."""
+        bs = [b for b in shown if tree(b) == t and not (b.startswith("feat/") and b in merged)]
+        tg = sorted({x for c, x in labels.items() if tree(c) == t})
+        mt = latest_tree = next((tree(c) for c in git("rev-list", "--first-parent", "-n", "40", "main").split()
+                                 if tree(c) in {tree(x) for x in labels}), None)
+        if t == mt and "main" not in bs:
+            bs = ["main"] + bs
+        return ", ".join(bs + tg) or t[:10]
+
+    merged = set(git("branch", "--merged", "main", "--format=%(refname:short)").split())
     for b in shown:
         t = tree(b)
         r = runs.get(t, {})
         n = git("rev-list", "--count", f"8050a65..{b}")
         same = " (same engine as main)" if t == main_tree and b != "main" else ""
+        if b.startswith("feat/") and b in merged:
+            w(f"<tr><td style='white-space:nowrap'><code>{esc(b)}</code></td><td>{esc(WHAT.get(b, ''))}</td><td class=n>{n}</td>"
+              f"<td class=small colspan=6>merged into main (see Merging)</td></tr>")
+            continue
+        cs = []
+        for k in key + qkey:
+            if b == "main":
+                rr, at = latest(runs, "main", k, labels)
+                cs.append(cell(totals(rr), at))
+            else:
+                cs.append(cell(totals(r.get(k))))
+        pt, bt = p2p.get(t), t in bench
+        if b == "main" and not pt:
+            pt = next((p2p[tree(c)] for c in git("rev-list", "--first-parent", "-n", "40", "main").split() if tree(c) in p2p), None)
+        if b == "main" and not bt:
+            bt = any(tree(c) in bench for c in git("rev-list", "--first-parent", "-n", "40", "main").split())
         w(f"<tr><td style='white-space:nowrap'><code>{esc(b)}</code></td><td>{esc(WHAT.get(b, ''))}{esc(same)}</td><td class=n>{n}</td>"
-          f"{cell(totals(r.get(key[0])))}{cell(totals(r.get(key[1])))}{cell(totals(r.get(qkey[0])))}{cell(totals(r.get(qkey[1])))}"
-          f"{p2pcell(p2p.get(t))}"
-          f"<td class=n>{'yes' if t in bench else '–'}</td></tr>")
+          f"{''.join(cs)}{p2pcell(pt)}<td class=n>{'yes' if bt else '–'}</td></tr>")
     w("</table></div></div>")
     # merge steps
     tags = [x for x in git("tag", "--list", "m[0-9]*").split() if x]
@@ -149,44 +197,57 @@ def main():
             w(f"<tr><td><code>{esc(tg)}</code></td><td>{esc(msg)}</td>{cell(totals(r.get(qkey[0])))}"
               f"{cell(totals(r.get(qkey[1])))}<td class=small>{esc('; '.join(notes) or 'not run yet')}</td></tr>")
         w("</table></div>")
-    # step matrix
-    cols = [b for b in shown if any(k in runs.get(tree(b), {}) for k in key)]
+    # step matrix: full runs, by merge step (m0 = main before the merges) and main
+    cols = []
+    for tg in ["m0"] + [x for x in tags if x != "m0"]:
+        rr = {k: runs.get(tree(tg), {}).get(k) for k in key}
+        if any(rr.values()):
+            cols.append((tg, rr))
+    mr = {k: latest(runs, "main", k, labels) for k in key}
+    if any(v[0] for v in mr.values()):
+        ats = {v[1] for v in mr.values() if v[0] and v[1]}
+        cols = [(lab, rr) for lab, rr in cols if lab not in ats]
+        cols.append(("main" + (f" (at {', '.join(sorted(ats))})" if ats else ""), {k: v[0] for k, v in mr.items()}))
     if cols:
-        w("<h2>Step by step</h2><p>Scenes matching MuJoCo C per step of the chain, and the gradient check in the "
-          "second line of each cell.</p>")
+        w("<h2>Step by step, full chain</h2><p>Scenes matching MuJoCo C per step, then scenes passing the gradient check. "
+          "Full runs only: m0 is main before the merges.</p>")
         w('<div class="wide"><div class="scroll"><table><tr><th>step</th>' +
-          "".join(f"<th class=n><code>{esc(b)}</code></th>" for b in cols) + "</tr>")
-        steps = sorted({int(s) for b in cols for k in key for s in (runs[tree(b)].get(k) or {}).get("steps", {})})
+          "".join(f"<th class=n><code>{esc(lab)}</code></th>" for lab, _ in cols) + "</tr>")
+        steps = sorted({int(x) for _, rr in cols for v in rr.values() if v for x in v["steps"]})
         for st in steps:
             w(f"<tr><td>{st}</td>")
-            for b in cols:
-                v = [(runs[tree(b)].get(k) or {}).get("steps", {}).get(str(st)) for k in key]
-                txt = " / ".join("–" if s is None else f'{s["passed"]}/{s["scenes"]}' + ("" if s["done"] == s["scenes"] else "*") for s in v)
+            for _, rr in cols:
+                v = [(rr.get(k) or {}).get("steps", {}).get(str(st)) for k in key]
+                txt = " / ".join("–" if x is None else f'{x["passed"]}/{x["scenes"]}' + ("" if x["done"] == x["scenes"] else "*") for x in v)
                 w(f"<td class=n>{esc(txt)}</td>")
             w("</tr>")
-        w("</table></div></div><p class=small>* not every scene has run yet.</p>")
-        # regressions against main
-        base = runs.get(main_tree, {})
+        w("<tr><td><b>all</b></td>" + "".join(
+            "<td class=n><b>" + esc(" / ".join("–" if not rr.get(k) else "{passed}/{scenes}".format(**totals(rr[k])) for k in key)) + "</b></td>"
+            for _, rr in cols) + "</tr>")
+        w("</table></div></div><p class=small>* not every scene of the step has a result (the m0 run stopped part way; "
+          "before m4, heightfield scenes could not run).</p>")
+        # differences between the first and last full run
+        (l0, r0), (l1, r1) = cols[0], cols[-1]
         rows = []
-        for b in cols:
-            if b == "main" or tree(b) == main_tree:
+        for k in key:
+            if not r0.get(k) or not r1.get(k):
                 continue
-            for k in key:
-                mine, ref = runs[tree(b)].get(k), base.get(k)
-                if not mine or not ref:
-                    continue
-                pm = {r["scene"]: r for s in ref["steps"].values() for r in s["rows"] if r["done"]}
-                for s in mine["steps"].values():
-                    for r in s["rows"]:
-                        o = pm.get(r["scene"])
-                        if r["done"] and o and o["passed"] != r["passed"]:
-                            rows.append((b, k[2], r["scene"], "now fails" if o["passed"] else "now passes"))
-        if rows:
-            w("<h3>Differences from main</h3><div class=scroll><table><tr><th>branch</th><th>check</th><th>scene</th><th></th></tr>")
-            for b, mo, sc, what in rows:
-                w(f'<tr class="{"bad" if what == "now fails" else ""}"><td><code>{esc(b)}</code></td><td>{esc(mo)}</td>'
-                  f"<td><code>{esc(sc)}</code></td><td>{esc(what)}</td></tr>")
-            w("</table></div>")
+            pm = {x["scene"]: x for st in r0[k]["steps"].values() for x in st["rows"] if x["done"]}
+            for st in r1[k]["steps"].values():
+                for x in st["rows"]:
+                    o = pm.get(x["scene"])
+                    if x["done"] and o and o["passed"] != x["passed"]:
+                        rows.append((k[3], x["scene"], "now fails" if o["passed"] else "now passes"))
+        if len(cols) > 1:
+            w(f"<h3>Changed verdicts, {esc(l0)} to {esc(l1)}</h3>")
+            if rows:
+                w("<div class=scroll><table><tr><th>check</th><th>scene</th><th></th></tr>")
+                for mo, sc, what in rows:
+                    w(f'<tr class="{"bad" if what == "now fails" else ""}"><td>{esc(mo)}</td>'
+                      f"<td><code>{esc(sc)}</code></td><td>{esc(what)}</td></tr>")
+                w("</table></div>")
+            else:
+                w("<p>None, on the scenes both runs reached.</p>")
     # speed
     if p2p:
         w("<h2>Play2Perfect objects</h2><p>play2perfect-objects <code>tools/p2pcheck.py</code> in float64: one control "
@@ -195,7 +256,7 @@ def main():
           "difference stays within 3x MuJoCo's own floor and no gradient direction fails.</p>")
         w('<div class=scroll><table><tr><th>engine</th><th>check</th><th>verdict</th><th>gradient directions</th></tr>')
         for t, j in p2p.items():
-            label = ", ".join(b for b in shown if tree(b) == t) or t[:10]
+            label = name(t)
             for n, v in j.items():
                 if isinstance(v, dict):
                     w(f"<tr><td><code>{esc(label)}</code></td><td>{esc(n)}</td><td>{'pass' if v.get('pass') else 'fail'}</td>"
@@ -203,10 +264,9 @@ def main():
         w("</table></div>")
     if bench:
         w("<h2>Speed</h2><p>Milliseconds per control step of the whole batch on one GPU, kernels compiled beforehand. "
-          "The last column is worlds stepped per second against MuJoCo C stepping one world on one CPU core. "
-          "MuJoCo C runs one world on one CPU core.</p>")
+          "The last column is worlds stepped per second against MuJoCo C stepping one world on one CPU core.</p>")
         for t, j in bench.items():
-            label = ", ".join(b for b in shown if tree(b) == t) or t[:10]
+            label = name(t)
             w(f"<h3><code>{esc(label)}</code> on {esc(j.get('gpu', ''))}</h3>")
             w('<div class="wide"><div class="scroll"><table><tr><th>scene</th><th class=n>nv</th><th class=n>pairs</th>'
               "<th class=n>precision</th><th class=n>256 worlds</th><th class=n>1,024</th><th class=n>4,096</th>"

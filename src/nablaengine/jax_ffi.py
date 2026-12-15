@@ -1301,6 +1301,12 @@ def library_sources(m, foot_pairs, forward_unit=False, target=None, terrain=None
         _cvjp.units(units, cspec, len(VARIANTS))
     if _capd is not None:
         units["dk_ffi.cu"] = _capd.ffi(units["dk_ffi.cu"])
+    if E.forest and any("#define CY_POOL 1" in u for u in units.values()):  # ($DK_CY_POOL=1: contact_coop cy_pool)
+        from nablaengine.forest_engine import contact_coop as _cc
+        for u in list(units):
+            if u != "dk_ffi.cu" and _cc.LAUNCH in units[u]:
+                units[u] = _cc.pool_unit(units[u])
+        units["dk_ffi.cu"] += _cc.FFI_POOL
     if E.forest and _iw_hoist(m, params):  # ($DK_IW_HOIST=1: the parameter-cotangent flag in substeps' bit 16)
         if fused:
             raise ValueError("DK_IW_HOIST=1 needs the split forward (k_iw writes the tape); unset DK_FOREST_FUSED")
@@ -1336,6 +1342,29 @@ def _gain_tape_words(m, params):
         return 0
     from nablaengine._optional import FOREST, load as _load
     return _load("nablaengine.forest_engine", FOREST, "actuator_gains").tape_words(m, params)
+
+
+_CYP_DONE = set()
+
+
+def _cyp_reserve(B, substeps):
+    """(contact_coop cy_pool) the pool's memory for B worlds and substeps on every JAX GPU device, at trace time."""
+    import jax
+    key = (int(B), int(substeps))
+    if key in _CYP_DONE:
+        return
+    lib = _STATE["lib"]
+    f = getattr(lib, f"{_tag(FWD_VARIANT)}_cyp_bytes")
+    f.restype = ctypes.c_longlong
+    f.argtypes = [ctypes.c_int, ctypes.c_int]
+    lib.dk_cyp_reserve.argtypes = [ctypes.c_int, ctypes.c_longlong]
+    nb = int(f(int(B), int(substeps)))
+    for d in jax.local_devices():
+        if d.platform == "gpu":
+            rc = lib.dk_cyp_reserve(int(d.local_hardware_id), nb)
+            if rc:
+                raise RuntimeError(f"nablaengine.jax_ffi: dk_cyp_reserve({d}, {nb}) failed ({rc})")
+    _CYP_DONE.add(key)
 
 
 def _iw_tape_words(m, params):
@@ -1760,7 +1789,7 @@ def init(model_dir=None, model=None, foot_pairs=None, terrain=None, com_body=Non
                     arch_flags=dict(forward=fwd_flags, adjoint=adj_flags), forward_defines=fwd_defines,
                     forward_unit=FWD_UNIT if split else _tag(FWD_VARIANT),
                     forward="fused" if "-DDK_SPLIT=0" in fwd_defines else "split", ffi_cmdbuf=cmdbuf,
-                    iw_hoist=_iw_hoist(m, params))
+                    iw_hoist=_iw_hoist(m, params), cy_pool=hasattr(lib, "dk_cyp_reserve"))
         if unit_arch or arch in cuda.N7_VIRTUAL:
             info["front_end"] = {k: cuda.nvvm_version(cuda.virtual_arch(u, arch) or "compute_" + arch[3:])
                                  for k, u in (("forward", "forward"), ("adjoint", None))}
@@ -2177,6 +2206,8 @@ def backward(tape, friction, com, g_qpos, g_qvel, *, substeps=SUBSTEPS, clamp_kv
     gw = nu + (npw + 1 if npw else 0) + nov + nom
     outs = [jax.ShapeDtypeStruct((B, nq), f32), jax.ShapeDtypeStruct((B, nv), f32),
             jax.ShapeDtypeStruct((B, gw), f32), jax.ShapeDtypeStruct((B,), jnp.int32)]
+    if lib.get("cy_pool"):  # (contact_coop cy_pool: the pool's memory, reserved now, outside any graph capture)
+        _cyp_reserve(B, substeps)
     if g_contacts is not None:
         if not lib.get("contact_grad"):
             raise ValueError("nablaengine.jax_ffi: g_contacts needs a library built with init(contact_grad=True)")

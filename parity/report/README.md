@@ -5,22 +5,18 @@ checks of the engine and the nabla session's validation tracker (every scene wit
 simulators). The URL sits on paulm.ist because the account's user site has that custom domain, and GitHub serves
 project pages under it.
 
-## What it shows
+## What it shows (top to bottom)
 
-1. **Summary box and tiles.** The engine in float64 with both simulators converged (the tracker), the same engine in
-   float32, this repo's own check of `main`, merges, the newest step, speed, upstream PRs.
-2. **Results.** Groups, then steps, then categories (the tracker's), each with stacked bars for float64 and float32,
-   gradient checks in both precisions, and *Check on main*: this repo's chain on the current engine for that step.
-   A step row opens its categories; a category jumps to its scene cards.
-3. **Scenes and clips.** One card per scene, folded by group: the clip (typical world, then the worst), verdicts,
-   one-step error against MuJoCo C's own floor, contact-count mismatches, the free-run end distance, the gradient
-   check per block, and the tracker's note. Filters: differ in float64, fail the gradient check, with a note, by name.
-   Clips load as they scroll into view. Links `#step-N` and `#cat-<key>` open the right group.
-4. **Engineering progress.** Merge by merge (`m0` to `m9`) on the same quarter of the scenes: scenes the engine runs,
-   scenes matching MuJoCo C, gradient passes; a timeline of what each merge did (`AIM`, `NOTE`); speed per engine;
-   the 212-scene numbers from before this repo (`EARLY`).
-5. **Speed** per benchmark scene, **what main changes in the engine** (`CHANGES`), **known gaps** (`GAPS`), and the
-   tracker's own notes ("About these results").
+1. **Title and tiles**: this repo's own check of `main` (scenes matching, gradient passes, steps), engine changes on
+   top of upstream, median speed, scenes made worse by a merge.
+2. **Open directions** (`OPEN`): what still needs engine work, each with what is open now and the way forward.
+   Counts in it come from `tracker.json`.
+3. **Results**: groups, then steps, then categories, with float64 and float32 bars, gradient checks and *Check on
+   main*. A group opens its steps, a step its categories, a category jumps to its scene cards.
+4. **Scenes and clips**: one card per scene (clip, verdicts, numbers, note), with filters. `#step-N` and
+   `#cat-<key>` links open the right group.
+5. **How the engine got here** (`EARLY`, `NEEDS`), **Speed**, **What main changes in the engine** (`CHANGES`), and
+   the tracker's notes.
 
 ## Where the numbers come from
 
@@ -53,7 +49,7 @@ replaces what it is given, and force-pushes with a lease on the commit it starte
 drop each other's part, the later one fails and is rerun. Pages rebuilds within a minute.
 
 Text that is not computed lives in `status.py`: `CHANGES` (add a row per merged change), `AIM` and `NOTE` (one
-entry per new merge tag), `GAPS`, `EARLY`. A new step's title and scenes come with the tracker; its title also
+entry per new merge tag), `OPEN`, `NEEDS`, `EARLY`. A new step's title and scenes come with the tracker; its title also
 goes into `steps.json` for the progress section.
 
 ## Not on the page

@@ -55,23 +55,54 @@ CHANGES = [
      "heightfield scenes over 2,048 pairs", "m9", ""),
 ]
 
-GAPS = [
-    "<code>s3_inspire_wrap_prism</code> differs from MuJoCo C in float64 (one-step p99 6.1e-2 against MuJoCo's own "
-    "floor 4.7e-3).",
-    "Steps 32 to 34 fail the standard gradient check in most scenes, as in the nabla session's own runs. MuJoCo C at "
-    "its default collision tolerance stops EPA at a polytope around cylinders and ellipsoids, so its finite "
-    "differences follow the polytope; with both simulators converged they pass, except where a cylinder rests exactly "
-    "flat (MuJoCo's own kink). Step 34: every usable direction is right, but boxes on bumps change their contacts "
-    "within the finite-difference step, so too few directions are usable.",
-    "<code>s36_twohands_binoculars_bowl_clutter2_hf</code> runs out of GPU memory in the gradient kernel with "
-    "converged collision: its per-thread stack is 442 KB (369 KB at the default 35 iterations). A fix is engine work: "
-    "one shared polytope buffer, or per-world scratch in global memory.",
-    "Gradient fractions depend on how many worlds are sampled: this chain uses 16 per scene from step 3 on, the nabla "
-    "session's tracker 64. The step-3 can scenes score 0.01-0.14 lower at 16. Compare runs at the same world count.",
-    "Gradients through hand contact are right but grow without bound past about 10 control steps (two-hand teapot: "
-    "median 0.1 at 10 steps, 4e8 at 150).",
-    "A scene holds at most 256 geoms (8-bit geom index in a contact pair), a world at most 255 contacts.",
+# Open upgrade directions: (title, what is open now, the way forward). {..} fields are filled from tracker.json.
+OPEN = [
+    ("Stiffer contacts in float32",
+     "The Shadow hand's contacts between its own links reach full stiffness within 0.1 mm with a 5 ms time constant, "
+     "on light links, so every single-precision rounding is amplified: {hand32} hand and dataset scenes differ from "
+     "MuJoCo C in float32 that match in float64. Softening only those contacts in both simulators shrinks the "
+     "difference up to five times. MuJoCo Warp, MuJoCo's own float32 GPU build, is further off on the same scenes.",
+     "Solve stiff contacts in float64 inside a float32 step, or a softer adjoint regularisation for stiff contacts "
+     "(the Play2Perfect session may open a branch for it)."),
+    ("Gradients over long contact rollouts",
+     "Gradients through hand contact are right per step but grow without bound past about 10 control steps "
+     "(two-hand teapot: median 0.1 at 10 steps, 4e8 at 150).",
+     "Bound the adjoint through contact (truncation or damping) and check it against MuJoCo C finite differences "
+     "over the rollout, not one step."),
+    ("Gradients with converged collision on big scenes",
+     "The gradient kernel's per-thread stack is 442 KB with converged EPA and runs out of GPU memory on the "
+     "binoculars scenes of steps 36 and 38.",
+     "One shared polytope buffer, or per-world scratch in global memory."),
+    ("Curved shapes on bumps: gradient check",
+     "Steps 32 to 34 fail the gradient check in {curved} scenes. MuJoCo C at its default tolerance stops EPA at a "
+     "polytope around cylinders and ellipsoids, so its finite differences follow the polytope; converged, they pass "
+     "except where a cylinder rests flat. Step 34: boxes on bumps change contacts within the finite-difference step.",
+     "The ellipsoid pair adjoint (branch feat/ellipsoid-pair-adjoint, parked) and a checker that uses converged "
+     "MuJoCo C here."),
+    ("The scenes that still differ in float64",
+     "{bad64}",
+     "Diagnose one by one; most are piles (boxes on heightfields, clutter with a phone) where near-tied contacts "
+     "are picked differently."),
+    ("Bigger scenes",
+     "A scene holds at most 256 geoms (8-bit geom index in a contact pair), a world at most 255 contacts.",
+     "Widen the pair index and the contact cap for full rooms and two-robot scenes."),
 ]
+
+
+def open_dirs(w, T):
+    R = T["rows"]
+    hands = {s for g in T["groups"] if g["key"] == "hands" for s in g["steps"]}
+    fill = {
+        "hand32": sum(1 for r in R if r["step"] in hands and not r.get("f64only") and kind(r.get("verdict")) == "bad"
+                      and kind(r.get("dverdict")) != "bad"),
+        "curved": sum(1 for r in R if r["step"] in (32, 33, 34) and r.get("dgrad") is False),
+        "bad64": f"{sum(1 for r in R if kind(r.get('dverdict')) == 'bad')} scenes: "
+                 + ", ".join(r["scene"] for r in R if kind(r.get("dverdict")) == "bad") + ".",
+    }
+    w('<section class="stack" aria-labelledby="h-open"><h2 id="h-open">Open directions</h2><ol class="open">')
+    for t, now, nxt in OPEN:
+        w(f"<li><b>{esc(t)}</b><p>{esc(now.format(**fill))}</p><p class=\"cap\">Next: {esc(nxt)}</p></li>")
+    w("</ol></section>")
 
 
 def git(*a):
@@ -212,31 +243,8 @@ def main():
     newest = max(int(s) for s in T["steps"])
     nr = [r for r in R if r["step"] == newest]
     w('<header class="stack"><h1><span class="logo">' + ICON + '</span>NablaEngine, checked against MuJoCo C</h1><!--TILES-->')
-    w('<p class="lede">The <a href="https://github.com/squarerootminusone/NablaEngine">squarerootminusone/NablaEngine</a> '
-      "fork of sailab-ai's differentiable simulator, scene by scene against MuJoCo 3.17 in double precision on the CPU, "
-      "from the same states with the same controls. A scene matches when one control step, the contact counts and a "
-      "free 3 s rollout agree with MuJoCo C as closely as MuJoCo C agrees with itself; its gradient check passes when "
-      "the engine's gradients agree with MuJoCo C's finite differences.</p>")
-    w('<ul class="pbox">')
-    w(f"<li>Engine in float64, both simulators converged: <b>{f64['ok']} of {len(R)}</b> scenes match MuJoCo C, "
-      f"{f64['tol']} more are within its own tolerances, {f64['bad']} differ. Gradient check: "
-      f"<b>{sum(1 for r in dg if r['dgrad'])} of {len(dg)}</b> pass.</li>")
-    w(f"<li>Same engine in float32, as used for training: {f32['ok']} of {len(f32rows)} match, {f32['tol']} within "
-      f"tolerance; most of the rest differ only where finger links press on each other through stiff contacts.</li>")
-    w(f"<li>This repo's own check of <code>main</code> ({esc(msha)}, MuJoCo C at its default settings, 16 worlds per "
-      f"scene): {tot['vok']} of {tot['n']} match, {tot['vtol']} within tolerance; gradient check {tot['gok']} of {gn}.</li>")
-    if nr:
-        st = T["steps"][str(newest)]
-        w(f"<li>Newest, step {newest}: {esc(st['title'])}: {sum(kind(r.get('dverdict')) == 'ok' for r in nr)} of {len(nr)} "
-          f"match in float64, {sum(1 for r in nr if r.get('dgrad'))} pass the gradient check.</li>")
-    if x64:
-        w(f"<li>Speed, float64, 4,096 worlds on one GH200: {min(x64):.0f} to {max(x64):.0f} times one MuJoCo C core "
-          f"(median {statistics.median(x64):.0f}x).</li>")
-    w('<li>Upstream: the MuJoCo C contact fixes and the float64 option are open at sailab-ai/NablaEngine as '
-      '<a href="https://github.com/sailab-ai/NablaEngine/pull/7">#7</a>, '
-      '<a href="https://github.com/sailab-ai/NablaEngine/pull/8">#8</a> and '
-      '<a href="https://github.com/sailab-ai/NablaEngine/pull/9">#9</a>.</li></ul>')
-    w(f'<p class="meta">Updated {esc(now)}; validation data {esc(T.get("updated", ""))}.</p></header>')
+    w(f'<p class="meta"><a href="https://github.com/squarerootminusone/NablaEngine">squarerootminusone/NablaEngine</a> '
+      f'against MuJoCo C 3.17 · main {esc(msha)} · updated {esc(now)}; validation data {esc(T.get("updated", ""))}.</p></header>')
     tiles = [(f"{tot['vok'] + tot['vtol']}/{tot['n']}", "match MuJoCo C or within its tolerance"),
              (f"{tot['gok']}/{gn}", "pass the gradient check"),
              (str(len(steps)), "steps of scenes"),
@@ -247,8 +255,9 @@ def main():
         '<header class="stack"><h1><span class="logo">' + ICON + '</span>NablaEngine, checked against MuJoCo C</h1><div class="tiles">'
         + "".join(f'<div class="tile"><b>{esc(a)}</b><span>{esc(b)}</span></div>' for a, b in tiles) + "</div>")
 
-    history(w, T)
+    open_dirs(w, T)
     tracker_section(w, T, per)
+    history(w, T)
 
     # speed
     if sp:
@@ -294,10 +303,6 @@ def main():
         w(f"<tr><td><b>{esc(name)}</b><br><span class=cap>{esc(what)}</span></td><td>{esc(when)}</td>"
           f"<td>{esc(tg)}</td><td>{esc(up) or '–'}</td></tr>")
     w("</tbody></table></div></section>")
-
-    # known gaps
-    w('<section class="stack" aria-labelledby="h-gaps"><h2 id="h-gaps">Known gaps</h2><ul class="pbox">'
-      + "".join(f"<li>{g}</li>" for g in GAPS) + "</ul></section>")
 
     js = """
 function openTo(id){var el=document.getElementById(id);if(!el)return;var d=el.closest('details');if(d)d.open=true;
@@ -587,7 +592,7 @@ body{margin:0;background:var(--paper);color:var(--ink);font:16px/1.55 var(--sans
 main{max-width:1240px;margin:0 auto;padding:36px 22px 80px;display:flex;flex-direction:column;gap:30px}
 h1{display:flex;align-items:center;gap:12px;font-size:30px;line-height:1.2;margin:0;font-weight:600;letter-spacing:-.01em;text-wrap:balance}
 h2{font-size:20px;margin:0;font-weight:600}p{margin:0;max-width:74ch}a{color:var(--accent)}a.clips{font-weight:400;font-size:13px;margin-left:6px}
-code{font:500 13px var(--mono)}.logo svg{width:40px;height:40px;display:block}
+code{font:500 13px var(--mono)}ol.open{margin:0;padding-left:22px;display:flex;flex-direction:column;gap:12px;max-width:90ch}ol.open p{margin:2px 0 0}.logo svg{width:40px;height:40px;display:block}
 .stack{display:flex;flex-direction:column;gap:12px}.lede{font-size:17px}.meta{color:var(--muted);font-size:14px}
 .cap{font-size:12.5px;color:var(--muted)}
 .pbox{padding:0 0 0 20px;max-width:86ch;margin:0}

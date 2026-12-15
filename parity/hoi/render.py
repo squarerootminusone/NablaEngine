@@ -254,6 +254,9 @@ ORANGE, BLUE, GREEN = (224, 122, 41), (13, 79, 138), (31, 158, 84)
 def legend_items(name):
     """The colours of a scene's clip: steps 1 and 2 (scenes.SHELL) draw MuJoCo's object orange and its pusher blue, the
     hand and robot scenes (scenes3.viz) MuJoCo's robot orange and its object blue; the engine is solid green."""
+    if name.startswith("s39_"):   # (step 39's stiff copies are drawn as their base scenes)
+        from . import scenes39
+        name = {scenes39.name(b): b for b in scenes39.BASES}.get(name, name)
     if name.startswith(("s1_", "s2_")):
         mj = ((ORANGE, "MuJoCo object"), (BLUE, "MuJoCo pusher"))
     elif name.startswith("s27_"):

@@ -250,12 +250,13 @@ def main():
     p.add_argument("--match", default="")
     p.add_argument("--out", required=True)
     p.add_argument("--states", type=int, default=256)
+    p.add_argument("--eps", type=float, default=1e-6, help="the finite-difference nudge (one scene only)")
     p.add_argument("--redo", action="store_true")
     p.add_argument("--jobs", type=int, default=0, help="scenes at once (default $HOI_JOBS or 1)")
     p.add_argument("--stale", action="store_true", help="redo scenes computed with another engine source")
     a = p.parse_args()
     if a.scene:
-        print(line(run_scene(a.scene, a.out, a.states)), flush=True)
+        print(line(run_scene(a.scene, a.out, a.states, eps=a.eps)), flush=True)
         return
     rows = []
     if a.stale:

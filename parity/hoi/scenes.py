@@ -408,11 +408,24 @@ def registry():
         R.update(scenes37.stage37())
     except ImportError:
         pass
+    try:
+        from . import scenes38
+        R.update(scenes38.stage38())
+    except ImportError:
+        pass
+    from . import scenes39
+    R.update(scenes39.stage39())
     return R
 
 
 def get(name):
     sc = registry()[name]()
+    if os.environ.get("HOI_CONTACT", "F0") != "F0":   # a contact-stiffness variant (hoi.contactvar), both simulators
+        import dataclasses
+        from hoi import contactvar
+        v = os.environ["HOI_CONTACT"]
+        sc = dataclasses.replace(sc, xml=contactvar.apply(sc.xml, v), viz_xml=contactvar.apply(sc.viz_xml, v, need_pairs=False),
+                                 substeps=sc.substeps * contactvar.mult(v), meta=dict(sc.meta, contact=v))
     if os.environ.get("HOI_WORLDS"):   # the first n worlds only (a scene too slow for one debug job in full)
         import dataclasses
         n = int(os.environ["HOI_WORLDS"])

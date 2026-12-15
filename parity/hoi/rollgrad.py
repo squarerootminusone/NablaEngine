@@ -27,6 +27,7 @@ control step).
 """
 import argparse
 import json
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -101,25 +102,74 @@ def run_scene(name, out, Hs=(1, 5, 25), nb=16, mult=1, seed=0, scan=0):
     d0 /= np.abs(d0).max(1, keepdims=True)
     d = d0
 
-    narrow_variants([(1, 0), (0, 3)])
-    info = jax_ffi.init(model=engine_model(m), foot_pairs=[], **scene_kw(sc), **({"contact_surrogate": True} if pyramidal else {}))
+    exact_only = os.environ.get("HOI_RG_EXACT") == "1"   # only the exact backward pass, the engine set up as gradcheck does
+    if exact_only:
+        from .engine import hfield_terrain
+        narrow_variants([(1, 0)])
+        ter = hfield_terrain(sc, m)
+        st = os.environ.get("HOI_ST")   # straight-through: MuJoCo's stiff trajectory, the soft engine's step gradients
+        me = m
+        if st:
+            from . import contactvar
+            assert not ter and mult == 1, "HOI_ST: not with a heightfield or --mult"
+            me = mujoco.MjModel.from_xml_string(contactvar.apply(sc.xml, st))   # (sc.xml already carries HOI_CONTACT)
+            assert abs(me.opt.timestep - m.opt.timestep) < 1e-15
+        info = jax_ffi.init(model=engine_model(ter[0] if ter else me), foot_pairs=[], **scene_kw(sc),
+                            **({"terrain": ter[1]} if ter else {}))
+        if ter:
+            jax_ffi.set_terrain(ter[2])
+    else:
+        narrow_variants([(1, 0), (0, 3)])
+        info = jax_ffi.init(model=engine_model(m), foot_pairs=[], **scene_kw(sc), **({"contact_surrogate": True} if pyramidal else {}))
     cw = int(info.get("com_words", 3))
     it = int(m.opt.iterations)
     exact = dict(clamp_kv=1, normal=0)
     modes = {"exact": exact, "default": {}, "decay 0.9": dict(exact, grad_decay=0.9), "decay 0.7": dict(exact, grad_decay=0.7)}
-    if pyramidal:
+    if exact_only:
+        modes = {"exact": exact}
+    elif pyramidal:
         modes.update({"cone_mu 0.01": dict(exact, cone_mu=0.01), "cone_mu 0.1": dict(exact, cone_mu=0.1),
                       "cone_mu 1": dict(exact, cone_mu=1.0), "impulse_clip 0.02": dict(exact, impulse_clip=0.02),
                       "cone_mu 0.1 + clip": dict(exact, cone_mu=0.1, impulse_clip=0.02)})
     rd = jax_ffi.real_dtype()   # float32, or float64 in a DK_FP64=1 process (the double build)
     f32 = lambda x: jnp.asarray(np.asarray(x, rd))   # (named for the float32 build; the engine's precision)
+    if exact_only and st:
+        modes = {f"soft {st}": exact, f"straight-through {st}": dict(exact, st=True)}
+
+    def st_grad(q0, v0, w0, U, dd, gg):
+        """d/ds of gg . qpos_H along MuJoCo's (stiff) trajectory, chaining the soft engine's one-step vjps."""
+        H_, B_ = U.shape[:2]
+        dm = mujoco.MjData(mt)
+        Q, V, W = np.zeros((H_, B_, m.nq)), np.zeros((H_, B_, m.nv)), np.zeros((H_, B_, m.nv))
+        for b in range(B_):
+            mujoco.mj_resetData(mt, dm)
+            dm.qpos[:], dm.qvel[:], dm.qacc_warmstart[:] = q0[b], v0[b], w0[b]
+            for t in range(H_):
+                Q[t, b], V[t, b], W[t, b] = dm.qpos, dm.qvel, dm.qacc_warmstart
+                dm.ctrl[:] = U[t, b]
+                for _ in range(S):
+                    mujoco.mj_step(mt, dm)
+        fr, com = jnp.ones((B_,), rd), jnp.zeros((B_, cw), rd)
+
+        @jax.jit
+        def vjp1(q, v, w, u, lq, lv):
+            f = lambda q_, v_, u_: jax_ffi.step(q_, v_, w, u_, fr, com, substeps=S, iterations=it, **exact)[:2]
+            return jax.vjp(f, q, v, u)[1]((lq, lv))
+        lq, lv, gs = f32(gg), f32(np.zeros((B_, m.nv))), np.zeros(B_)
+        for t in reversed(range(H_)):
+            lq, lv, gu = vjp1(f32(Q[t]), f32(V[t]), f32(W[t]), f32(U[t]), lq, lv)
+            gs += (np.asarray(gu, np.float64) * dd).sum(-1)
+        return gs
 
     def make(H, kw):
+        def stepper(B_):
+            fr, com = jnp.ones((B_,), rd), jnp.zeros((B_, cw), rd)
+            return lambda q, v, w, u: jax_ffi.step(q, v, w, u, fr, com, substeps=S, iterations=it, **kw)[:3]
+
         def L(s, q, v, w, U, dd, gg):
-            fr = jnp.ones((q.shape[0],), rd)
-            com = jnp.zeros((q.shape[0], cw), rd)
+            step1 = stepper(q.shape[0])
             for t in range(H):
-                q, v, w = jax_ffi.step(q, v, w, U[t] + s[:, None] * dd, fr, com, substeps=S, iterations=it, **kw)[:3]
+                q, v, w = step1(q, v, w, U[t] + s[:, None] * dd)
             return (gg * q).sum(-1)
 
         def both(s, *a):
@@ -151,15 +201,18 @@ def run_scene(name, out, Hs=(1, 5, 25), nb=16, mult=1, seed=0, scan=0):
         valid = np.abs(fd - slope[SIG_CHECK]) <= 0.01 * tol
         grads, finite = {}, True
         for mode, kw in modes.items():
-            f = make(H, kw)
-            _, gr = f(jnp.zeros((B,), rd), f32(q0), f32(v0), f32(w0), f32(U), f32(d), f32(g))
+            if kw.get("st"):
+                gr = st_grad(q0, v0, w0, U, d, g)
+            else:
+                f = make(H, kw)
+                _, gr = f(jnp.zeros((B,), rd), f32(q0), f32(v0), f32(w0), f32(U), f32(d), f32(g))
             grads[mode] = np.asarray(gr, np.float64)
             finite = finite and bool(np.isfinite(grads[mode]).all())
-        ge = grads["exact"]
+        ge = grads[next(iter(modes))]
         med = np.median(np.abs(ge))
         grads["clipped 3x median"] = np.clip(ge, -3 * med, 3 * med)
         # bundles: the exact gradient at nb points of [-sigma, sigma], and the engine's own slope from its two ends
-        f = make(H, exact)
+        f = make(H, next(iter(modes.values())))
         xi = (2 * np.arange(nb) + 1) / nb - 1
         til = lambda x: f32(np.concatenate([x] * (nb + 2), axis=-2 if x.ndim == 2 else 1))
         bundle, eslope = {}, {}
@@ -219,7 +272,9 @@ def run_scene(name, out, Hs=(1, 5, 25), nb=16, mult=1, seed=0, scan=0):
 def line(r):
     out = [f"{r['scene']:30s}"]
     for H, hz in r["horizons"].items():
-        ad, s2 = hz["against_derivative"].get("exact", {}), hz["against_slope"]["0.01"].get("exact", {})
+        ks = list(hz["against_derivative"])
+        k = next((x for x in ks if x.startswith("straight")), "exact" if "exact" in ks else ks[0])
+        ad, s2 = hz["against_derivative"].get(k, {}), hz["against_slope"]["0.01"].get(k, {})
         out.append(f"H{H}: exists {hz['derivative_exists']:.2f} err {ad.get('rel_err_median', float('nan')):.1e} "
                    f"cos@1e-2 {s2.get('cosine', float('nan')):.2f}")
     return " | ".join(out)

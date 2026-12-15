@@ -24,6 +24,7 @@ WHAT = {
     "main": "1.0.5, NablaMimic 0001-0003 (PRs #1-#3), and the merged feat/ branches: per-world step, friction anchor, plane-box, P2P objects, heightfield 0005-0019, smooth-pair adjoint 0022-0024, terrain with pair groups 0025",
     "feat/heightfield": "candidates 0005-0019: heightfield contacts and adjoint (nabla session)",
     "feat/smooth-pair-ift": "0022: smooth-pair implicit adjoint; 0023: split-forward shared memory, opt-in; 0024: contact adjoint warp sync",
+    "feat/terrain-groups": "first 0025, on main before 0024; superseded by feat/terrain-groups-2",
     "feat/terrain-groups-2": "0025: terrain builds with the grouped broad phase (over 2048 pairs; step 35)",
     "feat/ellipsoid-pair-adjoint": "0020-0021: ellipsoid-pair central-difference adjoint; parked, not merged",
     "feat/per-world-step": "0101: per-world step length (DK_HSCALE)",
@@ -83,7 +84,7 @@ def latest(runs, ref, k, labels):
     """The newest run of kind k on ref or, failing that, on its nearest first-parent ancestor (label says which)."""
     for i, c in enumerate(git("rev-list", "--first-parent", "-n", "40", ref).split()):
         r = runs.get(tree(c), {}).get(k)
-        if r:
+        if r and (k[2] > 1 or "1" in r["steps"]):   # a full-chain column needs the chain from step 1, not a step range
             if i == 0:
                 return r, ""
             same = [tg for x, tg in sorted(labels.items(), key=lambda kv: kv[1]) if tree(x) == tree(c)]
@@ -227,7 +228,7 @@ def main():
         cols.append(("main" + (f" (at {', '.join(sorted(ats))})" if ats else ""), {k: v[0] for k, v in mr.items()}))
     if cols:
         w("<h2>Step by step, full chain</h2><p>Scenes matching MuJoCo C per step, then scenes passing the gradient check. "
-          "Full runs only: m0 is main before the merges.</p>")
+          "Full runs only: m0 is main before the merges. Steps 32-35 joined the chain at m9 and have only run there so far.</p>")
         w('<div class="wide"><div class="scroll"><table><tr><th>step</th>' +
           "".join(f"<th class=n><code>{esc(lab)}</code></th>" for lab, _ in cols) + "</tr>")
         steps = sorted({int(x) for _, rr in cols for v in rr.values() if v for x in v["steps"]})

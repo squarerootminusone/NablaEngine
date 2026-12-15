@@ -39,10 +39,11 @@ def heights(seed, lo, hi, sig, nb=12):
     return lo + (hi - lo) * h
 
 
-def add_hfield(xml, h, lo, hi, centre=(0.0, 0.0), size=None, only=None):
+def add_hfield(xml, h, lo, hi, centre=(0.0, 0.0), size=None, only=None, base="floor"):
     """The MJCF with heightfield geom "hf" at the origin (heights h, lo .. hi above the floor) and a pair against every
     shape that has a floor pair (its parameters copied), appended after all pairs in floor-pair order. Returns (xml,
-    the shapes in that order)."""
+    the shapes in that order). base (step 35): the geom whose pairs are copied, "table" for the two-hand table, whose
+    top is at z 0 as the floor plane is elsewhere."""
     # (MuJoCo normalizes to [0, 1], and flips the rows: its first is the one at the largest y; h's row 0 is at the
     # smallest, so h goes in upside down and the compiled field is h, as g1_hf's lift and masks assume)
     elev = " ".join(f"{(v - lo) / (hi - lo):.6f}" for v in h[::-1].ravel())
@@ -59,11 +60,11 @@ def add_hfield(xml, h, lo, hi, centre=(0.0, 0.0), size=None, only=None):
     for p in re.findall(r"<pair [^>]*/>", xml):
         g1 = re.search(r'geom1="([^"]+)"', p).group(1)
         g2 = re.search(r'geom2="([^"]+)"', p).group(1)
-        if "floor" in (g1, g2):
-            other = g2 if g1 == "floor" else g1
+        if base in (g1, g2):
+            other = g2 if g1 == base else g1
             if only is not None and other not in only:
                 continue
-            q = p.replace(f'"{other}"', "\0").replace('"floor"', '"hf"').replace("\0", f'"{other}"')
+            q = p.replace(f'"{other}"', "\0").replace(f'"{base}"', '"hf"').replace("\0", f'"{other}"')
             pairs.append(re.sub(r'\sname="[^"]*"', "", q))
             shapes.append(other)
     assert xml.count("</contact>") == 1
@@ -110,7 +111,7 @@ def drop(name, n_sph, n_cap, spread=0.3, lo=0.01, hi=0.04, sig=(0.1, 0.3), B=16,
 
 # (nb 16 at first: the robot touched a bump in at most 94 of 2,400 states per shape, landing mostly on flat floor)
 def g1_hf(name, obj, lo=-0.005, hi=0.04, size=2.0, sig=(0.05, 0.15), nb=48, seed=27, B=16, what="", meshes=False,
-          stage=27):
+          stage=27, types=(), artic=()):
     """(step 27) The free G1 of step 4 (its pelvis free: it falls) with its clip's object, over a heightfield of size x
     size half-extent centred on the worlds' start, bumps up to hi, its base lo below the floor plane so that the plane
     carries whatever is flat. The robot's spheres and capsules have heightfield pairs; its boxes and mesh hand bases,
@@ -120,7 +121,7 @@ def g1_hf(name, obj, lo=-0.005, hi=0.04, size=2.0, sig=(0.05, 0.15), nb=48, seed
     import json
     from pathlib import Path
     from .scenes4 import DATA, g1_scene
-    sc = g1_scene(name, obj, mode="free", stage=stage, max_contacts=255, B=B, what=what)
+    sc = g1_scene(name, obj, mode="free", stage=stage, max_contacts=255, B=B, what=what, **({"artic": artic} if artic else {}))
     m0 = mujoco.MjModel.from_xml_string(sc.xml)
     a_obj = int(m0.jnt_qposadr[m0.joint("obj").id])
     a_root = int(m0.jnt_qposadr[m0.joint("floating_base_joint").id])
@@ -137,6 +138,7 @@ def g1_hf(name, obj, lo=-0.005, hi=0.04, size=2.0, sig=(0.05, 0.15), nb=48, seed
     P = {int(mujoco.mjtGeom.mjGEOM_SPHERE), int(mujoco.mjtGeom.mjGEOM_CAPSULE)}
     if meshes:   # (step 30, candidate 0014: the object's convex mesh pieces and the hands' meshes meet the bumps too)
         P.add(int(mujoco.mjtGeom.mjGEOM_MESH))
+    P |= {int(t) for t in types}   # (step 32, candidate 0016: cylinders and ellipsoids)
     robot = {m0.geom(g).name for g in range(m0.ngeom) if int(m0.geom_type[g]) in P and m0.geom_bodyid[g] != 0
              and (meshes or not m0.body(m0.geom_bodyid[g]).name.startswith("obj"))}
     # (MuJoCo rescales an inline heightfield to its own range: the top is the masked field's, else the bumps stand
@@ -151,6 +153,10 @@ def g1_hf(name, obj, lo=-0.005, hi=0.04, size=2.0, sig=(0.05, 0.15), nb=48, seed
         lift = max(0.0, float(h[near].max(initial=0.0))) + 0.005
         q[b, a_root + 2] += lift
         q[b, a_obj + 2] += lift
+        for art in artic:   # (step 32) loose objects: up by the bumps under their footprint
+            aa = int(m0.jnt_qposadr[m0.joint(art["root"]).id])
+            under = np.hypot(X - q[b, aa], Y - q[b, aa + 1]) < art["radius"]
+            q[b, aa + 2] += max(0.0, float(h[under].max(initial=0.0))) + 0.003
     sc.xml, sc.viz_xml = xml, viz(xml)
     sc.qpos0 = q.astype(np.float32)
     sc.meta = dict(sc.meta, hfield=dict(geom="hf", geoms=shapes, mode="native"),

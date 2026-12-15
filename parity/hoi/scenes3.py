@@ -44,6 +44,7 @@ OBJECTS = {
     "cube": ('type="box" size="0.03 0.03 0.03"', 0.03, 0.15),
     "prism": ('type="mesh" mesh="hoi_prism"', 0.08, 0.15),
     "rock": ('type="mesh" mesh="hoi_rock"', 0.04, 0.12),
+    "egg": ('type="ellipsoid" size="0.03 0.034 0.045"', 0.045, 0.10),   # (step 32)
 }
 
 
@@ -372,7 +373,7 @@ def hand_scene(name, hand, obj, kind="wrap", what="", B=64, seconds=3.2, seed=0,
     # object at the origin (plus a little scatter); the base goes where the palm centre meets the object's side
     oxy = rng.uniform(-0.004, 0.004, (B, 2))
     radius = {"can": 0.030, "thincan": 0.022, "box": 0.026, "pill": 0.028, "ball": 0.035, "cube": 0.03, "prism": 0.03,
-              "rock": 0.03}[obj]
+              "rock": 0.03, "egg": 0.03}[obj]
     zc = np.clip(hz + rng.uniform(-0.01, 0.01, B), 0.062, None) if kind != "poke" else hz * one
     if target is not None:
         radius = target["radius"]

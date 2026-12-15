@@ -35,7 +35,8 @@ def _field(seed, nb=24, sig=(0.12, 0.3), hi=None, r0=0.06, xb=-0.03, post=()):
     return h, X, Y
 
 
-def hands_hf(name, hand, obj, kind, extras, seed=28, what="", B=64, field=None, meshes=False, stage=28):
+def hands_hf(name, hand, obj, kind, extras, seed=28, what="", B=64, field=None, meshes=False, stage=28, types=(),
+             obj_types=()):
     """extras: [(body, OBJECTS key, (x, y))]: round objects standing on the bumps at (x, y) (each world 1 cm jitter)."""
     sc = hand_scene(name, hand, obj, kind=kind, edit=_edit([(b, o) for b, o, _ in extras]),
                     extra_bodies=tuple(b for b, _, _ in extras), stage=stage, B=B, what=what)
@@ -44,7 +45,12 @@ def hands_hf(name, hand, obj, kind, extras, seed=28, what="", B=64, field=None, 
     P = {int(mujoco.mjtGeom.mjGEOM_SPHERE), int(mujoco.mjtGeom.mjGEOM_CAPSULE)}
     if meshes:   # (step 30, candidate 0014: the hands' convex meshes, fingertips and palm, meet the bumps too)
         P.add(int(mujoco.mjtGeom.mjGEOM_MESH))
+    P |= {int(t) for t in types}   # (step 32, candidate 0016: the Shadow's cylinders, cans and eggs)
     round_ = {m0.geom(g).name for g in range(m0.ngeom) if int(m0.geom_type[g]) in P and m0.geom_bodyid[g] != 0}
+    # (step 33) types only the objects meet the bumps with (the hands' boxes, palm and forearm, stay off them)
+    OT = {int(t) for t in obj_types}
+    round_ |= {m0.geom(g).name for g in range(m0.ngeom) if int(m0.geom_type[g]) in OT
+               and m0.body(m0.geom_bodyid[g]).name.startswith("obj")}
     xml, shapes = add_hfield(sc.xml, h, LO, float(h.max()), centre=(0.1, 0.0), size=SIZE, only=round_)
     m = mujoco.MjModel.from_xml_string(xml)
     rng = np.random.default_rng(seed)

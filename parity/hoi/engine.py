@@ -129,9 +129,22 @@ def hfield_terrain(sc, m):
     me = mujoco.MjModel.from_xml_string(xml)
     assert me.npair + len(hf["geoms"]) == m.npair, (me.npair, len(hf["geoms"]), m.npair)
     nm = lambda mm, gid: mujoco.mj_id2name(mm, mujoco.mjtObj.mjOBJ_GEOM, int(gid))
+    # (step 35) the engine numbers its terrain contacts in its model's compiled floor-pair order, which MuJoCo sorts by
+    # body: when floor pairs were added after the scene's own (the two-hand table's partners), that order is not the
+    # order of the heightfield's pairs in the MJCF; the terrain geoms go in the engine's order
+    want, order = set(hf["geoms"]), []
+    for p in range(me.npair):
+        a, b = nm(me, me.pair_geom1[p]), nm(me, me.pair_geom2[p])
+        pl = [x for x, gid in ((a, me.pair_geom1[p]), (b, me.pair_geom2[p]))
+              if int(me.geom_type[gid]) == int(mujoco.mjtGeom.mjGEOM_PLANE)]
+        if pl:
+            other = b if a == pl[0] else a
+            if other in want and other not in order:
+                order.append(other)
+    assert set(order) == want, sorted(want - set(order))[:5]
     look = {frozenset((nm(m, m.pair_geom1[p]), nm(m, m.pair_geom2[p]))): p for p in range(m.npair)}
     pmap = np.array([look[frozenset((nm(me, me.pair_geom1[p]), nm(me, me.pair_geom2[p])))] for p in range(me.npair)]
-                    + [look[frozenset((g, x))] for x in hf["geoms"]], np.int32)
+                    + [look[frozenset((g, x))] for x in order], np.int32)
     assert sorted(pmap.tolist()) == list(range(m.npair))
     for a in dir(m.opt):   # (the options validate / gradcheck set on m)
         if a.startswith("_"):
@@ -144,8 +157,12 @@ def hfield_terrain(sc, m):
                 setattr(me.opt, a, v)
             except (AttributeError, TypeError):
                 pass
-    cfg = TT.TerrainConfig(geoms=list(hf["geoms"]), mode=hf.get("mode", "native"), floor=True)
-    return me, cfg, TT.Terrain.from_model(m), pmap
+    cfg = TT.TerrainConfig(geoms=order, mode=hf.get("mode", "native"), floor=True)
+    # (step 35) from_model also takes every static box of the world (the two-hand table) as a terrain element: those
+    # collide through the scene's own pairs already, so the engine's terrain gets the heightfield alone
+    t = TT.Terrain.from_model(m)
+    t.boxes = TT.Terrain().boxes
+    return me, cfg, t, pmap
 
 
 def scene_kw(sc):

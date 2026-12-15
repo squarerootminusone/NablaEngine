@@ -49,6 +49,8 @@ MIN_DIRECTIONS = 20   # per block (pose, velocity, control)
 
 
 def run_scene(name, out, K=256, eps=1e-6, seed=0):
+    from . import dbg
+    dbg.install()   # (a no-op unless $HOI_DBG_NOINLINE)
     sc = scenes.get(name)
     m = mujoco.MjModel.from_xml_string(sc.xml)
     mt = mjc.tight(m)
@@ -56,9 +58,9 @@ def run_scene(name, out, K=256, eps=1e-6, seed=0):
     me = mt if tg else m   # the model the engine gets: HOI_GRAD_TIGHT set = the reference's converged solver as well
     # the convex collision routine converged as well (MuJoCo's default stops at 1e-6, 35 iterations): 2 = both
     # simulators at 1000 iterations (the engine's adjoint kernel does not launch with that), 3 = MuJoCo only,
-    # 4 = both at 100 iterations
-    if tg in ("2", "3", "4"):
-        mt.opt.ccd_tolerance, mt.opt.ccd_iterations = 1e-12, (100 if tg == "4" else 1000)
+    # 4 = both at 100 iterations, 5 = both at 50 (a diagnostic: does the adjoint's crash scale with the iterations)
+    if tg in ("2", "3", "4", "5"):
+        mt.opt.ccd_tolerance, mt.opt.ccd_iterations = 1e-12, {"4": 100, "5": 50}.get(tg, 1000)
     if tg == "3":
         me = mjc.tight(m)
     S = int(os.environ.get("HOI_GRAD_SUBSTEPS") or sc.substeps)   # a diagnostic: the step over fewer substeps
@@ -107,6 +109,22 @@ def run_scene(name, out, K=256, eps=1e-6, seed=0):
                             **({"terrain": ter[1]} if ter else {}))
         if ter:
             jax_ffi.set_terrain(ter[2])
+        if os.environ.get("HOI_STACK"):   # a diagnostic: the CUDA stack per thread (bytes), set on the primary context
+            import ctypes
+            for lib in ("libcudart.so", "libcudart.so.12", "libcudart.so.13"):
+                try:
+                    rt = ctypes.CDLL(lib)
+                    break
+                except OSError:
+                    rt = None
+            got = ctypes.c_size_t(0)
+            if rt is not None:
+                rt.cudaSetDevice(0)
+                err = rt.cudaDeviceSetLimit(0, ctypes.c_size_t(int(os.environ["HOI_STACK"])))
+                rt.cudaDeviceGetLimit(ctypes.byref(got), 0)
+                print(f"HOI_STACK: cudaDeviceSetLimit -> {err}, stack now {got.value} bytes", flush=True)
+            else:
+                print("HOI_STACK: no libcudart found", flush=True)
         cw = int(info.get("com_words", 3))
         f32 = lambda x: jnp.asarray(np.asarray(x, rd))
         fr, com = jnp.ones((K,), rd), jnp.zeros((K, cw), rd)

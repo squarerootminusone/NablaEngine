@@ -1,8 +1,8 @@
 # MuJoCo C parity chain
 
 The checker every engine change goes through before it is merged into `main`. It is the scene ladder of the
-supermimic `nabla/` work (steps 1 to 30: primitives, meshes, hands, G1 with Inspire hands on OMOMO / ParaHome / GRAB
-clips, rubble, articulated objects, heightfields), copied here from one-june/supermimic branch nablamimic-contacts at
+supermimic `nabla/` work (steps 1 to 39: primitives, meshes, hands, G1 with Inspire hands on OMOMO / ParaHome / GRAB
+clips, rubble, articulated objects, heightfields, two hands with furniture, stiffer contact), copied here from one-june/supermimic branch nablamimic-contacts at
 the commit in `hoi/SOURCE_COMMIT`; its history is in that repo.
 
 Per scene, `hoi.validate` compares one control step from MuJoCo's own states and a free run against float64 MuJoCo C

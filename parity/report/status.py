@@ -237,8 +237,15 @@ def main():
       "The tracker's 'matches' is its float32 column, whose floor is much larger.</li><li>Cylinder contacts follow MuJoCo Warp's native CCD, not MuJoCo C's libccd path "
       "(1 contact against C's 3 coincident ones); exact when MuJoCo C also runs native CCD.</li><li>Rollout gradients "
       "grow without bound past about 10 steps on two-hand scenes (median 0.1 at 10 steps, 4e8 at 150).</li>"
-      "<li>The heightfield line (candidates 0005-0015) waits for the nabla session's go before it becomes a "
-      "<code>feat/</code> branch; 0015 is still under test.</li></ul>")
+      "<li><code>s31_hf_drop_all</code> crashes the backward pass (CUDA illegal address) when both sides run converged "
+      "collision (ccd 1e-12, 100 iterations; <code>HOI_GRAD_TIGHT=4</code>). memcheck points at an out-of-bounds shared "
+      "read in <code>adj_contact_one</code> around <code>adj_pair_geom_aux</code>; the log also warns that 1,023 constraint "
+      "rows are fewer than 255 contacts can take. The standard check on that scene runs.</li>"
+      "<li>Ellipsoid-pair adjoint by finite differences (heightfield 0020/0021) fixes a converged-collision outlier but "
+      "crashes some step-31/32 scenes at the default ccd tolerance; parked on <code>feat/ellipsoid-pair-adjoint</code>, "
+      "not merged.</li>"
+      "<li>G1 cylinder scenes of step 32 fail the gradient check where a cylinder rests exactly flat on the floor, "
+      "MuJoCo's own kink, as with step 1's pucks.</li></ul>")
     site = HERE / "site"
     site.mkdir(exist_ok=True)
     (site / "index.html").write_text(

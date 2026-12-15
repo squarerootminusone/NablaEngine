@@ -358,6 +358,9 @@ __device__ __noinline__ void cy_job(const float (*gx)[3], const float (*gq)[4], 
 // adj_substep does, writes the geom poses and appends the batches' jobs (the same jobs in the same order as cy_pre:
 // pairs by leader lane, CY_NJ direction groups each); k_cyp_job runs cy_job on them; cy_pre then loads the values and
 // tangents in place of running cy_job (the same function on the same inputs: the same bits)
+#if CY_NT == 1
+#error "DK_CY_POOL=1 needs DK_CCD_NT >= 2 (with CY_NT 1 k_cyp_job stops on an illegal instruction)"
+#endif
 #define CYP_NBT ((MAXCON + 31) / 32)  // contact batches per substep
 #define CYP_JW (4 * 14 + 4 * 7 * CY_NT)  // a job's results: the pair's contacts' values and tangents
 #define CYP_JPW 24  // jobs per world and substep the pool holds on average (more: those batches run in k_adjoint)
@@ -779,12 +782,14 @@ UNIT_DECL = ('extern "C" __attribute__((weak)) void* dk_cyp_buf(int dev, long lo
 def pool_unit(t):
     """A variant unit's text (jax_ffi.VARIANT_UNIT after its edits) with cy_pool's launch; also exports
     <unit>_cyp_bytes(nw, nsub)."""
-    if t.count(LAUNCH) != 1:
-        raise RuntimeError("contact_coop.pool_unit: k_adjoint's launch (DK_FOREST_LATENCY is not supported with "
-                           "DK_CY_POOL)")
-    i = t.index(LAUNCH)
+    launch, head = LAUNCH, LAUNCH_HEAD
+    if t.count(launch) != 1:  # (DK_FOREST_LATENCY: two warps per world)
+        launch, head = LAUNCH.replace("<<<nw, 32,", "<<<nw, 64,"), LAUNCH_HEAD.replace("<<<cyp_grid, 32,", "<<<cyp_grid, 64,")
+    if t.count(launch) != 1:
+        raise RuntimeError("contact_coop.pool_unit: k_adjoint's launch")
+    i = t.index(launch)
     j = t.index(";\n", i) + 2
-    t = t[:i] + LAUNCH_HEAD + t[i + len(LAUNCH):j] + "  }\n" + t[j:]
+    t = t[:i] + head + t[i + len(launch):j] + "  }\n" + t[j:]
     k = t.index('extern "C" int ')
     pfx = t[k:].split("(", 1)[0].split()[-1].rsplit("_", 1)[0]  # (the unit's prefix: <pfx>_upload)
     exp = (f'extern "C" long long {pfx}_cyp_bytes(int nw, int nsub) {{ return cyp_bytes(nw, nsub); }}  '

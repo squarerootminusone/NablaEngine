@@ -575,6 +575,17 @@ __device__ __noinline__ int adj_terrain_geom(int slot, unsigned aux, int gt, con
     const float h = fmaxf(1e-3f, sqrtf(HFC_CCD_TOLERANCE));
 #endif
     bool ok = true;
+    float vc = 0.f;  // (NablaMimic 0019) the value at the unshifted pose: a replay whose GJK or EPA ends elsewhere on one
+    {                // side (a jump, not a slope) shows as one-sided differences that disagree
+      HfCon o[1];
+      ok = hfield_native_one(jh, gt, sz, p2, q2, aux, o);
+      if (ok) {
+        float pp[3], nn[3];
+        hf_world_point(hh, o[0].pos, pp);
+        hf_mv3(hh + 3, o[0].n, nn);
+        vc = cot[0] * o[0].dist + dot3(pb, pp) + dot3(nbar, nn);
+      }
+    }
     for (int dir = 0; dir < 6 && ok; dir++) {
       float val[2] = {0.f, 0.f};
       for (int sg = 0; sg < 2 && ok; sg++) {
@@ -594,7 +605,10 @@ __device__ __noinline__ int adj_terrain_geom(int slot, unsigned aux, int gt, con
         hf_mv3(hh + 3, o[0].n, nn);
         val[sg] = cot[0] * o[0].dist + dot3(pb, pp) + dot3(nbar, nn);
       }
-      gb[6 + dir] = (val[0] - val[1]) / (2.f * h);
+      const float dp = (val[0] - vc) / h, dm = (vc - val[1]) / h;  // (NablaMimic 0019) one-sided: where they disagree,
+      // the smaller (a jump inflates one side by its size over h, a smooth slope changes by about h times the curvature)
+      gb[6 + dir] = fabsf(dp - dm) > 0.1f * (fabsf(dp) + fabsf(dm)) + 1e-12f ? (fabsf(dp) < fabsf(dm) ? dp : dm)
+                                                                             : (val[0] - val[1]) / (2.f * h);
     }
     if (ok) return br;
     for (int t = 0; t < 12; t++) gb[t] = 0.f;

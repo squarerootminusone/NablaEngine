@@ -7,16 +7,16 @@ project pages under it.
 
 ## What it shows (top to bottom)
 
-1. **Title and tiles**: this repo's own check of `main` (scenes matching, gradient passes, steps), engine changes on
-   top of upstream, median speed, scenes made worse by a merge.
-2. **Open directions** (`OPEN`): a table, one row per open engine problem: measured value now, status, next step.
-   Counts in it come from `tracker.json`.
-3. **Results**: groups, then steps, then categories, with float64 and float32 bars, gradient checks and *Check on
-   main*. A group opens its steps, a step its categories, a category jumps to its scene cards.
-4. **Scenes and clips**: one card per scene (clip, verdicts, numbers, note), with filters. `#step-N` and
-   `#cat-<key>` links open the right group.
-5. **How the engine got here** (`EARLY`, `NEEDS`), **Speed**, **What main changes in the engine** (`CHANGES`), and
-   the tracker's notes.
+1. **Title and tiles**: this repo's own check of `main`, engine changes, median speed, scenes made worse by a merge.
+2. **Open directions** (`OPEN`): one row per open engine problem: measured value now, status, next step.
+3. **Results**: groups → steps → categories, float64/float32 bars, gradient checks, *Check on main*. Opening a
+   category shows its scene cards (clip, verdicts, numbers, note) inline under the row.
+4. **Find scenes**: every scene in one table, filters (group, float64/float32 verdict, gradient, difficulty, note,
+   text), sortable; difficulty = float64 one-step error as a share of its match limit. A row opens its card.
+5. **How the engine got here** (`EARLY`, `NEEDS`), **Speed**, **What main changes in the engine** (`CHANGES`),
+   **What makes training harder** (`HAZARDS`).
+
+Links: `#step-N`, `#cat-<key>`, `#sc-<scene>` open the rows above them. Scrolling is always instant.
 
 ## Where the numbers come from
 
@@ -43,6 +43,7 @@ a step ran twice, the run with the newer scene set (parity commit) wins. Files w
 | merged an engine change into main | `CHANGES` row (+ `NEEDS` if it opens new cases) | edit `status.py` |
 | found, fixed or parked an engine problem | `OPEN` row (direction, measured value, status, next) | edit `status.py`; take the number from a run, never guess |
 | opened or closed an upstream PR | `CHANGES` upstream column | edit `status.py` |
+| learned what makes training through the engine harder | `HAZARDS` row (what, why, seen, what helps) | edit `status.py`; cite the run or paper |
 
 Then `bash tools/publish_status.sh`. Any session may publish: the lease makes a clash fail instead of overwriting,
 so just rerun. Check the page renders (headless Chrome) before publishing a layout change.

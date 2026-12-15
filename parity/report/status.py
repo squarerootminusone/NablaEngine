@@ -297,7 +297,6 @@ def main():
         + "".join(f'<div class="tile"><b>{esc(a)}</b><span>{esc(b)}</span></div>' for a, b in tiles) + "</div>")
 
     open_dirs(w, T)
-    hazards(w)
     tracker_section(w, T, per)
     history(w, T)
 
@@ -343,6 +342,8 @@ def main():
         w(f"<tr><td><b>{esc(name)}</b><br><span class=cap>{esc(what)}</span></td><td>{esc(when)}</td>"
           f"<td>{esc(tg)}</td><td>{esc(up) or '–'}</td></tr>")
     w("</tbody></table></div></section>")
+
+    hazards(w)
 
     js = """
 function $$(q){return Array.prototype.slice.call(document.querySelectorAll(q));}

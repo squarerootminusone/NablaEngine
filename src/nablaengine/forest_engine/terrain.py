@@ -28,8 +28,8 @@ def check(m, terrain):
         raise ValueError(f"{m.npair} pairs and {len(tg)} terrain geoms: a forest terrain build holds fewer than 65536")
     if len(geoms) + 1 > 255:
         raise ValueError(f"{len(geoms)} collision geoms: a forest terrain build holds at most 254 (8-bit geom index)")
-    if step.broad_groups(m) is not None:
-        raise ValueError(f"terrain builds: at most {step.GROUP_PAIRS} model pairs (the broad phase's pair groups)")
+    # (NablaMimic 0025: a terrain build takes the two-level broad phase too; its terrain pass runs after the shared
+    # collide loop over s.cand, which both broad phases fill)
     ok = {int(mujoco.mjtGeom.mjGEOM_SPHERE), int(mujoco.mjtGeom.mjGEOM_CAPSULE), int(mujoco.mjtGeom.mjGEOM_BOX)}
     if cfg.mode == "native":  # (NablaMimic 0014: meshes on the native heightfield)
         ok.add(int(mujoco.mjtGeom.mjGEOM_MESH))

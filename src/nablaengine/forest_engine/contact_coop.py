@@ -783,10 +783,9 @@ def pool_unit(t):
     """A variant unit's text (jax_ffi.VARIANT_UNIT after its edits) with cy_pool's launch; also exports
     <unit>_cyp_bytes(nw, nsub)."""
     launch, head = LAUNCH, LAUNCH_HEAD
-    if t.count(launch) != 1:  # (DK_FOREST_LATENCY: two warps per world)
-        launch, head = LAUNCH.replace("<<<nw, 32,", "<<<nw, 64,"), LAUNCH_HEAD.replace("<<<cyp_grid, 32,", "<<<cyp_grid, 64,")
-    if t.count(launch) != 1:
-        raise RuntimeError("contact_coop.pool_unit: k_adjoint's launch")
+    if t.count(launch) != 1:  # (the two-warp adjoint of DK_FOREST_LATENCY=1: its VJPs differ with the pool, job 4202028)
+        raise RuntimeError("contact_coop.pool_unit: k_adjoint's one-warp launch not found (DK_CY_POOL=1 is not "
+                           "supported with DK_FOREST_LATENCY=1)")
     i = t.index(launch)
     j = t.index(";\n", i) + 2
     t = t[:i] + head + t[i + len(launch):j] + "  }\n" + t[j:]

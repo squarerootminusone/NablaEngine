@@ -9,6 +9,8 @@
 # lock files) on a sample of steps, with GPU 0's worker under Nsight Systems (CUDA, OS runtime, CPU and Python
 # sampling, child processes such as nvcc) and the whole node's GPU and CPU use logged every 5 s.
 #   sbatch --export=ALL,REF=<sha>,STEPS="2 5 21 39",MODE=validate profile.sbatch
+# PROF=0: no nsys (a plain timing). PREF: commit whose parity/ runs (default REF). COLD=1: an empty kernel cache
+# (prof/<job>/cache). JOBS: scenes per GPU (default 2). ENVX: extra env for the workers, e.g. XLA_PYTHON_CLIENT_ALLOCATOR=platform
 # Output: $P/prof/<sha12>-<jobid>/ (g0_s<step>.nsys-rep, gpu.log, cpu.log, ps.log, g<k>.log, timeline of scenes).
 set -u
 P=/iopsstor/scratch/cscs/paulmist/nablaengine-parity
@@ -17,21 +19,24 @@ NSYS=/iopsstor/scratch/cscs/paulmist/nsight/ext/opt/nvidia/nsight-systems/2026.3
 MODE=${MODE:-validate}; STEPS=${STEPS:-2 5 21 39}; WIN=${WIN:-16}; Q=${PARITY_SUBSET:-4}; TLIM=${TLIM:-1380}
 B=$P/engines/${REF:0:12}
 [ -f $B/ENGINE_COMMIT ] || bash <(git --git-dir=$NABLAENGINE_MIRROR show main:tools/build_ref.sh) $REF $B
-export ENGINE_DIR=$B PARITY_DIR=$B PARITY_SUBSET=$Q
+PREF=${PREF:-$REF}; PB=$P/engines/${PREF:0:12}
+[ -f $PB/ENGINE_COMMIT ] || bash <(git --git-dir=$NABLAENGINE_MIRROR show main:tools/build_ref.sh) $PREF $PB
+export ENGINE_DIR=$B PARITY_DIR=$PB PARITY_SUBSET=$Q
 SHA=$(awk '$1=="sha"{print substr($2,1,12)}' $B/ENGINE_COMMIT)
 R=$P/prof/$SHA-${SLURM_JOB_ID}; O=$R/out/$MODE; mkdir -p $O
+[ "${COLD:-0}" = 1 ] && export PARITY_CACHE=$R/cache
 F='--iterations 200 --tolerance 0 --ls-iterations 50 --ccd-iterations 200 --ccd-tolerance 1e-10'
 [ $MODE = gradcheck ] && F=''
 echo "start $(date +%T) engine $SHA mode $MODE steps $STEPS worlds $WIN subset $Q jobs ${JOBS:-2}; cpus $(nproc)"
 # node monitors: GPU use per GPU, CPU use, and the busiest processes (what holds the cores)
 nvidia-smi dmon -s um -d 5 -o T > $R/gpu.log 2>&1 & MON="$!"
 vmstat -t 5 > $R/cpu.log 2>&1 & MON="$MON $!"
-( while sleep 30; do echo "== $(date +%T)"; ps -eo pid,ppid,pcpu,rss,etimes,comm,args --sort=-pcpu | head -25 | cut -c1-220; done ) > $R/ps.log 2>&1 & MON="$MON $!"
+( while sleep 30; do echo "== $(date +%T)"; ps -eo pid,ppid,pcpu,rss,etimes,comm,args --sort=-pcpu | head -25 | cut -c1-220; nvidia-smi --query-compute-apps=gpu_bus_id,pid,used_memory --format=csv,noheader; done ) > $R/ps.log 2>&1 & MON="$MON $!"
 WK=""
 for s in $STEPS; do mkdir -p $O/stage$s; done
 for g in 0 1 2 3; do rev=""; [ $MODE = validate ] && [ $((g % 2)) = 1 ] && rev=--reverse
-  pre=""; [ $g = 0 ] && pre="$NSYS profile --trace=cuda,nvtx,osrt --sample=cpu --cpuctxsw=process-tree --python-sampling=true --python-sampling-frequency=200 --trace-fork-before-exec=true --force-overwrite=true -o $R/g0_s\$s"
-  bash $B/parity/clariden/run.sh "for s in $STEPS; do W=; [ \$s -ge 3 ] && W=$WIN; J=${JOBS:-2}; [ \$s = 8 ] && J=1; t=\$((${TLIM} - SECONDS)); [ \$t -gt 30 ] || break; HOI_WORLDS=\$W HOI_CHUNK=512 CUDA_VISIBLE_DEVICES=$g $pre timeout \$t python subset.py $MODE --stage \$s $rev --jobs \$J --out $O/stage\$s $F; echo \"step \$s done \$(date +%T)\"; done" > $R/g$g.log 2>&1 & WK="$WK $!"
+  pre=""; [ $g = 0 ] && [ "${PROF:-1}" = 1 ] && pre="$NSYS profile --trace=cuda,nvtx,osrt --sample=cpu --cpuctxsw=process-tree --python-sampling=true --python-sampling-frequency=200 --trace-fork-before-exec=true --force-overwrite=true -o $R/g0_s\$s"
+  bash $PB/parity/clariden/run.sh "for s in $STEPS; do W=; [ \$s -ge 3 ] && W=$WIN; J=${JOBS:-2}; [ \$s = 8 ] && J=1; t=\$((${TLIM} - SECONDS)); [ \$t -gt 30 ] || break; HOI_WORLDS=\$W HOI_CHUNK=512 CUDA_VISIBLE_DEVICES=$g ${ENVX:-} $pre timeout \$t python subset.py $MODE --stage \$s $rev --jobs \$J --out $O/stage\$s $F; echo \"step \$s done \$(date +%T)\"; done" > $R/g$g.log 2>&1 & WK="$WK $!"
 done
 wait $WK; kill $MON 2>/dev/null
 echo "workers done $(date +%T)"

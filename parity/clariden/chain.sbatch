@@ -16,7 +16,10 @@
 # TLIM=<seconds the workers may run> (default 1680, for the 30-minute debug limit).
 # MATCH: only scenes whose name contains it (with TAG=<name>, written to a separate out dir).
 # JOBS: scenes per GPU at once (default 2). Heavy scenes can run out of memory in k_adjoint when paired; resubmit
-# with JOBS=1 to redo just the scenes that errored. Step 8 (clutter2 pairs) always runs one at a time. Converged solver settings for both simulators.
+# with JOBS=1 to redo just the scenes that errored. Step 8 (clutter2 pairs) always runs one at a time. Converged solver
+# settings for both simulators.
+# BENCH (validate, default 1): the job that first claims this engine's bench (bench/<sha12>.claim) also runs the speed
+# bench (bench.sbatch's layout, about 7 min on the 4 GPUs) after its workers stop; the workers get 480 s less of TLIM.
 set -u
 P=/iopsstor/scratch/cscs/paulmist/nablaengine-parity
 export NABLAENGINE_MIRROR=/iopsstor/scratch/cscs/paulmist/NablaEngine.git
@@ -35,8 +38,17 @@ F='--iterations 200 --tolerance 0 --ls-iterations 50 --ccd-iterations 200 --ccd-
 [ $MODE = gradcheck ] && F=''
 echo "start $(date +%H:%M:%S) engine $SHA parity ${PREF:0:12} mode $MODE steps $(echo $STEPS | tr '\n' ' ') worlds $WIN"
 for s in $STEPS; do mkdir -p $O/stage$s; rm -f $O/stage$s/*.lock; done
+BN=0; TL=${TLIM:-1680}
+if [ $MODE = validate ] && [ "${BENCH:-1}" = 1 ] && [ -z "${TAG:-}" ] && [ ${Q} = 1 ] && mkdir $P/bench/$SHA.claim 2>/dev/null; then
+  BN=1; TL=$((TL - 480)); echo "this job benches $SHA"; fi
 for g in 0 1 2 3; do rev=""; [ $MODE = validate ] && [ $((g % 2)) = 1 ] && rev=--reverse
-  bash $PB/parity/clariden/run.sh "for s in $(echo $STEPS | tr '\n' ' '); do W=; [ \$s -ge 3 ] && W=$WIN; J=${JOBS:-2}; [ \$s = 8 ] && J=1; HOI_WORLDS=\$W HOI_CHUNK=512 CUDA_VISIBLE_DEVICES=$g timeout \$((${TLIM:-1680} - SECONDS)) python subset.py $MODE --stage \$s $rev ${MATCH:+--match $MATCH} --jobs \$J --out $O/stage\$s $F || break; done" > $P/logs/$SHA/${MODE}_w${WIN}${QS}${TAG:+-$TAG}_g$g.log 2>&1 &
+  bash $PB/parity/clariden/run.sh "for s in $(echo $STEPS | tr '\n' ' '); do W=; [ \$s -ge 3 ] && W=$WIN; J=${JOBS:-2}; [ \$s = 8 ] && J=1; HOI_WORLDS=\$W HOI_CHUNK=512 CUDA_VISIBLE_DEVICES=$g timeout \$(($TL - $SECONDS - SECONDS)) python subset.py $MODE --stage \$s $rev ${MATCH:+--match $MATCH} --jobs \$J --out $O/stage\$s $F || break; done" > $P/logs/$SHA/${MODE}_w${WIN}${QS}${TAG:+-$TAG}_g$g.log 2>&1 &
 done; wait
+if [ $BN = 1 ]; then   # the speed bench, alone on the node (bench.sbatch's split: float64 on GPUs 0-1, float32 on 2-3)
+  BO=$P/bench/$SHA; mkdir -p $BO; i=0; echo "bench start $(date +%H:%M:%S)"
+  for fp in 1 0; do for sc in s1_push_cube,s2_rod_cube,s3_shadow_poke_cube,s17_g1_largebox_rubble s4_g1_smallbox,s5_grab_phone,s21_g1_largebox_artic; do
+    DK_FP64=$fp bash $PB/parity/clariden/run.sh "CUDA_VISIBLE_DEVICES=$i timeout 450 python bench.py $BO/fp${fp}_$i.json --scenes $sc" > $BO/fp${fp}_$i.log 2>&1 &
+    i=$((i + 1)); done; done; wait; echo "bench end $(date +%H:%M:%S)"; ls $BO
+fi
 bash $PB/parity/clariden/run.sh "python summarize.py $O ${PREF:0:12}" | tail -3
 echo "end $(date +%H:%M:%S)"

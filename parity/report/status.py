@@ -105,6 +105,11 @@ CHANGES = [
          now="64 contacts and 256 rows at that size: k_post per launch 0.426 → 0.386 ms with capsule handles and "
              "0.448 → 0.405 ms with box handles at 1,024 worlds (Clariden GH200), the cube unchanged; 2.6% slower with "
              "capsule handles at 4,096 worlds"),
+    dict(tag="m16", name="Up to 511 contacts per world", applies="models built for more than 255 contacts",
+         before="at most 255 contacts per world (8-bit contact counts and row contact indices)",
+         now="up to 511 (9-bit counts, 16-bit row contact index), constraint rows still at most 1,023; k_post keeps 128 "
+             "contacts in shared memory and moves a fuller world to global memory",
+         note="not with noslip or heightfields; builds of 255 contacts or fewer compile exactly as before"),
 ]
 
 # Open upgrade directions: (direction, metric key, metric label, status, next step). Metrics come from tracker.json.
@@ -535,7 +540,8 @@ AIM = {"m1": ("per-world step and friction anchor", "cases"), "m2": ("plane agai
        "m12": ("more than 256 collision geoms", "cases"),
        "m13": ("opt-in speed switches for P2P training", "speed"),
        "m14": ("noslip on the elliptic cone, frictionloss, equalities", "cases"),
-       "m15": ("k_post shared-memory capacity 64 / 256", "speed")}
+       "m15": ("k_post shared-memory capacity 64 / 256", "speed"),
+       "m16": ("up to 511 contacts per world", "cases")}
 
 
 def svg_lines(xs, series, ymin, ymax, h=210):

@@ -94,6 +94,8 @@ def tables(m):
     if m.npair == 0:
         return None
     cg = step.collision_geoms(m)
+    if step.wide(m):  # (feat/geoms-4096: its node tables hold 8-bit geom indices)
+        return None
     table = {g: i for i, g in enumerate(cg)}
     gb = np.asarray(m.geom_bodyid)
     fix = [-1] * len(cg)

@@ -110,6 +110,11 @@ CHANGES = [
          now="up to 511 (9-bit counts, 16-bit row contact index), constraint rows still at most 1,023; k_post keeps 128 "
              "contacts in shared memory and moves a fuller world to global memory",
          note="not with noslip or heightfields; builds of 255 contacts or fewer compile exactly as before"),
+    dict(tag="m17", name="Up to 4,095 constraint rows per world", applies="models built with max_rows above 1,023",
+         before="at most 1,023 constraint rows per world (10-bit row count)",
+         now="up to 4,095 rows (12-bit row count); the Newton line search streams the rows from memory instead of "
+             "keeping them in registers",
+         note="not with noslip or heightfields; builds of 1,023 rows or fewer compile exactly as before"),
 ]
 
 # Open upgrade directions: (direction, metric key, metric label, status, next step). Metrics come from tracker.json.
@@ -355,11 +360,14 @@ def main():
     vdesc = ""
     if vt:
         rv = runs[tree(vt)]   # in full = both checks on every scene of the step; else the quarter sample
-        full = set.intersection(*[set(rv[k]["steps"]) if k in rv else set() for k in
-                                  [(True, 16, 1, "validate"), (True, 16, 1, "gradcheck")]])
-        part = {s2 for r in rv.values() for s2 in r["steps"]} - full
+        def whole(k):   # steps whose every scene has a result in this full (subset 1) run
+            return {st for st, v in rv[k]["steps"].items() if v.get("done") == v.get("scenes")} if k in rv else set()
+        full = whole((True, 16, 1, "validate")) & whole((True, 16, 1, "gradcheck"))
+        quarter = {s2 for k, r in rv.items() if k[2] > 1 for s2 in r["steps"]} - full
+        unfinished = {s2 for k, r in rv.items() if k[2] == 1 for s2 in r["steps"]} - full
         vdesc = "; ".join(x for x in (f"steps {span(full)} in full" if full else "",
-                                      f"a quarter of steps {span(part)}" if part else "") if x)
+                                      f"steps {span(unfinished)} unfinished" if unfinished else "",
+                                      f"a quarter of steps {span(quarter - unfinished)}" if quarter - unfinished else "") if x)
     tiles = [(merged, "merged on main (" + esc(git("rev-parse", "--short", merged)) + ")"),
              (vt or "–", "last validated" + (f": {vdesc}" if vdesc else "")),
              (f"{tot['vok'] + tot['vtol']}/{tot['n']}", "match MuJoCo C or within its tolerance"),
@@ -541,7 +549,8 @@ AIM = {"m1": ("per-world step and friction anchor", "cases"), "m2": ("plane agai
        "m13": ("opt-in speed switches for P2P training", "speed"),
        "m14": ("noslip on the elliptic cone, frictionloss, equalities", "cases"),
        "m15": ("k_post shared-memory capacity 64 / 256", "speed"),
-       "m16": ("up to 511 contacts per world", "cases")}
+       "m16": ("up to 511 contacts per world", "cases"),
+       "m17": ("up to 4,095 constraint rows per world", "cases")}
 
 
 def svg_lines(xs, series, ymin, ymax, h=210):

@@ -817,12 +817,75 @@ __device__ void cy_pair(CGeom g1, CGeom g2, Sink& o, CyRec* rec, bool use) {
 """
 
 
+WS_HEAD = r"""
+#ifndef CY_WS
+#define CY_WS 1
+#endif
+#if CY_WS
+// (feat/adjoint-ws) the adjoint replay's EPA polytope and multicontact buffer over duals (cycd::cy_pair) live in a
+// global workspace, not in k_adjoint's stack frame: in double at 200 CCD iterations they took ~230 KB of it per
+// thread, and the launch reserves the frame for every thread the GPU can hold (cudaErrorMemoryAllocation). A call
+// takes a free slot of its SM's bitmap (g_cy_ws_used, g_cy_ws_words 32-bit words per SM) and frees it on return;
+// the unit's upload allocates the workspace for k_adjoint's resident threads (@PFX@_upload)
+__device__ unsigned char* g_cy_ws;
+__device__ unsigned int* g_cy_ws_used;
+__device__ int g_cy_ws_nsm, g_cy_ws_words;
+__device__ unsigned long long g_cy_ws_slot;
+struct CyWsSlot {
+  unsigned int* word;
+  unsigned int bit;
+  unsigned char* p;
+  __device__ CyWsSlot() {
+    unsigned int sm;
+    asm volatile("mov.u32 %0, %%smid;" : "=r"(sm));
+    sm %= (unsigned int)g_cy_ws_nsm;  // (SM ids past the allocation share a bitmap: slower, never wrong)
+    unsigned int* u = g_cy_ws_used + (size_t)sm * g_cy_ws_words;
+    for (int i = 0;; i = i + 1 < g_cy_ws_words ? i + 1 : 0) {
+      const unsigned int w = *(volatile unsigned int*)&u[i];
+      if (w == 0xffffffffu) continue;
+      const int b = __ffs(~w) - 1;
+      if (!(atomicOr(&u[i], 1u << b) & (1u << b))) {
+        word = &u[i]; bit = 1u << b;
+        p = g_cy_ws + ((size_t)sm * g_cy_ws_words * 32 + (size_t)i * 32 + b) * g_cy_ws_slot;
+        return;
+      }
+    }
+  }
+  __device__ ~CyWsSlot() { atomicAnd(word, ~bit); }
+};
+#endif
+"""
+WS_PT = """#if CY_WS
+  CyWsSlot ws_;
+  Polytope& pt = *reinterpret_cast<Polytope*>(ws_.p);
+#else
+  Polytope pt;
+#endif
+"""
+WS_MB = """#if CY_WS
+  CyBuf& mb = *reinterpret_cast<CyBuf*>(ws_.p + ((sizeof(Polytope) + 255) & ~(size_t)255));
+#else
+  CyBuf mb;
+#endif
+"""
+WS_TAIL = """#if CY_WS
+#define CY_WS_SLOT_BYTES ((((sizeof(cycd::Polytope) + 255) & ~(size_t)255) + sizeof(cycd::CyBuf) + 255) & ~(size_t)255)
+#endif
+"""
+
+
 def instantiate(ns, real):
     """core_text() + MULTI + ENTRY over scalar type real in namespace ns, with its sink (dist, pos, normal, frame) and
     make_frame (step.py's arithmetic without the explicit roundings: the same function); cy_clean(nv, tn): nv, with
     tn's tangent (sign matched) when real is D1 or DN (dual.dn_device: CY_NT tangents)."""
     c16, s16 = _cs16()
-    body = core_text() + MULTI.replace("@COS16@", c16).replace("@SIN16@", s16) + ENTRY
+    entry = ENTRY
+    if real in ("DN", "D1"):  # (CY_WS) the replay's polytope and multicontact buffer in a k_adjoint workspace slot
+        for a, b in (("  Polytope pt;\n", WS_PT), ("  CyBuf mb;\n", WS_MB)):
+            if entry.count(a) != 1:
+                raise RuntimeError(f"cylccd.instantiate: {a.strip()!r} not once in ENTRY")
+            entry = entry.replace(a, b)
+    body = core_text() + MULTI.replace("@COS16@", c16).replace("@SIN16@", s16) + entry
     body = re.sub(r"\bfloat\b", "real", body)
     body = re.sub(r"\b(fabs|sqrt|fmin|fmax)f\(", r"t_\1(", body)
     clean = ("__device__ __forceinline__ f3 cy_clean(f3 nv, f3 tn) {  // (CLEAN_NORMAL)\n"
@@ -1218,8 +1281,8 @@ def device():
              "  int slot[SINK_MAX];\n  float dist[SINK_MAX], pos[SINK_MAX][3], fr[SINK_MAX][9];\n};\n#endif")
     return (DUAL_DEVICE + "#ifndef DK_RF_DEVICE\n#define DK_RF_DEVICE\n" + RF_DEVICE + "#endif\n" + CYREC
             + NT_HEAD.replace("@NT@", str(ccd_nt())) + "#if CY_NT > 1\n#define DN_K CY_NT\n" + dn_device() + "#endif\n"
-            + instantiate("cycr", "RF") + "#if CY_NT > 1\n" + instantiate("cycd", "DN") + "#else\n"
-            + instantiate("cycd", "D1") + "#endif\n" + GLOBAL.replace("@CSINK@", csink))
+            + WS_HEAD + instantiate("cycr", "RF") + "#if CY_NT > 1\n" + instantiate("cycd", "DN") + "#else\n"
+            + instantiate("cycd", "D1") + "#endif\n" + WS_TAIL + GLOBAL.replace("@CSINK@", csink))
 
 
 def ccd_nt():

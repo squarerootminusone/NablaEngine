@@ -151,6 +151,13 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
   Both trees are fetched from GitHub at these commits; this repository includes none of their code.
 - **NVIDIA Warp 1.18.0** (`warp-lang`, Apache-2.0): the runtime of MuJoCo Warp.
 - **MuJoCo 3.17.0** (the C engine, through its Python bindings, in float64): the finite-difference reference.
+- **NVIDIA PhysX** (BSD-3-Clause), run through NVIDIA Isaac Sim / Isaac Lab (their own NVIDIA licenses): the
+  comparison reference for contact softness (`parity/hoi/physx_ref.py`, `parity/hoi/physx_export.py`) and the speed
+  comparisons in `docs/results/physx_*`. No PhysX code or binary is included.
+- **Genesis** (Apache-2.0): a speed and accuracy comparison (`docs/results/paper_genesis_*`). None of its code is
+  included.
+- **Datasets and models loaded by `parity/` from local copies** (GRAB, OMOMO, ParaHome, MuJoCo Menagerie hands): not
+  included, each under its own terms (GRAB, for one, for non-commercial research only).
 - **jaxlib's XLA FFI headers** (Apache-2.0): the FFI library is compiled against the headers that the installed jaxlib
   provides (`jax.ffi.include_dir()`). No header is copied into this repository.
 

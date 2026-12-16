@@ -292,8 +292,17 @@ def main():
             r = runs.get(t, {}).get(k)
             if not r:
                 continue
-            for s, v in r["steps"].items():
-                per.setdefault(int(s), {}).setdefault(mode, (v, label(t)))
+            for s, v in r["steps"].items():   # newest first; a scene the newer run has not finished keeps the older row
+                cur = per.setdefault(int(s), {}).get(mode)
+                if cur is None:
+                    per[int(s)][mode] = (v, label(t))
+                    continue
+                have = {x["scene"] for x in cur[0]["rows"] if x["done"]}
+                fill = {x["scene"]: x for x in v["rows"] if x["done"] and x["scene"] not in have}
+                if fill:
+                    rows = [fill.get(x["scene"], x) if not x["done"] else x for x in cur[0]["rows"]]
+                    rows += [x for n2, x in fill.items() if n2 not in {y["scene"] for y in rows}]
+                    per[int(s)][mode] = (dict(cur[0], rows=rows), cur[1])
     steps = sorted(per)
     tot = defaultdict(int)
     srows = []

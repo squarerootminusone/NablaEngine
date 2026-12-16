@@ -336,6 +336,7 @@ __device__ __forceinline__ void post2w_warp1(S& s, float* rec, int lane) {
   const float cost0 = p2w_cost(s, P.Ma2, P.q0, P.jar2, lane);
   if (lane == 0) P.cost0 = cost0;
   __threadfence_block();
+  __syncwarp();  // (the barrier instructions are warp-aligned)
   asm volatile("bar.arrive 1, 64;" ::: "memory");
   // 2. implicitfast's factor of M + h kv (substep_post's assembly, into Lq) and the tape's L_Q
   for (int e = lane; e < NTRI; e += 32) P.Lq[e] = s.M[e];
@@ -346,6 +347,7 @@ __device__ __forceinline__ void post2w_warp1(S& s, float* rec, int lane) {
   chol_factor_q(P.Lq, P.Lq, lane, P.cbq, P.qinv, P.qT);
   if (rec) tape_put(rec + OFF_LQ, P.Lq, NTRI, @@LQ_END@@ - OFF_LQ, lane);
   __threadfence_block();
+  __syncwarp();
   asm volatile("bar.sync 2, 64;" ::: "memory");  // the factor for warp 0; Newton's end on warp 0
   // 3. the free bodies' block (beside warp 0's solve), the tape of Newton's end
 @@FG_CALL@@@@TAPE_LH@@  if (rec) tape_put(rec + OFF_QACC, s.qacc, NV, NV, lane);
@@ -356,7 +358,7 @@ __device__ __forceinline__ void post2w_warp1(S& s, float* rec, int lane) {
 
 FG_BUF = "#if DK_FREE_GYRO\n  float fgx[NFG * 6];              // the free bodies' a_adv entries (fg_solve_to)\n#endif\n"
 FG_CALL = ("#if DK_FREE_GYRO\n  for (int f = lane; f < NFG; f += 32) fg_solve_to(s, f, h, P.fgx);\n  __syncwarp();\n"
-           "  __threadfence_block();\n  asm volatile(\"bar.arrive 3, 64;\" ::: \"memory\");  // fgx for warp 0\n#endif\n")
+           "  __threadfence_block();\n  __syncwarp();\n  asm volatile(\"bar.arrive 3, 64;\" ::: \"memory\");  // fgx for warp 0\n#endif\n")
 
 SIMN_DEV = r"""// (DK_POST2W) warp 1's buffers: after SimN in k_post's dynamic shared memory
 #define P2W_OFF ((sizeof(SimN) + 15) & ~(size_t)15)
@@ -471,7 +473,7 @@ def apply(src):
                 "    if (threadIdx.x >= 32) { post2w_warp1(s, rec, lane); return; }\n  }\n"
                 + WARM_OLD[:WARM_OLD.index(WARM_SPLIT) + len(WARM_SPLIT)]
                 + "  if constexpr (P2W) {\n"
-                "    asm volatile(\"bar.sync 1, 64;\" ::: \"memory\");  // warp 1's cost at qacc_smooth\n"
+                "    __syncwarp();\n    asm volatile(\"bar.sync 1, 64;\" ::: \"memory\");  // warp 1's cost at qacc_smooth\n"
                 "    const Post2W& P = *dk_post2w();\n"
                 "    const float cost0 = P.cost0;\n"
                 "    if (!UNIFORM(cost0 > cost)) {  // qacc_smooth is the start: its qacc, Ma and jar from warp 1\n"
@@ -484,7 +486,7 @@ def apply(src):
     src = _once(src, TAPE_LH,
                 "  if constexpr (P2W) {  // (DK_POST2W) Newton's end for warp 1 (its tape of it); warp 1's factor\n"
                 "    __threadfence_block();\n"
-                "    asm volatile(\"bar.sync 2, 64;\" ::: \"memory\");\n"
+                "    __syncwarp();\n    asm volatile(\"bar.sync 2, 64;\" ::: \"memory\");\n"
                 "  } else\n" + TAPE_LH, "the tape's zones and L_H")
     src = _once(src, IMPL_HEAD + block,
                 IMPL_HEAD + "  if constexpr (P2W) {  // (DK_POST2W) the solve on warp 1's factor (post2w_warp1)\n"
@@ -497,7 +499,7 @@ def apply(src):
         src = _once(src, FG_OLD,
                     "#if DK_FREE_GYRO  // (forest_engine.free_gyro: a_adv of the standalone free bodies)\n"
                     "  if constexpr (P2W) {  // (DK_POST2W) warp 1's fg_solve_to\n"
-                    "    asm volatile(\"bar.sync 3, 64;\" ::: \"memory\");\n"
+                    "    __syncwarp();\n    asm volatile(\"bar.sync 3, 64;\" ::: \"memory\");\n"
                     "    const Post2W& P = *dk_post2w();\n"
                     "    for (int f = lane; f < NFG; f += 32)\n"
                     "      for (int i = 0; i < 6; i++) s.tmp[c_fg_dof[f] + i] = P.fgx[6 * f + i];\n"

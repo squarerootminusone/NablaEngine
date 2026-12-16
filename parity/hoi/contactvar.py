@@ -21,6 +21,8 @@ dt is the model's timestep; "2dt" time constants sit at MuJoCo's stability limit
   F6   F2's stiffness (tc = 2 x the scene's dt) at a quarter of the timestep: the contact spans 8 steps, so the
        damping ratio 1 is resolved instead of sitting at the stability limit
   F7   half F2's time constant (tc = the scene's dt, 4x the stiffness) at a quarter of the timestep: 4 steps
+  F7n10, F7n30   F7 with MuJoCo's noslip pass (10, 30 iterations): friction rows have no position anchor, so a steady
+       sideways load makes a soft contact slide at a steady speed; the noslip pass removes that slip
   F7i30, F7i100, F7i300   F7 with impratio 30, 100, 300 (the hand and G1 scenes use 10): stiffer friction rows against
        grasp slip
   F7z05, F7z075, F7z125   F7 with damping ratio 0.5, 0.75, 1.25 (with F7 = 1, F8 = 1.5): the bounce against damping
@@ -47,6 +49,8 @@ VARIANTS = {
     "F7z075": dict(tc="1dt0", solimp=(0.95, 0.99, 0.001, 0.5, 2.0), margin=0.0, mult=4, damp=0.75),
     "F7z125": dict(tc="1dt0", solimp=(0.95, 0.99, 0.001, 0.5, 2.0), margin=0.0, mult=4, damp=1.25),
     "F8": dict(tc="1dt0", solimp=(0.95, 0.99, 0.001, 0.5, 2.0), margin=0.0, mult=4, damp=1.5),
+    "F7n10": dict(tc="1dt0", solimp=(0.95, 0.99, 0.001, 0.5, 2.0), margin=0.0, mult=4, noslip_iterations=10),
+    "F7n30": dict(tc="1dt0", solimp=(0.95, 0.99, 0.001, 0.5, 2.0), margin=0.0, mult=4, noslip_iterations=30),
     "F7i30": dict(tc="1dt0", solimp=(0.95, 0.99, 0.001, 0.5, 2.0), margin=0.0, mult=4, impratio=30),
     "F7i100": dict(tc="1dt0", solimp=(0.95, 0.99, 0.001, 0.5, 2.0), margin=0.0, mult=4, impratio=100),
     "F7i300": dict(tc="1dt0", solimp=(0.95, 0.99, 0.001, 0.5, 2.0), margin=0.0, mult=4, impratio=300),
@@ -79,6 +83,12 @@ def apply(xml, name, need_pairs=True):
         if not k:
             xml, k = re.subn(r'(<mujoco\b[^>]*>)', lambda mt: f'{mt.group(1)}<option timestep="{dt0 / v["mult"]:.6g}"/>', xml, count=1)
         assert k == 1, "no <mujoco> element"
+    for key in ("noslip_iterations",):   # (an <option> attribute, as impratio below)
+        if key in v:
+            xml, k = re.subn(rf'(<option[^>]*\b{key}=")[^"]+"', lambda mt: f'{mt.group(1)}{v[key]}"', xml, count=1)
+            if not k:
+                xml, k = re.subn(r'<option\b', f'<option {key}="{v[key]}"', xml, count=1)
+            assert k == 1, f"no <option> to carry {key}"
     if "impratio" in v:   # friction rows this many times stiffer than the normal row (elliptic cone)
         xml, k = re.subn(r'(<option[^>]*\bimpratio=")[^"]+"', lambda mt: f'{mt.group(1)}{v["impratio"]:g}"', xml, count=1)
         if not k:

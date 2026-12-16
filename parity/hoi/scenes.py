@@ -419,6 +419,8 @@ def registry():
     R.update(scenes40.stage40())
     from . import scenes41
     R.update(scenes41.stage41())
+    from . import scenes42
+    R.update(scenes42.stage42())
     return R
 
 

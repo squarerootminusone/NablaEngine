@@ -260,6 +260,9 @@ def legend_items(name):
     if name.startswith("s39_"):   # (step 39's stiff copies are drawn as their base scenes)
         from . import scenes39
         name = {scenes39.name(b): b for b in scenes39.BASES}.get(name, name)
+    if name.startswith("s42_"):   # (and step 42's noslip copies)
+        from . import scenes42
+        name = {scenes42.name(b): b for b in scenes42.BASES}.get(name, name)
     if name.startswith(("s1_", "s2_")):
         mj = ((ORANGE, "MuJoCo object"), (BLUE, "MuJoCo pusher"))
     elif name.startswith("s27_"):

@@ -48,10 +48,12 @@ def step_sets(mm, d, q, v, w, u, S):
 MIN_DIRECTIONS = 20   # per block (pose, velocity, control)
 
 
-def run_scene(name, out, K=256, eps=1e-6, seed=0):
+def run_scene(name, out, K=256, eps=None, seed=0):
     from . import dbg
     dbg.install()   # (a no-op unless $HOI_DBG_NOINLINE)
     sc = scenes.get(name)
+    if eps is None:   # the scene's own nudge (meta grad_eps: stiff-contact steps 39, 41, 42 use 1e-7), else 1e-6
+        eps = float(sc.meta.get("grad_eps", 1e-6))
     m = mujoco.MjModel.from_xml_string(sc.xml)
     mt = mjc.tight(m)
     tg = os.environ.get("HOI_GRAD_TIGHT", "")
@@ -250,7 +252,8 @@ def main():
     p.add_argument("--match", default="")
     p.add_argument("--out", required=True)
     p.add_argument("--states", type=int, default=256)
-    p.add_argument("--eps", type=float, default=1e-6, help="the finite-difference nudge (one scene only)")
+    p.add_argument("--eps", type=float, default=None, help="the finite-difference nudge (one scene only; default the "
+                   "scene's meta grad_eps, else 1e-6)")
     p.add_argument("--redo", action="store_true")
     p.add_argument("--jobs", type=int, default=0, help="scenes at once (default $HOI_JOBS or 1)")
     p.add_argument("--stale", action="store_true", help="redo scenes computed with another engine source")

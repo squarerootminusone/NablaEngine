@@ -24,7 +24,7 @@ def _stiff(sc, view=None):
     return dataclasses.replace(
         sc, what=f"{sc.what.rstrip('.')}. Stiff contact ({v}: timestep / {contactvar.mult(v)}, time constant = the scene's timestep).",
         xml=contactvar.apply(sc.xml, v), viz_xml=contactvar.apply(sc.viz_xml, v, need_pairs=False),
-        substeps=sc.substeps * contactvar.mult(v), meta=dict(sc.meta, contact=v, **({"nest_view": view} if view else {})))
+        substeps=sc.substeps * contactvar.mult(v), meta=dict(sc.meta, contact=v, grad_eps=1e-7, **({"nest_view": view} if view else {})))
 
 
 def stage41():

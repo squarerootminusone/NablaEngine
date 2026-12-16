@@ -20,7 +20,7 @@ from hoi.softness import _frozen, _holder, _rel
 
 def held(m, d, o, static):
     f6 = np.zeros(6)
-    fn, use, k = 0.0, 0.0, 0
+    fn, use, k, ft, fmu = 0.0, 0.0, 0, 0.0, 0.0
     for i in range(d.ncon):
         c = d.contact[i]
         if c.exclude or c.efc_address < 0:
@@ -33,9 +33,10 @@ def held(m, d, o, static):
             continue
         mujoco.mj_contactForce(m, d, i, f6)
         n, t = abs(f6[0]), float(np.linalg.norm(f6[1:3]))
-        fn += n; k += 1
+        fn += n; k += 1; ft += t; fmu += c.friction[0] * n
         if n > 1e-9:
             use = max(use, t / (c.friction[0] * n))
+    held.wuse = ft / fmu if fmu > 0 else 0.0   # force-weighted friction use (sum |ft| / sum mu fn)
     return fn, use, k
 
 
@@ -61,7 +62,7 @@ def probe(sc, worlds=8):
                         n_hold += 1
                         fn, use, k = held(m, d, o, static)
                         mm_, dg_ = _frozen(m, d, sc.ctrl[t, b], lambda dd: _rel(dd, h, o), 1.0)
-                        rows.append(dict(world=b, t=t, squeeze=fn / (float(m.body_subtreemass[o]) * g), use=use,
+                        rows.append(dict(world=b, t=t, squeeze=fn / (float(m.body_subtreemass[o]) * g), use=use, wuse=held.wuse,
                                          contacts=k, creep_mm=1e3 * mm_, creep_deg=dg_))
             for _ in range(sc.substeps):
                 mujoco.mj_step(m, d)
@@ -84,7 +85,7 @@ def main():
             continue
         q = lambda k: np.median([r[k] for r in rows])
         slip = [r for r in rows if r["creep_mm"] > 10]
-        print(f"{n:34s} held {len(rows):3d} | squeeze/weight med {q('squeeze'):.3g} | friction use med {q('use'):.2f} | "
+        print(f"{n:34s} held {len(rows):3d} | squeeze/weight med {q('squeeze'):.3g} | friction use med {q('use'):.2f} (weighted {q('wuse'):.2f}) | "
               f"contacts med {q('contacts'):.0f} | creep med {q('creep_mm'):.3g} mm | creeping >10 mm: {len(slip)}, their "
               f"squeeze med {np.median([r['squeeze'] for r in slip]) if slip else float('nan'):.3g}", flush=True)
 

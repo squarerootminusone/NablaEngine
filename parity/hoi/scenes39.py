@@ -37,7 +37,7 @@ def _make(base):
         sc, name=name(base), stage=39,
         what=f"{sc.what.rstrip().rstrip('.')}. Stiff contact ({v}: timestep / {contactvar.mult(v)}, time constant = the scene's timestep).",
         xml=contactvar.apply(sc.xml, v), viz_xml=contactvar.apply(sc.viz_xml, v, need_pairs=False),
-        substeps=sc.substeps * contactvar.mult(v), meta=dict(sc.meta, contact=v, base=base))
+        substeps=sc.substeps * contactvar.mult(v), meta=dict(sc.meta, contact=v, base=base, grad_eps=1e-7))
 
 
 def stage39():

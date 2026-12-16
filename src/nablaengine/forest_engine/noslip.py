@@ -657,56 +657,56 @@ def _fwd_text(m):
         assert t.count(a) == n, f"noslip forward edit: found {t.count(a)} times: {a[:80]!r}"
         t = t.replace(a, b)
     if m.neq:
-        sub("      if (kind <= 1) { used |= 1ull << ns_tree(c_dofbody[a]); continue; }\\n",
-            "      if (kind <= 1) { used |= 1ull << ns_tree(c_dofbody[a]); continue; }\\n"
+        sub("      if (kind <= 1) { used |= 1ull << ns_tree(c_dofbody[a]); continue; }\n",
+            "      if (kind <= 1) { used |= 1ull << ns_tree(c_dofbody[a]); continue; }\n"
             "      if (kind == 5 || kind == 6) { used |= 1ull << (kind == 5 ? c_ns_eqt5[a] : c_ns_eqt6[a]); continue; }"
-            "  // (equality rows: one tree each)\\n")
-        sub("    if (kind <= 1) tr = ns_tree(c_dofbody[a]);\\n    else {",
-            "    if (kind <= 1) tr = ns_tree(c_dofbody[a]);\\n    else if (kind == 5 || kind == 6) tr = kind == 5 ? c_ns_eqt5[a] : c_ns_eqt6[a];\\n    else {")
-        sub("          if (kind <= 1) tr = ns_tree(c_dofbody[a]);\\n          else {",
-            "          if (kind <= 1) tr = ns_tree(c_dofbody[a]);\\n"
-            "          else if (kind == 5 || kind == 6) tr = kind == 5 ? c_ns_eqt5[a] : c_ns_eqt6[a];\\n          else {")
+            "  // (equality rows: one tree each)\n")
+        sub("    if (kind <= 1) tr = ns_tree(c_dofbody[a]);\n    else {",
+            "    if (kind <= 1) tr = ns_tree(c_dofbody[a]);\n    else if (kind == 5 || kind == 6) tr = kind == 5 ? c_ns_eqt5[a] : c_ns_eqt6[a];\n    else {")
+        sub("          if (kind <= 1) tr = ns_tree(c_dofbody[a]);\n          else {",
+            "          if (kind <= 1) tr = ns_tree(c_dofbody[a]);\n"
+            "          else if (kind == 5 || kind == 6) tr = kind == 5 ? c_ns_eqt5[a] : c_ns_eqt6[a];\n          else {")
     if not elliptic(m):
         return t
-    sub("  return 2.f * mt * acc;\\n}\\n", "  (void)mt;\\n  return acc;  // (elliptic: the frame row itself)\\n}\\n")
+    sub("  return 2.f * mt * acc;\n}\n", "  (void)mt;\n  return acc;  // (elliptic: the frame row itself)\n}\n")
     sub("NS_PAIR(s.con_pair[c]) ? min(s.con_dim[c] - 1, s.con_nrow[c] / 2) : 0;",
         "NS_PAIR(s.con_pair[c]) ? min(s.con_dim[c] - 1, s.con_nrow[c] - 1) : 0;  // (elliptic: a direction per friction row)")
     sub("g.ns_dir[k0 + t] = (s.con_row[c] + 2 * t) | t << 10 | c << 12;",
         "g.ns_dir[k0 + t] = (s.con_row[c] + 1 + t) | t << 10 | c << 12;")
-    sub("      for (int q = 0; q < ndc; q++) z[s.con_dof[c][q]] = 2.f * mt * s.con_J[c][1 + tt][q];\\n",
-        "      (void)mt;\\n      for (int q = 0; q < ndc; q++) z[s.con_dof[c][q]] = s.con_J[c][1 + tt][q];\\n")
-    sub("      rr[t] = ns_gdot(s, dir, s.tmp) - (s.efc_aref[r0] - s.efc_aref[r0 + 1]);\\n"
-        "      mm[t] = 0.5f * (F[r0] + F[r0 + 1]); yy[t] = 0.5f * (F[r0] - F[r0 + 1]);\\n",
-        "      rr[t] = ns_gdot(s, dir, s.tmp) - s.efc_aref[r0];  // (elliptic: the friction row's residual)\\n"
-        "      mm[t] = F[s.con_row[c]]; yy[t] = F[r0];  // (the normal force, the row's force)\\n")
-    sub("      const float akk = g.ns_A[k][k];\\n",
-        "      if (k >= NFLOSS) {  // (elliptic: the contact's directions as one block)\\n"
-        "        k += ns_ell_block(s, g, k, ndir, rr, yy, st, m, imp, ik, lane) - 1;\\n"
-        "        continue;\\n      }\\n"
-        "      const float akk = g.ns_A[k][k];\\n")
-    sub("    else { F[r0] = mm[t] + yy[t]; F[r0 + 1] = mm[t] - yy[t]; }\\n    g.ns_dst[k] = st[t];\\n",
-        "    else F[r0] = yy[t];  // (elliptic: the friction row)\\n    g.ns_dst[k] = st[t];\\n"
-        "    g.ns_Z[k][0] = rr[t];  // (the final residual, for the multipliers below)\\n")
-    sub("        const int np = min(s.con_dim[c] - 1, s.con_nrow[c] / 2), k0 = g.ns_k0[c];\\n",
-        "        const int np = min(s.con_dim[c] - 1, s.con_nrow[c] - 1), k0 = g.ns_k0[c];\\n")
-    sub("      __stcs(rec + OFF_NSST + c, __uint_as_float(w));\\n",
-        "      __stcs(rec + OFF_NSST + c, __uint_as_float(w));\\n"
-        "      float la = 0.f;  // (elliptic) on the ellipse: r + la W x = 0, la = -x.r / x'Wx (W = diag 1 / mu^2)\\n"
-        "      if (c < ncon && s.con_dim[c] >= 3 && NS_PAIR(s.con_pair[c]) && (w & 3u) == 1u) {\\n"
-        "        const int np = min(s.con_dim[c] - 1, s.con_nrow[c] - 1), k0 = g.ns_k0[c];\\n"
-        "        float xr = 0.f, xw = 0.f;\\n"
-        "        for (int t = 0; t < np && k0 + t < ndir; t++) {\\n"
-        "#if HAS_CONDIM4\\n"
-        "          const float mt = t == 2 ? PMUS(s.con_pair[c]) : s.con_mu[c];\\n"
-        "#else\\n"
-        "          const float mt = s.con_mu[c];\\n"
-        "#endif\\n"
-        "          const float xt = F[s.con_row[c] + 1 + t];\\n"
-        "          xr += xt * g.ns_Z[k0 + t][0]; xw += xt * xt / (mt * mt);\\n"
-        "        }\\n"
-        "        la = xw > 0.f ? fmaxf(0.f, -xr / xw) : 0.f;\\n"
-        "      }\\n"
-        "      __stcs(rec + OFF_NSCON + NS_CON_WORDS * c + 13, la);\\n")
+    sub("      for (int q = 0; q < ndc; q++) z[s.con_dof[c][q]] = 2.f * mt * s.con_J[c][1 + tt][q];\n",
+        "      (void)mt;\n      for (int q = 0; q < ndc; q++) z[s.con_dof[c][q]] = s.con_J[c][1 + tt][q];\n")
+    sub("      rr[t] = ns_gdot(s, dir, s.tmp) - (s.efc_aref[r0] - s.efc_aref[r0 + 1]);\n"
+        "      mm[t] = 0.5f * (F[r0] + F[r0 + 1]); yy[t] = 0.5f * (F[r0] - F[r0 + 1]);\n",
+        "      rr[t] = ns_gdot(s, dir, s.tmp) - s.efc_aref[r0];  // (elliptic: the friction row's residual)\n"
+        "      mm[t] = F[s.con_row[c]]; yy[t] = F[r0];  // (the normal force, the row's force)\n")
+    sub("      const float akk = g.ns_A[k][k];\n",
+        "      if (k >= NFLOSS) {  // (elliptic: the contact's directions as one block)\n"
+        "        k += ns_ell_block(s, g, k, ndir, rr, yy, st, m, imp, ik, lane) - 1;\n"
+        "        continue;\n      }\n"
+        "      const float akk = g.ns_A[k][k];\n")
+    sub("    else { F[r0] = mm[t] + yy[t]; F[r0 + 1] = mm[t] - yy[t]; }\n    g.ns_dst[k] = st[t];\n",
+        "    else F[r0] = yy[t];  // (elliptic: the friction row)\n    g.ns_dst[k] = st[t];\n"
+        "    g.ns_Z[k][0] = rr[t];  // (the final residual, for the multipliers below)\n")
+    sub("        const int np = min(s.con_dim[c] - 1, s.con_nrow[c] / 2), k0 = g.ns_k0[c];\n",
+        "        const int np = min(s.con_dim[c] - 1, s.con_nrow[c] - 1), k0 = g.ns_k0[c];\n")
+    sub("      __stcs(rec + OFF_NSST + c, __uint_as_float(w));\n",
+        "      __stcs(rec + OFF_NSST + c, __uint_as_float(w));\n"
+        "      float la = 0.f;  // (elliptic) on the ellipse: r + la W x = 0, la = -x.r / x'Wx (W = diag 1 / mu^2)\n"
+        "      if (c < ncon && s.con_dim[c] >= 3 && NS_PAIR(s.con_pair[c]) && (w & 3u) == 1u) {\n"
+        "        const int np = min(s.con_dim[c] - 1, s.con_nrow[c] - 1), k0 = g.ns_k0[c];\n"
+        "        float xr = 0.f, xw = 0.f;\n"
+        "        for (int t = 0; t < np && k0 + t < ndir; t++) {\n"
+        "#if HAS_CONDIM4\n"
+        "          const float mt = t == 2 ? PMUS(s.con_pair[c]) : s.con_mu[c];\n"
+        "#else\n"
+        "          const float mt = s.con_mu[c];\n"
+        "#endif\n"
+        "          const float xt = F[s.con_row[c] + 1 + t];\n"
+        "          xr += xt * g.ns_Z[k0 + t][0]; xw += xt * xt / (mt * mt);\n"
+        "        }\n"
+        "        la = xw > 0.f ? fmaxf(0.f, -xr / xw) : 0.f;\n"
+        "      }\n"
+        "      __stcs(rec + OFF_NSCON + NS_CON_WORDS * c + 13, la);\n")
     return ELL_FWD_DEVICE + t
 
 

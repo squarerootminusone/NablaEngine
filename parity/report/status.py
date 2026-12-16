@@ -99,6 +99,12 @@ CHANGES = [
              "equalities within one tree, up to 63 bodies and 128 dofs",
          grad="the adjoint flags states where the noslip gradient is not valid (ADJ_NOSLIP_DEPENDENT)",
          note="scenes without noslip run as before"),
+    dict(tag="m15", name="Wider k_post in shared memory", applies="models of 65 to 4,096 contact pairs",
+         before="k_post kept at most 32 contacts and 128 rows of a world in shared memory; P2P's capsule- and "
+                "box-handle worlds that had more took the slower global-memory path",
+         now="64 contacts and 256 rows at that size: k_post per launch 0.426 → 0.386 ms with capsule handles and "
+             "0.448 → 0.405 ms with box handles at 1,024 worlds (Clariden GH200), the cube unchanged; 2.6% slower with "
+             "capsule handles at 4,096 worlds"),
 ]
 
 # Open upgrade directions: (direction, metric key, metric label, status, next step). Metrics come from tracker.json.
@@ -528,7 +534,8 @@ AIM = {"m1": ("per-world step and friction anchor", "cases"), "m2": ("plane agai
        "m11": ("adjoint workspace off the stack", "cases"),
        "m12": ("more than 256 collision geoms", "cases"),
        "m13": ("opt-in speed switches for P2P training", "speed"),
-       "m14": ("noslip on the elliptic cone, frictionloss, equalities", "cases")}
+       "m14": ("noslip on the elliptic cone, frictionloss, equalities", "cases"),
+       "m15": ("k_post shared-memory capacity 64 / 256", "speed")}
 
 
 def svg_lines(xs, series, ymin, ymax, h=210):

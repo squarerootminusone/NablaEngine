@@ -641,7 +641,8 @@ def card(r):
                                         f'(MuJoCo vs itself {num(r.get("fend"), True)}, {num(r.get("fend90"), True)})')]
     gb = r.get("dgradb") or {}
     if gb:
-        dl.append(("gradient, float64", "; ".join(f"{k} {v[1] * 100:.0f}% of {v[2]}" for k, v in gb.items() if v)))
+        dl.append(("gradient, float64", "; ".join(f"{k} {v[1] * 100:.0f}% of {v[2]}" if v[1] is not None
+                                                     else f"{k} no usable directions" for k, v in gb.items() if v)))
     note = f'<p class="note">{esc(r["note"])}</p>' if r.get("note") else ""
     return (f'<article class="card" id="sc-{esc(sc)}" data-name="{esc(sc)}" data-f="{" ".join(flags)}">{media}<div class="body">'
             f'<div class="name">{esc(sc)}</div><div class="what">{esc(r.get("what", ""))}</div>'

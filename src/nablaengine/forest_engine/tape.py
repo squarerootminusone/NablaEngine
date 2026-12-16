@@ -71,8 +71,8 @@ def _table(m, max_contacts=None, max_rows=None, motor=False, terrain=False):
     nc = max_contacts or step.maxcon(m)
     nv, ntri = m.nv, m.nv * (m.nv + 1) // 2
     nlim = int(sum(m.jnt_limited[j] for j in range(m.njnt) if m.jnt_type[j] in (2, 3)))
-    assert nv <= 128 and m.npair < 65536 and nc <= 255 and step.nefc(nc, m, max_rows) < 1024 and (nlim < 64 or nv > 64), \
-        "field widths (pair 16 bits, ncon 8, nefc 10, nlim 6 bits)"
+    assert nv <= 128 and m.npair < 65536 and nc <= 511 and step.nefc(nc, m, max_rows) < 1024 and (nlim < 64 or nv > 64), \
+        "field widths (pair 16 bits, ncon 8 (con512: 9), nefc 10, nlim 6 bits)"
     fields = _FIELDS
     if step.clamp_implicit()[0] != 2:
         fields = tuple(f for f in fields if f[0] != "kvw")
@@ -170,8 +170,10 @@ def decode(arr, m, max_contacts=None, max_rows=None, motor=False, terrain=False)
     lay = layout(m, max_contacts, terrain, max_rows=max_rows, motor=motor)
     sl = lambda name: slice(lay[name][0], lay[name][0] + lay[name][1])
     hdr, flags = u[..., lay["hdr"][0]].astype(np.int64), u[..., lay["flags"][0]].astype(np.int64)
-    nlim = u[..., lay["reserved"][0]].astype(np.int64) if m.nv > 64 else (hdr >> 18) & 63
-    out = dict(ncon=hdr & 255, nefc=(hdr >> 8) & 1023, nlim=nlim, niter=hdr >> 24, flags=flags,
+    from nablaengine.forest_engine import con512
+    cm, se, sl_, si = con512.header_shifts(max_contacts or step.maxcon(m))  # (con512: ncon in 9 bits above 255)
+    nlim = u[..., lay["reserved"][0]].astype(np.int64) if m.nv > 64 else (hdr >> sl_) & 63
+    out = dict(ncon=hdr & cm, nefc=(hdr >> se) & 1023, nlim=nlim, niter=hdr >> si, flags=flags,
                unsupported=flags & FLAG_UNSUPPORTED, refact=(flags & FLAG_REFACT) != 0,
                nonconv=(flags & FLAG_NONCONV) != 0, singular=(flags & FLAG_SINGULAR) != 0,
                verify_diff=(flags & FLAG_VERIFY_DIFF) != 0, lq_tree=(flags & FLAG_LQ_TREE) != 0,

@@ -1603,6 +1603,9 @@ def cuda_source(m, max_contacts=None, terrain=None, max_rows=None, params=None, 
     model: forest_engine.bam_hooks; None: the text unchanged)."""
     step.check_capacity(m, max_contacts, max_rows, terrain)
     from nablaengine.forest_engine import margin, midphase as _mid, noslip as _ns
+    from nablaengine.forest_engine import con512
+    _mc = max_contacts or step.maxcon(m)
+    con512.check(m, _mc, terrain, _ns.enabled(m), step.nefc(_mc, m, max_rows))
     margin.check(m, terrain, bool(surrogate), _ns.enabled(m), _mid.enabled(m))
     maxd = source.max_depth(m)
     from nablaengine.forest_engine import elliptic
@@ -1692,7 +1695,7 @@ def cuda_source(m, max_contacts=None, terrain=None, max_rows=None, params=None, 
     src = solref.apply(src, m)
     from nablaengine.forest_engine import free_gyro
     src = free_gyro.apply(src, m)
-    return margin.engine(src, m)
+    return con512.apply(margin.engine(src, m), _mc)
 
 
 def auto_stage(m):

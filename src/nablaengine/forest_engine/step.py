@@ -23,7 +23,7 @@ from nablaengine.model import invweight as _invw
 NEFC = 192
 
 
-MAX_CONTACTS = 255
+MAX_CONTACTS = 511  # (above 255: forest_engine.con512, not with noslip or terrain, rows still at most 1023)
 MAX_ROWS = 1023
 
 

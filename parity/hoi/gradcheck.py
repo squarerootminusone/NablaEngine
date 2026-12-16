@@ -21,7 +21,7 @@ from pathlib import Path
 import mujoco
 import numpy as np
 
-from . import mjc, scenes
+from . import mjc, refcache, scenes
 from .pool import atomic_write
 from .validate import stats
 
@@ -46,6 +46,46 @@ def step_sets(mm, d, q, v, w, u, S):
 
 
 MIN_DIRECTIONS = 20   # per block (pose, velocity, control)
+
+
+def mujoco_fd(mt, q, v, w, u, S, gq, gv, u_free, rng, kinds, eps):
+    """MuJoCo C's side of the check, which does not depend on the engine (hoi.refcache keeps it under $HOI_REF_CACHE):
+    per state its step (velocity, contacts), per state and block the drawn direction and the central differences at
+    eps and, where the contact set holds, at eps / 3. Draws the directions from rng in the order the check uses."""
+    d = mujoco.MjData(mt)
+    K = len(q)
+    out = {"state": dict(vn=np.zeros((K, mt.nv)), nbase=np.zeros(K, np.int64))}
+    for kind in kinds:
+        out[kind] = dict(dirn=np.zeros((K, mt.nu if kind == "control" else mt.nv)), fd=np.zeros(K), same=np.zeros(K, bool),
+                         fwd_d=np.zeros(K), bwd_d=np.zeros(K), fd3=np.full(K, np.nan), same3=np.zeros(K, bool))
+    for i in range(K):
+        qn, vn, base = step_sets(mt, d, q[i], v[i], w[i], u[i], S)
+        out["state"]["vn"][i], out["state"]["nbase"][i] = vn, int(sum(base[-1].values()))
+        L = lambda a, b, c: (lambda r: (float(gq[i] @ r[0] + gv[i] @ r[1]), r[2] == base))(step_sets(mt, d, a, b, w[i], c, S))
+        L0 = float(gq[i] @ qn + gv[i] @ vn)
+        for kind in kinds:
+            dirn = rng.standard_normal(mt.nu if kind == "control" else mt.nv)
+            if kind == "control":
+                dirn = dirn * u_free[i]
+
+            def central(h):
+                if kind == "pose":
+                    qp, qm = q[i].copy(), q[i].copy()
+                    mujoco.mj_integratePos(mt, qp, dirn, h)
+                    mujoco.mj_integratePos(mt, qm, dirn, -h)
+                    (a_, sa), (b_, sb) = L(qp, v[i], u[i]), L(qm, v[i], u[i])
+                elif kind == "velocity":
+                    (a_, sa), (b_, sb) = L(q[i], v[i] + h * dirn, u[i]), L(q[i], v[i] - h * dirn, u[i])
+                else:
+                    (a_, sa), (b_, sb) = L(q[i], v[i], u[i] + h * dirn), L(q[i], v[i], u[i] - h * dirn)
+                return (a_ - b_) / (2 * h), sa and sb, (a_ - L0) / h, (L0 - b_) / h
+
+            o = out[kind]
+            o["dirn"][i] = dirn
+            o["fd"][i], o["same"][i], o["fwd_d"][i], o["bwd_d"][i] = central(eps)
+            if o["same"][i]:
+                o["fd3"][i], o["same3"][i] = central(eps / 3)[:2]
+    return out
 
 
 def run_scene(name, out, K=256, eps=None, seed=0):
@@ -98,7 +138,6 @@ def run_scene(name, out, K=256, eps=None, seed=0):
     from . import backends
     bk, pre = backends.name(), None
     dep = None   # per state: the noslip adjoint met a dependent free direction (its gradient is not valid), or None
-    d = mujoco.MjData(mt)
     if bk == "nabla":
         import jax
         import jax.numpy as jnp
@@ -173,29 +212,18 @@ def run_scene(name, out, K=256, eps=None, seed=0):
     # (a scene without actuators, step 27's drops: no control block, which would compare 0 with 0)
     rows = {k: [] for k in ("pose", "velocity", "control") if k != "control" or m.nu}
     skipped = Counter()
+    kinds = list(rows)
+    k = refcache.key(mujoco_fd, [m, mt], sc, q=q, v=v, w=w, u=u, gq=gq, gv=gv, u_free=u_free, S=S, eps=eps, seed=seed,
+                     kinds=kinds, rng=rng.bit_generator.state)
+    FD, hit = refcache.cached("gradcheck", k, lambda: mujoco_fd(mt, q, v, w, u, S, gq, gv, u_free, rng, kinds, eps))
+    if hit:
+        print(f"{name}: MuJoCo central differences from the cache", flush=True)
     fwd = []
     for i in range(K):
-        qn, vn, base = step_sets(mt, d, q[i], v[i], w[i], u[i], S)
-        fwd.append(np.abs(np.asarray(v1[i], np.float64) - vn).max())
-        L = lambda a, b, c: (lambda r: (float(gq[i] @ r[0] + gv[i] @ r[1]), r[2] == base))(step_sets(mt, d, a, b, w[i], c, S))
-        L0 = float(gq[i] @ qn + gv[i] @ vn)
+        fwd.append(np.abs(np.asarray(v1[i], np.float64) - FD["state"]["vn"][i]).max())
         for kind in rows:
-            dirn = rng.standard_normal(m.nu if kind == "control" else m.nv)
-            if kind == "control":
-                dirn = dirn * u_free[i]
-
-            def central(h):
-                if kind == "pose":
-                    qp, qm = q[i].copy(), q[i].copy()
-                    mujoco.mj_integratePos(mt, qp, dirn, h)
-                    mujoco.mj_integratePos(mt, qm, dirn, -h)
-                    (a_, sa), (b_, sb) = L(qp, v[i], u[i]), L(qm, v[i], u[i])
-                elif kind == "velocity":
-                    (a_, sa), (b_, sb) = L(q[i], v[i] + h * dirn, u[i]), L(q[i], v[i] - h * dirn, u[i])
-                else:
-                    (a_, sa), (b_, sb) = L(q[i], v[i], u[i] + h * dirn), L(q[i], v[i], u[i] - h * dirn)
-                return (a_ - b_) / (2 * h), sa and sb, (a_ - L0) / h, (L0 - b_) / h
-
+            o = FD[kind]
+            dirn = o["dirn"][i]
             if pre is not None:
                 eng = float(pre[kind][i])
             elif kind == "pose":
@@ -205,19 +233,19 @@ def run_scene(name, out, K=256, eps=None, seed=0):
                 eng = float(bq[i] @ ((qp - qm) / (2 * eps)))
             else:
                 eng = float((bv[i] if kind == "velocity" else bu[i]) @ dirn)
-            fd, same, fwd_d, bwd_d = central(eps)
+            fd, same, fwd_d, bwd_d = float(o["fd"][i]), bool(o["same"][i]), float(o["fwd_d"][i]), float(o["bwd_d"][i])
             if not same:
                 skipped[kind + ":contact set changes"] += 1
                 continue
             # A finite difference is a derivative only if it does not depend on the step and the two one-sided
             # differences agree: MuJoCo's map can jump or have a kink without a change of the contact set (the
             # support points of a cylinder standing on its cap turn with the direction of its tilt).
-            fd3, same3 = central(eps / 3)[:2]
+            fd3, same3 = float(o["fd3"][i]), bool(o["same3"][i])
             if (not same3 or abs(fd - fd3) > 0.01 * max(abs(fd), 1e-3)
                     or abs(fwd_d - bwd_d) > 0.02 * max(abs(fd), 0.05)):
                 skipped[kind + ":finite difference depends on the step"] += 1
                 continue
-            rows[kind].append((fd, eng, bool(touched[idx[i]]), int(sum(base[-1].values())), i))
+            rows[kind].append((fd, eng, bool(touched[idx[i]]), int(FD["state"]["nbase"][i]), i))
     res = dict(scene=name, backend=bk, engine_source=source, states=K, states_object_touched=int(kt), finite=finite, eps=eps,
                controls_at_limit=float(1 - u_free.mean()),
                forward_qvel_abs=stats(np.array(fwd)), blocks={})

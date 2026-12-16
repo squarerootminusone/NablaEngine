@@ -66,6 +66,11 @@ CHANGES = [
      "graphs; DK_IW_HOIST=1 caches per-world inverse weights (k_adjoint 1.27 → 0.79 ms per launch); DK_CY_POOL=1 pools "
      "the cylinder pairs' dual passes before k_adjoint (backward 3.68 → 1.82 ms with DK_CCD_NT=2). Each is bitwise the "
      "same as without. P2P with cylinder handles: 458 → 308 ms per update at 1,024 worlds.", "opt-in", "m13", ""),
+    ("Noslip on the elliptic cone", "MuJoCo's noslip pass now also runs with the elliptic cone (condim up to 4), "
+     "frictionloss rows and joint or connect equalities within one tree, up to 63 bodies and 128 dofs (was pyramidal "
+     "only, 31 bodies, 64 dofs). The adjoint flags states where noslip meets a dependent free direction "
+     "(ADJ_NOSLIP_DEPENDENT), whose gradient is not valid. Scenes without noslip run as before.",
+     "noslip scenes (step 42)", "m14", ""),
 ]
 
 # Open upgrade directions: (direction, metric key, metric label, status, next step). Metrics come from tracker.json.
@@ -354,7 +359,7 @@ def main():
 
     # changes
     w('<section class="stack" aria-labelledby="h-chg"><h2 id="h-chg">What main changes in the engine</h2>')
-    w('<p class="meta">on top of sailab-ai/NablaEngine · each merged alone after a parity check (tags m1–m13)</p>')
+    w('<p class="meta">on top of sailab-ai/NablaEngine · each merged alone after a parity check (tags m1–m14)</p>')
     w('<div class="scroll"><table class="tw"><thead><tr><th>Change</th><th>When it applies</th><th>Merged</th>'
       "<th>Upstream</th></tr></thead><tbody>")
     for name, what, when, tg, up in CHANGES:
@@ -460,7 +465,8 @@ AIM = {"m1": ("per-world step and friction anchor", "cases"), "m2": ("plane agai
        "m10": ("cooperative contact gradients, capsule geoms", "speed"),
        "m11": ("adjoint workspace off the stack", "cases"),
        "m12": ("more than 256 collision geoms", "cases"),
-       "m13": ("opt-in speed switches for P2P training", "speed")}
+       "m13": ("opt-in speed switches for P2P training", "speed"),
+       "m14": ("noslip on the elliptic cone, frictionloss, equalities", "cases")}
 
 
 def svg_lines(xs, series, ymin, ymax, h=210):

@@ -14,6 +14,6 @@ GIT_SSH_COMMAND="ssh $K -o ProxyCommand='ssh $K -W %h:%p paulmist@ela.cscs.ch'" 
 # Lyra resolves only through EPFL DNS; fall back to its address (same host key) when the name doesn't resolve
 L=lyra.hpc.epfl.ch; host "$L" >/dev/null 2>&1 || L=10.91.56.10
 LY=lyra
-GIT_SSH_COMMAND="ssh -i $HOME/.ssh/id_ed25519_scitas -o IdentitiesOnly=yes -o HostKeyAlias=lyra.hpc.epfl.ch" git push -q --prune \
+GIT_SSH_COMMAND="ssh -i $HOME/.ssh/id_ed25519_scitas -o IdentitiesOnly=yes -o HostKeyAlias=lyra.hpc.epfl.ch -o ConnectTimeout=20 -o ServerAliveInterval=10 -o ServerAliveCountMax=3" git push -q --prune \
   "misterka@$L:/scratch/misterka/NablaEngine.git" "$SRC" '^refs/remotes/origin/HEAD' 'refs/tags/*:refs/tags/*' 2>/dev/null || LY="NOT lyra (unreachable; rerun later)"
 echo "GitHub main $(git rev-parse --short origin/main); mirrored to $CL, $LY"

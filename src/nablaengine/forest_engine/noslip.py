@@ -795,8 +795,10 @@ minus r_N at a*), the latter's bias, actuator and Jacobian-value terms cancellin
   pass B  lam1' M(q) (a_ns - a*) (channel 2 with seed lam1, no channel 1), the contacts' geometry terms
           Psi = -sum_e (f_ns,e - f*_e) (u_e . V_lam1) + sum_t kappa_t T_t . (V_a + b V_v) (V_a of a_ns; kappa_t = 2 mu_t
           lam2_t); no actuator, damping or limit terms.
-Not differentiated (refused: forest_engine.noslip.problems / adjoint.cuda_source): the elliptic cone, frictionloss
-rows (the forest adjoint has none), equality and tendon rows, per-world parameters, the surrogates, terrain.
+The elliptic cone and frictionloss rows: ELL_ADJ_DOC. Equality rows (joint, connect; within one kinematic tree each)
+keep their Newton forces: psi 0, pass A's lam_tot. Refused (forest_engine.noslip.problems / adjoint.cuda_source):
+condim 6 with the elliptic cone, equalities across trees, tendon constraint rows, per-world parameters, the surrogates
+with the elliptic cone or frictionloss rows, terrain.
 """
 
 ELL_ADJ_DOC = """

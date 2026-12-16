@@ -11,20 +11,20 @@ from .scenes12 import _shared
 
 VAR = "F7"
 
-SPECS = [   # name, clip object, clutter, nest (k inside or on j), contact buffer, words
-    ("s41_grab_phone_apple_in_bowl", "phone", ("bowl", "apple"), ((1, 0),), 128, "an apple in a bowl"),
-    ("s41_grab_mug_cube_in_bowl", "mug", ("bowl", "cubesmall"), ((1, 0),), 128, "a small cube in a bowl"),
+SPECS = [   # name, clip object, clutter, nest (k inside or on j), contact buffer, words (the last pair's k: the close-up)
+    ("s41_grab_phone_apple_in_bowl", "phone", ("bowl", "apple"), ((1, 0),), 192, "an apple in a bowl"),
+    ("s41_grab_mug_cube_in_bowl", "mug", ("bowl", "cubesmall"), ((1, 0),), 192, "a small cube in a bowl"),
     ("s41_grab_phone_stack3", "phone", ("cubesmall", "cubesmall", "cubesmall"), ((1, 0), (2, 1)), 96,
      "three small cubes stacked"),
 ]
 
 
-def _stiff(sc):
+def _stiff(sc, view=None):
     v = VAR
     return dataclasses.replace(
         sc, what=f"{sc.what.rstrip('.')}. Stiff contact ({v}: timestep / {contactvar.mult(v)}, time constant = the scene's timestep).",
         xml=contactvar.apply(sc.xml, v), viz_xml=contactvar.apply(sc.viz_xml, v, need_pairs=False),
-        substeps=sc.substeps * contactvar.mult(v), meta=dict(sc.meta, contact=v))
+        substeps=sc.substeps * contactvar.mult(v), meta=dict(sc.meta, contact=v, **({"nest_view": view} if view else {})))
 
 
 def stage41():
@@ -32,5 +32,6 @@ def stage41():
     for name, obj, cl, nest, mc, words in SPECS:
         S[name] = (lambda name=name, obj=obj, cl=cl, nest=nest, mc=mc, words=words: _shared(lambda: _stiff(grab_scene(
             name, obj, stage=41, clutter=cl, nest=nest, max_contacts=mc,
-            what=f"Shadow hand replays GRAB clips with {LABEL[obj]} next to {words} on the table")), shared=64))
+            what=f"Shadow hand replays GRAB clips with {LABEL[obj]} next to {words} on the table"),
+            [f"objc{nest[-1][0]}", words]), cvq=256, shared=64))
     return S

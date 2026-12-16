@@ -133,6 +133,9 @@ def frames_close(sc, ref, eng, w, steps, size=(400, 300), err=None, near=0.45, c
     jointed = [b for b in sc.obj_bodies if m.jnt_type[m.body_jntadr[m.body(b).id]] != mujoco.mjtJoint.mjJNT_FREE]
     if not second and jointed:
         objs.append(jointed[0])
+    nest = sc.meta.get("nest_view")   # (step 41) [body, words]: the second close-up follows a nested or stacked object
+    if nest and not second and not jointed:
+        objs.append(nest[0])
     oid = [m.body(b).id for b in objs]
     oid_all = {m.body(b).id for b in sc.obj_bodies}
     from .validate import body_pose
@@ -193,7 +196,7 @@ def frames_close(sc, ref, eng, w, steps, size=(400, 300), err=None, near=0.45, c
     views = [("near, three-quarter", 0, near, 135, -25), ("near, side", 0, near, 90, -8),
              ("close-up, facing the palm" if palm[0] >= 0 else "close-up, the loose object", 0, close, None, -20),
              (("close-up, other hand", 1, close, None, -20) if second else
-              (("close-up, another shape" if terrain else f"close-up, the {objs[1]}"), 1, close, 135, -30) if len(objs) > 1 else ("close-up, from the side", 0, close, "+90", -20))]
+              (("close-up, another shape" if terrain else f"close-up, {nest[1]}" if nest else f"close-up, the {objs[1]}"), 1, close, 135, -30) if len(objs) > 1 else ("close-up, from the side", 0, close, "+90", -20))]
     if hand_ter:   # the fourth view follows the hand's contacts with the bumps (where none at a time, the nearest)
         views[3] = ("close-up, fingers on the bumps", -1, close, 135, -15)
         hits = {t: hand_terrain(ref[t, w]) for t in range(len(ref))}

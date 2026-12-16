@@ -5,9 +5,10 @@
 #SBATCH --nodes=1
 #SBATCH --time=00:30:00
 #SBATCH --output=/iopsstor/scratch/cscs/paulmist/nablaengine-parity/logs/refcache_%j.out
-# Proof for hoi's HOI_REF_CACHE: per scene (one per GPU), validate and gradcheck with the hoi before the change (orig),
+# Proof for hoi's speed changes: per scene (one per GPU), validate and gradcheck with the hoi before the change (orig),
 # with the change and an empty cache (miss: computes and writes), and again (hit: loads). The result JSONs must be
-# identical apart from timings.
+# identical apart from timings. NEW: the subdir of T holding the changed hoi (default new); NEWENV: env for its runs
+# (e.g. "HOI_REF_PROCS=6 HOI_ENGINE_CHUNK=512"); HOI_REF_CACHE is set for it.
 #   sbatch --export=ALL,REF=<engine sha>,T=<dir holding orig/hoi and new/hoi>,SCENES="a b c d" refcache_check.sbatch
 set -u
 P=/iopsstor/scratch/cscs/paulmist/nablaengine-parity
@@ -19,8 +20,8 @@ g=0
 for sc in $SCENES; do
   bash $B/parity/clariden/run.sh "export CUDA_VISIBLE_DEVICES=$g HOI_WORLDS=16 HOI_CHUNK=512; for mode in validate gradcheck; do
       FF=; [ \$mode = validate ] && FF='$F'
-      for v in orig new-miss new-hit; do d=\${v%%-*}; t0=\$(date +%s)
-        ( cd $T/\$d && if [ \$d = new ]; then export HOI_REF_CACHE=$C; fi; PYTHONPATH=$B/src:$T/\$d timeout 1500 python -m hoi.\$mode --scene $sc --out $O/\$v/\$mode \$FF )
+      for v in orig new-miss new-hit; do d=\${v%%-*}; [ \$d = new ] && d=${NEW:-new}; t0=\$(date +%s)
+        ( cd $T/\$d && if [ \$d != orig ]; then export HOI_REF_CACHE=$C ${NEWENV:-}; fi; PYTHONPATH=$B/src:$T/\$d timeout 1500 python -m hoi.\$mode --scene $sc --out $O/\$v/\$mode \$FF )
         echo \"$sc \$mode \$v \$(( \$(date +%s) - t0 )) s\"; done; done" > $O/$sc.log 2>&1 &
   g=$((g + 1))
 done; wait

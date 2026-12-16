@@ -59,6 +59,9 @@ CHANGES = [
     ("Adjoint workspace", "The convex replay's EPA polytope and contact buffer move off the stack into a per-SM "
      "workspace, so converged gradient checks of large mesh scenes launch: k_adjoint's stack frame on the s38 "
      "binoculars scene 439 → 114 kB. CY_WS=0 restores the old code.", "convex contacts (gradient)", "m11", ""),
+    ("More than 256 geoms", "Models above 256 collision geoms get two pair words per pair and 16-bit geom indices "
+     "in the broad phase; the mid-phase is off there (8-bit tables). Models up to 256 geoms keep the same words. "
+     "Terrain builds still stop at 254 geoms.", "models over 256 geoms", "m12", ""),
 ]
 
 # Open upgrade directions: (direction, metric key, metric label, status, next step). Metrics come from tracker.json.
@@ -347,7 +350,7 @@ def main():
 
     # changes
     w('<section class="stack" aria-labelledby="h-chg"><h2 id="h-chg">What main changes in the engine</h2>')
-    w('<p class="meta">on top of sailab-ai/NablaEngine · each merged alone after a parity check (tags m1–m11)</p>')
+    w('<p class="meta">on top of sailab-ai/NablaEngine · each merged alone after a parity check (tags m1–m12)</p>')
     w('<div class="scroll"><table class="tw"><thead><tr><th>Change</th><th>When it applies</th><th>Merged</th>'
       "<th>Upstream</th></tr></thead><tbody>")
     for name, what, when, tg, up in CHANGES:
@@ -451,7 +454,8 @@ AIM = {"m1": ("per-world step and friction anchor", "cases"), "m2": ("plane agai
        "m7": ("smooth-pair gradient 0022, shared memory 0023", "accuracy, speed"),
        "m8": ("warp sync 0024: converged-collision crash", "cases"), "m9": ("heightfields over 2,048 pairs 0025", "cases"),
        "m10": ("cooperative contact gradients, capsule geoms", "speed"),
-       "m11": ("adjoint workspace off the stack", "cases")}
+       "m11": ("adjoint workspace off the stack", "cases"),
+       "m12": ("more than 256 collision geoms", "cases")}
 
 
 def svg_lines(xs, series, ymin, ymax, h=210):

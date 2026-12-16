@@ -1,0 +1,327 @@
+{
+ "gpu": "NVIDIA GH200 120GB",
+ "scenes": [
+  {
+   "scene": "s17_g1_largebox_rubble",
+   "worlds": {
+    "256": {
+     "ms_per_step": 20.565,
+     "ns_per_world_substep": 8033.0
+    },
+    "1024": {
+     "ms_per_step": 30.543,
+     "ns_per_world_substep": 2982.7
+    },
+    "4096": {
+     "ms_per_step": 105.887,
+     "ns_per_world_substep": 2585.1
+    }
+   },
+   "ok": true,
+   "substeps": 10,
+   "nv": 65,
+   "pairs": 3648,
+   "mujoco_c_ms_per_step": 2.043,
+   "fp64": true
+  },
+  {
+   "scene": "s17_g1_largebox_rubble",
+   "worlds": {
+    "256": {
+     "ms_per_step": 16.769,
+     "ns_per_world_substep": 6550.5
+    },
+    "1024": {
+     "ms_per_step": 25.216,
+     "ns_per_world_substep": 2462.5
+    },
+    "4096": {
+     "ms_per_step": 69.227,
+     "ns_per_world_substep": 1690.1
+    }
+   },
+   "ok": true,
+   "substeps": 10,
+   "nv": 65,
+   "pairs": 3648,
+   "mujoco_c_ms_per_step": 2.065,
+   "fp64": false
+  },
+  {
+   "scene": "s1_push_cube",
+   "worlds": {
+    "256": {
+     "ms_per_step": 0.356,
+     "ns_per_world_substep": 347.6
+    },
+    "1024": {
+     "ms_per_step": 0.421,
+     "ns_per_world_substep": 102.8
+    },
+    "4096": {
+     "ms_per_step": 1.019,
+     "ns_per_world_substep": 62.2
+    }
+   },
+   "ok": true,
+   "substeps": 4,
+   "nv": 9,
+   "pairs": 2,
+   "mujoco_c_ms_per_step": 0.025,
+   "fp64": true
+  },
+  {
+   "scene": "s1_push_cube",
+   "worlds": {
+    "256": {
+     "ms_per_step": 0.348,
+     "ns_per_world_substep": 340.1
+    },
+    "1024": {
+     "ms_per_step": 0.384,
+     "ns_per_world_substep": 93.9
+    },
+    "4096": {
+     "ms_per_step": 0.745,
+     "ns_per_world_substep": 45.5
+    }
+   },
+   "ok": true,
+   "substeps": 4,
+   "nv": 9,
+   "pairs": 2,
+   "mujoco_c_ms_per_step": 0.025,
+   "fp64": false
+  },
+  {
+   "scene": "s21_g1_largebox_artic",
+   "worlds": {
+    "256": {
+     "ms_per_step": 28.625,
+     "ns_per_world_substep": 11181.6
+    },
+    "1024": {
+     "ms_per_step": 42.026,
+     "ns_per_world_substep": 4104.1
+    },
+    "4096": {
+     "ms_per_step": 120.316,
+     "ns_per_world_substep": 2937.4
+    }
+   },
+   "ok": true,
+   "substeps": 10,
+   "nv": 89,
+   "pairs": 1624,
+   "mujoco_c_ms_per_step": 2.031,
+   "fp64": true
+  },
+  {
+   "scene": "s21_g1_largebox_artic",
+   "worlds": {
+    "256": {
+     "ms_per_step": 23.565,
+     "ns_per_world_substep": 9205.0
+    },
+    "1024": {
+     "ms_per_step": 32.478,
+     "ns_per_world_substep": 3171.7
+    },
+    "4096": {
+     "ms_per_step": 92.309,
+     "ns_per_world_substep": 2253.6
+    }
+   },
+   "ok": true,
+   "substeps": 10,
+   "nv": 89,
+   "pairs": 1624,
+   "mujoco_c_ms_per_step": 2.029,
+   "fp64": false
+  },
+  {
+   "scene": "s2_rod_cube",
+   "worlds": {
+    "256": {
+     "ms_per_step": 0.408,
+     "ns_per_world_substep": 398.7
+    },
+    "1024": {
+     "ms_per_step": 0.492,
+     "ns_per_world_substep": 120.2
+    },
+    "4096": {
+     "ms_per_step": 1.268,
+     "ns_per_world_substep": 77.4
+    }
+   },
+   "ok": true,
+   "substeps": 4,
+   "nv": 9,
+   "pairs": 2,
+   "mujoco_c_ms_per_step": 0.025,
+   "fp64": true
+  },
+  {
+   "scene": "s2_rod_cube",
+   "worlds": {
+    "256": {
+     "ms_per_step": 0.378,
+     "ns_per_world_substep": 368.8
+    },
+    "1024": {
+     "ms_per_step": 0.415,
+     "ns_per_world_substep": 101.3
+    },
+    "4096": {
+     "ms_per_step": 0.865,
+     "ns_per_world_substep": 52.8
+    }
+   },
+   "ok": true,
+   "substeps": 4,
+   "nv": 9,
+   "pairs": 2,
+   "mujoco_c_ms_per_step": 0.026,
+   "fp64": false
+  },
+  {
+   "scene": "s3_shadow_poke_cube",
+   "worlds": {
+    "256": {
+     "ms_per_step": 12.65,
+     "ns_per_world_substep": 4941.4
+    },
+    "1024": {
+     "ms_per_step": 16.57,
+     "ns_per_world_substep": 1618.2
+    },
+    "4096": {
+     "ms_per_step": 41.126,
+     "ns_per_world_substep": 1004.0
+    }
+   },
+   "ok": true,
+   "substeps": 10,
+   "nv": 36,
+   "pairs": 629,
+   "mujoco_c_ms_per_step": 0.461,
+   "fp64": true
+  },
+  {
+   "scene": "s3_shadow_poke_cube",
+   "worlds": {
+    "256": {
+     "ms_per_step": 10.971,
+     "ns_per_world_substep": 4285.6
+    },
+    "1024": {
+     "ms_per_step": 12.086,
+     "ns_per_world_substep": 1180.3
+    },
+    "4096": {
+     "ms_per_step": 24.778,
+     "ns_per_world_substep": 604.9
+    }
+   },
+   "ok": true,
+   "substeps": 10,
+   "nv": 36,
+   "pairs": 629,
+   "mujoco_c_ms_per_step": 0.459,
+   "fp64": false
+  },
+  {
+   "scene": "s4_g1_smallbox",
+   "worlds": {
+    "256": {
+     "ms_per_step": 18.672,
+     "ns_per_world_substep": 7293.6
+    },
+    "1024": {
+     "ms_per_step": 23.853,
+     "ns_per_world_substep": 2329.3
+    },
+    "4096": {
+     "ms_per_step": 68.32,
+     "ns_per_world_substep": 1668.0
+    }
+   },
+   "ok": true,
+   "substeps": 10,
+   "nv": 65,
+   "pairs": 348,
+   "mujoco_c_ms_per_step": 1.923,
+   "fp64": true
+  },
+  {
+   "scene": "s4_g1_smallbox",
+   "worlds": {
+    "256": {
+     "ms_per_step": 15.074,
+     "ns_per_world_substep": 5888.3
+    },
+    "1024": {
+     "ms_per_step": 18.965,
+     "ns_per_world_substep": 1852.0
+    },
+    "4096": {
+     "ms_per_step": 39.11,
+     "ns_per_world_substep": 954.8
+    }
+   },
+   "ok": true,
+   "substeps": 10,
+   "nv": 65,
+   "pairs": 348,
+   "mujoco_c_ms_per_step": 1.897,
+   "fp64": false
+  },
+  {
+   "scene": "s5_grab_phone",
+   "worlds": {
+    "256": {
+     "ms_per_step": 18.424,
+     "ns_per_world_substep": 7196.8
+    },
+    "1024": {
+     "ms_per_step": 25.849,
+     "ns_per_world_substep": 2524.3
+    },
+    "4096": {
+     "ms_per_step": 58.827,
+     "ns_per_world_substep": 1436.2
+    }
+   },
+   "ok": true,
+   "substeps": 10,
+   "nv": 34,
+   "pairs": 615,
+   "mujoco_c_ms_per_step": 1.153,
+   "fp64": true
+  },
+  {
+   "scene": "s5_grab_phone",
+   "worlds": {
+    "256": {
+     "ms_per_step": 16.458,
+     "ns_per_world_substep": 6429.0
+    },
+    "1024": {
+     "ms_per_step": 21.768,
+     "ns_per_world_substep": 2125.8
+    },
+    "4096": {
+     "ms_per_step": 43.213,
+     "ns_per_world_substep": 1055.0
+    }
+   },
+   "ok": true,
+   "substeps": 10,
+   "nv": 34,
+   "pairs": 615,
+   "mujoco_c_ms_per_step": 1.122,
+   "fp64": false
+  }
+ ]
+}

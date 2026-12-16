@@ -224,7 +224,7 @@ def build(arch, model_dir=None, model=None, foot_pairs=None, set_current=True, t
     rec = g1_tape.rec_words(m, mc, g1_tape.kind(terrain), mr_in, **({"motor": True} if motor is not None else {}))
     if bam is not None:
         rec += jax_ffi._bam_tape_words(m)
-    rec += jax_ffi._gain_tape_words(m, params)
+    rec += jax_ffi._gain_tape_words(m, params) + jax_ffi._iw_tape_words(m, params)
     units["dk_torch.cu"], defines["dk_torch.cu"] = _torch_unit(m, rec), []
     if capacity_diag:
         from nablaengine._optional import FOREST, load as _load

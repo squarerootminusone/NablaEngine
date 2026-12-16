@@ -57,8 +57,9 @@ class Kinematics:
         return mujoco.mj_name2id(self.m, mujoco.mjtObj.mjOBJ_GEOM, name)
 
     def _fk_bodies(self, o, qpos, qvel=None):
-        mv = lambda R, x: o.einsum("bij,bj->bi", R, x)
-        mm = lambda A, Bm: o.einsum("bij,bjk->bik", A, Bm)
+        # multiply-sums, not einsums: under JAX each small einsum is a dot kernel of its own (~215 per control step)
+        mv = lambda R, x: o.sum(R * x[:, None, :], -1)
+        mm = lambda A, Bm: o.sum(A[:, :, :, None] * Bm[:, None, :, :], -2)
         one = o.ones_like(qpos[:, :1])
         eye = o.const(np.eye(3))[None] * one[:, :, None]
         zero = o.zeros_like(qpos[:, :1]) * o.const(np.zeros(3))[None]
@@ -328,7 +329,7 @@ class Frames:
     @cached_property
     def xipos(self):
         if self.o.name == "jax":
-            return self.xpos + self.o.einsum("bnij,nj->bni", self.xmat, self.o.const(self.kin.ipos))
+            return self.xpos + self.o.sum(self.xmat * self.o.const(self.kin.ipos)[None, :, None, :], -1)
         return self.xpos + (self.xmat * self.o.const(self.kin.ipos)[None, :, None]).sum(-1)
 
     def site_xpos(self, i):

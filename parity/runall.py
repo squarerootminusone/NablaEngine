@@ -93,7 +93,10 @@ def main():
             env = dict(os.environ, CUDA_VISIBLE_DEVICES=str(g))
             if st >= 3:
                 env["HOI_WORLDS"] = a.worlds
-            log = open(d / f"{n}.log", "w")
+            log = open(d / f"{n}.log", "a" if retry else "w")   # (a retry keeps the first try's output)
+            if retry:
+                log.write("\n==== retry alone on GPU %d\n" % g)
+                log.flush()
             pr = subprocess.Popen([sys.executable, "-m", f"hoi.{a.mode}", "--scene", n, "--out", str(d)] + a.flags,
                                   env=env, stdout=log, stderr=subprocess.STDOUT)
             log.close()

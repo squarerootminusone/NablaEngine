@@ -23,8 +23,9 @@ from nablaengine.model import invweight as _invw
 NEFC = 192
 
 
-MAX_CONTACTS = 511  # (above 255: forest_engine.con512, not with noslip or terrain, rows still at most 1023)
-MAX_ROWS = 1023
+MAX_CONTACTS = 511  # (above 255: forest_engine.con512, not with noslip or terrain; rows above 1023: rows4095)
+MAX_ROWS = 1023  # the default row capacity's cap (step.nefc)
+MAX_ROWS_BIG = 4095  # an explicit max_rows above 1023: forest_engine.rows4095 (not with noslip or terrain)
 
 
 def rows_needed(max_contacts, m=None):
@@ -59,8 +60,8 @@ def check_capacity(m, max_contacts=None, max_rows=None, terrain=None):
         _terrain.check(m, terrain)
     if max_contacts is not None and not 1 <= int(max_contacts) <= MAX_CONTACTS:
         raise ValueError(f"max_contacts={max_contacts}: the forest engine holds 1 .. {MAX_CONTACTS} contacts per world")
-    if max_rows is not None and not 1 <= int(max_rows) <= MAX_ROWS:
-        raise ValueError(f"max_rows={max_rows}: the forest engine holds 1 .. {MAX_ROWS} constraint rows per world")
+    if max_rows is not None and not 1 <= int(max_rows) <= MAX_ROWS_BIG:
+        raise ValueError(f"max_rows={max_rows}: the forest engine holds 1 .. {MAX_ROWS_BIG} constraint rows per world")
 
 
 CON_WORDS = 12

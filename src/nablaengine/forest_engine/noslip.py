@@ -1144,12 +1144,8 @@ def _adj_text(m):
             "  }\n  __syncwarp();\n")
     if not ell:
         return t
-    sub("    const int nr = max(0, min(dim >= 3 ? (dim == 4 ? 6 : 4) : 1, NEFC - r0));\n",
-        "    const int nr = max(0, min(dim >= 3 ? (dim == 4 ? 4 : 3) : 1, NEFC - r0));  // (elliptic rows)\n", 1)
-    sub("      const int nr = max(0, min(dim >= 3 ? (dim == 4 ? 6 : 4) : 1, NEFC - r0));\n",
-        "      const int nr = max(0, min(dim >= 3 ? (dim == 4 ? 4 : 3) : 1, NEFC - r0));  // (elliptic rows)\n", 1)
-    sub("    r0 += dim >= 3 ? (dim == 4 ? 6 : 4) : 1;\n", "    r0 += dim >= 3 ? (dim == 4 ? 4 : 3) : 1;\n", 1)
-    sub("      r0 += dim >= 3 ? (dim == 4 ? 6 : 4) : 1;\n", "      r0 += dim >= 3 ? (dim == 4 ? 4 : 3) : 1;\n", 1)
+    sub("min(dim >= 3 ? (dim == 4 ? 6 : 4) : 1, NEFC - r0)", "min(dim >= 3 ? (dim == 4 ? 4 : 3) : 1, NEFC - r0)", 2)
+    sub("r0 += dim >= 3 ? (dim == 4 ? 6 : 4) : 1;", "r0 += dim >= 3 ? (dim == 4 ? 4 : 3) : 1;  // (elliptic rows)", 2)
     sub("      const int np = min(dim - 1, nr / 2);\n      unsigned fm = 0u;  // the free pairs\n"
         "      for (int t = 0; t < np; t++)\n        if (((st >> (2 * t)) & 3u) == 0u) fm |= 1u << t;\n",
         "      const int np = min(dim - 1, nr - 1);  // (elliptic: an interior contact's friction rows are free)\n"

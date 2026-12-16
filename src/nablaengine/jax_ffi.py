@@ -1005,8 +1005,8 @@ def _warn_rows(m, mc_in, mr_in, mc, nefc):
         warnings.warn(f"constraint rows {nefc} < {need} that {mc} contacts can take ({per} per contact, {reserve} for "
                       f"the dofs): with the dof rows all in use the rows fill at {max(0, nefc - reserve) // per} "
                       "contacts and the rows beyond are dropped (their forces lost; diagnostics: row overflow). "
-                      + (f"Raise max_rows to {need} or lower max_contacts" if need <= fstep.MAX_ROWS else
-                         f"The rows stop at {fstep.MAX_ROWS}: max_contacts <= {(fstep.MAX_ROWS - reserve) // per} "
+                      + (f"Raise max_rows to {need} or lower max_contacts" if need <= fstep.MAX_ROWS_BIG else
+                         f"The rows stop at {fstep.MAX_ROWS_BIG}: max_contacts <= {(fstep.MAX_ROWS_BIG - reserve) // per} "
                          "keeps every contact's rows"), RuntimeWarning, stacklevel=3)
 
 

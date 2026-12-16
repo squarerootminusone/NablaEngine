@@ -22,9 +22,12 @@ def needed(max_contacts):
     return max_contacts is not None and int(max_contacts) > 255
 
 
-def header_shifts(max_contacts):
-    """The tape header's (ncon mask, nefc shift, nlim shift, niter shift) for a build of max_contacts contacts."""
-    return (511, 9, 19, 25) if needed(max_contacts) else (255, 8, 18, 24)
+def header_shifts(max_contacts, nefc=None):
+    """The tape header's (ncon mask, nefc shift, nlim shift, niter shift, nefc mask) for a build of max_contacts
+    contacts and nefc rows (above 1023 rows: forest_engine.rows4095's layout)."""
+    if nefc is not None and int(nefc) > 1023:
+        return (511, 9, 21, 27, 4095)
+    return (511, 9, 19, 25, 1023) if needed(max_contacts) else (255, 8, 18, 24, 1023)
 
 
 def check(m, max_contacts, terrain=None, noslip=False, nefc=None):
@@ -36,8 +39,8 @@ def check(m, max_contacts, terrain=None, noslip=False, nefc=None):
     bad = [k for k, v in (("noslip (opt.noslip_iterations > 0)", noslip), ("terrain", terrain is not None)) if v]
     if bad:
         raise ValueError(f"max_contacts={max_contacts} (above 255): not with {', '.join(bad)}")
-    if nefc is not None and nefc > 1023:
-        raise ValueError(f"max_contacts={max_contacts}: {nefc} constraint rows, at most 1023")
+    if nefc is not None and nefc > 4095:
+        raise ValueError(f"max_contacts={max_contacts}: {nefc} constraint rows, at most 4095 (rows4095)")
 
 
 EDITS = (  # (anchor, replacement, at least this many times; all replaced)

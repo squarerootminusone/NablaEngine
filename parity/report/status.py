@@ -62,6 +62,10 @@ CHANGES = [
     ("More than 256 geoms", "Models above 256 collision geoms get two pair words per pair and 16-bit geom indices "
      "in the broad phase; the mid-phase is off there (8-bit tables). Models up to 256 geoms keep the same words. "
      "Terrain builds still stop at 254 geoms.", "models over 256 geoms", "m12", ""),
+    ("Speed switches for P2P training", "All off by default: DK_FFI_CMDBUF=1 runs the engine kernels inside XLA's CUDA "
+     "graphs; DK_IW_HOIST=1 caches per-world inverse weights (k_adjoint 1.27 → 0.79 ms per launch); DK_CY_POOL=1 pools "
+     "the cylinder pairs' dual passes before k_adjoint (backward 3.68 → 1.82 ms with DK_CCD_NT=2). Each is bitwise the "
+     "same as without. P2P with cylinder handles: 458 → 308 ms per update at 1,024 worlds.", "opt-in", "m13", ""),
 ]
 
 # Open upgrade directions: (direction, metric key, metric label, status, next step). Metrics come from tracker.json.
@@ -71,15 +75,15 @@ OPEN = [
     ("Long-rollout gradients", "4e8", "median grad error at 150 steps (0.1 at 10)", "open",
      "bound the adjoint through contact"),
     ("Gradient memory, converged collision", "oom", "scenes out of GPU memory (442 KB stack)", "open",
-     "shared polytope buffer or global scratch"),
+     "m11 moved the polytope to a global workspace; rerun the converged checks"),
     ("Curved shapes on bumps, gradients", "curved", "steps 32–34 failing the gradient check", "parked",
      "feat/ellipsoid-pair-adjoint; converged MuJoCo C in the checker"),
     ("Float64 differences", "bad64", "scenes still differing in f64", "open",
      "diagnose piles with near-tied contacts"),
     ("Scene size", "256", "geoms per scene max (255 contacts per world)", "open",
-     "widen the pair index and contact cap"),
+     "m12 lifts the 256-geom limit (terrain builds still stop at 254); step 40 checks scenes of about 400 geoms"),
     ("Collision cost of mixed primitives", "2.7×", "slower backward with P2P's cylinder tools than a cube with the "
-     "opt-in cylinder pool (feat/perf2, DK_CY_POOL=1: 3.23 vs 1.21 ms per backward in training, 1,024 worlds; 4.2× "
+     "opt-in cylinder pool (m13, DK_CY_POOL=1: 3.23 vs 1.21 ms per backward in training, 1,024 worlds; 4.2× "
      "without, was 7.2× before m10); training window 422 → 335 ms per update with DK_CY_POOL + DK_DEFER_CYL", "open",
      "pool with DK_CCD_NT=2 (1.82 ms standalone, same math); fewer dual directions per pair do not help (the longest "
      "search sets the time); a feature-level cylinder record (no dual search); contacts cached across substeps "
@@ -350,7 +354,7 @@ def main():
 
     # changes
     w('<section class="stack" aria-labelledby="h-chg"><h2 id="h-chg">What main changes in the engine</h2>')
-    w('<p class="meta">on top of sailab-ai/NablaEngine · each merged alone after a parity check (tags m1–m12)</p>')
+    w('<p class="meta">on top of sailab-ai/NablaEngine · each merged alone after a parity check (tags m1–m13)</p>')
     w('<div class="scroll"><table class="tw"><thead><tr><th>Change</th><th>When it applies</th><th>Merged</th>'
       "<th>Upstream</th></tr></thead><tbody>")
     for name, what, when, tg, up in CHANGES:
@@ -455,7 +459,8 @@ AIM = {"m1": ("per-world step and friction anchor", "cases"), "m2": ("plane agai
        "m8": ("warp sync 0024: converged-collision crash", "cases"), "m9": ("heightfields over 2,048 pairs 0025", "cases"),
        "m10": ("cooperative contact gradients, capsule geoms", "speed"),
        "m11": ("adjoint workspace off the stack", "cases"),
-       "m12": ("more than 256 collision geoms", "cases")}
+       "m12": ("more than 256 collision geoms", "cases"),
+       "m13": ("opt-in speed switches for P2P training", "speed")}
 
 
 def svg_lines(xs, series, ymin, ymax, h=210):

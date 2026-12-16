@@ -68,7 +68,8 @@ def base_angles(quat):
 
 
 def compose4(obj, mode="puppet", timestep=0.002, mu_floor=0.8, mu_obj=1.0, iterations=50, cone="elliptic",
-             impratio=10.0, self_collide=False, mass=None, floor_robot=None, data=None, terrain=(), extra=(), artic=()):
+             impratio=10.0, self_collide=False, mass=None, floor_robot=None, data=None, terrain=(), extra=(), artic=(),
+             arm_kp=None, arm_lim=None, hand_kp=None, hand_lim=None):
     """The MJCF text of robot + floor + object, before conversion."""
     path = ASSETS / "g1_inspire/g1_inspire.xml"
     root = ET.parse(path).getroot()
@@ -111,13 +112,17 @@ def compose4(obj, mode="puppet", timestep=0.002, mu_floor=0.8, mu_obj=1.0, itera
             j.set("armature", "0.002")
             j.set("damping", "0.02")
             if n[2:-6] in INSPIRE_DRIVEN:
-                ET.SubElement(act, "position", name=f"A_{n}", joint=n, kp="5", kv="0.2", ctrlrange=j.get("range"),
-                              forcerange="-1 1")
+                # finger servos: kp 5, kv 0.2, limit 1; hand_kp / hand_lim scale them ($HOI_G1_HAND_KP / _LIM: diagnostics)
+                fk = float(hand_kp if hand_kp is not None else os.environ.get("HOI_G1_HAND_KP", "1"))
+                flim = float(hand_lim if hand_lim is not None else os.environ.get("HOI_G1_HAND_LIM", str(fk)))
+                ET.SubElement(act, "position", name=f"A_{n}", joint=n, kp=f"{5 * fk:g}", kv=f"{0.2 * fk ** 0.5:g}",
+                              ctrlrange=j.get("range"), forcerange=f"{-flim:g} {flim:g}")
         else:
             _, kp, kv, arm, lim = _gains(n)
-            if any(k in n for k in ("shoulder", "elbow", "wrist")):   # (diagnostic, hoi.holdprobe: a harder squeeze)
-                f = float(os.environ.get("HOI_G1_ARM_KP", "1"))
-                fl = float(os.environ.get("HOI_G1_ARM_LIM", str(f)))   # the force limits' factor (default: as kp)
+            if any(k in n for k in ("shoulder", "elbow", "wrist")):   # arm servos: arm_kp times stiffer (kv by its root),
+                # force limits arm_lim times (step 43: kp x 10 at the G1's own limits); $HOI_G1_ARM_KP / _LIM: diagnostics
+                f = float(arm_kp if arm_kp is not None else os.environ.get("HOI_G1_ARM_KP", "1"))
+                fl = float(arm_lim if arm_lim is not None else os.environ.get("HOI_G1_ARM_LIM", str(f)))
                 kp, kv, lim = kp * f, kv * f ** 0.5, lim * fl
             j.set("armature", str(arm))
             ET.SubElement(act, "position", name=f"A_{n}", joint=n, kp=str(kp), kv=str(kv), forcerange=f"{-lim} {lim}")
@@ -227,6 +232,14 @@ def g1_scene(name, obj, mode="puppet", what="", B=64, seconds=3.0, away=(0.0, 0.
     dense_ground = kw.pop("dense_ground", False)   # (step 26) articulated objects placed over the terrain sampled densely
     data = Path(data or DATA)
     W = np.load(data / obj / "windows.npz")
+    sel = kw.pop("windows", None)   # (step 43) these windows of the object's set, in this order
+    # (step 43) a squeeze: the shoulder-roll targets turned by this many radians, the left arm one way and the right
+    # the other (the mirror), for the whole clip; $HOI_G1_SQUEEZE as a diagnostic
+    squeeze = float(kw.pop("squeeze", None) or os.environ.get("HOI_G1_SQUEEZE", "0"))
+    if sel is not None:
+        per = ("joint_pos", "root_pos_w", "root_quat_w", "obj_pos_w", "obj_quat_w", "obj_min_height", "clip", "start",
+               "contact", "lifted", "pickup")
+        W = {k: (W[k][np.asarray(sel)] if k in per else W[k]) for k in W.files}
     names = [str(n) for n in W["joint_names"]]
     T = int(round(seconds / CONTROL_DT))
     jp = W["joint_pos"][:B, :T + 1].astype(np.float64)                  # (B, T + 1, 53)
@@ -250,6 +263,10 @@ def g1_scene(name, obj, mode="puppet", what="", B=64, seconds=3.0, away=(0.0, 0.
             a = aid[f"A_{n}"]
             lo, hi = m.actuator_ctrlrange[a]
             tgt[:, :, a] = np.clip(jp[:, :, k], lo, hi) if m.actuator_ctrllimited[a] else jp[:, :, k]
+    if squeeze:
+        for side, sgn in (("left", 1.0), ("right", -1.0)):
+            a = aid[f"A_{side}_shoulder_roll_joint"]
+            tgt[:, :, a] += sgn * squeeze
     q = np.tile(m.qpos0, (B, 1))
     for k, n in enumerate(names):
         lo, hi = m.jnt_range[jid(n)]

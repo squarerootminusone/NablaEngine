@@ -55,6 +55,8 @@ def run_scene(name, out, K=256, eps=None, seed=0):
     if eps is None:   # the scene's own nudge (meta grad_eps: stiff-contact steps 39, 41, 42 use 1e-7), else 1e-6
         eps = float(sc.meta.get("grad_eps", 1e-6))
     m = mujoco.MjModel.from_xml_string(sc.xml)
+    if os.environ.get("HOI_GRAD_NOSLIP"):   # a diagnostic: noslip run to N iterations at tolerance 0 in both simulators
+        m.opt.noslip_iterations, m.opt.noslip_tolerance = int(os.environ["HOI_GRAD_NOSLIP"]), 0.0
     mt = mjc.tight(m)
     tg = os.environ.get("HOI_GRAD_TIGHT", "")
     me = mt if tg else m   # the model the engine gets: HOI_GRAD_TIGHT set = the reference's converged solver as well
@@ -95,6 +97,7 @@ def run_scene(name, out, K=256, eps=None, seed=0):
 
     from . import backends
     bk, pre = backends.name(), None
+    dep = None   # per state: the noslip adjoint met a dependent free direction (its gradient is not valid), or None
     d = mujoco.MjData(mt)
     if bk == "nabla":
         import jax
@@ -139,6 +142,15 @@ def run_scene(name, out, K=256, eps=None, seed=0):
         bq, bv, bu = [np.asarray(x, np.float64) for x in pull((f32(gq), f32(gv)))]
         finite = bool(np.isfinite(bq).all() and np.isfinite(bv).all() and np.isfinite(bu).all())
         source = engine_source()
+        try:   # the engine's noslip gate (forest_engine.noslip.ADJ_NOSLIP_DEPENDENT), where the engine has it
+            from nablaengine.forest_engine.noslip import ADJ_NOSLIP_DEPENDENT
+        except ImportError:
+            ADJ_NOSLIP_DEPENDENT = None
+        if ADJ_NOSLIP_DEPENDENT is not None and me.opt.noslip_iterations > 0:
+            fo = jax_ffi.forward(f32(q), f32(v), f32(w), f32(u), fr, com, iterations=int(me.opt.iterations),
+                                 substeps=S, tape=True)
+            ib = jax_ffi.backward(fo[4], fr, com, f32(gq), f32(gv), substeps=S, clamp_kv=1, normal=0)
+            dep = (np.asarray(ib[3]).astype(np.int64) & ADJ_NOSLIP_DEPENDENT) != 0
     else:
         # another simulator: its derivative along the directions the loop below draws (the same random stream)
         import copy
@@ -228,10 +240,24 @@ def run_scene(name, out, K=256, eps=None, seed=0):
         res["blocks"][kind]["enough_directions"] = bool(len(e) >= MIN_DIRECTIONS)
         ok = ok and len(e) >= MIN_DIRECTIONS and float(np.median(e)) < 1e-2 and float((e < 0.1).mean()) > 0.95
     res["passed"] = bool(ok)
+    if dep is not None:   # the noslip gate: the flagged states and the blocks scored on the unflagged ones only
+        res["noslip_dependent_states"] = int(dep.sum())
+        res["blocks_unflagged"] = {}
+        oku = finite
+        for kind, a in detail.items():
+            keep = ~dep[a[:, 4].astype(int)] if len(a) else np.zeros(0, bool)
+            fd, eng = a[keep, 0], a[keep, 1]
+            e = np.abs(eng - fd) / np.maximum(np.abs(fd), 1e-3 * np.abs(fd).max() if len(fd) else 1.0)
+            cos = float(fd @ eng / max(np.linalg.norm(fd) * np.linalg.norm(eng), 1e-30)) if len(fd) else None
+            res["blocks_unflagged"][kind] = dict(directions=int(len(fd)), flagged=int((~keep).sum()), rel_err=stats(e),
+                                                 within_10pct=float((e < 0.1).mean()) if len(e) else None, cosine=cos)
+            oku = oku and len(e) >= MIN_DIRECTIONS and float(np.median(e)) < 1e-2 and float((e < 0.1).mean()) > 0.95
+        res["passed_unflagged"] = bool(oku)
     out = Path(out)
     out.mkdir(parents=True, exist_ok=True)
     atomic_write(out / f"{name}.grad.json", json.dumps(res, indent=1))
-    np.savez_compressed(out / f"{name}.grad.npz", qpos=q, qvel=v, ctrl=u, **{f"rows_{k}": x for k, x in detail.items()})
+    np.savez_compressed(out / f"{name}.grad.npz", qpos=q, qvel=v, ctrl=u, **{f"rows_{k}": x for k, x in detail.items()},
+                        **({"noslip_dependent": dep} if dep is not None else {}))
     return res
 
 
@@ -242,6 +268,13 @@ def line(r):
         s += (f" | {k} n {b['directions']:3d} (skip {b['skipped_contact_set_changes']}+{b['skipped_fd_not_a_derivative']}) "
               f"med {e['median']:.1e} "
               f"p90 {e['p90']:.1e} <10% {b['within_10pct']:.3f} cos {b['cosine']:.5f}") if e else f" | {k} none"
+    if "noslip_dependent_states" in r:
+        s += (f" || noslip flagged {r['noslip_dependent_states']}/{r['states']} states, unflagged "
+              f"{'PASS' if r['passed_unflagged'] else 'FAIL'}")
+        for k, b in r["blocks_unflagged"].items():
+            e = b["rel_err"]
+            s += (f" | {k} n {b['directions']} med {e['median']:.1e} <10% {b['within_10pct']:.3f} cos {b['cosine']:.5f}"
+                  if e and b["directions"] else f" | {k} none")
     return s
 
 

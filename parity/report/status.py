@@ -77,13 +77,11 @@ CHANGES = [
     dict(tag="m10", name="Cooperative contact gradients", applies="every build (gradient)",
          before="box-box primitive and cylinder contacts replayed by one lane",
          now="replayed by the whole warp; capsule object geoms",
-         grad="backward 2.2× faster on cylinders (13.1 → 6.0 ms), 1.5× on a cube",
-         note="DK_FOREST_CONTACT_COOP=0 restores the old path"),
+         grad="backward 2.2× faster on cylinders (13.1 → 6.0 ms), 1.5× on a cube"),
     dict(tag="m11", name="Adjoint workspace", applies="convex contacts (gradient)",
          before="the convex replay's EPA polytope and contact buffer lived on the stack: k_adjoint's frame was 439 kB "
                 "on the s38 binoculars scene, and converged gradient checks of large mesh scenes did not launch",
-         now="they live in a per-SM workspace: 114 kB, and those checks launch",
-         note="CY_WS=0 restores the old code"),
+         now="they live in a per-SM workspace: 114 kB, and those checks launch"),
     dict(tag="m12", name="More than 256 geoms", applies="models over 256 geoms",
          before="at most 256 collision geoms per model",
          now="above 256 geoms, two pair words per pair and 16-bit geom indices in the broad phase, with the "
@@ -200,6 +198,13 @@ def open_dirs(w, T):
     w("</tbody></table></div></section>")
 
 
+def merged_on(tag):
+    """The day a merge tag (or a range such as m4–m6) went into main."""
+    ds = [datetime.fromtimestamp(int(git("log", "-1", "--format=%ct", t))) for t in tag.split("–")]
+    a, b = ds[0].strftime("%-d %b %Y"), ds[-1].strftime("%-d %b %Y")
+    return a if a == b else f"{ds[0]:%-d}–{b}" if ds[0].month == ds[-1].month else f"{a} – {b}"
+
+
 def git(*a):
     return subprocess.run(["git", "-C", str(ROOT), *a], capture_output=True, text=True, check=True).stdout.strip()
 
@@ -217,7 +222,8 @@ def load():
     for f in sorted(RES.glob("*.json")):
         j = json.loads(f.read_text())
         if f.name.startswith("bench-"):
-            bench[tree(f.stem.split("-", 1)[1]) or f.stem] = j
+            ref = f.stem.split("-", 1)[1]
+            bench[tree(ref) or f.stem] = dict(j, ref=ref)
         elif re.fullmatch(r"[0-9a-f]{12}-fp\d-w\d+(-q\d+)?-(validate|gradcheck)\.json", f.name):
             chain.append(j)
 
@@ -295,13 +301,15 @@ def main():
     gn = tot["gok"] + tot["gbad"] + tot["gna"]
 
     # speed
-    sp = []
+    sp = []   # every bench run (the table); the bars and the tile use only the newest engine benched
+    bt = {t: int(git("log", "-1", "--format=%ct", j["ref"])) for t, j in bench.items()}
+    bnew = max(bt, key=bt.get) if bt else None
     for t, j in bench.items():
         for r in j["scenes"]:
             w4, mj = r.get("worlds", {}).get("4096"), r.get("mujoco_c_ms_per_step")
             if w4 and mj:
-                sp.append(dict(r, x=4096 * mj / w4["ms_per_step"], gpu=j.get("gpu", ""), eng=label(t)))
-    x64 = [r["x"] for r in sp if r.get("fp64")]
+                sp.append(dict(r, x=4096 * mj / w4["ms_per_step"], gpu=j.get("gpu", ""), eng=label(t), new=t == bnew))
+    x64 = [r["x"] for r in sp if r.get("fp64") and r["new"]]
 
     out = []
     w = out.append
@@ -364,14 +372,17 @@ def main():
     w("</div>")
     w('<div class="panel stack" id="tab-perf" role="tabpanel" aria-labelledby="t-perf" hidden>')
     if sp:
-        mx = max(r["x"] for r in sp)
+        mx = max(r["x"] for r in sp if r["new"])
         w('<section class="stack" aria-labelledby="h-speed"><h2 id="h-speed">Speed</h2>')
-        w('<p class="meta">× one MuJoCo C core · 4,096 worlds · one GH200 · full control step</p>')
+        bd = datetime.fromtimestamp(bt[bnew]).strftime("%-d %b %Y")
+        w(f'<p class="meta">× one MuJoCo C core · 4,096 worlds · one GH200 · full control step · engine '
+          f'{esc(label(bnew))} ({esc(bd)}); the merges since then are not benched here</p>')
         w('<div class="tkey"><span><i style="background:var(--accent)"></i>float64</span>'
           '<span><i style="background:var(--eng)"></i>float32</span></div><div class="tchart">')
         by = defaultdict(dict)
         for r in sp:
-            by[r["scene"]][bool(r.get("fp64"))] = r
+            if r["new"]:
+                by[r["scene"]][bool(r.get("fp64"))] = r
         for sc, d in sorted(by.items(), key=lambda kv: -max(r["x"] for r in kv[1].values())):
             any_r = next(iter(d.values()))
             w(f'<div class="tr"><div class="tl"><code>{esc(sc)}</code><span>{any_r.get("nv", "")} dofs, '
@@ -404,7 +415,8 @@ def main():
         parts = [(k, c[f]) for k, f in (("Before", "before"), ("Now", "now"), ("Gradients", "grad"), ("Note", "note"))
                  if c.get(f)]
         w(f'<article><h3><span class="tag">{esc(c["tag"])}</span>{esc(c["name"])}</h3>'
-          f'<p class="cap">applies to: {esc(c["applies"])}' + (f' · upstream {esc(c["up"])}' if c.get("up") else "")
+          f'<p class="cap">merged {esc(merged_on(c["tag"]))} · applies to: {esc(c["applies"])}'
+          + (f' · upstream {esc(c["up"])}' if c.get("up") else "")
           + "</p><ul>" + "".join(f"<li><b>{k}:</b> {esc(v)}.</li>" for k, v in parts) + "</ul></article>")
     w("</div></section>")
     open_dirs(w, T)

@@ -57,6 +57,16 @@ _NOSLIP_FIELDS = (
 )
 
 
+def _noslip_fields(m):
+    """_NOSLIP_FIELDS with the contact words of forest_engine.noslip.con_words (elliptic: 14)."""
+    from nablaengine.forest_engine import noslip
+    w = noslip.con_words(m)
+    if w == 13:
+        return _NOSLIP_FIELDS
+    return tuple(("ns_con", "OFF_NSCON", lambda nq, nv, ntri, nc, nef: w * nc) if f[0] == "ns_con" else f
+                 for f in _NOSLIP_FIELDS)
+
+
 def _table(m, max_contacts=None, max_rows=None, motor=False, terrain=False):
     nc = max_contacts or step.maxcon(m)
     nv, ntri = m.nv, m.nv * (m.nv + 1) // 2
@@ -78,7 +88,7 @@ def _table(m, max_contacts=None, max_rows=None, motor=False, terrain=False):
         i = [f[0] for f in fields].index("con") + 1
         fields = fields[:i] + _TERRAIN_FIELDS + (_NATIVE_FIELDS if terrain == "native" else ()) + fields[i:]
     if int(m.opt.noslip_iterations) > 0:
-        fields = fields + _NOSLIP_FIELDS
+        fields = fields + _noslip_fields(m)
     from nablaengine.forest_engine import anchor as _anchor
     if _anchor.enabled():  # the contacts' anchor offsets along t1, t2 (forest_engine.anchor); before L_H, whose
         i = [f[0] for f in fields].index("con") + 1  # writers pad up to the next field

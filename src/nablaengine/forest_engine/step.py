@@ -129,6 +129,13 @@ def collision_geoms(m):
 
 GROUP_PAIRS = 2048
 NCAND = 2048
+NARROW_GEOMS = 256  # (feat/geoms-4096) up to this many collision geoms the pair word holds 8-bit geom indices
+
+
+def wide(m):
+    """More collision geoms than the 8-bit pair word holds: two words per pair (g1 | g2 << 16; then pset, condim and
+    flags as in the narrow word) and 16-bit geom indices in the broad-phase group words; the mid-phase off."""
+    return len(collision_geoms(m)) > NARROW_GEOMS
 
 
 def broad_groups(m):
@@ -143,7 +150,9 @@ def broad_groups(m):
     for p in range(m.npair):
         g1, b2 = table[int(m.pair_geom1[p])], int(m.geom_bodyid[m.pair_geom2[p]])
         assert b2 != 0, "pair groups: the second geom on a body (explicit pairs: world geoms first)"
-        w = g1 | b2 << 8 | int(m.geom_type[m.pair_geom1[p]] == mujoco.mjtGeom.mjGEOM_PLANE) << 16
+        sh = 16 if wide(m) else 8  # (GW_SHIFT: the group word's geom index width)
+        assert g1 < 1 << sh and b2 < 256
+        w = g1 | b2 << sh | int(m.geom_type[m.pair_geom1[p]] == mujoco.mjtGeom.mjGEOM_PLANE) << (sh + 8)
         if not words or words[-1] != w:
             words.append(w)
             start.append(p)
@@ -155,11 +164,14 @@ def broad_groups(m):
     return words, start, rad
 
 
-def pair_word(g1, g2, pset, dim, foot, plane=0, frozen=0):
+def pair_word(g1, g2, pset, dim, foot, plane=0, frozen=0, wide=False):
     """A contact pair as one 32-bit word: geom table indices g1, g2 (8 bits each), parameter set (8 bits), condim (4 bits),
     foot-floor flag (1 bit), plane flag (1 bit: g1 is a plane), frozen flag (1 bit: the adjoint has no derivative of
     this geom-type pair, its contacts are frozen there; every pair type has its VJP now: 0); decoded on the device by
     PG1 / PG2 / PSET / PDIM / PFOOT / PPLANE / PFROZEN."""
+    if wide:  # (two words: geom indices 16 bits each, then the narrow word without them)
+        assert g1 < 65536 and g2 < 65536 and pset < 256 and dim < 16
+        return [g1 | g2 << 16, pset << 16 | dim << 24 | foot << 28 | plane << 29 | frozen << 30]
     assert g1 < 256 and g2 < 256 and pset < 256 and dim < 16
     return g1 | g2 << 8 | pset << 16 | dim << 24 | foot << 28 | plane << 29 | frozen << 30
 
@@ -182,7 +194,8 @@ def const_layout(m):
     ng = len(collision_geoms(m))
     sizes = {"nb": m.nbody, "nv": m.nv, "nv2": 2 * m.nv}
     npset = len(pair_param_sets(m)[0])
-    return ([(s, k, m.npair * w) for s, k, w in PAIR_LAYOUT] + [("c_pset", "f", npset * PSET_WIDTH)]
+    pw = 2 if wide(m) else 1
+    return ([(s, k, m.npair * w * pw) for s, k, w in PAIR_LAYOUT] + [("c_pset", "f", npset * PSET_WIDTH)]
             + [(s, k, ng * w) for s, k, w in GEOM_LAYOUT]
             + [(s, k, sizes[w] if isinstance(w, str) else w) for s, k, w in SOLVER_LAYOUT]
             + convex.layout(m, collision_geoms(m))
@@ -204,8 +217,8 @@ def pair_constants(m, foot_pairs):
         g1, g2 = pair_order(m, int(m.pair_geom1[i]), int(m.pair_geom2[i]))
         assert m.pair_friction[i, 0] == m.pair_friction[i, 1]
         t1, t2 = GEOM_TYPE[int(m.geom_type[g1])], GEOM_TYPE[int(m.geom_type[g2])]
-        words.append(pair_word(gid[g1], gid[g2], sets[1][i], int(m.pair_dim[i]), int(i in foot), int(t1 == 0),
-                               0))
+        w = pair_word(gid[g1], gid[g2], sets[1][i], int(m.pair_dim[i]), int(i in foot), int(t1 == 0), 0, wide(m))
+        words.extend(w) if isinstance(w, list) else words.append(w)
     words = np.asarray(words, np.int64)
     out = [np.stack([words & 0xFFFF, words >> 16], 1).ravel(), np.asarray(sets[0], np.float64).ravel()]
     out += [m.geom_bodyid[geoms], [GEOM_TYPE[int(m.geom_type[g])] for g in geoms], m.geom_size[geoms],
@@ -442,7 +455,8 @@ def _groups_header(m):
     w, st, rad = bg
     return (f"#define BROAD_GROUPS 1  // the two-level broad phase (step.broad_groups)\n#define NGRP {len(w)}\n"
             f"#define NCAND {min(NCAND, m.npair)}\n"
-            f"__device__ const unsigned c_grp[{len(w)}] = {{{', '.join(map(str, w))}}};  // g1 | body << 8 | plane << 16\n"
+            f"__device__ const unsigned c_grp[{len(w)}] = {{{', '.join(map(str, w))}}};  // g1 | body << GW_SHIFT | plane << (GW_SHIFT + 8)\n"
+            f"#define GW_SHIFT {16 if wide(m) else 8}  // (c_grp: the geom index's bits)\n"
             f"__device__ const unsigned short c_gstart[{len(st)}] = {{{', '.join(map(str, st))}}};\n"
             f"__device__ const float c_brad[{len(rad)}] = {{{', '.join(repr(float(np.float32(r * (1 + 1e-5) + 1e-6))) + 'f' for r in rad)}}};\n")
 
@@ -454,6 +468,27 @@ def clamp_implicit():
     overshoot of the force over the joint's limit; the tape records sign(f) w per dof)."""
     from nablaengine.g1_engine import step as g1_step
     return g1_step.clamp_implicit()
+
+
+def _pword_header(m, p):
+    """The pair words' declaration and decode macros (narrow: one word per pair; wide(m): two)."""
+    ns = str(max(len(pair_param_sets(m)[0]), 1) * PSET_WIDTH)
+    if not wide(m):
+        return PWORD_NARROW.replace("@NP@", str(max(p, 1))).replace("@NS@", ns)
+    return PWORD_WIDE.replace("@NP@", str(2 * max(p, 1))).replace("@NS@", ns)
+
+
+PWORD_NARROW = 'DKC unsigned int c_pword[@NP@];  // pair_word(): g1 | g2 << 8 | pset << 16 | dim << 24 | foot << 28 | plane << 29 | frozen << 30\nDKC float c_pset[@NS@];  // per parameter set: mu, solref[2], solimp[5]\n#define PG1(pr) ((int)(c_pword[pr] & 255u))\n#define PG2(pr) ((int)((c_pword[pr] >> 8) & 255u))\n#define PSET(pr) ((int)((c_pword[pr] >> 16) & 255u))\n#define PDIM(pr) ((int)((c_pword[pr] >> 24) & 15u))\n#define PFOOT(pr) ((int)((c_pword[pr] >> 28) & 1u))\n#define PPLANE(pr) ((int)((c_pword[pr] >> 29) & 1u))\n#define PFROZEN(pr) ((int)((c_pword[pr] >> 30) & 1u))\n'
+PWORD_WIDE = (
+    "DKC unsigned int c_pword[@NP@];  // pair_word(wide): per pair g1 | g2 << 16, then pset << 16 | dim << 24 | foot << 28 | plane << 29 | frozen << 30\n"
+    "DKC float c_pset[@NS@];  // per parameter set: mu, solref[2], solimp[5]\n"
+    "#define PG1(pr) ((int)(c_pword[2 * (pr)] & 65535u))\n"
+    "#define PG2(pr) ((int)(c_pword[2 * (pr)] >> 16))\n"
+    "#define PSET(pr) ((int)((c_pword[2 * (pr) + 1] >> 16) & 255u))\n"
+    "#define PDIM(pr) ((int)((c_pword[2 * (pr) + 1] >> 24) & 15u))\n"
+    "#define PFOOT(pr) ((int)((c_pword[2 * (pr) + 1] >> 28) & 1u))\n"
+    "#define PPLANE(pr) ((int)((c_pword[2 * (pr) + 1] >> 29) & 1u))\n"
+    "#define PFROZEN(pr) ((int)((c_pword[2 * (pr) + 1] >> 30) & 1u))\n")
 
 
 def step_header(m, max_contacts=None, max_rows=None):
@@ -488,16 +523,7 @@ __device__ const unsigned c_hcol[{len(hcol or [0])}] = {{{", ".join(map(str, hco
 #define NFLOSS {int((m.dof_frictionloss > 0).sum())}  // dofs with a frictionloss row (the first rows)
 #define SOLIMP_POW2 {int(solimp_pow2(m))}  // every solimp power of the model is 2 (kbimp without the general powers)
 #define NPROF {len(PROF_PHASES)}
-DKC unsigned int c_pword[{max(p, 1)}];  // pair_word(): g1 | g2 << 8 | pset << 16 | dim << 24 | foot << 28 | plane << 29 | frozen << 30
-DKC float c_pset[{max(len(pair_param_sets(m)[0]), 1) * PSET_WIDTH}];  // per parameter set: mu, solref[2], solimp[5]
-#define PG1(pr) ((int)(c_pword[pr] & 255u))
-#define PG2(pr) ((int)((c_pword[pr] >> 8) & 255u))
-#define PSET(pr) ((int)((c_pword[pr] >> 16) & 255u))
-#define PDIM(pr) ((int)((c_pword[pr] >> 24) & 15u))
-#define PFOOT(pr) ((int)((c_pword[pr] >> 28) & 1u))
-#define PPLANE(pr) ((int)((c_pword[pr] >> 29) & 1u))
-#define PFROZEN(pr) ((int)((c_pword[pr] >> 30) & 1u))
-#define PMU(pr) (c_pset[PSET_WIDTH * PSET(pr)])
+{_pword_header(m, p)}#define PMU(pr) (c_pset[PSET_WIDTH * PSET(pr)])
 #define PSOLREF(pr) (c_pset + PSET_WIDTH * PSET(pr) + 1)
 #define PSOLIMP(pr) (c_pset + PSET_WIDTH * PSET(pr) + 3)
 #define PSET_WIDTH {PSET_WIDTH}
@@ -2456,9 +2482,9 @@ __device__ void substep_pre(S& s, const float* ctrl, int lane, float* rec) {
       bool keep = false;
       if (gi < NGRP) {
         const unsigned e = c_grp[gi];
-        const int g1 = e & 255u, b = (e >> 8) & 255u;
+        const int g1 = e & ((1u << GW_SHIFT) - 1u), b = (e >> GW_SHIFT) & 255u;
         float dif[3] = {RSUB(s.X[b][0], s.gx[g1][0]), RSUB(s.X[b][1], s.gx[g1][1]), RSUB(s.X[b][2], s.gx[g1][2])};
-        if (e >> 16) {
+        if (e >> (GW_SHIFT + 8)) {
           float n[3];
           zaxis_rn(s.gq[g1], n);
           keep = dot3(dif, n) <= c_brad[b];

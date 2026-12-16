@@ -256,12 +256,15 @@ def table_top(xy, r, table_tilt=0.0, plank=None, pebbles=None):
     return z
 
 
-def _place_clutter(q, m, obj, clutter, op, rng, wrist=None, keep=0.03, hand_r=0.11, hand_z=0.15, terrain=None):
+def _place_clutter(q, m, obj, clutter, op, rng, wrist=None, keep=0.03, hand_r=0.11, hand_z=0.15, terrain=None, nest=()):
     """Each clutter object upright at a random heading on the table. Its bounding circle in the table plane (radius
     about the mesh origin) stays keep (m) clear of the clip object's circle and of the others', and hand_r clear of the
     clip's wrist path wherever the wrist is below hand_z (wrist: (B, T, 3); the base follows the clip stiffly, so an
     object in that path would be ploughed through). Of 4000 random spots the first that clears both; if none does, the
-    one with the most clearance."""
+    one with the most clearance. (step 40) nest: pairs (k, j): clutter object k starts centred over clutter object j
+    (j < k), its lowest point 2 mm above j's highest, so the settling drops it into j (a bowl, a cup) or onto it (a
+    stack)."""
+    host = dict(nest)
     B = len(q)
     infos = [json.loads((DATA / o / "asset.json").read_text()) for o in clutter]
     rad = [float(np.linalg.norm(np.abs(np.array(i["bounds"])[:, :2]).max(0))) for i in infos]
@@ -272,6 +275,16 @@ def _place_clutter(q, m, obj, clutter, op, rng, wrist=None, keep=0.03, hand_r=0.
         placed = [(op[b, :2], orad)]
         path = wrist[b][wrist[b][:, 2] < hand_z, :2] if wrist is not None else np.zeros((0, 2))
         for k, info in enumerate(infos):
+            if k in host:
+                j = host[k]
+                aj = m.jnt_qposadr[m.joint(f"objc{j}").id]
+                xy = q[b, aj:aj + 2] + rng.uniform(-0.004, 0.004, 2)
+                a = m.jnt_qposadr[m.joint(f"objc{k}").id]
+                yaw = rng.uniform(0, 2 * np.pi)
+                q[b, a:a + 2] = xy
+                q[b, a + 2] = q[b, aj + 2] + np.array(infos[j]["bounds"])[1, 2] - np.array(info["bounds"])[0, 2] + 0.002
+                q[b, a + 3:a + 7] = (np.cos(yaw / 2), 0.0, 0.0, np.sin(yaw / 2))
+                continue
             cand = rng.uniform([-tx + rad[k], -ty + rad[k]], [tx - rad[k], ty - rad[k]], size=(4000, 2))
             clear = np.full(len(cand), np.inf)
             for p, r in placed:
@@ -290,7 +303,7 @@ def _place_clutter(q, m, obj, clutter, op, rng, wrist=None, keep=0.03, hand_r=0.
 
 
 def grab_scene(name, obj, what="", B=64, seconds=3.0, away=(0.0, 0.0), max_contacts=None, freeze=False, anchor=False,
-               self_condim=None, clutter=(), stage=5, **kw):
+               self_condim=None, clutter=(), stage=5, nest=(), **kw):
     W = np.load(DATA / obj / "windows.npz")
     T = int(round(seconds / CONTROL_DT))
     rp = W["root_pos"][:B, :T + 1].astype(np.float64)
@@ -349,7 +362,7 @@ def grab_scene(name, obj, what="", B=64, seconds=3.0, away=(0.0, 0.0), max_conta
     if clutter:
         import zlib
         _place_clutter(q, m, obj, clutter, op, np.random.default_rng(zlib.crc32(name.encode())), wrist=rp,
-                       terrain=terrain)
+                       terrain=terrain, nest=nest)
     v = np.zeros((B, m.nv))
     substeps = int(round(CONTROL_DT / timestep))
     placed = (q[:, a:a + 3] - W["obj_pos"][:B, 0]).tolist()   # the scene's move of GRAB's object (away, terrain)

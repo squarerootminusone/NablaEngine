@@ -415,6 +415,10 @@ def registry():
         pass
     from . import scenes39
     R.update(scenes39.stage39())
+    from . import scenes40
+    R.update(scenes40.stage40())
+    from . import scenes41
+    R.update(scenes41.stage41())
     return R
 
 

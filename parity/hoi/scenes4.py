@@ -115,6 +115,9 @@ def compose4(obj, mode="puppet", timestep=0.002, mu_floor=0.8, mu_obj=1.0, itera
                               forcerange="-1 1")
         else:
             _, kp, kv, arm, lim = _gains(n)
+            if any(k in n for k in ("shoulder", "elbow", "wrist")):   # (diagnostic, hoi.holdprobe: a harder squeeze)
+                f = float(os.environ.get("HOI_G1_ARM_KP", "1"))
+                kp, kv, lim = kp * f, kv * f ** 0.5, lim * f
             j.set("armature", str(arm))
             ET.SubElement(act, "position", name=f"A_{n}", joint=n, kp=str(kp), kv=str(kv), forcerange=f"{-lim} {lim}")
     wb.remove(pelvis)

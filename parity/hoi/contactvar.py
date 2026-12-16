@@ -21,6 +21,10 @@ dt is the model's timestep; "2dt" time constants sit at MuJoCo's stability limit
   F6   F2's stiffness (tc = 2 x the scene's dt) at a quarter of the timestep: the contact spans 8 steps, so the
        damping ratio 1 is resolved instead of sitting at the stability limit
   F7   half F2's time constant (tc = the scene's dt, 4x the stiffness) at a quarter of the timestep: 4 steps
+  F7i30, F7i100, F7i300   F7 with impratio 30, 100, 300 (the hand and G1 scenes use 10): stiffer friction rows against
+       grasp slip
+  F7z05, F7z075, F7z125   F7 with damping ratio 0.5, 0.75, 1.25 (with F7 = 1, F8 = 1.5): the bounce against damping
+       curve (clariden/bounce.sbatch), to pick a material's restitution
   F8   F7 with damping ratio 1.5, F9 with 2.5 (direct form): at tc = 4 small steps, B dt = ratio / 2, so both stay
        below or near the B dt ~ 1 limit that broke F4/F5; meant to cut F7's bounce of 0.2-0.36
 """
@@ -39,7 +43,13 @@ VARIANTS = {
     "F5": dict(tc="2dt", solimp=(0.95, 0.99, 0.001, 0.5, 2.0), margin=0.0, damp=4.0),
     "F6": dict(tc="2dt0", solimp=(0.95, 0.99, 0.001, 0.5, 2.0), margin=0.0, mult=4),
     "F7": dict(tc="1dt0", solimp=(0.95, 0.99, 0.001, 0.5, 2.0), margin=0.0, mult=4),
+    "F7z05": dict(tc="1dt0", solimp=(0.95, 0.99, 0.001, 0.5, 2.0), margin=0.0, mult=4, damp=0.5),
+    "F7z075": dict(tc="1dt0", solimp=(0.95, 0.99, 0.001, 0.5, 2.0), margin=0.0, mult=4, damp=0.75),
+    "F7z125": dict(tc="1dt0", solimp=(0.95, 0.99, 0.001, 0.5, 2.0), margin=0.0, mult=4, damp=1.25),
     "F8": dict(tc="1dt0", solimp=(0.95, 0.99, 0.001, 0.5, 2.0), margin=0.0, mult=4, damp=1.5),
+    "F7i30": dict(tc="1dt0", solimp=(0.95, 0.99, 0.001, 0.5, 2.0), margin=0.0, mult=4, impratio=30),
+    "F7i100": dict(tc="1dt0", solimp=(0.95, 0.99, 0.001, 0.5, 2.0), margin=0.0, mult=4, impratio=100),
+    "F7i300": dict(tc="1dt0", solimp=(0.95, 0.99, 0.001, 0.5, 2.0), margin=0.0, mult=4, impratio=300),
     "F9": dict(tc="1dt0", solimp=(0.95, 0.99, 0.001, 0.5, 2.0), margin=0.0, mult=4, damp=2.5),
 }
 
@@ -69,6 +79,11 @@ def apply(xml, name, need_pairs=True):
         if not k:
             xml, k = re.subn(r'(<mujoco\b[^>]*>)', lambda mt: f'{mt.group(1)}<option timestep="{dt0 / v["mult"]:.6g}"/>', xml, count=1)
         assert k == 1, "no <mujoco> element"
+    if "impratio" in v:   # friction rows this many times stiffer than the normal row (elliptic cone)
+        xml, k = re.subn(r'(<option[^>]*\bimpratio=")[^"]+"', lambda mt: f'{mt.group(1)}{v["impratio"]:g}"', xml, count=1)
+        if not k:
+            xml, k = re.subn(r'<option\b', f'<option impratio="{v["impratio"]:g}"', xml, count=1)
+        assert k == 1, "no <option> to carry impratio"
     dt = _timestep(xml)
     dt0 = dt * v.get("mult", 1)   # the scene's own timestep
     tc = {"2dt": 2 * dt, "2dt0": 2 * dt0, "1dt0": dt0}.get(v["tc"]) or float(v["tc"])

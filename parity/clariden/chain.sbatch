@@ -20,7 +20,7 @@
 set -u
 P=/iopsstor/scratch/cscs/paulmist/nablaengine-parity
 export NABLAENGINE_MIRROR=/iopsstor/scratch/cscs/paulmist/NablaEngine.git
-MODE=${MODE:-validate}; STEPS=${STEPS:-$(seq 1 41)}; WIN=${WIN:-16}
+MODE=${MODE:-validate}; STEPS=${STEPS:-$(seq 1 42)}; WIN=${WIN:-16}
 B=$P/engines/${REF:0:12}
 [ -f $B/ENGINE_COMMIT ] || bash <(git --git-dir=$NABLAENGINE_MIRROR show main:tools/build_ref.sh) $REF $B   # main's: legacy/ and snap/ have none
 export ENGINE_DIR=$B

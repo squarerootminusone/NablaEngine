@@ -13,10 +13,12 @@ project pages under it.
    - **Results**: groups → steps → categories, float64/float32 bars, gradient checks, *Check on main*. Opening a
      category shows its scene cards (clip, verdicts, numbers, note) inline under the row.
    - **How the engine got here** (`EARLY`, `NEEDS`).
-   **Performance**: **Speed** (bench results). **Updates**: **Engine updates on main** (`CHANGES`, newest first, one
-   card each: Before / Now / Gradients / Note),
+
+   **Performance**: **Speed** (bench results).
+
+   **Updates**: **Engine updates on main** (`CHANGES`, newest first, one card each: Before / Now / Gradients / Note),
    **Open directions** (`OPEN`: measured value now, status, next step), **What makes training harder** (`HAZARDS`).
-4. **Find scenes**, below both tabs: every scene in one table, filters (group, float64/float32 verdict, gradient,
+3. **Find scenes**, below the tabs: every scene in one table, filters (group, float64/float32 verdict, gradient,
    difficulty, note, text), sortable; difficulty = float64 one-step error as a share of its match limit. A row opens
    its card in Validation.
 

@@ -7,16 +7,19 @@ project pages under it.
 
 ## What it shows (top to bottom)
 
-1. **Title and tiles**: this repo's own check of `main`, engine changes, median speed, scenes made worse by a merge.
-2. **Open directions** (`OPEN`): one row per open engine problem: measured value now, status, next step.
-3. **Results**: groups → steps → categories, float64/float32 bars, gradient checks, *Check on main*. Opening a
-   category shows its scene cards (clip, verdicts, numbers, note) inline under the row.
-4. **Find scenes**: every scene in one table, filters (group, float64/float32 verdict, gradient, difficulty, note,
-   text), sortable; difficulty = float64 one-step error as a share of its match limit. A row opens its card.
-5. **How the engine got here** (`EARLY`, `NEEDS`), **Speed**, **What main changes in the engine** (`CHANGES`),
-   **What makes training harder** (`HAZARDS`).
+1. **Title and tiles**: the merge tag on `main` and the last tag with a parity run (and what it covered), this repo's
+   own check of `main`, engine changes, median speed, scenes made worse by a merge.
+2. Two tabs. **Validation** (open by default):
+   - **Results**: groups → steps → categories, float64/float32 bars, gradient checks, *Check on main*. Opening a
+     category shows its scene cards (clip, verdicts, numbers, note) inline under the row.
+   - **How the engine got here** (`EARLY`, `NEEDS`), **Speed**.
+3. **Updates**: **Engine updates on main** (`CHANGES`, newest first, each as Before / Now / Gradients / Note),
+   **Open directions** (`OPEN`: measured value now, status, next step), **What makes training harder** (`HAZARDS`).
+4. **Find scenes**, below both tabs: every scene in one table, filters (group, float64/float32 verdict, gradient,
+   difficulty, note, text), sortable; difficulty = float64 one-step error as a share of its match limit. A row opens
+   its card in Validation.
 
-Links: `#step-N`, `#cat-<key>`, `#sc-<scene>` open the rows above them. Scrolling is always instant.
+Links: `#step-N`, `#cat-<key>`, `#sc-<scene>` open the rows above them; `#updates` opens the Updates tab. Scrolling is always instant.
 
 ## Where the numbers come from
 
@@ -62,7 +65,7 @@ bash tools/publish_status.sh --clips <dir of clips>           # also replace vid
 replaces what it is given, and force-pushes with a lease on the commit it started from: two publishes at once cannot
 drop each other's part, the later one fails and is rerun. Pages rebuilds within a minute.
 
-Text that is not computed lives in `status.py`: `CHANGES` (add a row per merged change), `AIM` and `NOTE` (one
+Text that is not computed lives in `status.py`: `CHANGES` (an entry per merged change: tag, name, applies, before, now, and grad / note where they apply), `AIM` and `NOTE` (one
 entry per new merge tag), `OPEN`, `NEEDS`, `EARLY`. A new step's title and scenes come with the tracker; its title also
 goes into `steps.json` for the progress section.
 

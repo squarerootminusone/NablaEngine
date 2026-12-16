@@ -26,51 +26,80 @@ RES = ROOT / "parity" / "results"
 esc = html.escape
 STEPS = json.loads((HERE / "steps.json").read_text())
 
-# What main adds to sailab-ai's NablaEngine, in merge order: (name, what it changes, when it applies, merge tag, upstream)
+# What main adds to sailab-ai's NablaEngine, in merge order. Each entry: tag, name, when it applies, upstream PR, and
+# what it changed as Before / Now / Gradients / Note (leave out a part that does not apply; numbers from runs only).
 CHANGES = [
-    ("Primitive pairs follow MuJoCo C", "Plane against cylinder (lowest rim point and tilt), capsule against box (the "
-     "edge tie), sphere against capsule (exact projection), plane against capsule (MuJoCo C's friction frame).",
-     "always", "m0", "PR #7"),
-    ("Convex pairs follow MuJoCo C", "MuJoCo C's face and edge alignment tolerances, a single clipped point keeps the "
-     "clip's depth, the mesh hill climb starts where MuJoCo C's does, MuJoCo C's gjkIntersect and EPA.",
-     "meshes, cylinders, ellipsoids", "m0", "PR #8"),
-    ("Double precision", "DK_FP64=1: the whole engine in double. DK_CCD_DOUBLE=1: only the convex routine, with MuJoCo "
-     "C's thresholds. Every result on this page is DK_FP64=1.", "off unless set", "m0", "PR #9 (draft)"),
-    ("Per-world step length", "A step size per world (DK_HSCALE).", "off unless set", "m1", ""),
-    ("Friction anchor", "Anchored tangential contact (DK_ANCHOR).", "off unless set", "m1", ""),
-    ("Plane against box as MuJoCo C", "mjc_PlaneBox: corners past the box's centre skipped, at most 4.",
-     "plane-box pairs", "m2", ""),
-    ("Objects per world", "Object geoms, inertias and inverse weights per world, so one batch holds different objects.",
-     "per model", "m3", ""),
-    ("Heightfields as MuJoCo C", "Terrain uploaded in double; MuJoCo's cell diagonal; one contact per penetrating "
-     "prism; deep contacts, boxes, meshes, cylinders and ellipsoids by MuJoCo C's GJK and EPA; their gradients "
-     "(sliding edge and axis points, the EPA face, replays with a one-sided guard). Patches 0005-0019.",
-     "heightfields", "m4-m6", ""),
-    ("Smooth pairs by the implicit function theorem", "An ellipsoid against a sphere, capsule or ellipsoid "
-     "differentiated from the support condition (0022); shared memory for 55-64 dofs in double (0023).",
-     "ellipsoid pairs (gradient)", "m7", ""),
-    ("Lanes reconverge before a contact replay", "One warp sync in the contact gradient kernel; removes the crash "
-     "with converged collision (0024).", "every build (gradient)", "m8", ""),
-    ("Heightfields with many pairs", "Terrain on models with more than 2,048 contact pairs (0025); step 35 needs it.",
-     "heightfield scenes over 2,048 pairs", "m9", ""),
-    ("Cooperative contact gradients", "Box-box primitive and cylinder contacts replayed by the whole warp instead of one "
-     "lane: backward 2.2× faster on cylinders (13.1 → 6.0 ms), 1.5× on a cube; capsule object geoms. "
-     "DK_FOREST_CONTACT_COOP=0 restores the old path.", "every build (gradient)", "m10", ""),
-    ("Adjoint workspace", "The convex replay's EPA polytope and contact buffer move off the stack into a per-SM "
-     "workspace, so converged gradient checks of large mesh scenes launch: k_adjoint's stack frame on the s38 "
-     "binoculars scene 439 → 114 kB. CY_WS=0 restores the old code.", "convex contacts (gradient)", "m11", ""),
-    ("More than 256 geoms", "Models above 256 collision geoms get two pair words per pair and 16-bit geom indices "
-     "in the broad phase; the mid-phase is off there (8-bit tables). Models up to 256 geoms keep the same words. "
-     "Terrain builds still stop at 254 geoms.", "models over 256 geoms", "m12", ""),
-    ("Speed switches for P2P training", "All off by default: DK_FFI_CMDBUF=1 runs the engine kernels inside XLA's CUDA "
-     "graphs; DK_IW_HOIST=1 caches per-world inverse weights (k_adjoint 1.27 → 0.79 ms per launch); DK_CY_POOL=1 pools "
-     "the cylinder pairs' dual passes before k_adjoint (backward 3.68 → 1.82 ms with DK_CCD_NT=2). Each is bitwise the "
-     "same as without. P2P with cylinder handles: 458 → 308 ms per update at 1,024 worlds.", "opt-in", "m13", ""),
-    ("Noslip on the elliptic cone", "MuJoCo's noslip pass now also runs with the elliptic cone (condim up to 4), "
-     "frictionloss rows and joint or connect equalities within one tree, up to 63 bodies and 128 dofs (was pyramidal "
-     "only, 31 bodies, 64 dofs). The adjoint flags states where noslip meets a dependent free direction "
-     "(ADJ_NOSLIP_DEPENDENT), whose gradient is not valid. Scenes without noslip run as before.",
-     "noslip scenes (step 42)", "m14", ""),
+    dict(tag="m0", name="Primitive pairs follow MuJoCo C", applies="always", up="PR #7",
+         before="upstream's own formulas for these pairs, which differ from MuJoCo C's",
+         now="plane against cylinder takes the lowest rim point and the tilt; capsule against box breaks edge ties as "
+             "MuJoCo C; sphere against capsule uses the exact projection; plane against capsule uses MuJoCo C's "
+             "friction frame"),
+    dict(tag="m0", name="Convex pairs follow MuJoCo C", applies="meshes, cylinders, ellipsoids", up="PR #8",
+         before="upstream's convex routine, with its own tolerances and starting points",
+         now="MuJoCo C's face and edge alignment tolerances; a single clipped point keeps the clip's depth; the mesh "
+             "hill climb starts where MuJoCo C's does; MuJoCo C's gjkIntersect and EPA"),
+    dict(tag="m0", name="Double precision", applies="off unless set", up="PR #9 (draft)",
+         before="float32 only",
+         now="DK_FP64=1 runs the whole engine in double; DK_CCD_DOUBLE=1 only the convex routine, with MuJoCo C's "
+             "thresholds",
+         note="every result on this page is DK_FP64=1"),
+    dict(tag="m1", name="Per-world step length", applies="off unless set",
+         before="one step size for every world",
+         now="a step size per world (DK_HSCALE)"),
+    dict(tag="m1", name="Friction anchor", applies="off unless set",
+         before="tangential contact without an anchor",
+         now="anchored tangential contact (DK_ANCHOR)"),
+    dict(tag="m2", name="Plane against box as MuJoCo C", applies="plane-box pairs",
+         before="box corners past the box's centre could become contacts too",
+         now="as mjc_PlaneBox: corners past the box's centre are skipped, at most 4 contacts"),
+    dict(tag="m3", name="Objects per world", applies="per model",
+         before="every world in a batch shared one object's geoms, inertia and inverse weights",
+         now="geoms, inertias and inverse weights per world, so one batch holds different objects"),
+    dict(tag="m4–m6", name="Heightfields as MuJoCo C", applies="heightfields",
+         before="terrain did not follow MuJoCo C; steps 27 to 29 (heightfields with spheres, capsules, boxes) and "
+                "step 31's cylinders and ellipsoids could not run",
+         now="terrain uploaded in double; MuJoCo's cell diagonal; one contact per penetrating prism; deep contacts, "
+             "boxes, meshes, cylinders and ellipsoids by MuJoCo C's GJK and EPA (patches 0005–0019)",
+         grad="sliding edge and axis points, the EPA face, and replays with a one-sided guard"),
+    dict(tag="m7", name="Smooth pairs by the implicit function theorem", applies="ellipsoid pairs (gradient)",
+         before="with both simulators converged, 98.8% of pose directions right on step 31's ellipsoids",
+         now="models of 55–64 dofs fit in shared memory in double (0023)",
+         grad="an ellipsoid against a sphere, capsule or ellipsoid is differentiated from the support condition "
+              "(0022): 100% of those directions right"),
+    dict(tag="m8", name="Lanes reconverge before a contact replay", applies="every build (gradient)",
+         before="converged collision crashed the contact gradient kernel (s31_hf_drop_all)",
+         now="one warp sync before the replay; that scene passes (0024)"),
+    dict(tag="m9", name="Heightfields with many pairs", applies="heightfield scenes over 2,048 pairs",
+         before="terrain only on models with up to 2,048 contact pairs",
+         now="terrain on models with more than 2,048 pairs (0025): step 35 (two hands at a bumpy table, 3,900 and "
+             "4,400 pairs) builds and passes both checks"),
+    dict(tag="m10", name="Cooperative contact gradients", applies="every build (gradient)",
+         before="box-box primitive and cylinder contacts replayed by one lane",
+         now="replayed by the whole warp; capsule object geoms",
+         grad="backward 2.2× faster on cylinders (13.1 → 6.0 ms), 1.5× on a cube",
+         note="DK_FOREST_CONTACT_COOP=0 restores the old path"),
+    dict(tag="m11", name="Adjoint workspace", applies="convex contacts (gradient)",
+         before="the convex replay's EPA polytope and contact buffer lived on the stack: k_adjoint's frame was 439 kB "
+                "on the s38 binoculars scene, and converged gradient checks of large mesh scenes did not launch",
+         now="they live in a per-SM workspace: 114 kB, and those checks launch",
+         note="CY_WS=0 restores the old code"),
+    dict(tag="m12", name="More than 256 geoms", applies="models over 256 geoms",
+         before="at most 256 collision geoms per model",
+         now="above 256 geoms, two pair words per pair and 16-bit geom indices in the broad phase, with the "
+             "mid-phase off; models up to 256 geoms keep the same words",
+         note="terrain builds still stop at 254 geoms"),
+    dict(tag="m13", name="Speed switches for P2P training", applies="opt-in",
+         before="P2P with cylinder handles: 458 ms per update at 1,024 worlds",
+         now="308 ms per update with three switches, each bitwise the same as without: DK_FFI_CMDBUF=1 runs the "
+             "engine kernels inside XLA's CUDA graphs; DK_IW_HOIST=1 caches per-world inverse weights (k_adjoint "
+             "1.27 → 0.79 ms per launch); DK_CY_POOL=1 pools the cylinder pairs' dual passes (backward 3.68 → 1.82 ms "
+             "with DK_CCD_NT=2)"),
+    dict(tag="m14", name="Noslip on the elliptic cone", applies="noslip scenes (step 42)",
+         before="the noslip pass ran only with the pyramidal cone, up to 31 bodies and 64 dofs",
+         now="it also runs with the elliptic cone (condim up to 4), frictionloss rows and joint or connect "
+             "equalities within one tree, up to 63 bodies and 128 dofs",
+         grad="the adjoint flags states where the noslip gradient is not valid (ADJ_NOSLIP_DEPENDENT)",
+         note="scenes without noslip run as before"),
 ]
 
 # Open upgrade directions: (direction, metric key, metric label, status, next step). Metrics come from tracker.json.
@@ -310,7 +339,30 @@ def main():
     w('<header class="stack"><h1><span class="logo">' + ICON + '</span>NablaEngine, checked against MuJoCo C</h1><!--TILES-->')
     w(f'<p class="meta"><a href="https://github.com/squarerootminusone/NablaEngine">squarerootminusone/NablaEngine</a> '
       f'against MuJoCo C 3.17 · main {esc(msha)} · updated {esc(now)}; validation data {esc(T.get("updated", ""))}.</p></header>')
-    tiles = [(f"{tot['vok'] + tot['vtol']}/{tot['n']}", "match MuJoCo C or within its tolerance"),
+    tags = sorted(set(labels.values()) - {"main"}, key=lambda x: int(x[1:]))
+    merged = git("describe", "--tags", "--match", "m[0-9]*", "--abbrev=0", "main")   # the newest merge tag on main
+
+    def span(st):
+        st = sorted(int(x) for x in st)
+        out, a = [], st[0]
+        for i, x in enumerate(st):
+            if i + 1 == len(st) or st[i + 1] != x + 1:
+                out.append(f"{a}" if a == x else f"{a}–{x}")
+                if i + 1 < len(st):
+                    a = st[i + 1]
+        return ", ".join(out)
+    vt = next((tg for tg in reversed(tags) if runs.get(tree(tg))), None)
+    vdesc = ""
+    if vt:
+        rv = runs[tree(vt)]   # in full = both checks on every scene of the step; else the quarter sample
+        full = set.intersection(*[set(rv[k]["steps"]) if k in rv else set() for k in
+                                  [(True, 16, 1, "validate"), (True, 16, 1, "gradcheck")]])
+        part = {s2 for r in rv.values() for s2 in r["steps"]} - full
+        vdesc = "; ".join(x for x in (f"steps {span(full)} in full" if full else "",
+                                      f"a quarter of steps {span(part)}" if part else "") if x)
+    tiles = [(merged, "merged on main (" + esc(git("rev-parse", "--short", merged)) + ")"),
+             (vt or "–", "last validated" + (f": {vdesc}" if vdesc else "")),
+             (f"{tot['vok'] + tot['vtol']}/{tot['n']}", "match MuJoCo C or within its tolerance"),
              (f"{tot['gok']}/{gn}", "pass the gradient check"),
              (str(len(steps)), "steps of scenes"),
              (str(len(CHANGES)), "changes on top of upstream"),
@@ -320,8 +372,12 @@ def main():
         '<header class="stack"><h1><span class="logo">' + ICON + '</span>NablaEngine, checked against MuJoCo C</h1><div class="tiles">'
         + "".join(f'<div class="tile"><b>{esc(a)}</b><span>{esc(b)}</span></div>' for a, b in tiles) + "</div>")
 
-    open_dirs(w, T)
-    tracker_section(w, T, per)
+    w('<nav class="tabs" role="tablist" aria-label="Sections">'
+      '<button role="tab" id="t-val" aria-controls="tab-val" aria-selected="true">Validation</button>'
+      '<button role="tab" id="t-upd" aria-controls="tab-upd" aria-selected="false" tabindex="-1">Updates</button></nav>')
+    w('<div class="panel stack" id="tab-val" role="tabpanel" aria-labelledby="t-val">')
+    find = []
+    tracker_section(w, T, per, find.append)
     history(w, T)
 
     # speed
@@ -357,17 +413,22 @@ def main():
               f"<td>{esc(r['eng'])}, {esc(r['gpu'])}</td></tr>")
         w("</tbody></table></div></details></section>")
 
-    # changes
-    w('<section class="stack" aria-labelledby="h-chg"><h2 id="h-chg">What main changes in the engine</h2>')
-    w('<p class="meta">on top of sailab-ai/NablaEngine · each merged alone after a parity check (tags m1–m14)</p>')
-    w('<div class="scroll"><table class="tw"><thead><tr><th>Change</th><th>When it applies</th><th>Merged</th>'
-      "<th>Upstream</th></tr></thead><tbody>")
-    for name, what, when, tg, up in CHANGES:
-        w(f"<tr><td><b>{esc(name)}</b><br><span class=cap>{esc(what)}</span></td><td>{esc(when)}</td>"
-          f"<td>{esc(tg)}</td><td>{esc(up) or '–'}</td></tr>")
-    w("</tbody></table></div></section>")
-
+    w("</div>")
+    w('<div class="panel stack" id="tab-upd" role="tabpanel" aria-labelledby="t-upd" hidden>')
+    w('<section class="stack" aria-labelledby="h-chg"><h2 id="h-chg">Engine updates on main</h2>')
+    w(f'<p class="meta">on top of sailab-ai/NablaEngine · newest first · each merged alone after a parity check '
+      f'(tags m1–{esc(merged)}; m0 is what went upstream as PRs)</p><div class="upd">')
+    for c in reversed(CHANGES):
+        parts = [(k, c[f]) for k, f in (("Before", "before"), ("Now", "now"), ("Gradients", "grad"), ("Note", "note"))
+                 if c.get(f)]
+        w(f'<article><h3><span class="tag">{esc(c["tag"])}</span>{esc(c["name"])}</h3>'
+          f'<p class="cap">applies to: {esc(c["applies"])}' + (f' · upstream {esc(c["up"])}' if c.get("up") else "")
+          + "</p><ul>" + "".join(f"<li><b>{k}:</b> {esc(v)}.</li>" for k, v in parts) + "</ul></article>")
+    w("</div></section>")
+    open_dirs(w, T)
     hazards(w)
+    w("</div>")
+    out.extend(find)
 
     js = """
 function $$(q){return Array.prototype.slice.call(document.querySelectorAll(q));}
@@ -377,15 +438,22 @@ function setStep(s,o){$$('tr.step[data-step="'+s+'"]').forEach(function(r){r.set
   $$('tr.cat[data-of="'+s+'"]').forEach(function(r){r.hidden=!o;if(!o)setCat(r.dataset.cat,false);});}
 function setGrp(g,o){$$('tr.grp[data-g="'+g+'"]').forEach(function(r){r.setAttribute('aria-expanded',o);});
   $$('tr.step[data-g="'+g+'"]').forEach(function(r){r.hidden=!o;if(!o)setStep(r.dataset.step,false);});}
-function showCat(k){var c=document.querySelector('tr.cat[data-cat="'+k+'"]');if(!c)return;
+function showCat(k){var c=document.querySelector('tr.cat[data-cat="'+k+'"]');if(!c)return;tab('tab-val');
   var st=document.querySelector('tr.step[data-step="'+c.dataset.of+'"]');setGrp(st.dataset.g,true);setStep(c.dataset.of,true);setCat(k,true);}
-function go(el){if(el)el.scrollIntoView({block:'start',behavior:'instant'});}
+function tab(id){$$('[role=tab]').forEach(function(t){var on=t.getAttribute('aria-controls')===id;
+  t.setAttribute('aria-selected',on);t.tabIndex=on?0:-1;document.getElementById(t.getAttribute('aria-controls')).hidden=!on;});}
+$$('[role=tab]').forEach(function(t,i,all){t.addEventListener('click',function(){tab(t.getAttribute('aria-controls'));
+  history.replaceState(null,'',t.id==='t-upd'?'#updates':location.pathname);});
+  t.addEventListener('keydown',function(e){var d=e.key==='ArrowRight'?1:e.key==='ArrowLeft'?-1:0;if(!d)return;
+    var n=all[(i+d+all.length)%all.length];n.focus();n.click();});});
+function go(el){if(el){var p=el.closest('[role=tabpanel]');if(p)tab(p.id);el.scrollIntoView({block:'start',behavior:'instant'});}}
 function key(el,f){el.addEventListener('click',f);el.addEventListener('keydown',function(e){
   if(e.key==='Enter'||e.key===' '){e.preventDefault();f();}});}
 $$('tr.grp').forEach(function(r){key(r,function(){setGrp(r.dataset.g,r.getAttribute('aria-expanded')!=='true');});});
 $$('tr.step').forEach(function(r){key(r,function(){setStep(r.dataset.step,r.getAttribute('aria-expanded')!=='true');});});
 $$('tr.cat').forEach(function(r){key(r,function(){setCat(r.dataset.cat,r.getAttribute('aria-expanded')!=='true');});});
-function hash(){var h=location.hash.slice(1);if(!h)return;var el=document.getElementById(h);if(!el)return;
+function hash(){var h=location.hash.slice(1);if(h==='updates'){tab('tab-upd');return;}if(!h)return;
+  var el=document.getElementById(h);if(!el)return;
   if(el.classList.contains('step')){setGrp(el.dataset.g,true);setStep(el.dataset.step,true);}
   else if(el.classList.contains('cat'))showCat(el.dataset.cat);
   else if(el.classList.contains('card'))showCat(el.closest('tr.cards').dataset.cat);
@@ -507,7 +575,7 @@ def num(x, mm=False):
 VCLS = {"ok": "v-matches", "tol": "v-tol", "bad": "v-differs", "na": "v-na"}
 
 
-def tracker_section(w, T, per):
+def tracker_section(w, T, per, wf):
     """The validation tracker (nabla session's runs): results by group, step and category, then a card per scene."""
     R, steps, cats = T["rows"], T["steps"], T["cats"]
     by_step, by_cat = defaultdict(list), defaultdict(list)
@@ -560,6 +628,11 @@ def tracker_section(w, T, per):
                       f'Clips: MuJoCo C and engine overlaid, typical world then worst.</p><div class="grid">'
                       + "".join(card(r) for r in by_cat[c["key"]]) + "</div></td></tr>")
     w(f'<tr class="tot"><td><b>All {len(steps)} steps</b></td>{cols(R)}<td></td></tr></tbody></table></div></section>')
+    notes = T.get("notes") or []
+    if notes:
+        w('<details class="older"><summary>About these results (the nabla session\'s notes)</summary><div class="stack">'
+          + "".join(f"<p>{esc(n)}</p>" for n in notes) + "</div></details>")
+    w = wf
 
     # search over every scene
     def lim(r):
@@ -605,10 +678,7 @@ def tracker_section(w, T, per):
           f'{"var(--bad)" if h >= 1 else "var(--tol)" if h >= .5 else "var(--ok)"}"></i></span> {h * 100:.0f}%</td>'
           f'<td class="l cap note1">{esc((r.get("note") or "")[:90])}{"…" if len(r.get("note") or "") > 90 else ""}</td></tr>')
     w('</tbody></table></div><div class="pager" id="pager"></div></section>')
-    notes = T.get("notes") or []
-    if notes:
-        w('<details class="older"><summary>About these results (the nabla session\'s notes)</summary><div class="stack">'
-          + "".join(f"<p>{esc(n)}</p>" for n in notes) + "</div></details>")
+
 
 def card(r):
     sc = r["scene"]
@@ -686,7 +756,19 @@ main{max-width:1240px;margin:0 auto;padding:36px 22px 80px;display:flex;flex-dir
 h1{display:flex;align-items:center;gap:12px;font-size:30px;line-height:1.2;margin:0;font-weight:600;letter-spacing:-.01em;text-wrap:balance}
 h2{font-size:20px;margin:0;font-weight:600}p{margin:0;max-width:74ch}a{color:var(--accent)}a.clips{font-weight:400;font-size:13px;margin-left:6px}
 code{font:500 13px var(--mono)}.two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.4fr);gap:18px}@media (max-width:900px){.two{grid-template-columns:1fr}}table.ops td{vertical-align:middle}html{scroll-behavior:auto}tr.cards>td{background:#fafbfc;white-space:normal;text-align:left;padding:14px}tr.cards .grid{margin-top:8px}.controls label{font-size:13.5px;color:var(--muted);display:flex;gap:6px;align-items:center}.controls select{font:inherit;font-size:13.5px;padding:3px 6px;border:1px solid var(--line);border-radius:6px;background:#fff;color:var(--ink)}.hbar{display:inline-block;width:60px;height:6px;background:var(--wash);border-radius:3px;vertical-align:middle;overflow:hidden}.hbar i{display:block;height:100%}table.find td.note1{white-space:normal;min-width:14em;max-width:22em;font-size:12.5px}table.find tbody tr:hover td{background:#f5f7f9}table.ops td:nth-child(2),table.ops th:nth-child(2){text-align:right}table.ops td.big{font-size:20px;font-weight:600}table.ops td.cap{font-size:13.5px}table td.l,table th.l,table.ops td.cap,table.ops th:nth-child(3),table.ops th:nth-child(5){text-align:left}table.ops td.cap{white-space:normal}table.hz td{vertical-align:top;text-align:left!important;font-size:13.5px}table.hz th{text-align:left!important}table.hz td:first-child{white-space:nowrap}.logo svg{width:40px;height:40px;display:block}.pager{display:flex;flex-wrap:wrap;gap:4px;align-items:center;margin:10px 0 0;font-size:13.5px}.pager button{font:inherit;min-width:32px;height:30px;padding:0 8px;border:1px solid var(--line);border-radius:6px;background:#fff;color:var(--ink);cursor:pointer}.pager button[aria-current]{background:var(--ink);border-color:var(--ink);color:#fff}.pager button:disabled{opacity:.4;cursor:default}.pager span{color:var(--muted);margin-left:8px}
-.stack{display:flex;flex-direction:column;gap:12px}.lede{font-size:17px}.meta{color:var(--muted);font-size:14px}
+.stack{display:flex;flex-direction:column;gap:12px}
+.tabs{display:flex;gap:4px;border-bottom:1px solid var(--line);margin-bottom:-14px}
+.tabs button{font:inherit;font-size:15px;font-weight:500;padding:8px 16px;border:0;border-bottom:2px solid transparent;
+background:none;color:var(--muted);cursor:pointer;margin-bottom:-1px}
+.tabs button[aria-selected=true]{color:var(--ink);border-bottom-color:var(--accent)}
+.tabs button:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+.panel{gap:30px}.panel[hidden]{display:none}
+.upd{display:flex;flex-direction:column;gap:0;max-width:96ch}
+.upd article{padding:12px 0;border-bottom:1px solid var(--line)}
+.upd h3{font-size:16px;font-weight:600;margin:0 0 2px;display:flex;gap:10px;align-items:baseline}
+.upd .tag{font:500 13px var(--mono);color:var(--accent);min-width:3.6em}
+.upd ul{margin:6px 0 0;padding-left:20px}.upd li{font-size:14.5px;margin:0 0 3px}
+.upd p.cap{margin-left:calc(3.6em + 10px)}.lede{font-size:17px}.meta{color:var(--muted);font-size:14px}
 .cap{font-size:12.5px;color:var(--muted)}
 .pbox{padding:0 0 0 20px;max-width:86ch;margin:0}
 .pbox li{margin:0 0 6px;font-size:14.5px}

@@ -51,6 +51,9 @@ VARIANTS = {
     "F8": dict(tc="1dt0", solimp=(0.95, 0.99, 0.001, 0.5, 2.0), margin=0.0, mult=4, damp=1.5),
     "F7n10": dict(tc="1dt0", solimp=(0.95, 0.99, 0.001, 0.5, 2.0), margin=0.0, mult=4, noslip_iterations=10),
     "F7n30": dict(tc="1dt0", solimp=(0.95, 0.99, 0.001, 0.5, 2.0), margin=0.0, mult=4, noslip_iterations=30),
+    # (F7n200t0: noslip run to convergence, 200 sweeps and no early stop: the gradient check without MuJoCo's truncation)
+    "F7n200t0": dict(tc="1dt0", solimp=(0.95, 0.99, 0.001, 0.5, 2.0), margin=0.0, mult=4, noslip_iterations=200,
+                     noslip_tolerance=0),
     "F7i30": dict(tc="1dt0", solimp=(0.95, 0.99, 0.001, 0.5, 2.0), margin=0.0, mult=4, impratio=30),
     "F7i100": dict(tc="1dt0", solimp=(0.95, 0.99, 0.001, 0.5, 2.0), margin=0.0, mult=4, impratio=100),
     "F7i300": dict(tc="1dt0", solimp=(0.95, 0.99, 0.001, 0.5, 2.0), margin=0.0, mult=4, impratio=300),
@@ -83,7 +86,7 @@ def apply(xml, name, need_pairs=True):
         if not k:
             xml, k = re.subn(r'(<mujoco\b[^>]*>)', lambda mt: f'{mt.group(1)}<option timestep="{dt0 / v["mult"]:.6g}"/>', xml, count=1)
         assert k == 1, "no <mujoco> element"
-    for key in ("noslip_iterations",):   # (an <option> attribute, as impratio below)
+    for key in ("noslip_iterations", "noslip_tolerance"):   # (an <option> attribute, as impratio below)
         if key in v:
             xml, k = re.subn(rf'(<option[^>]*\b{key}=")[^"]+"', lambda mt: f'{mt.group(1)}{v[key]}"', xml, count=1)
             if not k:

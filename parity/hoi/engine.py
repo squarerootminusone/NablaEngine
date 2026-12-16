@@ -235,6 +235,17 @@ class Engine:
                 for k in keep if k in self.info}
 
     def one_step(self, qpos, qvel, warm, ctrl):
+        """One control step from each of N states. $HOI_ENGINE_CHUNK=c (default 0: all at once) steps at most c states
+        per call: the engine's buffers scale with the batch (a Shadow hand scene's 2,400 states take some 35 GB), and
+        worlds are independent, so the result is the same."""
+        import os
+        c, n = int(os.environ.get("HOI_ENGINE_CHUNK") or 0), len(qpos)
+        if 0 < c < n:
+            parts = [self._one_step(*(np.asarray(x)[a:a + c] for x in (qpos, qvel, warm, ctrl))) for a in range(0, n, c)]
+            return {k: np.concatenate([p[k] for p in parts]) for k in parts[0]}
+        return self._one_step(qpos, qvel, warm, ctrl)
+
+    def _one_step(self, qpos, qvel, warm, ctrl):
         f = lambda x: self.jnp.asarray(np.asarray(x, self.R))
         out = self._step(f(qpos), f(qvel), f(warm), f(ctrl))
         q, v, w, n, fn, dist = [np.asarray(x) for x in out]

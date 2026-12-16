@@ -60,4 +60,28 @@ It merges sailab-ai's `main` into ours, keeps this README (`.gitattributes` mark
 `docs/upstream-README.md`, and says when the merge touched engine code that needs a parity run. Use it instead of
 GitHub's "Sync fork" button, which can't keep our README.
 
-Contributing: [`CONTRIBUTING.md`](CONTRIBUTING.md). License and authors: upstream's ([`LICENSE`](LICENSE), [`AUTHORS`](AUTHORS)).
+Contributing: [`CONTRIBUTING.md`](CONTRIBUTING.md).
+
+## License and third-party software
+
+NablaEngine is licensed under the Apache License 2.0 ([`LICENSE`](LICENSE)); authors in [`AUTHORS`](AUTHORS). If you
+redistribute it, keep `LICENSE`, [`NOTICE`](NOTICE) and [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md) with it,
+and mark the files you change.
+
+- **MuJoCo and MuJoCo Warp** (Apache-2.0, Copyright 2021 DeepMind Technologies Limited; Copyright 2025 The Newton
+  Developers). Parts of the engine are translated from MuJoCo Warp, and some of those parts follow MuJoCo's C code.
+  Each such file says so in its header. The rest reimplements MuJoCo's documented model semantics. The checks run
+  MuJoCo C through its Python bindings as the reference. No other MuJoCo source code is included.
+- **NVIDIA PhysX** (BSD-3-Clause), through NVIDIA Isaac Sim and Isaac Lab, which have their own licenses. It is used
+  only as a comparison reference (`parity/hoi/physx_ref.py`, `docs/results/physx_*`). No PhysX code or binary is
+  included.
+- **Genesis and the other simulators on the speed pages** appear only as benchmark and comparison references. None of their code
+  is included.
+- **Models and datasets.** Robot and object models carry their own licenses (see the `LICENSE` files under
+  `fixtures/`). The parity checks also load GRAB, OMOMO, ParaHome and MuJoCo Menagerie assets from local copies. Those
+  are not included and remain under their own terms, some of them for non-commercial research only. The clips on the
+  status page show renderings of them.
+
+NablaEngine is not affiliated with or endorsed by Google DeepMind, NVIDIA, or the authors of the datasets above.
+MuJoCo, PhysX and Isaac are trademarks of their owners. Like the software it builds on, NablaEngine is provided "as
+is", without warranties or conditions of any kind (see `LICENSE`, sections 7 and 8).

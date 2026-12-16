@@ -7,7 +7,7 @@ cd "$(dirname "$0")/.."
 git push -q origin --all 2>&1 | grep -v "^To \|^ ! \[rejected\]\|^hint:" ; git push -q origin --tags 2>/dev/null
 git fetch -q origin --prune '+refs/heads/*:refs/remotes/origin/*' --tags; git remote set-head origin -d 2>/dev/null
 SRC='+refs/remotes/origin/*:refs/heads/*'
-K="-i $HOME/.ssh/id_ed25519_cscs -o CertificateFile=$HOME/.ssh/id_ed25519_cscs-cert.pub -o IdentitiesOnly=yes -o ConnectTimeout=20"
+K="-i $HOME/.ssh/id_ed25519_cscs -o CertificateFile=$HOME/.ssh/id_ed25519_cscs-cert.pub -o IdentitiesOnly=yes -o ConnectTimeout=20 -o ServerAliveInterval=10 -o ServerAliveCountMax=3"
 CL=clariden
 GIT_SSH_COMMAND="ssh $K -o ProxyCommand='ssh $K -W %h:%p paulmist@ela.cscs.ch'" git push -q --prune \
   paulmist@clariden.alps.cscs.ch:/iopsstor/scratch/cscs/paulmist/NablaEngine.git "$SRC" '^refs/remotes/origin/HEAD' 'refs/tags/*:refs/tags/*' 2>/dev/null || CL="NOT clariden"

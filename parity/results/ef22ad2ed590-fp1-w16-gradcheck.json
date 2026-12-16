@@ -1,0 +1,126 @@
+{
+ "subset": 1,
+ "engine": "ef22ad2ed590",
+ "parity": "b2a27f93d983",
+ "fp64": true,
+ "worlds": 16,
+ "mode": "gradcheck",
+ "cluster": "clariden",
+ "steps": {
+  "40": {
+   "scenes": 5,
+   "done": 5,
+   "passed": 5,
+   "verdicts": {
+    "pass": 5
+   },
+   "rows": [
+    {
+     "scene": "s40_grab_phone_pebbles380",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "cosine": {
+      "pose": 0.9999975726132134,
+      "velocity": 0.999999994520699,
+      "control": 0.9999980335248716
+     }
+    },
+    {
+     "scene": "s40_grab_mug_pebbles380",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "cosine": {
+      "pose": 0.9999993474345042,
+      "velocity": 0.9999997203954067,
+      "control": 0.9999999876356938
+     }
+    },
+    {
+     "scene": "s40_twohands_phone_mug_pebbles380",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "cosine": {
+      "pose": 0.9999996395765172,
+      "velocity": 0.999999884710176,
+      "control": 0.9999983354669825
+     }
+    },
+    {
+     "scene": "s40_g1_smallbox_rubble400",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "cosine": {
+      "pose": 0.9999998127274857,
+      "velocity": 0.9999957815455615,
+      "control": 0.9999985979975816
+     }
+    },
+    {
+     "scene": "s40_g1_smallbox_free_rubble400",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "cosine": {
+      "pose": 0.9999596626482449,
+      "velocity": 0.9999999549088201,
+      "control": 0.9999995843679255
+     }
+    }
+   ]
+  },
+  "41": {
+   "scenes": 3,
+   "done": 3,
+   "passed": 0,
+   "verdicts": {
+    "fail": 3
+   },
+   "rows": [
+    {
+     "scene": "s41_grab_phone_apple_in_bowl",
+     "done": true,
+     "passed": false,
+     "error": false,
+     "cosine": {
+      "pose": null,
+      "velocity": 0.9999998180408008,
+      "control": 0.9999980409618656
+     }
+    },
+    {
+     "scene": "s41_grab_mug_cube_in_bowl",
+     "done": true,
+     "passed": false,
+     "error": false,
+     "cosine": {
+      "pose": 1.0,
+      "velocity": 0.9999996107135078,
+      "control": 0.9999982599146985
+     }
+    },
+    {
+     "scene": "s41_grab_phone_stack3",
+     "done": true,
+     "passed": false,
+     "error": false,
+     "cosine": {
+      "pose": 0.9999998997392863,
+      "velocity": 0.9999999227010032,
+      "control": 0.9999995656896954
+     }
+    }
+   ]
+  }
+ },
+ "flags": {
+  "DK_CCD_DOUBLE": "1",
+  "DK_FP64": "1",
+  "DK_FOREST_CCD_COOP": "1",
+  "DK_FOREST_FREE_GYRO": "1",
+  "DK_CACHE_DIR": "/iopsstor/scratch/cscs/paulmist/nablaengine-parity/cache/ef22ad2ed590-fp1"
+ }
+}

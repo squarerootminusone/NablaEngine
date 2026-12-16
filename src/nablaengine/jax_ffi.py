@@ -64,6 +64,8 @@ namespace {  // internal linkage: every variant's kernels, device functions and 
 // per device: k_adjoint's dynamic shared memory, adj_launch_smem()'s production choice for that GPU (on V100 more
 // than sizeof(Adj), so that at most 4 worlds share an SM); 0 until the device's upload
 size_t g_adj_smem[@MAX_DEVICES@];
+// per device: the CCD replay's workspace (g1_engine.cylccd WS_HEAD), allocated by the upload when the unit has one
+unsigned char* g_cy_ws_dev[@MAX_DEVICES@];
 }  // namespace
 
 // the packed model constants -> this unit's DKC arrays, and k_adjoint's launch configuration on the current device;
@@ -77,6 +79,28 @@ extern "C" int @PFX@_upload(const float* p, cudaStream_t st) {
   const size_t smem = adj_launch_smem();  // also sets k_adjoint's shared-memory opt-in to it
   if (smem == 0) return @UPLOAD_ERR_SMEM@;
   g_adj_smem[dev] = smem;
+#ifdef CY_WS_SLOT_BYTES
+  if (!g_cy_ws_dev[dev]) {  // one slot per thread k_adjoint can keep resident (launch: 32 threads, smem)
+    int nb = 0, nsm = 0;
+    e = cudaOccupancyMaxActiveBlocksPerMultiprocessor(&nb, k_adjoint, 32, smem);
+    if (e == cudaSuccess) e = cudaDeviceGetAttribute(&nsm, cudaDevAttrMultiProcessorCount, dev);
+    if (e != cudaSuccess) return (int)e;
+    const int words = nb < 1 ? 1 : nb;  // 32 slots (one block) per 32-bit word
+    const unsigned long long slot = (unsigned long long)CY_WS_SLOT_BYTES;
+    unsigned char* ws = nullptr;
+    unsigned int* used = nullptr;
+    e = cudaMalloc((void**)&ws, (size_t)nsm * words * 32 * slot);
+    if (e == cudaSuccess) e = cudaMalloc((void**)&used, (size_t)nsm * words * sizeof(unsigned int));
+    if (e == cudaSuccess) e = cudaMemset(used, 0, (size_t)nsm * words * sizeof(unsigned int));
+    if (e == cudaSuccess) e = cudaMemcpyToSymbol(g_cy_ws, &ws, sizeof(ws));
+    if (e == cudaSuccess) e = cudaMemcpyToSymbol(g_cy_ws_used, &used, sizeof(used));
+    if (e == cudaSuccess) e = cudaMemcpyToSymbol(g_cy_ws_nsm, &nsm, sizeof(int));
+    if (e == cudaSuccess) e = cudaMemcpyToSymbol(g_cy_ws_words, &words, sizeof(int));
+    if (e == cudaSuccess) e = cudaMemcpyToSymbol(g_cy_ws_slot, &slot, sizeof(slot));
+    if (e != cudaSuccess) return (int)e;
+    g_cy_ws_dev[dev] = ws;
+  }
+#endif
 @FWD_ATTR@
   return (int)cudaGetLastError();
 }

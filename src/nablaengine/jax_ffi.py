@@ -34,9 +34,15 @@ NONFINITE_SHIFT = 16
 DIAG = ("fwd_calls", "fwd_worlds", "fwd_unsupported_worlds", "fwd_iteration_limit_worlds", "tape_records",
         "refact_records", "nonconv_records", "singular_records", "bwd_calls", "bwd_rows", "nonfinite_rows",
         "nonfinite_qpos_rows", "nonfinite_qvel_rows", "nonfinite_ctrl_rows", "nonfinite_cotangent_rows",
-        "replay_mismatch_worlds", "fwd_contact_overflow_worlds", "fwd_row_overflow_worlds")
+        "replay_mismatch_worlds", "fwd_contact_overflow_worlds", "fwd_row_overflow_worlds", "noslip_dependent_worlds")
 OVERFLOW_CONTACTS, OVERFLOW_ROWS = 4, 16
 _OVERFLOW_WARN = [os.environ.get("DK_OVERFLOW_WARN", "0") not in ("", "0")]
+
+
+def _ns_dep():
+    """forest_engine.noslip.ADJ_NOSLIP_DEPENDENT (info bit of a world whose noslip adjoint is not valid)."""
+    from nablaengine.forest_engine.noslip import ADJ_NOSLIP_DEPENDENT
+    return ADJ_NOSLIP_DEPENDENT
 LAST = ("worlds", "contacts", "contacts_max", "rows_max")
 NSLOT = 16
 MAX_DEVICES = 64
@@ -272,7 +278,7 @@ __device__ __forceinline__ bool all_finite(const float* x, int n) {
 // after the adjoint: per world which gradients (and incoming cotangents) are non-finite, into info's bits 16-19
 __global__ void k_diag_bwd(int nw, const float* gq, const float* gv, const float* gu, const float* cq, const float* cv,
                            int* info) {
-  unsigned rows = 0, rq = 0, rv = 0, ru = 0, rc = 0, rm = 0;
+  unsigned rows = 0, rq = 0, rv = 0, ru = 0, rc = 0, rm = 0, nd = 0;
   for (int w = blockIdx.x * blockDim.x + threadIdx.x; w < nw; w += gridDim.x * blockDim.x) {
     unsigned b = (all_finite(gq + (size_t)w * NQ, NQ) ? 0u : (unsigned)NONFINITE_QPOS)
                  | (all_finite(gv + (size_t)w * NV, NV) ? 0u : (unsigned)NONFINITE_QVEL)
@@ -283,10 +289,11 @@ __global__ void k_diag_bwd(int nw, const float* gq, const float* gv, const float
     info[w] = f | (int)(b << NONFINITE_SHIFT);
     rows += (b & 7u) != 0; rq += (b & NONFINITE_QPOS) != 0; rv += (b & NONFINITE_QVEL) != 0;
     ru += (b & NONFINITE_CTRL) != 0; rc += (b & NONFINITE_COT) != 0; rm += (f & ADJ_REPLAY_MISMATCH) != 0;
+    nd += (f & ADJ_NOSLIP_DEPENDENT) != 0;  // (forest_engine.noslip: the noslip adjoint's gradient is not valid)
   }
   diag_add(D_NONFINITE_ROWS, rows); diag_add(D_NONFINITE_QPOS_ROWS, rq); diag_add(D_NONFINITE_QVEL_ROWS, rv);
   diag_add(D_NONFINITE_CTRL_ROWS, ru); diag_add(D_NONFINITE_COTANGENT_ROWS, rc);
-  diag_add(D_REPLAY_MISMATCH_WORLDS, rm);
+  diag_add(D_REPLAY_MISMATCH_WORLDS, rm); diag_add(D_NOSLIP_DEPENDENT_WORLDS, nd);
   if (blockIdx.x == 0 && threadIdx.x == 0) {
     atomicAdd(&g_diag[D_BWD_CALLS], 1ull); atomicAdd(&g_diag[D_BWD_ROWS], (unsigned long long)nw);
   }
@@ -1250,6 +1257,7 @@ def library_sources(m, foot_pairs, forward_unit=False, target=None, terrain=None
         ("OFF_FLAGS", g1_tape.layout(m)["flags"][0]), ("TAPE_REFACT", f"{g1_tape.FLAG_REFACT}u"),
         ("TAPE_NONCONV", f"{g1_tape.FLAG_NONCONV}u"), ("TAPE_SINGULAR", f"{g1_tape.FLAG_SINGULAR}u"),
         ("ADJ_REPLAY_MISMATCH", adjoint.ADJ_REPLAY_MISMATCH), ("NONFINITE_QPOS", NONFINITE_QPOS),
+        ("ADJ_NOSLIP_DEPENDENT", f"{_ns_dep()}u"),
         ("NONFINITE_QVEL", NONFINITE_QVEL), ("NONFINITE_CTRL", NONFINITE_CTRL), ("NONFINITE_COT", NONFINITE_COT),
         ("NONFINITE_SHIFT", NONFINITE_SHIFT), ("NCONST", len(consts)), ("NVARIANT", len(VARIANTS)),
         ("NDIAG", len(DIAG)), ("MAX_DEVICES", MAX_DEVICES), ("NSLOT", NSLOT), ("NLAST", len(LAST)),

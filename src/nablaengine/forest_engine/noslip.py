@@ -11,6 +11,7 @@ NS_FLAG_NONCONV = 1 << 8
 NS_FLAG_OVERFLOW = 1 << 9
 NS_FLAG_SKIPPED = 1 << 10
 ADJ_NOSLIP = 1 << 14
+ADJ_NOSLIP_DEPENDENT = 1 << 20  # the adjoint's QR met a dependent free direction: the gradient is not valid
 NS_STATUS = dict(free=0, upper=1, lower=2, newton=3)
 CON_WORDS = 13
 
@@ -204,7 +205,8 @@ def defines(m, max_contacts=None):
             f"#define NS_CAP {ns_cap(m, max_contacts)}  // friction directions per world\n"
             f"#define NS_NSR ((NS_CAP + 31) / 32)\n"
             f"#define NS_FLAG_NONCONV {NS_FLAG_NONCONV}u\n#define NS_FLAG_OVERFLOW {NS_FLAG_OVERFLOW}u\n"
-            f"#define NS_FLAG_SKIPPED {NS_FLAG_SKIPPED}u\n#define NS_CON_WORDS {con_words(m)}\n" + eq_text(m))
+            f"#define NS_FLAG_SKIPPED {NS_FLAG_SKIPPED}u\n#define NS_CON_WORDS {con_words(m)}\n"
+            f"#ifndef ADJ_NOSLIP_DEPENDENT\n#define ADJ_NOSLIP_DEPENDENT {ADJ_NOSLIP_DEPENDENT}u\n#endif\n" + eq_text(m))
 
 
 
@@ -780,7 +782,11 @@ quadratic zones) and the noslip acceleration a with the free pairs' y_S:
 Given a bar (from the integrator: a enters implicitfast), the KKT adjoint [M G_S'; G_S 0] [lam1; lam2] = [a bar; 0]
 gives lam1 = L^-T (I - Q Q') L^-1 a bar and lam2 = R^-1 Q' L^-1 a bar from the CGS2 QR Z = Q R of the free directions
 Z = L^-1 G_S' (L = chol(M) from the tape; directions with |z| <= 1e-3 |z0| after the projection are dependent and get
-lam2 = 0: the step is consistent for any lam2 of the redundant set). f* enters R1 through the mids and the fixed rows:
+lam2 = 0: the step is consistent for any lam2 of the redundant set). A dependent direction (or the Q capacity) sets the world's info bit
+ADJ_NOSLIP_DEPENDENT (counted as jax_ffi DIAG noslip_dependent_worlds): lam2 is then not unique, the pass-B terms
+weighted by kappa differ with the choice, and MuJoCo's Gauss-Seidel sweeps settle on a split that depends on their
+path, so that world's gradient is not the noslip map's (step 42: free noslip rows > rank J in grasps). The gradient is
+returned unchanged; callers drop or mask the flagged worlds. f* enters R1 through the mids and the fixed rows:
 f*_bar_e = phi_e = l_n + sigma_t mu_t l_t on the rows of pair t (sigma 0 free, +-1 bound, l = J lam1), J_e lam1 on
 every other row (limits, frictionless contacts, untouched pairs). With psi_e = phi_e - J_e lam1 (nonzero on pyramid
 rows only), lam_N = H^-1 a*_bar, a*_bar = -sum_zone D_e J_e' phi_e, so lam_N + lam1 = H^-1 (M lam1 - sum_zone D_e J_e'
@@ -1321,7 +1327,10 @@ __device__ __noinline__ void adj_noslip(Adj& s, const float* rec, int lane) {
       float n1 = 0.f;
       for (int i = lane; i < NV; i += 32) n1 += z[i] * z[i];
       n1 = sqrtf(warp_sum(n1));
-      if (!(rank < NS_QC && n1 > 1e-3f * sqrtf(s.ns_n0[k]))) continue;  // (uniform: warp_sum)
+      if (!(rank < NS_QC && n1 > 1e-3f * sqrtf(s.ns_n0[k]))) {  // (uniform: warp_sum) a dependent direction, or the
+        if (lane == 0) s.flags |= (int)ADJ_NOSLIP_DEPENDENT;  // Q cap: lam2 is not unique there and the gradient is
+        continue;  // not the noslip map's (noslip.ADJ_NOSLIP_DEPENDENT; jax_ffi DIAG noslip_dependent_worlds)
+      }
       for (int i = lane; i < NV; i += 32) s.ns_Q[rank][i] = z[i] / n1;
       for (int j = lane; j < rank; j += 32) s.ns_R[TRI(rank, j)] = s.ns_Hb[k][j];
       if (lane == 0) {

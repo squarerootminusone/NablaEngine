@@ -48,25 +48,21 @@ def step_sets(mm, d, q, v, w, u, S):
 MIN_DIRECTIONS = 20   # per block (pose, velocity, control)
 
 
-def mujoco_fd(mt, q, v, w, u, S, gq, gv, u_free, rng, kinds, eps):
-    """MuJoCo C's side of the check, which does not depend on the engine (hoi.refcache keeps it under $HOI_REF_CACHE):
-    per state its step (velocity, contacts), per state and block the drawn direction and the central differences at
-    eps and, where the contact set holds, at eps / 3. Draws the directions from rng in the order the check uses."""
+def _fd_states(job):
+    """(one process) mujoco_fd's differences for states lo..hi with their directions already drawn."""
+    mt, q, v, w, u, S, gq, gv, dirs, kinds, eps, lo, hi = job
     d = mujoco.MjData(mt)
-    K = len(q)
-    out = {"state": dict(vn=np.zeros((K, mt.nv)), nbase=np.zeros(K, np.int64))}
+    out = {"state": dict(vn=np.zeros((hi - lo, mt.nv)), nbase=np.zeros(hi - lo, np.int64))}
     for kind in kinds:
-        out[kind] = dict(dirn=np.zeros((K, mt.nu if kind == "control" else mt.nv)), fd=np.zeros(K), same=np.zeros(K, bool),
-                         fwd_d=np.zeros(K), bwd_d=np.zeros(K), fd3=np.full(K, np.nan), same3=np.zeros(K, bool))
-    for i in range(K):
+        out[kind] = dict(fd=np.zeros(hi - lo), same=np.zeros(hi - lo, bool), fwd_d=np.zeros(hi - lo),
+                         bwd_d=np.zeros(hi - lo), fd3=np.full(hi - lo, np.nan), same3=np.zeros(hi - lo, bool))
+    for j, i in enumerate(range(lo, hi)):
         qn, vn, base = step_sets(mt, d, q[i], v[i], w[i], u[i], S)
-        out["state"]["vn"][i], out["state"]["nbase"][i] = vn, int(sum(base[-1].values()))
+        out["state"]["vn"][j], out["state"]["nbase"][j] = vn, int(sum(base[-1].values()))
         L = lambda a, b, c: (lambda r: (float(gq[i] @ r[0] + gv[i] @ r[1]), r[2] == base))(step_sets(mt, d, a, b, w[i], c, S))
         L0 = float(gq[i] @ qn + gv[i] @ vn)
         for kind in kinds:
-            dirn = rng.standard_normal(mt.nu if kind == "control" else mt.nv)
-            if kind == "control":
-                dirn = dirn * u_free[i]
+            dirn = dirs[kind][i]
 
             def central(h):
                 if kind == "pose":
@@ -81,10 +77,36 @@ def mujoco_fd(mt, q, v, w, u, S, gq, gv, u_free, rng, kinds, eps):
                 return (a_ - b_) / (2 * h), sa and sb, (a_ - L0) / h, (L0 - b_) / h
 
             o = out[kind]
-            o["dirn"][i] = dirn
-            o["fd"][i], o["same"][i], o["fwd_d"][i], o["bwd_d"][i] = central(eps)
-            if o["same"][i]:
-                o["fd3"][i], o["same3"][i] = central(eps / 3)[:2]
+            o["fd"][j], o["same"][j], o["fwd_d"][j], o["bwd_d"][j] = central(eps)
+            if o["same"][j]:
+                o["fd3"][j], o["same3"][j] = central(eps / 3)[:2]
+    return out
+
+
+def mujoco_fd(mt, q, v, w, u, S, gq, gv, u_free, rng, kinds, eps):
+    """MuJoCo C's side of the check, which does not depend on the engine (hoi.refcache keeps it under $HOI_REF_CACHE):
+    per state its step (velocity, contacts), per state and block the drawn direction and the central differences at
+    eps and, where the contact set holds, at eps / 3. The directions are drawn from rng first, in the order the check
+    always drew them (state by state, block by block); $HOI_REF_PROCS splits the states over that many processes."""
+    K = len(q)
+    dirs = {kind: np.zeros((K, mt.nu if kind == "control" else mt.nv)) for kind in kinds}
+    for i in range(K):
+        for kind in kinds:
+            dirn = rng.standard_normal(mt.nu if kind == "control" else mt.nv)
+            dirs[kind][i] = dirn * u_free[i] if kind == "control" else dirn
+    n = min(int(os.environ.get("HOI_REF_PROCS") or 1), K)
+    cuts = np.linspace(0, K, max(n, 1) + 1).astype(int)
+    jobs = [(mt, q, v, w, u, S, gq, gv, dirs, kinds, eps, int(a), int(b)) for a, b in zip(cuts[:-1], cuts[1:]) if b > a]
+    if n <= 1:
+        parts = [_fd_states(j) for j in jobs]
+    else:
+        import multiprocessing as mp
+        from concurrent.futures import ProcessPoolExecutor
+        with ProcessPoolExecutor(max_workers=n, mp_context=mp.get_context("spawn")) as ex:
+            parts = list(ex.map(_fd_states, jobs))
+    out = {g: {k: np.concatenate([p[g][k] for p in parts]) for k in parts[0][g]} for g in parts[0]}
+    for kind in kinds:
+        out[kind]["dirn"] = dirs[kind]
     return out
 
 

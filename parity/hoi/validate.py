@@ -117,46 +117,62 @@ def judge(one, free, finite, no_overflow, mism):
     return gates, verdict
 
 
+def _call(job):
+    """(a worker process) one of reference()'s MuJoCo passes: (function name in mjc, args, kwargs)."""
+    fn, args, kw = job
+    return getattr(mjc, fn)(*args, **kw)
+
+
+def _run(jobs):
+    """reference()'s passes, each with its own inputs (a pass draws its noise from its own generator, so the order of
+    the passes does not change their results): one after another, or $HOI_REF_PROCS processes at once."""
+    n = int(os.environ.get("HOI_REF_PROCS") or 1)
+    if n <= 1:
+        return [_call(j) for j in jobs]
+    import multiprocessing as mp
+    from concurrent.futures import ProcessPoolExecutor
+    with ProcessPoolExecutor(max_workers=min(n, len(jobs)), mp_context=mp.get_context("spawn")) as ex:
+        return list(ex.map(_call, jobs))
+
+
 def reference(m, sc):
     """MuJoCo C's side of the scene, which does not depend on the engine: its rollout and float32 floor, and six
-    one-step passes from its states (hoi.refcache keeps them under $HOI_REF_CACHE)."""
+    one-step passes from its states (hoi.refcache keeps them under $HOI_REF_CACHE; $HOI_REF_PROCS runs the passes in
+    that many processes)."""
     T, B, _ = sc.ctrl.shape
-    ref = mjc.rollout(m, sc.qpos0, sc.qvel0, sc.ctrl, sc.substeps)
-    floor = mjc.rollout(m, sc.qpos0, sc.qvel0, sc.ctrl, sc.substeps, round_f32=True, noise=mjc.NOISE)
+    ref, floor = _run([("rollout", (m, sc.qpos0, sc.qvel0, sc.ctrl, sc.substeps), {}),
+                       ("rollout", (m, sc.qpos0, sc.qvel0, sc.ctrl, sc.substeps), dict(round_f32=True, noise=mjc.NOISE))])
 
     # one step from MuJoCo's states, rounded to float32 for both simulators
     q32 = ref["qpos"][:T].reshape(T * B, -1).astype(np.float32)
     v32 = ref["qvel"][:T].reshape(T * B, -1).astype(np.float32)
     w32 = ref["warm"][:T].reshape(T * B, -1).astype(np.float32)
     u = sc.ctrl.reshape(T * B, -1)
-    r1 = mjc.one_step(m, q32, v32, w32, u, sc.substeps)
     # conditioning of the step: MuJoCo again from the same states with noise of 1e-7 added (mjc.NOISE)
     rng = np.random.default_rng(0)
-    r1p = mjc.one_step(m, mjc.jitter(rng, q32.astype(np.float64)), mjc.jitter(rng, v32.astype(np.float64)), w32, u,
-                       sc.substeps)
-
+    qp, vp = mjc.jitter(rng, q32.astype(np.float64)), mjc.jitter(rng, v32.astype(np.float64))
     # the same with noise of 1e-13: a change in the last digits of double precision. At a flat contact many faces of
     # the collision routine's polytope are equally deep, and which one it ends on (hence how many points the contact
     # gets) is decided by those digits. This pass shows how often MuJoCo's own step turns on them.
-    r1t = mjc.one_step(m, mjc.jitter(rng, q32.astype(np.float64), 1e-13), mjc.jitter(rng, v32.astype(np.float64), 1e-13),
-                       w32, u, sc.substeps)
-
-    # and with every collision shape displaced by half a float32 unit of its distance from the origin (mjc.one_step)
-    r1d = mjc.one_step(m, q32, v32, w32, u, sc.substeps, displace=mjc.POS_ULPS)
-
+    qt, vt = mjc.jitter(rng, q32.astype(np.float64), 1e-13), mjc.jitter(rng, v32.astype(np.float64), 1e-13)
     # MuJoCo's convex collision routine stops at a tolerance (ccd_tolerance 1e-6, 35 iterations). The same states with
     # that routine converged show how much of a step is decided by where it stops.
     mc = m.__copy__()
     mc.opt.ccd_tolerance, mc.opt.ccd_iterations = 1e-12, 1000
-    r1c = mjc.one_step(mc, q32, v32, w32, u, sc.substeps)
-
     # MuJoCo's solver stops at a tolerance too (opt.tolerance 1e-8 on the scaled gradient or improvement, at most
     # opt.iterations). At a stiff, badly conditioned step that stop is far from the solution; the same states with the
     # solver run to convergence show how much.
     ms = m.__copy__()
     ms.opt.iterations, ms.opt.ls_iterations, ms.opt.tolerance, ms.opt.ls_tolerance = 200, 100, 1e-14, 1e-6
-    r1s = mjc.one_step(ms, q32, v32, w32, u, sc.substeps)
-
+    S = sc.substeps
+    r1, r1p, r1t, r1d, r1c, r1s = _run([
+        ("one_step", (m, q32, v32, w32, u, S), {}),
+        ("one_step", (m, qp, vp, w32, u, S), {}),
+        ("one_step", (m, qt, vt, w32, u, S), {}),
+        # every collision shape displaced by half a float32 unit of its distance from the origin (mjc.one_step)
+        ("one_step", (m, q32, v32, w32, u, S), dict(displace=mjc.POS_ULPS)),
+        ("one_step", (mc, q32, v32, w32, u, S), {}),
+        ("one_step", (ms, q32, v32, w32, u, S), {})])
     return dict(ref=ref, floor=floor, r1=r1, r1p=r1p, r1t=r1t, r1d=r1d, r1c=r1c, r1s=r1s)
 
 

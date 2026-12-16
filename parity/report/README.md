@@ -7,19 +7,20 @@ project pages under it.
 
 ## What it shows (top to bottom)
 
-1. **Title and tiles**: the merge tag on `main` and the last tag with a parity run (and what it covered), this repo's
-   own check of `main`, engine changes, median speed, scenes made worse by a merge.
-2. Two tabs. **Validation** (open by default):
+1. **Title** ("Extended NablaEngine", the build time at the right) and one row of **tiles**: the merge tag on `main`,
+   the last tag with a parity run (and what it covered), this repo's own check of `main`, steps, median speed.
+2. Three tabs in one box. **Validation** (open by default):
    - **Results**: groups → steps → categories, float64/float32 bars, gradient checks, *Check on main*. Opening a
      category shows its scene cards (clip, verdicts, numbers, note) inline under the row.
-   - **How the engine got here** (`EARLY`, `NEEDS`), **Speed**.
-3. **Updates**: **Engine updates on main** (`CHANGES`, newest first, each as Before / Now / Gradients / Note),
+   - **How the engine got here** (`EARLY`, `NEEDS`).
+   **Performance**: **Speed** (bench results). **Updates**: **Engine updates on main** (`CHANGES`, newest first, one
+   card each: Before / Now / Gradients / Note),
    **Open directions** (`OPEN`: measured value now, status, next step), **What makes training harder** (`HAZARDS`).
 4. **Find scenes**, below both tabs: every scene in one table, filters (group, float64/float32 verdict, gradient,
    difficulty, note, text), sortable; difficulty = float64 one-step error as a share of its match limit. A row opens
    its card in Validation.
 
-Links: `#step-N`, `#cat-<key>`, `#sc-<scene>` open the rows above them; `#updates` opens the Updates tab. Scrolling is always instant.
+Links: `#step-N`, `#cat-<key>`, `#sc-<scene>` open the rows above them; `#performance` and `#updates` open those tabs. Scrolling is always instant.
 
 ## Where the numbers come from
 

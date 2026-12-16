@@ -13,8 +13,9 @@ import re
 import statistics
 import subprocess
 from collections import defaultdict
-from datetime import datetime, timezone
+from datetime import datetime
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 HERE = Path(__file__).parent
 # the page's icon: a nabla (downward triangle) on the accent colour, as favicon and next to the title
@@ -257,7 +258,6 @@ def main():
     for tg in git("tag", "--list", "m[0-9]*").split():
         labels.setdefault(tree(tg), tg)
     hist = git("rev-list", "--first-parent", "-n", "200", "main").split()
-    msha = git("rev-parse", "--short", "main")
 
     def label(t):
         return labels.get(t) or "main"
@@ -303,26 +303,9 @@ def main():
                 sp.append(dict(r, x=4096 * mj / w4["ms_per_step"], gpu=j.get("gpu", ""), eng=label(t)))
     x64 = [r["x"] for r in sp if r.get("fp64")]
 
-    # changed verdicts since m0 (25% runs, the only ones that cover every merge)
-    q = {m: (True, 16, 4, m) for m in ("validate", "gradcheck")}
-    m0, last = runs.get(tree("m0"), {}), None
-    for tg in sorted(set(labels.values()), key=lambda x: int(x[1:])):
-        if runs.get(tree(tg), {}).get(q["gradcheck"]):
-            last = tg
-    better, worse = set(), set()
-    if last:
-        for m, k in q.items():
-            a, b = m0.get(k), runs.get(tree(last), {}).get(k)
-            if a and b:
-                pa = {x["scene"]: x["passed"] for st in a["steps"].values() for x in st["rows"] if x["done"]}
-                for st in b["steps"].values():
-                    for x in st["rows"]:
-                        if x["done"] and x["scene"] in pa and pa[x["scene"]] != x["passed"]:
-                            (better if x["passed"] else worse).add(x["scene"])
-
     out = []
     w = out.append
-    now = datetime.now(timezone.utc).strftime("%-d %b %Y, %H:%M UTC")
+    now = datetime.now(ZoneInfo("Europe/Zurich")).strftime("%-d %b %Y, %H:%M %Z")
     T = json.loads((HERE / "tracker.json").read_text())
     R = T["rows"]
     f64 = defaultdict(int)
@@ -336,9 +319,7 @@ def main():
     nst = len(T["steps"])
     newest = max(int(s) for s in T["steps"])
     nr = [r for r in R if r["step"] == newest]
-    w('<header class="stack"><h1><span class="logo">' + ICON + '</span>NablaEngine, checked against MuJoCo C</h1><!--TILES-->')
-    w(f'<p class="meta"><a href="https://github.com/squarerootminusone/NablaEngine">squarerootminusone/NablaEngine</a> '
-      f'against MuJoCo C 3.17 · main {esc(msha)} · updated {esc(now)}; validation data {esc(T.get("updated", ""))}.</p></header>')
+    w('<!--HEADER-->')
     tags = sorted(set(labels.values()) - {"main"}, key=lambda x: int(x[1:]))
     merged = git("describe", "--tags", "--match", "m[0-9]*", "--abbrev=0", "main")   # the newest merge tag on main
 
@@ -365,22 +346,23 @@ def main():
              (f"{tot['vok'] + tot['vtol']}/{tot['n']}", "match MuJoCo C or within its tolerance"),
              (f"{tot['gok']}/{gn}", "pass the gradient check"),
              (str(len(steps)), "steps of scenes"),
-             (str(len(CHANGES)), "changes on top of upstream"),
-             (f"{statistics.median(x64):.0f}x" if x64 else "–", "median speed vs one MuJoCo C core, 4,096 worlds"),
-             ("0" if not worse else str(len(worse)), "scenes made worse by a merge")]
-    out[out.index('<header class="stack"><h1><span class="logo">' + ICON + '</span>NablaEngine, checked against MuJoCo C</h1><!--TILES-->')] = (
-        '<header class="stack"><h1><span class="logo">' + ICON + '</span>NablaEngine, checked against MuJoCo C</h1><div class="tiles">'
-        + "".join(f'<div class="tile"><b>{esc(a)}</b><span>{esc(b)}</span></div>' for a, b in tiles) + "</div>")
+             (f"{statistics.median(x64):.0f}x" if x64 else "–", "median speed vs one MuJoCo C core, 4,096 worlds")]
+    out[out.index('<!--HEADER-->')] = (
+        '<header class="stack"><div class="top"><h1><span class="logo">' + ICON + '</span>Extended NablaEngine</h1>'
+        f'<span class="updated">updated {esc(now)}</span></div><div class="tiles">'
+        + "".join(f'<div class="tile"><b>{esc(a)}</b><span>{esc(b)}</span></div>' for a, b in tiles) + "</div></header>")
 
-    w('<nav class="tabs" role="tablist" aria-label="Sections">'
+    w('<div class="tabbox"><nav class="tabs" role="tablist" aria-label="Sections">'
       '<button role="tab" id="t-val" aria-controls="tab-val" aria-selected="true">Validation</button>'
+      '<button role="tab" id="t-perf" aria-controls="tab-perf" aria-selected="false" tabindex="-1">Performance</button>'
       '<button role="tab" id="t-upd" aria-controls="tab-upd" aria-selected="false" tabindex="-1">Updates</button></nav>')
     w('<div class="panel stack" id="tab-val" role="tabpanel" aria-labelledby="t-val">')
     find = []
     tracker_section(w, T, per, find.append)
     history(w, T)
 
-    # speed
+    w("</div>")
+    w('<div class="panel stack" id="tab-perf" role="tabpanel" aria-labelledby="t-perf" hidden>')
     if sp:
         mx = max(r["x"] for r in sp)
         w('<section class="stack" aria-labelledby="h-speed"><h2 id="h-speed">Speed</h2>')
@@ -427,7 +409,7 @@ def main():
     w("</div></section>")
     open_dirs(w, T)
     hazards(w)
-    w("</div>")
+    w("</div></div>")
     out.extend(find)
 
     js = """
@@ -443,7 +425,7 @@ function showCat(k){var c=document.querySelector('tr.cat[data-cat="'+k+'"]');if(
 function tab(id){$$('[role=tab]').forEach(function(t){var on=t.getAttribute('aria-controls')===id;
   t.setAttribute('aria-selected',on);t.tabIndex=on?0:-1;document.getElementById(t.getAttribute('aria-controls')).hidden=!on;});}
 $$('[role=tab]').forEach(function(t,i,all){t.addEventListener('click',function(){tab(t.getAttribute('aria-controls'));
-  history.replaceState(null,'',t.id==='t-upd'?'#updates':location.pathname);});
+  history.replaceState(null,'',t.id==='t-val'?location.pathname:'#'+t.id.slice(2).replace('upd','updates').replace('perf','performance'));});
   t.addEventListener('keydown',function(e){var d=e.key==='ArrowRight'?1:e.key==='ArrowLeft'?-1:0;if(!d)return;
     var n=all[(i+d+all.length)%all.length];n.focus();n.click();});});
 function go(el){if(el){var p=el.closest('[role=tabpanel]');if(p)tab(p.id);el.scrollIntoView({block:'start',behavior:'instant'});}}
@@ -452,7 +434,7 @@ function key(el,f){el.addEventListener('click',f);el.addEventListener('keydown',
 $$('tr.grp').forEach(function(r){key(r,function(){setGrp(r.dataset.g,r.getAttribute('aria-expanded')!=='true');});});
 $$('tr.step').forEach(function(r){key(r,function(){setStep(r.dataset.step,r.getAttribute('aria-expanded')!=='true');});});
 $$('tr.cat').forEach(function(r){key(r,function(){setCat(r.dataset.cat,r.getAttribute('aria-expanded')!=='true');});});
-function hash(){var h=location.hash.slice(1);if(h==='updates'){tab('tab-upd');return;}if(!h)return;
+function hash(){var h=location.hash.slice(1);if(h==='updates'||h==='performance'){tab(h==='updates'?'tab-upd':'tab-perf');return;}if(!h)return;
   var el=document.getElementById(h);if(!el)return;
   if(el.classList.contains('step')){setGrp(el.dataset.g,true);setStep(el.dataset.step,true);}
   else if(el.classList.contains('cat'))showCat(el.dataset.cat);
@@ -757,14 +739,17 @@ h1{display:flex;align-items:center;gap:12px;font-size:30px;line-height:1.2;margi
 h2{font-size:20px;margin:0;font-weight:600}p{margin:0;max-width:74ch}a{color:var(--accent)}a.clips{font-weight:400;font-size:13px;margin-left:6px}
 code{font:500 13px var(--mono)}.two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.4fr);gap:18px}@media (max-width:900px){.two{grid-template-columns:1fr}}table.ops td{vertical-align:middle}html{scroll-behavior:auto}tr.cards>td{background:#fafbfc;white-space:normal;text-align:left;padding:14px}tr.cards .grid{margin-top:8px}.controls label{font-size:13.5px;color:var(--muted);display:flex;gap:6px;align-items:center}.controls select{font:inherit;font-size:13.5px;padding:3px 6px;border:1px solid var(--line);border-radius:6px;background:#fff;color:var(--ink)}.hbar{display:inline-block;width:60px;height:6px;background:var(--wash);border-radius:3px;vertical-align:middle;overflow:hidden}.hbar i{display:block;height:100%}table.find td.note1{white-space:normal;min-width:14em;max-width:22em;font-size:12.5px}table.find tbody tr:hover td{background:#f5f7f9}table.ops td:nth-child(2),table.ops th:nth-child(2){text-align:right}table.ops td.big{font-size:20px;font-weight:600}table.ops td.cap{font-size:13.5px}table td.l,table th.l,table.ops td.cap,table.ops th:nth-child(3),table.ops th:nth-child(5){text-align:left}table.ops td.cap{white-space:normal}table.hz td{vertical-align:top;text-align:left!important;font-size:13.5px}table.hz th{text-align:left!important}table.hz td:first-child{white-space:nowrap}.logo svg{width:40px;height:40px;display:block}.pager{display:flex;flex-wrap:wrap;gap:4px;align-items:center;margin:10px 0 0;font-size:13.5px}.pager button{font:inherit;min-width:32px;height:30px;padding:0 8px;border:1px solid var(--line);border-radius:6px;background:#fff;color:var(--ink);cursor:pointer}.pager button[aria-current]{background:var(--ink);border-color:var(--ink);color:#fff}.pager button:disabled{opacity:.4;cursor:default}.pager span{color:var(--muted);margin-left:8px}
 .stack{display:flex;flex-direction:column;gap:12px}
-.tabs{display:flex;gap:4px;border-bottom:1px solid var(--line);margin-bottom:-14px}
+.tabbox{border:1px solid var(--line);border-radius:3px;padding:0 22px 26px}
+.tabbox>.panel{padding-top:22px}
+.tabs{display:flex;gap:4px;border-bottom:1px solid var(--line);margin:0 -22px;padding:0 14px}
 .tabs button{font:inherit;font-size:15px;font-weight:500;padding:8px 16px;border:0;border-bottom:2px solid transparent;
 background:none;color:var(--muted);cursor:pointer;margin-bottom:-1px}
 .tabs button[aria-selected=true]{color:var(--ink);border-bottom-color:var(--accent)}
 .tabs button:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
 .panel{gap:30px}.panel[hidden]{display:none}
-.upd{display:flex;flex-direction:column;gap:0;max-width:96ch}
-.upd article{padding:12px 0;border-bottom:1px solid var(--line)}
+.upd{display:grid;grid-template-columns:repeat(auto-fill,minmax(360px,1fr));gap:14px;align-items:start}
+.upd article{border:1px solid var(--line);border-radius:10px;padding:14px 16px;background:var(--card);
+box-shadow:0 1px 2px rgba(20,30,45,.05)}
 .upd h3{font-size:16px;font-weight:600;margin:0 0 2px;display:flex;gap:10px;align-items:baseline}
 .upd .tag{font:500 13px var(--mono);color:var(--accent);min-width:3.6em}
 .upd ul{margin:6px 0 0;padding-left:20px}.upd li{font-size:14.5px;margin:0 0 3px}
@@ -772,7 +757,10 @@ background:none;color:var(--muted);cursor:pointer;margin-bottom:-1px}
 .cap{font-size:12.5px;color:var(--muted)}
 .pbox{padding:0 0 0 20px;max-width:86ch;margin:0}
 .pbox li{margin:0 0 6px;font-size:14.5px}
-.tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px}
+.tiles{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:12px}
+@media (max-width:900px){.tiles{grid-template-columns:repeat(3,minmax(0,1fr))}}
+.top{display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap}
+.updated{color:var(--muted);font-size:13.5px;white-space:nowrap}
 .tile{border-left:3px solid var(--line);padding:2px 0 2px 12px}
 .tile b{display:block;font-size:26px;font-weight:600;font-variant-numeric:tabular-nums;line-height:1.15}
 .tile span{color:var(--muted);font-size:13.5px}

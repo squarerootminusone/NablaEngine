@@ -954,6 +954,30 @@ def fused_mode():
     return v == "1"
 
 
+POST2W_VAR = "DK_POST2W"
+
+
+def post2w_mode():
+    """$DK_POST2W: "1" builds the forest engine's split forward with k_post on two warps per world (warp 1 beside the
+    Newton solver: the warm start's other candidate, implicitfast's factor of M + h kv, the free bodies' block and tape
+    stores; the same bits; forest_engine.post2w), "0" or unset not. Part of the build (the forward unit's text and -D
+    options), so it keys the library cache; post2w_check() lists what it refuses."""
+    from nablaengine.forest_engine import post2w as _p2w
+    return _p2w.enabled()
+
+
+def post2w_check(E, m, noslip_pairs=None):
+    """ValueError where $DK_POST2W=1 cannot build model m (engine modules E): the tree engine, the fused forward, and
+    forest_engine.post2w.check's limits."""
+    what = f"${POST2W_VAR}=1 (k_post on two warps)"
+    if not E.forest:
+        raise ValueError(f"{what}: the forest engine only (this model goes to the tree engine)")
+    if fused_mode():
+        raise ValueError(f"{what}: the split forward's k_post; not with ${FUSED_VAR}=1")
+    from nablaengine.forest_engine import post2w as _p2w
+    _p2w.check(m, noslip_pairs)
+
+
 def fused_check(E, m, noslip_pairs=None):
     """ValueError where $DK_FOREST_FUSED=1 cannot build model m (engine modules E): the tree engine, the latency mode,
     noslip (k_substep does not run the pass), more than 64 dofs (forest_engine.nv128 edits only the split kernels)."""
@@ -1066,6 +1090,8 @@ def library_sources(m, foot_pairs, forward_unit=False, target=None, terrain=None
     fused = fused_mode()
     if fused:
         fused_check(E, m, noslip_pairs)
+    if post2w_mode():
+        post2w_check(E, m, noslip_pairs)
     adjoint, host, model_hooks, g1_kin, g1_step, g1_tape = E.adjoint, E.host, E.model_hooks, E.kinematics, E.step, E.tape
     ter = None
     cspec = contact_spec(m, contact_forces, terrain=terrain)
@@ -1236,6 +1262,10 @@ def library_sources(m, foot_pairs, forward_unit=False, target=None, terrain=None
                 "cudaOccupancyMaxActiveBlocksPerMultiprocessor(&n, k_adjoint, 32,",
                 "cudaOccupancyMaxActiveBlocksPerMultiprocessor(&n, k_adjoint, 64,")
             defines[u] = defines.get(u, []) + ["-DDK_ADJ_WARPS=2"]
+    if E.forest and post2w_mode():  # (the last edit of the forward unit's text: forest_engine.post2w)
+        from nablaengine.forest_engine import post2w as _p2w
+        units[f"{fp}.cu"] = _p2w.apply(units[f"{fp}.cu"])
+        defines[f"{fp}.cu"] += ["-DDK_POST2W=1"]
     from nablaengine.g1_engine.adjoint import with_adj_bounds
     light = E.forest and cuda.forest_adj_light(m)
     for v in VARIANTS:

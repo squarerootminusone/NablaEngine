@@ -284,6 +284,7 @@ def build(arch, model_dir=None, model=None, foot_pairs=None, set_current=True, t
                 forward_defines=plan["forward_defines"], built=built,
                 forward="fused" if "-DDK_SPLIT=0" in plan["forward_defines"] else "split",
                 forest_fused_mode=(os.environ.get("DK_FOREST_FUSED") or "0").strip(),
+                forest_post2w=(os.environ.get("DK_POST2W") or "0").strip(),
                 default_model=model_dir is None and model is None)
     js = stem.with_suffix(".json")
     js.write_text(json.dumps(meta, indent=1) + "\n")
@@ -323,6 +324,8 @@ def _stale(js, arch):
         raise _err(f"$DK_FOREST_FUSED={fused!r}: 0 or 1")
     if meta.get("forest_fused_mode", "0") != fused:
         return f"built with DK_FOREST_FUSED={meta.get('forest_fused_mode', '0')}, the environment has another value"
+    if meta.get("forest_post2w", "0") != (os.environ.get("DK_POST2W") or "0").strip():
+        return f"built with DK_POST2W={meta.get('forest_post2w', '0')}, the environment has another value"
     if meta.get("forest_tree_chol_mode", "0") != (os.environ.get("DK_FOREST_TREE_CHOL") or "0"):
         return (f"built with DK_FOREST_TREE_CHOL={meta.get('forest_tree_chol_mode', '0')}, the environment has another "
                 "value")

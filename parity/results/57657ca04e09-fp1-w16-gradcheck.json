@@ -1,0 +1,147 @@
+{
+ "subset": 1,
+ "engine": "57657ca04e09",
+ "parity": "57657ca04e09",
+ "fp64": true,
+ "worlds": 16,
+ "mode": "gradcheck",
+ "cluster": "clariden",
+ "steps": {
+  "43": {
+   "scenes": 3,
+   "done": 3,
+   "passed": 3,
+   "verdicts": {
+    "pass": 3
+   },
+   "rows": [
+    {
+     "scene": "s43_g1_plasticbox_pickup",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "cosine": {
+      "pose": 0.9999999768784037,
+      "velocity": 0.999999999001164,
+      "control": 0.9999999971429694
+     }
+    },
+    {
+     "scene": "s43_g1_smallbox_pickup",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "cosine": {
+      "pose": 0.9999994829649176,
+      "velocity": 0.999999979131839,
+      "control": 0.9999996510492772
+     }
+    },
+    {
+     "scene": "s43_g1_trashcan_pickup",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "cosine": {
+      "pose": 0.9999999424575312,
+      "velocity": 0.9999761530244105,
+      "control": 0.9999996150614786
+     }
+    }
+   ]
+  },
+  "45": {
+   "scenes": 3,
+   "done": 3,
+   "passed": 3,
+   "verdicts": {
+    "pass": 3
+   },
+   "rows": [
+    {
+     "scene": "s45_g1_plasticbox_pickup_planned",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "cosine": {
+      "pose": 0.9999999983081681,
+      "velocity": 0.9999999997046117,
+      "control": 0.9999999319346716
+     }
+    },
+    {
+     "scene": "s45_g1_smallbox_pickup_planned",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "cosine": {
+      "pose": 0.9999997355277663,
+      "velocity": 0.9999731006906719,
+      "control": 0.9999986343348732
+     }
+    },
+    {
+     "scene": "s45_g1_trashcan_pickup_planned",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "cosine": {
+      "pose": 0.999999965124008,
+      "velocity": 0.9999970564709346,
+      "control": 0.9999975222944734
+     }
+    }
+   ]
+  },
+  "46": {
+   "scenes": 3,
+   "done": 3,
+   "passed": 3,
+   "verdicts": {
+    "pass": 3
+   },
+   "rows": [
+    {
+     "scene": "s46_g1_plasticbox_pickup_planned_hf",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "cosine": {
+      "pose": 0.9999999995247152,
+      "velocity": 0.9999999996697094,
+      "control": 0.9999998316675132
+     }
+    },
+    {
+     "scene": "s46_g1_smallbox_pickup_planned_hf",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "cosine": {
+      "pose": 0.9999999805055261,
+      "velocity": 0.9999998063017232,
+      "control": 0.9999994313343161
+     }
+    },
+    {
+     "scene": "s46_g1_trashcan_pickup_planned_hf",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "cosine": {
+      "pose": 0.9999963242028365,
+      "velocity": 0.9999824713030542,
+      "control": 0.9997122287356656
+     }
+    }
+   ]
+  }
+ },
+ "flags": {
+  "DK_CCD_DOUBLE": "1",
+  "DK_FP64": "1",
+  "DK_FOREST_CCD_COOP": "1",
+  "DK_FOREST_FREE_GYRO": "1",
+  "DK_CACHE_DIR": "/iopsstor/scratch/cscs/paulmist/nablaengine-parity/cache/57657ca04e09-fp1"
+ }
+}

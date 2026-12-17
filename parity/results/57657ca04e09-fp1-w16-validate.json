@@ -1,0 +1,174 @@
+{
+ "subset": 1,
+ "engine": "57657ca04e09",
+ "parity": "57657ca04e09",
+ "fp64": true,
+ "worlds": 16,
+ "mode": "validate",
+ "cluster": "clariden",
+ "steps": {
+  "43": {
+   "scenes": 3,
+   "done": 3,
+   "passed": 3,
+   "verdicts": {
+    "matches": 3
+   },
+   "rows": [
+    {
+     "scene": "s43_g1_plasticbox_pickup",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 981.5205211639404,
+      "engine": 232.4080069065094,
+      "mujoco_one_step": 0.0,
+      "engine_build": 116.0357837677002,
+      "engine_first_step": 9.996088981628418
+     }
+    },
+    {
+     "scene": "s43_g1_smallbox_pickup",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 318.58917021751404,
+      "engine": 196.78239822387695,
+      "mujoco_one_step": 0.0,
+      "engine_build": 97.99370265007019,
+      "engine_first_step": 4.312426328659058
+     }
+    },
+    {
+     "scene": "s43_g1_trashcan_pickup",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 315.410076379776,
+      "engine": 101.02951550483704,
+      "mujoco_one_step": 0.0,
+      "engine_build": 101.40555429458618,
+      "engine_first_step": 4.457417011260986
+     }
+    }
+   ]
+  },
+  "45": {
+   "scenes": 3,
+   "done": 3,
+   "passed": 3,
+   "verdicts": {
+    "matches": 3
+   },
+   "rows": [
+    {
+     "scene": "s45_g1_plasticbox_pickup_planned",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 958.761969089508,
+      "engine": 210.3842134475708,
+      "mujoco_one_step": 0.0,
+      "engine_build": 98.08306431770325,
+      "engine_first_step": 9.162604331970215
+     }
+    },
+    {
+     "scene": "s45_g1_smallbox_pickup_planned",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 395.14993715286255,
+      "engine": 128.78391027450562,
+      "mujoco_one_step": 0.0,
+      "engine_build": 98.51737093925476,
+      "engine_first_step": 4.325755834579468
+     }
+    },
+    {
+     "scene": "s45_g1_trashcan_pickup_planned",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 431.41791820526123,
+      "engine": 202.31588864326477,
+      "mujoco_one_step": 0.0,
+      "engine_build": 3.3261115550994873,
+      "engine_first_step": 9.18653154373169
+     }
+    }
+   ]
+  },
+  "46": {
+   "scenes": 3,
+   "done": 3,
+   "passed": 3,
+   "verdicts": {
+    "matches": 3
+   },
+   "rows": [
+    {
+     "scene": "s46_g1_plasticbox_pickup_planned_hf",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 896.1761651039124,
+      "engine": 205.00526595115662,
+      "mujoco_one_step": 0.0,
+      "engine_build": 156.62044978141785,
+      "engine_first_step": 8.70388650894165
+     }
+    },
+    {
+     "scene": "s46_g1_smallbox_pickup_planned_hf",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 350.70568466186523,
+      "engine": 107.25985407829285,
+      "mujoco_one_step": 0.0,
+      "engine_build": 172.614022731781,
+      "engine_first_step": 4.439324617385864
+     }
+    },
+    {
+     "scene": "s46_g1_trashcan_pickup_planned_hf",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 408.33995246887207,
+      "engine": 137.53999090194702,
+      "mujoco_one_step": 0.0,
+      "engine_build": 168.01450157165527,
+      "engine_first_step": 10.145153284072876
+     }
+    }
+   ]
+  }
+ },
+ "flags": {
+  "DK_CCD_DOUBLE": "1",
+  "DK_FP64": "1",
+  "DK_FOREST_CCD_COOP": "1",
+  "DK_FOREST_FREE_GYRO": "1",
+  "DK_CACHE_DIR": "/iopsstor/scratch/cscs/paulmist/nablaengine-parity/cache/57657ca04e09-fp1"
+ }
+}

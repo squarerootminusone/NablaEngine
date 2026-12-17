@@ -169,8 +169,8 @@ def scene_kw(sc):
     """The engine options a scene sets for itself (now its contact buffer), for every jax_ffi.init of that scene: a
     build without them keeps 64 contacts per world and is also another cache entry than validate's."""
     post_shared(sc)
-    mc = sc.meta.get("max_contacts")
-    return {"max_contacts": int(mc)} if mc else {}
+    mc, mr = sc.meta.get("max_contacts"), sc.meta.get("max_rows")
+    return {**({"max_contacts": int(mc)} if mc else {}), **({"max_rows": int(mr)} if mr else {})}
 
 
 class Engine:

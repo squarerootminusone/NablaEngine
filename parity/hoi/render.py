@@ -198,7 +198,7 @@ def frames_close(sc, ref, eng, w, steps, size=(400, 300), err=None, near=0.45, c
              (("close-up, other hand", 1, close, None, -20) if second else
               (("close-up, another shape" if terrain else f"close-up, {nest[1]}" if nest else f"close-up, the {objs[1]}"), 1, close, 135, -30) if len(objs) > 1 else ("close-up, from the side", 0, close, "+90", -20))]
     if hand_ter:   # the fourth view follows the hand's contacts with the bumps (where none at a time, the nearest)
-        views[3] = ("close-up, fingers on the bumps", -1, close, 135, -15)
+        views[3] = (sc.meta.get("ter_view", "close-up, fingers on the bumps"), -1, close, 135, -15)
         hits = {t: hand_terrain(ref[t, w]) for t in range(len(ref))}
         have = [t for t in hits if hits[t]]
     out = []

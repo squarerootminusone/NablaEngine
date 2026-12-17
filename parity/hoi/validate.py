@@ -182,6 +182,8 @@ def run_scene(name, out, max_contacts=None, max_rows=None, iterations=None, tole
     sc = scenes.get(name)   # (HOI_WORLDS: the first n worlds only, see scenes.get)
     if max_contacts is None:
         max_contacts = sc.meta.get("max_contacts")   # a scene with more contacts than the engine's default buffer (64)
+    if max_rows is None:
+        max_rows = sc.meta.get("max_rows")   # (a scene with more than 1023 constraint rows: feat/rows-4095)
     m = mujoco.MjModel.from_xml_string(sc.xml)
     if iterations:
         m.opt.iterations = iterations

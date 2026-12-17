@@ -425,6 +425,10 @@ def registry():
     R.update(scenes43.stage43())
     from . import scenes44
     R.update(scenes44.stage44())
+    from . import scenes45
+    R.update(scenes45.stage45())
+    from . import scenes46
+    R.update(scenes46.stage46())
     from . import scenes90   # (engine capacity tests, not a tracker step)
     R.update(scenes90.stage90())
     return R

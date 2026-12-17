@@ -29,7 +29,7 @@ def main():
     V = ref["qvel"][:T].reshape(T * B, -1)
     W = ref["warm"][:T].reshape(T * B, -1)
     U = sc.ctrl.reshape(T * B, -1)
-    eng = Engine(m, sc.substeps, max_contacts=sc.meta.get("max_contacts"))
+    eng = Engine(m, sc.substeps, max_contacts=sc.meta.get("max_contacts"), max_rows=sc.meta.get("max_rows"))
     print(f"{a.scene}: substeps {sc.substeps}, nv {m.nv}, pairs {m.npair}, engine {eng.describe()}")
     rng = np.random.default_rng(0)
     for n in [int(x) for x in a.worlds.split(",")]:

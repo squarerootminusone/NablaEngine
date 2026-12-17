@@ -60,7 +60,13 @@ IMPL_HEAD = "  // implicitfast: (M + h kv) qacc' = M qacc; then qvel, qpos\n"
 IMPL_COPY = "  for (int e = lane; e < NTRI; e += 32) s.L[e] = s.M[e];\n  __syncwarp();\n"
 IMPL_LOOP = ("  for (int i = lane; i < NV; i += 32) {  // kv off at the actuator forcerange (substep_pre's kvoff), damping "
              "always\n")
-IMPL_TAIL = "    s.tmp[i] = s.Ma[i];\n  }\n  __syncwarp();\n  CHOL_M_SOLVE(s.L, s.L, s.tmp, lane, s.cbuf);\n"
+IMPL_LOOP_END = "    s.tmp[i] = s.Ma[i];\n  }\n  __syncwarp();\n"
+IMPL_SOLVE = "  CHOL_M_SOLVE(s.L, s.L, s.tmp, lane, s.cbuf);\n"
+# lines forest_engine.tendon puts between the loop and the solve (+ h d c c' of tendon damping, + h kv c c' of the
+# tendon actuators); warp 1 runs them on its factor's matrix
+TEN_OUTER = re.compile(r"  ten_outer\(s\.L, [^;]*\);[^\n]*\n")
+TACT_LINE = re.compile(r"  tact_implicit\(s, h, lane\);[^\n]*\n")
+TACT_HEAD = "__device__ void tact_implicit(S& s, float h, int lane) {\n"
 
 FG_OLD = ("#if DK_FREE_GYRO  // (forest_engine.free_gyro: a_adv of the standalone free bodies)\n"
           "  __syncwarp();\n  for (int f = lane; f < NFG; f += 32) fg_solve(s, f, h);\n  __syncwarp();\n#endif\n")
@@ -312,7 +318,7 @@ __device__ __noinline__ void chol_solve_q(const float* L, const float* inv, cons
   if (own) b[32 + r] = yt;
   __syncwarp();
 }
-@@FG_TO@@
+@@FG_TO@@@@TACT_TO@@
 // warp 1 of k_post (substep_post on SimN or Hand::big, after the state's loads): the start's other candidate, the
 // factor of M + h kv and its tape field, then after the Newton iterations the free bodies' block and the tape fields of
 // Newton's end. Warp 0's side: substep_post (P2W)
@@ -344,6 +350,7 @@ __device__ __forceinline__ void post2w_warp1(S& s, float* rec, int lane) {
   for (int i = lane; i < NV; i += 32) {
 @@DIAG@@  }
   __syncwarp();
+@@EXTRA@@  __syncwarp();
   chol_factor_q(P.Lq, P.Lq, lane, P.cbq, P.qinv, P.qT);
   if (rec) tape_put(rec + OFF_LQ, P.Lq, NTRI, @@LQ_END@@ - OFF_LQ, lane);
   __threadfence_block();
@@ -415,26 +422,55 @@ def _once(src, old, new, where):
 
 
 def _diag(src):
-    """The implicitfast block of substep_post (its text after every other module's edits) and the loop body that adds
-    h (kv + damping) to the diagonal of L."""
+    """The implicitfast block of substep_post (its text after every other module's edits), the loop body that adds
+    h (kv + damping) to the diagonal of L, and warp 1's version of the lines between the loop and the solve
+    (forest_engine.tendon's, on P.Lq)."""
     i = src.find(IMPL_HEAD)
     if i < 0 or src.count(IMPL_HEAD) != 1:
         raise RuntimeError(f"forest_engine.post2w ({VAR}=1): the implicitfast block not found once")
-    j = src.find(IMPL_TAIL, i)
-    if j < 0:
+    j = src.find(IMPL_LOOP_END, i)
+    k = src.find(IMPL_SOLVE, j) if j >= 0 else -1
+    if j < 0 or k < 0:
         raise RuntimeError(f"forest_engine.post2w ({VAR}=1): the implicitfast block does not end in CHOL_M_SOLVE "
-                           "after its loop (another module adds to M + h kv); not supported")
-    block = src[i + len(IMPL_HEAD):j + len(IMPL_TAIL)]
+                           "after its loop; not supported")
+    block = src[i + len(IMPL_HEAD):k + len(IMPL_SOLVE)]
     if not block.startswith(IMPL_COPY + IMPL_LOOP):
         raise RuntimeError(f"forest_engine.post2w ({VAR}=1): the implicitfast block's assembly was changed; not "
                            "supported")
-    body = block[len(IMPL_COPY + IMPL_LOOP):len(block) - len(IMPL_TAIL)]
+    body = src[i + len(IMPL_HEAD) + len(IMPL_COPY + IMPL_LOOP):j]
     bad = [t for t in ("s.tmp", "s.Ma", "s.qacc", "s.p[", "s.grad", "s.efc", "s.con", "__syncwarp", "CHOL", "s.cbuf",
                        "return") if t in body]
     if bad or "s.L[TRI(i, i)]" not in body:
         raise RuntimeError(f"forest_engine.post2w ({VAR}=1): the implicitfast diagonal reads {bad or 'no s.L'}; "
                            "not supported")
-    return block, body
+    extra, rest, tact = "", src[j + len(IMPL_LOOP_END):k], False
+    while rest:
+        m = TEN_OUTER.match(rest) or TACT_LINE.match(rest)
+        if not m:
+            raise RuntimeError(f"forest_engine.post2w ({VAR}=1): another module adds to M + h kv before the solve "
+                               f"({rest.splitlines()[0].strip()!r}); not supported")
+        line = m.group(0)
+        if TACT_LINE.match(line):
+            tact = True
+            extra += line.replace("tact_implicit(s, h, lane)", "tact_implicit_to(s, P.Lq, h, lane)")
+        else:
+            extra += line.replace("ten_outer(s.L, ", "ten_outer(P.Lq, ")
+        rest = rest[len(line):]
+    return block, body, extra, tact
+
+
+def _tact_to(src):
+    """forest_engine.tendon's tact_implicit with L a parameter (tact_implicit_to: the same operations into L)."""
+    i = src.find(TACT_HEAD)
+    if i < 0 or src.count(TACT_HEAD) != 1 or src.find(SUBSTEP_HEAD) < i:
+        raise RuntimeError(f"forest_engine.post2w ({VAR}=1): tact_implicit not found once before substep_post")
+    j = src.index("\n}\n", i) + 3
+    f = src[i:j]
+    if f.count("s.L[") != 1:
+        raise RuntimeError(f"forest_engine.post2w ({VAR}=1): tact_implicit's writes to L changed; not supported")
+    return ("template <class S>  // (DK_POST2W: tact_implicit into L)\n"
+            + f.replace(TACT_HEAD, "__device__ void tact_implicit_to(S& s, float* L, float h, int lane) {\n")
+            .replace("s.L[", "L["))
 
 
 def apply(src):
@@ -442,13 +478,14 @@ def apply(src):
     for name, text in (("total_cost", COST_TEXT), ("refresh", REFRESH_TEXT)):
         if src.count(text) != 1:
             raise RuntimeError(f"forest_engine.post2w ({VAR}=1): {name} was changed by another module; not supported")
-    block, body = _diag(src)
+    block, body, extra, tact = _diag(src)
     fg = FG_OLD in src
     tq = TAPE_Q.findall(src)
     if len(tq) != 1:
         raise RuntimeError(f"forest_engine.post2w ({VAR}=1): the tape's L_Q and a* stores found {len(tq)} times")
     tq_text = TAPE_Q.search(src).group(0)
-    dev = DEVICE.replace("@@DIAG@@", body.replace("s.L[", "P.Lq[")).replace("@@LQ_END@@", tq[0])
+    dev = (DEVICE.replace("@@DIAG@@", body.replace("s.L[", "P.Lq[")).replace("@@LQ_END@@", tq[0])
+           .replace("@@EXTRA@@", extra).replace("@@TACT_TO@@", _tact_to(src) if tact else ""))
     dev = dev.replace("@@TAPE_LH@@", TAPE_LH)
     if fg:
         i = src.find(FG_HEAD)

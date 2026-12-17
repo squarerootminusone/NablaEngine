@@ -136,6 +136,7 @@ __device__ __forceinline__ Post2W* dk_post2w();  // (after SimN)
 // the columns of rows_jv / con_jv that warp 1 runs beside warp 0's (SimN's arrays, its own con_dot)
 struct P2WRows {
   int ncon, nefc;
+  float* qpos;  // (the equality / tendon rows' J v read it)
   const unsigned char* con_nd;
   const float (*con_J)[CD][KDOF];
   const unsigned char (*con_dof)[KDOF];
@@ -332,7 +333,7 @@ __device__ __forceinline__ void post2w_warp1(S& s, float* rec, int lane) {
   matvec(s.M, P.q0, P.Ma2, lane);
   {
     P2WRows v;
-    v.ncon = s.ncon; v.nefc = s.nefc; v.con_nd = s.con_nd; v.con_J = s.con_J; v.con_dof = s.con_dof;
+    v.ncon = s.ncon; v.nefc = s.nefc; v.qpos = s.qpos; v.con_nd = s.con_nd; v.con_J = s.con_J; v.con_dof = s.con_dof;
     v.con_dot = P.cd2; v.efc_kind = s.efc_kind; v.efc_a = s.efc_a; v.efc_b = s.efc_b; v.con_mu = s.con_mu;
     v.con_pair = s.con_pair;
     rows_jv(v, P.q0, P.jar2, lane);

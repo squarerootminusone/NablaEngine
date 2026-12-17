@@ -42,8 +42,8 @@ Solver| PhysX, 8 position iterations at 120 Hz| Newton, 10 iterations at 150 Hz|
 Objects| 1,200 tools, 7 to 539 g| 1,200 tools, 7 to 539 g| none  
 **Starts and randomisation**| | |   
 Start states| tool dropped at any orientation, hand open and high| tool at rest, fingers pre-bent above it| tool turned only about the vertical, within ±6 cm; arm varied by ±0.05 rad against ±0.2 to 0.3  
-Action and observation delay| 0 to 2 control steps each| none| no delay in the default; round 7 trains with theirs  
-Stale and noisy object state| up to 9 steps old, 1 cm and 5° noise| exact and current| exact pose in the default; round 7 trains with theirs  
+Action and observation delay| 0 to 2 control steps each| none| no delay in the default; round 7 tested theirs  
+Stale and noisy object state| up to 9 steps old, 1 cm and 5° noise| exact and current| exact pose in the default; round 7 tested theirs. Their noise is the right size while the tool is in view; neither models fingers hiding it, and we won't  
 Pushes on a lifted tool| 20 N and 2 N·m per kg, at random| none| no pushes  
 No randomised physics| friction, mass and gains fixed| friction, mass and gains fixed| none  
 **Learner**| | |   
@@ -670,7 +670,7 @@ Play2Perfect shows the policy an object pose drawn from the last 10 steps, up to
 
 **How it was checked:** Agent read the code.
 
-**Against the real robot:** The robot tracks the tool with one camera at 30 Hz and reuses the latest pose at 60 Hz. Tracking loss caused 44% of the failures in the predecessor's 120 real rollouts. Of everything our simulation leaves out, the exact and current object state is the most likely to break transfer.
+**Against the real robot:** The robot tracks the tool with one camera at 30 Hz and reuses the latest pose at 60 Hz. Tracking loss caused 44% of the failures in the predecessor's 120 real rollouts. Of everything our simulation leaves out, the exact and current object state is the most likely to break transfer. Published measurements of this tracker against motion capture put its error at 0.4 to 0.9 cm and 3 to 8° while the tool is in view, so 1 cm and 5° is the right size. With fingers hiding the tool the error grows to about 2 cm and 34°, and the tracker sometimes loses it. Play2Perfect's fresh noise at every step does not cover that, and we won't model occlusion either.
 
 **Status:** `task.delay_obj = 9`, `task.noise_obj_pos = 0.01`, `task.noise_obj_rot = 5`, off by default. Only the policy sees the late, noisy pose. The critic and the reward see the true one. Round 7 trains with it.
 

@@ -1,0 +1,104 @@
+{
+ "subset": 1,
+ "engine": "d619de7aedcf",
+ "parity": "01dceb9fadb9",
+ "fp64": true,
+ "worlds": 16,
+ "mode": "gradcheck",
+ "cluster": "clariden",
+ "steps": {
+  "45": {
+   "scenes": 3,
+   "done": 3,
+   "passed": 3,
+   "verdicts": {
+    "pass": 3
+   },
+   "rows": [
+    {
+     "scene": "s45_g1_plasticbox_pickup_planned",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "cosine": {
+      "pose": 0.9999999987428725,
+      "velocity": 0.9999999999247393,
+      "control": 0.9999999984323231
+     }
+    },
+    {
+     "scene": "s45_g1_smallbox_pickup_planned",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "cosine": {
+      "pose": 0.9999073948128948,
+      "velocity": 0.9995143420533718,
+      "control": 0.9981655014363837
+     }
+    },
+    {
+     "scene": "s45_g1_trashcan_pickup_planned",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "cosine": {
+      "pose": 0.9999910058383136,
+      "velocity": 0.9999999869299288,
+      "control": 0.9999996555998625
+     }
+    }
+   ]
+  },
+  "46": {
+   "scenes": 3,
+   "done": 3,
+   "passed": 3,
+   "verdicts": {
+    "pass": 3
+   },
+   "rows": [
+    {
+     "scene": "s46_g1_plasticbox_pickup_planned_hf",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "cosine": {
+      "pose": 0.9999999971892374,
+      "velocity": 0.9999999999849648,
+      "control": 0.9999994023861674
+     }
+    },
+    {
+     "scene": "s46_g1_smallbox_pickup_planned_hf",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "cosine": {
+      "pose": 0.999999957190572,
+      "velocity": 0.9999999923988264,
+      "control": 0.9999996076773437
+     }
+    },
+    {
+     "scene": "s46_g1_trashcan_pickup_planned_hf",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "cosine": {
+      "pose": 0.9999999599090174,
+      "velocity": 0.9999808098811905,
+      "control": 0.999710699660066
+     }
+    }
+   ]
+  }
+ },
+ "flags": {
+  "DK_CCD_DOUBLE": "1",
+  "DK_FP64": "1",
+  "DK_FOREST_CCD_COOP": "1",
+  "DK_FOREST_FREE_GYRO": "1",
+  "DK_CACHE_DIR": "/iopsstor/scratch/cscs/paulmist/nablaengine-parity/cache/d619de7aedcf-fp1"
+ }
+}

@@ -1,7 +1,7 @@
 {
  "subset": 1,
  "engine": "d619de7aedcf",
- "parity": "a8e4a83161c1",
+ "parity": "01dceb9fadb9",
  "fp64": true,
  "worlds": 16,
  "mode": "validate",
@@ -7721,11 +7721,11 @@
      "error": false,
      "verdict": "matches",
      "seconds": {
-      "mujoco": 958.761969089508,
-      "engine": 210.3842134475708,
+      "mujoco": 969.3766088485718,
+      "engine": 211.38410449028015,
       "mujoco_one_step": 0.0,
-      "engine_build": 98.08306431770325,
-      "engine_first_step": 9.162604331970215
+      "engine_build": 90.30883693695068,
+      "engine_first_step": 9.129318237304688
      }
     },
     {
@@ -7735,11 +7735,11 @@
      "error": false,
      "verdict": "matches",
      "seconds": {
-      "mujoco": 395.14993715286255,
-      "engine": 128.78391027450562,
+      "mujoco": 376.6753852367401,
+      "engine": 104.3017213344574,
       "mujoco_one_step": 0.0,
-      "engine_build": 98.51737093925476,
-      "engine_first_step": 4.325755834579468
+      "engine_build": 101.81355834007263,
+      "engine_first_step": 4.687509536743164
      }
     },
     {
@@ -7749,11 +7749,11 @@
      "error": false,
      "verdict": "matches",
      "seconds": {
-      "mujoco": 431.41791820526123,
-      "engine": 202.31588864326477,
+      "mujoco": 445.5643618106842,
+      "engine": 105.86485362052917,
       "mujoco_one_step": 0.0,
-      "engine_build": 3.3261115550994873,
-      "engine_first_step": 9.18653154373169
+      "engine_build": 101.42386317253113,
+      "engine_first_step": 4.331093788146973
      }
     }
    ]
@@ -7773,11 +7773,11 @@
      "error": false,
      "verdict": "matches",
      "seconds": {
-      "mujoco": 896.1761651039124,
-      "engine": 205.00526595115662,
+      "mujoco": 871.3288128376007,
+      "engine": 200.90670943260193,
       "mujoco_one_step": 0.0,
-      "engine_build": 156.62044978141785,
-      "engine_first_step": 8.70388650894165
+      "engine_build": 151.1579885482788,
+      "engine_first_step": 8.741029500961304
      }
     },
     {
@@ -7787,11 +7787,11 @@
      "error": false,
      "verdict": "matches",
      "seconds": {
-      "mujoco": 350.70568466186523,
-      "engine": 107.25985407829285,
+      "mujoco": 351.4698805809021,
+      "engine": 108.0081217288971,
       "mujoco_one_step": 0.0,
-      "engine_build": 172.614022731781,
-      "engine_first_step": 4.439324617385864
+      "engine_build": 171.0075168609619,
+      "engine_first_step": 4.493840217590332
      }
     },
     {
@@ -7801,11 +7801,11 @@
      "error": false,
      "verdict": "matches",
      "seconds": {
-      "mujoco": 408.33995246887207,
-      "engine": 137.53999090194702,
+      "mujoco": 408.55932879447937,
+      "engine": 112.36727499961853,
       "mujoco_one_step": 0.0,
-      "engine_build": 168.01450157165527,
-      "engine_first_step": 10.145153284072876
+      "engine_build": 171.28470015525818,
+      "engine_first_step": 4.700716257095337
      }
     }
    ]

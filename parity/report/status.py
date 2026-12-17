@@ -179,8 +179,9 @@ HAZARDS = [
 ]
 
 
-# The Play2Perfect port audit (play2perfect-timing, timing/oscillation/report: build.py writes index.html), shown as a
-# tab: a copy of that page, its ids prefixed with p2p- and its CSS scoped to the tab.
+# P2P settings: our Play2Perfect port against the original (play2perfect-timing, timing/oscillation/report: build.py
+# writes index.html and results.md), shown as a tab: a copy of that page, its ids prefixed with p2p- and its CSS scoped
+# to the tab. Its notes and training results are p2p_results.md, linked from the tab.
 AUDIT = Path(__file__).with_name("p2p_audit.html")
 
 
@@ -444,7 +445,7 @@ def main():
       '<button role="tab" id="t-val" aria-controls="tab-val" aria-selected="true">Validation</button>'
       '<button role="tab" id="t-perf" aria-controls="tab-perf" aria-selected="false" tabindex="-1">Performance</button>'
       '<button role="tab" id="t-upd" aria-controls="tab-upd" aria-selected="false" tabindex="-1">Updates</button>'
-      + ('<button role="tab" id="t-p2p" aria-controls="tab-p2p" aria-selected="false" tabindex="-1">Play2Perfect port</button>'
+      + ('<button role="tab" id="t-p2p" aria-controls="tab-p2p" aria-selected="false" tabindex="-1">P2P settings</button>'
          if AUDIT.exists() else "") + '</nav>')
     w('<div class="panel stack" id="tab-val" role="tabpanel" aria-labelledby="t-val">')
     find = []

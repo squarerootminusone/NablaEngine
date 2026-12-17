@@ -10,7 +10,8 @@ stage loop does, so several jobs can share one run. Finished scenes are skipped.
 GPU. Expected times come from times/<mode>.json under $PARITY_TIMES (default $P/times), which this updates; a scene
 without a time counts by its validate json's seconds, else 300 s. A scene is not started with less than a minute left
 and is stopped at the deadline. A scene that ends without a result (out of GPU memory next to others) runs once more,
-alone on its GPU.
+alone on its GPU. A GPU starts at most one scene every --gap seconds ($PARITY_GAP, default 15): 32 scenes starting at
+once ran out of GPU memory.
 """
 import argparse
 import json
@@ -38,6 +39,7 @@ def main():
     ap.add_argument("--jobs", type=int, default=8)
     ap.add_argument("--tlim", type=float, default=1680)
     ap.add_argument("--worlds", default="16")
+    ap.add_argument("--gap", type=float, default=float(os.environ.get("PARITY_GAP", 15)))   # s between starts on a GPU
     ap.add_argument("--match", default="")
     ap.add_argument("flags", nargs="*")
     a = ap.parse_args()
@@ -71,6 +73,7 @@ def main():
 
     running = {}   # Popen -> (gpu, step, name, start, lock, weight)
     load = [0] * a.gpus
+    last = [0.0] * a.gpus   # when each GPU last started a scene: starting many at once ran GPUs out of memory
     done = failed = 0
     left = lambda: a.tlim - (time.time() - t_start)
     while queue or running:
@@ -79,12 +82,16 @@ def main():
         while i < len(queue) and left() > 60:
             ex, st, n, retry = queue[i]
             w = a.jobs if st == 8 or retry else 1
-            g = min(range(a.gpus), key=lambda k: load[k])
-            if load[g] + w > a.jobs:
+            free = [k for k in range(a.gpus) if load[k] + w <= a.jobs]
+            if not free:
                 if w == 1:
                     break
                 i += 1
                 continue
+            ready = [k for k in free if time.time() - last[k] >= a.gap]
+            if not ready:
+                break
+            g = min(ready, key=lambda k: load[k])
             queue.pop(i)
             d = out / f"stage{st}"
             lock = d / f"{n}.lock"
@@ -101,6 +108,7 @@ def main():
                                   env=env, stdout=log, stderr=subprocess.STDOUT)
             log.close()
             running[pr] = (g, st, n, time.time(), lock, w, ex, retry)
+            last[g] = time.time()
             load[g] += w
         if not queue and not running:
             break

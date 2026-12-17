@@ -12,3 +12,4 @@ export DK_CACHE_DIR=${PARITY_CACHE:-$P/cache}/$SHA-fp$DK_FP64 JAX_COMPILATION_CA
 export XLA_PYTHON_CLIENT_PREALLOCATE=false MUJOCO_GL=egl PYTHONNOUSERSITE=1 PYTHONUNBUFFERED=1
 export OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1
 export HOI_ASSETS=$H/assets HOI_DATA4=$H/data4 HOI_DATA5=$H/data5 HOI_PYLIB=$H/pylib_b
+export HOI_MPC43=${HOI_MPC43:-$H/out/mpc43b}   # steps 45 and 46: the merged planner plans (OMOMO-derived, kept on Clariden only)

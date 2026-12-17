@@ -1,0 +1,7821 @@
+{
+ "subset": 1,
+ "engine": "d619de7aedcf",
+ "parity": "a8e4a83161c1",
+ "fp64": true,
+ "worlds": 16,
+ "mode": "validate",
+ "cluster": "clariden",
+ "steps": {
+  "1": {
+   "scenes": 33,
+   "done": 33,
+   "passed": 33,
+   "verdicts": {
+    "matches": 33
+   },
+   "rows": [
+    {
+     "scene": "s1_push_cube",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.030028581619262695,
+      "engine": 1.5873210430145264,
+      "mujoco_one_step": 0.0,
+      "engine_build": 15.397156476974487,
+      "engine_first_step": 0.5434114933013916
+     }
+    },
+    {
+     "scene": "s1_drop_cube",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.11620569229125977,
+      "engine": 2.800623893737793,
+      "mujoco_one_step": 0.0,
+      "engine_build": 29.632793188095093,
+      "engine_first_step": 1.0334479808807373
+     }
+    },
+    {
+     "scene": "s1_push_slab",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.05718278884887695,
+      "engine": 5.450131416320801,
+      "mujoco_one_step": 0.0,
+      "engine_build": 7.759013891220093,
+      "engine_first_step": 1.522231101989746
+     }
+    },
+    {
+     "scene": "s1_drop_slab",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.029429912567138672,
+      "engine": 4.220503091812134,
+      "mujoco_one_step": 0.0,
+      "engine_build": 14.69836974143982,
+      "engine_first_step": 1.1890013217926025
+     }
+    },
+    {
+     "scene": "s1_push_tall",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.02940964698791504,
+      "engine": 5.742295026779175,
+      "mujoco_one_step": 0.0,
+      "engine_build": 14.579104900360107,
+      "engine_first_step": 1.552044153213501
+     }
+    },
+    {
+     "scene": "s1_drop_tall",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.04841494560241699,
+      "engine": 5.38521146774292,
+      "mujoco_one_step": 0.0,
+      "engine_build": 24.06762981414795,
+      "engine_first_step": 1.515573263168335
+     }
+    },
+    {
+     "scene": "s1_push_ball",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.024840593338012695,
+      "engine": 1.7669978141784668,
+      "mujoco_one_step": 0.0,
+      "engine_build": 10.8954176902771,
+      "engine_first_step": 0.8264143466949463
+     }
+    },
+    {
+     "scene": "s1_drop_ball",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.03018927574157715,
+      "engine": 4.062840700149536,
+      "mujoco_one_step": 0.0,
+      "engine_build": 1.694122314453125,
+      "engine_first_step": 1.0530812740325928
+     }
+    },
+    {
+     "scene": "s1_push_puck",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.02861642837524414,
+      "engine": 2.0253190994262695,
+      "mujoco_one_step": 0.0,
+      "engine_build": 11.89446759223938,
+      "engine_first_step": 0.5899553298950195
+     }
+    },
+    {
+     "scene": "s1_drop_puck",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.030742645263671875,
+      "engine": 9.68093752861023,
+      "mujoco_one_step": 0.0,
+      "engine_build": 1.6019830703735352,
+      "engine_first_step": 2.8841545581817627
+     }
+    },
+    {
+     "scene": "s1_push_pill",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.029441356658935547,
+      "engine": 4.1248698234558105,
+      "mujoco_one_step": 0.0,
+      "engine_build": 10.833932161331177,
+      "engine_first_step": 1.0658087730407715
+     }
+    },
+    {
+     "scene": "s1_drop_pill",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.028513669967651367,
+      "engine": 1.5420551300048828,
+      "mujoco_one_step": 0.0,
+      "engine_build": 1.6291875839233398,
+      "engine_first_step": 0.5533592700958252
+     }
+    },
+    {
+     "scene": "s1_push_egg",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.034011125564575195,
+      "engine": 1.8343236446380615,
+      "mujoco_one_step": 0.0,
+      "engine_build": 75.49520707130432,
+      "engine_first_step": 0.6449828147888184
+     }
+    },
+    {
+     "scene": "s1_drop_egg",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.025859832763671875,
+      "engine": 1.4014935493469238,
+      "mujoco_one_step": 0.0,
+      "engine_build": 2.07698655128479,
+      "engine_first_step": 0.49137020111083984
+     }
+    },
+    {
+     "scene": "s1_push_largebox",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.027817487716674805,
+      "engine": 3.0888988971710205,
+      "mujoco_one_step": 0.0,
+      "engine_build": 14.280503273010254,
+      "engine_first_step": 0.9258966445922852
+     }
+    },
+    {
+     "scene": "s1_drop_largebox",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.18050932884216309,
+      "engine": 1.603386640548706,
+      "mujoco_one_step": 0.0,
+      "engine_build": 4.287723541259766,
+      "engine_first_step": 0.6207811832427979
+     }
+    },
+    {
+     "scene": "s1_strike_cube",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.031110763549804688,
+      "engine": 4.305465221405029,
+      "mujoco_one_step": 0.0,
+      "engine_build": 17.179717540740967,
+      "engine_first_step": 1.13189697265625
+     }
+    },
+    {
+     "scene": "s1_slide_cube",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.024639606475830078,
+      "engine": 1.8352129459381104,
+      "mujoco_one_step": 0.0,
+      "engine_build": 4.428734302520752,
+      "engine_first_step": 0.8241598606109619
+     }
+    },
+    {
+     "scene": "s1_strike_ball",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.026063919067382812,
+      "engine": 4.197720766067505,
+      "mujoco_one_step": 0.0,
+      "engine_build": 11.063277959823608,
+      "engine_first_step": 1.1673626899719238
+     }
+    },
+    {
+     "scene": "s1_slide_ball",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.026024580001831055,
+      "engine": 1.4535126686096191,
+      "mujoco_one_step": 0.0,
+      "engine_build": 1.554647445678711,
+      "engine_first_step": 0.5252139568328857
+     }
+    },
+    {
+     "scene": "s1_strike_puck",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.027541637420654297,
+      "engine": 1.8160088062286377,
+      "mujoco_one_step": 0.0,
+      "engine_build": 11.197767496109009,
+      "engine_first_step": 0.7722225189208984
+     }
+    },
+    {
+     "scene": "s1_slide_puck",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.026660442352294922,
+      "engine": 3.026310682296753,
+      "mujoco_one_step": 0.0,
+      "engine_build": 2.8574233055114746,
+      "engine_first_step": 0.8379762172698975
+     }
+    },
+    {
+     "scene": "s1_strike_slab",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.02982616424560547,
+      "engine": 5.459567070007324,
+      "mujoco_one_step": 0.0,
+      "engine_build": 14.753687858581543,
+      "engine_first_step": 0.5359954833984375
+     }
+    },
+    {
+     "scene": "s1_slide_slab",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.030163288116455078,
+      "engine": 1.4907679557800293,
+      "mujoco_one_step": 0.0,
+      "engine_build": 1.5686709880828857,
+      "engine_first_step": 0.5333929061889648
+     }
+    },
+    {
+     "scene": "s1_push_cube_mu03",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.02672123908996582,
+      "engine": 5.796240568161011,
+      "mujoco_one_step": 0.0,
+      "engine_build": 16.481446027755737,
+      "engine_first_step": 1.4972946643829346
+     }
+    },
+    {
+     "scene": "s1_push_cube_mu10",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.0402979850769043,
+      "engine": 3.9153764247894287,
+      "mujoco_one_step": 0.0,
+      "engine_build": 13.989162683486938,
+      "engine_first_step": 0.7998130321502686
+     }
+    },
+    {
+     "scene": "s1_push_cube_tipmu02",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.02813720703125,
+      "engine": 4.588415622711182,
+      "mujoco_one_step": 0.0,
+      "engine_build": 15.076261758804321,
+      "engine_first_step": 2.4669950008392334
+     }
+    },
+    {
+     "scene": "s1_push_cube_light",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.031138181686401367,
+      "engine": 1.8877990245819092,
+      "mujoco_one_step": 0.0,
+      "engine_build": 14.892791509628296,
+      "engine_first_step": 0.8027262687683105
+     }
+    },
+    {
+     "scene": "s1_push_cube_heavy",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.02736496925354004,
+      "engine": 1.6465435028076172,
+      "mujoco_one_step": 0.0,
+      "engine_build": 12.014883041381836,
+      "engine_first_step": 0.5352106094360352
+     }
+    },
+    {
+     "scene": "s1_push_cube_elliptic",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.02559351921081543,
+      "engine": 8.651049375534058,
+      "mujoco_one_step": 0.0,
+      "engine_build": 15.00550651550293,
+      "engine_first_step": 3.4101452827453613
+     }
+    },
+    {
+     "scene": "s1_push_cube_condim4",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.02917194366455078,
+      "engine": 3.3718101978302,
+      "mujoco_one_step": 0.0,
+      "engine_build": 15.33219861984253,
+      "engine_first_step": 1.1375973224639893
+     }
+    },
+    {
+     "scene": "s1_push_cube_dt2ms",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.025800228118896484,
+      "engine": 8.710558652877808,
+      "mujoco_one_step": 0.0,
+      "engine_build": 14.021334648132324,
+      "engine_first_step": 2.3435566425323486
+     }
+    },
+    {
+     "scene": "s1_push_tall_mu10",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.02820444107055664,
+      "engine": 5.440887928009033,
+      "mujoco_one_step": 0.0,
+      "engine_build": 11.946568489074707,
+      "engine_first_step": 1.5113253593444824
+     }
+    }
+   ]
+  },
+  "2": {
+   "scenes": 70,
+   "done": 70,
+   "passed": 70,
+   "verdicts": {
+    "matches": 70
+   },
+   "rows": [
+    {
+     "scene": "s2_rod_cube",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.024905681610107422,
+      "engine": 6.020737648010254,
+      "mujoco_one_step": 0.0,
+      "engine_build": 13.213621377944946,
+      "engine_first_step": 1.401176929473877
+     }
+    },
+    {
+     "scene": "s2_rod_slab",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.027084827423095703,
+      "engine": 6.755854606628418,
+      "mujoco_one_step": 0.0,
+      "engine_build": 13.8988938331604,
+      "engine_first_step": 1.3571014404296875
+     }
+    },
+    {
+     "scene": "s2_rod_pill",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.201157808303833,
+      "engine": 3.139716148376465,
+      "mujoco_one_step": 0.0,
+      "engine_build": 14.385847806930542,
+      "engine_first_step": 1.0731792449951172
+     }
+    },
+    {
+     "scene": "s2_rod_puck",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.027643442153930664,
+      "engine": 23.272518634796143,
+      "mujoco_one_step": 0.0,
+      "engine_build": 121.12988066673279,
+      "engine_first_step": 20.59396767616272
+     }
+    },
+    {
+     "scene": "s2_bar_cube",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.0280764102935791,
+      "engine": 1.7668085098266602,
+      "mujoco_one_step": 0.0,
+      "engine_build": 11.91102147102356,
+      "engine_first_step": 0.6527841091156006
+     }
+    },
+    {
+     "scene": "s2_bar_slab",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.03156447410583496,
+      "engine": 3.207002878189087,
+      "mujoco_one_step": 0.0,
+      "engine_build": 14.034427404403687,
+      "engine_first_step": 1.017920732498169
+     }
+    },
+    {
+     "scene": "s2_bar_pill",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.031691789627075195,
+      "engine": 5.477174282073975,
+      "mujoco_one_step": 0.0,
+      "engine_build": 10.91942310333252,
+      "engine_first_step": 1.3748857975006104
+     }
+    },
+    {
+     "scene": "s2_bar_puck",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.03171515464782715,
+      "engine": 3.171473264694214,
+      "mujoco_one_step": 0.0,
+      "engine_build": 116.35790467262268,
+      "engine_first_step": 0.9293196201324463
+     }
+    },
+    {
+     "scene": "s2_paddle_cube",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.02568340301513672,
+      "engine": 4.413106679916382,
+      "mujoco_one_step": 0.0,
+      "engine_build": 15.712504386901855,
+      "engine_first_step": 1.169546127319336
+     }
+    },
+    {
+     "scene": "s2_paddle_slab",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.028479576110839844,
+      "engine": 2.956984043121338,
+      "mujoco_one_step": 0.0,
+      "engine_build": 13.388364553451538,
+      "engine_first_step": 0.7800207138061523
+     }
+    },
+    {
+     "scene": "s2_paddle_pill",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.02810192108154297,
+      "engine": 4.160057067871094,
+      "mujoco_one_step": 0.0,
+      "engine_build": 11.89304518699646,
+      "engine_first_step": 1.0534656047821045
+     }
+    },
+    {
+     "scene": "s2_paddle_puck",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.030125141143798828,
+      "engine": 5.983803033828735,
+      "mujoco_one_step": 0.0,
+      "engine_build": 121.42135739326477,
+      "engine_first_step": 1.8778080940246582
+     }
+    },
+    {
+     "scene": "s2_grip_tip_cube",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.03367447853088379,
+      "engine": 3.2685389518737793,
+      "mujoco_one_step": 0.0,
+      "engine_build": 15.052745342254639,
+      "engine_first_step": 0.804304838180542
+     }
+    },
+    {
+     "scene": "s2_grip_tip_ball",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.03043532371520996,
+      "engine": 6.880478858947754,
+      "mujoco_one_step": 0.0,
+      "engine_build": 11.285673141479492,
+      "engine_first_step": 2.598224639892578
+     }
+    },
+    {
+     "scene": "s2_grip_tip_pill",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.03315114974975586,
+      "engine": 6.087717771530151,
+      "mujoco_one_step": 0.0,
+      "engine_build": 15.97841763496399,
+      "engine_first_step": 2.7037439346313477
+     }
+    },
+    {
+     "scene": "s2_grip_tip_puck",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.037492990493774414,
+      "engine": 4.736466407775879,
+      "mujoco_one_step": 0.0,
+      "engine_build": 14.991439580917358,
+      "engine_first_step": 1.3735127449035645
+     }
+    },
+    {
+     "scene": "s2_grip_pad_cube",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.03125119209289551,
+      "engine": 2.0712881088256836,
+      "mujoco_one_step": 0.0,
+      "engine_build": 11.624031066894531,
+      "engine_first_step": 0.6262118816375732
+     }
+    },
+    {
+     "scene": "s2_grip_pad_ball",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.03241300582885742,
+      "engine": 6.624919176101685,
+      "mujoco_one_step": 0.0,
+      "engine_build": 13.773218631744385,
+      "engine_first_step": 1.3773529529571533
+     }
+    },
+    {
+     "scene": "s2_grip_pad_pill",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.031243085861206055,
+      "engine": 2.482632637023926,
+      "mujoco_one_step": 0.0,
+      "engine_build": 14.318870544433594,
+      "engine_first_step": 1.2445011138916016
+     }
+    },
+    {
+     "scene": "s2_grip_pad_puck",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.03638029098510742,
+      "engine": 5.957323789596558,
+      "mujoco_one_step": 0.0,
+      "engine_build": 118.32637405395508,
+      "engine_first_step": 2.771894931793213
+     }
+    },
+    {
+     "scene": "s2_grip_gbar_cube",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.03603482246398926,
+      "engine": 2.0667688846588135,
+      "mujoco_one_step": 0.0,
+      "engine_build": 15.448895692825317,
+      "engine_first_step": 0.8496043682098389
+     }
+    },
+    {
+     "scene": "s2_grip_gbar_puck",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.026732206344604492,
+      "engine": 1.5665669441223145,
+      "mujoco_one_step": 0.0,
+      "engine_build": 1.9614393711090088,
+      "engine_first_step": 0.454728364944458
+     }
+    },
+    {
+     "scene": "s2_grip_tip_cube_condim4",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.033927202224731445,
+      "engine": 4.501764297485352,
+      "mujoco_one_step": 0.0,
+      "engine_build": 14.42490839958191,
+      "engine_first_step": 1.1032319068908691
+     }
+    },
+    {
+     "scene": "s2_grip_pad_cube_elliptic",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.0290830135345459,
+      "engine": 4.616741180419922,
+      "mujoco_one_step": 0.0,
+      "engine_build": 13.51386833190918,
+      "engine_first_step": 1.140704870223999
+     }
+    },
+    {
+     "scene": "s2_grip_pad_cube_light",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.031147003173828125,
+      "engine": 2.851194143295288,
+      "mujoco_one_step": 0.0,
+      "engine_build": 14.102406024932861,
+      "engine_first_step": 0.5646216869354248
+     }
+    },
+    {
+     "scene": "s2_grip_pad_slab",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.0335390567779541,
+      "engine": 1.905425786972046,
+      "mujoco_one_step": 0.0,
+      "engine_build": 13.967008352279663,
+      "engine_first_step": 0.5695912837982178
+     }
+    },
+    {
+     "scene": "s2_stack2_push",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.044074296951293945,
+      "engine": 6.7241904735565186,
+      "mujoco_one_step": 0.0,
+      "engine_build": 15.599167823791504,
+      "engine_first_step": 1.5446324348449707
+     }
+    },
+    {
+     "scene": "s2_stack3_push",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.05232596397399902,
+      "engine": 4.016873121261597,
+      "mujoco_one_step": 0.0,
+      "engine_build": 13.560786008834839,
+      "engine_first_step": 1.1748239994049072
+     }
+    },
+    {
+     "scene": "s2_stack3_strike",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.04568123817443848,
+      "engine": 2.821653127670288,
+      "mujoco_one_step": 0.0,
+      "engine_build": 16.352149724960327,
+      "engine_first_step": 0.7757513523101807
+     }
+    },
+    {
+     "scene": "s2_slab_ball_push",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.03650021553039551,
+      "engine": 10.415534257888794,
+      "mujoco_one_step": 0.0,
+      "engine_build": 13.829703330993652,
+      "engine_first_step": 4.5638368129730225
+     }
+    },
+    {
+     "scene": "s2_slab_cube_push",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.03614974021911621,
+      "engine": 6.759617805480957,
+      "mujoco_one_step": 0.0,
+      "engine_build": 14.639938592910767,
+      "engine_first_step": 1.9628074169158936
+     }
+    },
+    {
+     "scene": "s2_table_cube",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.03871917724609375,
+      "engine": 4.02437686920166,
+      "mujoco_one_step": 0.0,
+      "engine_build": 19.333285570144653,
+      "engine_first_step": 1.0074379444122314
+     }
+    },
+    {
+     "scene": "s2_table_pill",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.02883625030517578,
+      "engine": 1.7436277866363525,
+      "mujoco_one_step": 0.0,
+      "engine_build": 14.16109848022461,
+      "engine_first_step": 0.5327820777893066
+     }
+    },
+    {
+     "scene": "s2_table_ball",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.029917478561401367,
+      "engine": 2.906299352645874,
+      "mujoco_one_step": 0.0,
+      "engine_build": 12.491545915603638,
+      "engine_first_step": 0.7911396026611328
+     }
+    },
+    {
+     "scene": "s2_table_puck",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.030010461807250977,
+      "engine": 2.0270440578460693,
+      "mujoco_one_step": 0.0,
+      "engine_build": 119.8687732219696,
+      "engine_first_step": 0.6078896522521973
+     }
+    },
+    {
+     "scene": "s2_table_rock",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.029021263122558594,
+      "engine": 4.0987420082092285,
+      "mujoco_one_step": 0.0,
+      "engine_build": 134.32444524765015,
+      "engine_first_step": 1.0321555137634277
+     }
+    },
+    {
+     "scene": "s2_mesh_push_wedge",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.028352022171020508,
+      "engine": 5.361611366271973,
+      "mujoco_one_step": 0.0,
+      "engine_build": 108.48048949241638,
+      "engine_first_step": 1.350867509841919
+     }
+    },
+    {
+     "scene": "s2_mesh_drop_wedge",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.023928165435791016,
+      "engine": 4.25039005279541,
+      "mujoco_one_step": 0.0,
+      "engine_build": 3.05043363571167,
+      "engine_first_step": 1.1865336894989014
+     }
+    },
+    {
+     "scene": "s2_mesh_push_tetra",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.026914358139038086,
+      "engine": 1.600959300994873,
+      "mujoco_one_step": 0.0,
+      "engine_build": 103.40388631820679,
+      "engine_first_step": 0.556293249130249
+     }
+    },
+    {
+     "scene": "s2_mesh_drop_tetra",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.05814623832702637,
+      "engine": 3.2343571186065674,
+      "mujoco_one_step": 0.0,
+      "engine_build": 127.57352590560913,
+      "engine_first_step": 0.861461877822876
+     }
+    },
+    {
+     "scene": "s2_mesh_push_gem",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.028292417526245117,
+      "engine": 1.5205376148223877,
+      "mujoco_one_step": 0.0,
+      "engine_build": 2.097149610519409,
+      "engine_first_step": 0.4997265338897705
+     }
+    },
+    {
+     "scene": "s2_mesh_drop_gem",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.028261661529541016,
+      "engine": 4.336160898208618,
+      "mujoco_one_step": 0.0,
+      "engine_build": 1.8814632892608643,
+      "engine_first_step": 1.2066466808319092
+     }
+    },
+    {
+     "scene": "s2_mesh_push_rock",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.028819799423217773,
+      "engine": 1.365365743637085,
+      "mujoco_one_step": 0.0,
+      "engine_build": 1.7788572311401367,
+      "engine_first_step": 0.4069385528564453
+     }
+    },
+    {
+     "scene": "s2_mesh_drop_rock",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.024500131607055664,
+      "engine": 17.717626571655273,
+      "mujoco_one_step": 0.0,
+      "engine_build": 112.55869269371033,
+      "engine_first_step": 16.623345136642456
+     }
+    },
+    {
+     "scene": "s2_mesh_push_mcube",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.026831388473510742,
+      "engine": 4.0647666454315186,
+      "mujoco_one_step": 0.0,
+      "engine_build": 105.89211416244507,
+      "engine_first_step": 1.0457358360290527
+     }
+    },
+    {
+     "scene": "s2_mesh_drop_mcube",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.026955604553222656,
+      "engine": 10.73027753829956,
+      "mujoco_one_step": 0.0,
+      "engine_build": 2.3551299571990967,
+      "engine_first_step": 5.8177831172943115
+     }
+    },
+    {
+     "scene": "s2_mesh_push_prism12",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.023157835006713867,
+      "engine": 1.4976191520690918,
+      "mujoco_one_step": 0.0,
+      "engine_build": 1.7666430473327637,
+      "engine_first_step": 0.4505596160888672
+     }
+    },
+    {
+     "scene": "s2_mesh_drop_prism12",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.027082204818725586,
+      "engine": 2.9587647914886475,
+      "mujoco_one_step": 0.0,
+      "engine_build": 103.8194580078125,
+      "engine_first_step": 0.8474264144897461
+     }
+    },
+    {
+     "scene": "s2_mesh_paddle_rock",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.02632927894592285,
+      "engine": 4.573164224624634,
+      "mujoco_one_step": 0.0,
+      "engine_build": 124.02895665168762,
+      "engine_first_step": 1.1891067028045654
+     }
+    },
+    {
+     "scene": "s2_mesh_rod_wedge",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.029237747192382812,
+      "engine": 29.395805835723877,
+      "mujoco_one_step": 0.0,
+      "engine_build": 108.91291284561157,
+      "engine_first_step": 26.056697607040405
+     }
+    },
+    {
+     "scene": "s2_grip_pad_mcube",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.02707672119140625,
+      "engine": 1.8207252025604248,
+      "mujoco_one_step": 0.0,
+      "engine_build": 1.774601936340332,
+      "engine_first_step": 0.5216364860534668
+     }
+    },
+    {
+     "scene": "s2_grip_pad_rock",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.031735897064208984,
+      "engine": 5.3176751136779785,
+      "mujoco_one_step": 0.0,
+      "engine_build": 118.46076965332031,
+      "engine_first_step": 1.2872436046600342
+     }
+    },
+    {
+     "scene": "s2_grip_tip_prism12",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.030327796936035156,
+      "engine": 1.7500638961791992,
+      "mujoco_one_step": 0.0,
+      "engine_build": 115.20549201965332,
+      "engine_first_step": 0.5359435081481934
+     }
+    },
+    {
+     "scene": "s2_stack_mcube",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.04061627388000488,
+      "engine": 4.172430038452148,
+      "mujoco_one_step": 0.0,
+      "engine_build": 107.13397121429443,
+      "engine_first_step": 1.191441535949707
+     }
+    },
+    {
+     "scene": "s2_stack_cube_mcube",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.09505271911621094,
+      "engine": 4.017759799957275,
+      "mujoco_one_step": 0.0,
+      "engine_build": 117.63570737838745,
+      "engine_first_step": 1.0179469585418701
+     }
+    },
+    {
+     "scene": "s2_paddle_mcube",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.026966094970703125,
+      "engine": 3.3560659885406494,
+      "mujoco_one_step": 0.0,
+      "engine_build": 111.87510633468628,
+      "engine_first_step": 0.8547077178955078
+     }
+    },
+    {
+     "scene": "s2_comp_push_L",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.04931950569152832,
+      "engine": 5.194350957870483,
+      "mujoco_one_step": 0.0,
+      "engine_build": 14.480321407318115,
+      "engine_first_step": 1.8646876811981201
+     }
+    },
+    {
+     "scene": "s2_comp_drop_L",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.05838727951049805,
+      "engine": 4.334804534912109,
+      "mujoco_one_step": 0.0,
+      "engine_build": 2.0938527584075928,
+      "engine_first_step": 1.2146785259246826
+     }
+    },
+    {
+     "scene": "s2_comp_push_U",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.03032231330871582,
+      "engine": 12.655989646911621,
+      "mujoco_one_step": 0.0,
+      "engine_build": 13.684533834457397,
+      "engine_first_step": 5.749091625213623
+     }
+    },
+    {
+     "scene": "s2_comp_drop_U",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.0330500602722168,
+      "engine": 4.346298933029175,
+      "mujoco_one_step": 0.0,
+      "engine_build": 1.6331937313079834,
+      "engine_first_step": 1.1049888134002686
+     }
+    },
+    {
+     "scene": "s2_comp_push_dumbbell",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.029510974884033203,
+      "engine": 1.7978434562683105,
+      "mujoco_one_step": 0.0,
+      "engine_build": 10.9872567653656,
+      "engine_first_step": 0.71199631690979
+     }
+    },
+    {
+     "scene": "s2_comp_drop_dumbbell",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.029616355895996094,
+      "engine": 2.8031582832336426,
+      "mujoco_one_step": 0.0,
+      "engine_build": 1.6011111736297607,
+      "engine_first_step": 0.8296618461608887
+     }
+    },
+    {
+     "scene": "s2_comp_push_hammer",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.03235197067260742,
+      "engine": 7.45179009437561,
+      "mujoco_one_step": 0.0,
+      "engine_build": 16.22757601737976,
+      "engine_first_step": 4.59093165397644
+     }
+    },
+    {
+     "scene": "s2_comp_drop_hammer",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.025445938110351562,
+      "engine": 5.311364650726318,
+      "mujoco_one_step": 0.0,
+      "engine_build": 2.8118069171905518,
+      "engine_first_step": 1.3078575134277344
+     }
+    },
+    {
+     "scene": "s2_comp_bigtip_U",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.031607866287231445,
+      "engine": 5.9437031745910645,
+      "mujoco_one_step": 0.0,
+      "engine_build": 14.861990213394165,
+      "engine_first_step": 1.3188929557800293
+     }
+    },
+    {
+     "scene": "s2_train_cube_cube",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.0373990535736084,
+      "engine": 8.823776006698608,
+      "mujoco_one_step": 0.0,
+      "engine_build": 1.5042474269866943,
+      "engine_first_step": 5.604997396469116
+     }
+    },
+    {
+     "scene": "s2_train_cube_pill",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.0364840030670166,
+      "engine": 11.978564739227295,
+      "mujoco_one_step": 0.0,
+      "engine_build": 14.42810606956482,
+      "engine_first_step": 6.4901134967803955
+     }
+    },
+    {
+     "scene": "s2_train_cube_ball",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.036699533462524414,
+      "engine": 12.59639859199524,
+      "mujoco_one_step": 0.0,
+      "engine_build": 12.484374761581421,
+      "engine_first_step": 6.46502161026001
+     }
+    },
+    {
+     "scene": "s2_train_rock_rock",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.03701281547546387,
+      "engine": 4.222663402557373,
+      "mujoco_one_step": 0.0,
+      "engine_build": 115.53677797317505,
+      "engine_first_step": 1.3191604614257812
+     }
+    },
+    {
+     "scene": "s2_train_puck_cube",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.03999972343444824,
+      "engine": 5.142080068588257,
+      "mujoco_one_step": 0.0,
+      "engine_build": 125.1274197101593,
+      "engine_first_step": 1.417539358139038
+     }
+    }
+   ]
+  },
+  "3": {
+   "scenes": 34,
+   "done": 34,
+   "passed": 33,
+   "verdicts": {
+    "matches": 33,
+    "differs": 1
+   },
+   "rows": [
+    {
+     "scene": "s3_shadow_poke_cube",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.17234373092651367,
+      "engine": 45.67608451843262,
+      "mujoco_one_step": 0.0,
+      "engine_build": 168.050763130188,
+      "engine_first_step": 2.526674509048462
+     }
+    },
+    {
+     "scene": "s3_shadow_poke_can",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.13130640983581543,
+      "engine": 17.982317209243774,
+      "mujoco_one_step": 0.0,
+      "engine_build": 3.2706308364868164,
+      "engine_first_step": 0.8621139526367188
+     }
+    },
+    {
+     "scene": "s3_shadow_poke_ball",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.23758316040039062,
+      "engine": 19.751126527786255,
+      "mujoco_one_step": 0.0,
+      "engine_build": 148.90127396583557,
+      "engine_first_step": 1.0254735946655273
+     }
+    },
+    {
+     "scene": "s3_shadow_wrap_box",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.1425313949584961,
+      "engine": 60.099809408187866,
+      "mujoco_one_step": 0.0,
+      "engine_build": 2.003898859024048,
+      "engine_first_step": 2.262087106704712
+     }
+    },
+    {
+     "scene": "s3_shadow_wrap_pill",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.15401220321655273,
+      "engine": 57.54466152191162,
+      "mujoco_one_step": 0.0,
+      "engine_build": 173.1330485343933,
+      "engine_first_step": 2.6707191467285156
+     }
+    },
+    {
+     "scene": "s3_shadow_wrap_can",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.14474225044250488,
+      "engine": 20.14494752883911,
+      "mujoco_one_step": 0.0,
+      "engine_build": 179.91147184371948,
+      "engine_first_step": 0.9959959983825684
+     }
+    },
+    {
+     "scene": "s3_shadow_wrap_thincan",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.13927102088928223,
+      "engine": 19.841102600097656,
+      "mujoco_one_step": 0.0,
+      "engine_build": 188.79630255699158,
+      "engine_first_step": 0.9745471477508545
+     }
+    },
+    {
+     "scene": "s3_shadow_wrap_prism",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.24351906776428223,
+      "engine": 21.15479803085327,
+      "mujoco_one_step": 0.0,
+      "engine_build": 134.81294798851013,
+      "engine_first_step": 1.0934817790985107
+     }
+    },
+    {
+     "scene": "s3_shadow_fist_box",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.15476655960083008,
+      "engine": 59.79157257080078,
+      "mujoco_one_step": 0.0,
+      "engine_build": 156.0409471988678,
+      "engine_first_step": 3.093165636062622
+     }
+    },
+    {
+     "scene": "s3_shadow_fist_pill",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.13799595832824707,
+      "engine": 16.91442561149597,
+      "mujoco_one_step": 0.0,
+      "engine_build": 2.9311153888702393,
+      "engine_first_step": 0.8918719291687012
+     }
+    },
+    {
+     "scene": "s3_shadow_fist_can",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.14137744903564453,
+      "engine": 18.061279296875,
+      "mujoco_one_step": 0.0,
+      "engine_build": 159.4487841129303,
+      "engine_first_step": 0.9387073516845703
+     }
+    },
+    {
+     "scene": "s3_inspire_poke_cube",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.057755470275878906,
+      "engine": 6.93964958190918,
+      "mujoco_one_step": 0.0,
+      "engine_build": 129.85976457595825,
+      "engine_first_step": 0.5713789463043213
+     }
+    },
+    {
+     "scene": "s3_inspire_poke_can",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.0635826587677002,
+      "engine": 18.578001499176025,
+      "mujoco_one_step": 0.0,
+      "engine_build": 4.275193691253662,
+      "engine_first_step": 1.2229053974151611
+     }
+    },
+    {
+     "scene": "s3_inspire_poke_ball",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.059535980224609375,
+      "engine": 7.150522232055664,
+      "mujoco_one_step": 0.0,
+      "engine_build": 108.10225248336792,
+      "engine_first_step": 0.5136208534240723
+     }
+    },
+    {
+     "scene": "s3_inspire_wrap_box",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.07053995132446289,
+      "engine": 8.871665239334106,
+      "mujoco_one_step": 0.0,
+      "engine_build": 2.600956439971924,
+      "engine_first_step": 0.4942800998687744
+     }
+    },
+    {
+     "scene": "s3_inspire_wrap_pill",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.062258243560791016,
+      "engine": 7.49606466293335,
+      "mujoco_one_step": 0.0,
+      "engine_build": 2.316127300262451,
+      "engine_first_step": 0.5354077816009521
+     }
+    },
+    {
+     "scene": "s3_inspire_wrap_can",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.058493852615356445,
+      "engine": 8.274706840515137,
+      "mujoco_one_step": 0.0,
+      "engine_build": 2.654212474822998,
+      "engine_first_step": 0.5149044990539551
+     }
+    },
+    {
+     "scene": "s3_inspire_wrap_thincan",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.057327985763549805,
+      "engine": 8.421955585479736,
+      "mujoco_one_step": 0.0,
+      "engine_build": 2.5756828784942627,
+      "engine_first_step": 0.591475248336792
+     }
+    },
+    {
+     "scene": "s3_inspire_wrap_prism",
+     "done": true,
+     "passed": false,
+     "error": false,
+     "verdict": "differs",
+     "seconds": {
+      "mujoco": 0.05478668212890625,
+      "engine": 9.296425342559814,
+      "mujoco_one_step": 0.0,
+      "engine_build": 2.566329002380371,
+      "engine_first_step": 1.1346118450164795
+     }
+    },
+    {
+     "scene": "s3_inspire_fist_box",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.06292414665222168,
+      "engine": 8.306875944137573,
+      "mujoco_one_step": 0.0,
+      "engine_build": 164.469220161438,
+      "engine_first_step": 0.515833854675293
+     }
+    },
+    {
+     "scene": "s3_inspire_fist_pill",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.06496286392211914,
+      "engine": 22.569331169128418,
+      "mujoco_one_step": 0.0,
+      "engine_build": 111.08650660514832,
+      "engine_first_step": 3.7109341621398926
+     }
+    },
+    {
+     "scene": "s3_inspire_fist_can",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.0698556900024414,
+      "engine": 25.96705174446106,
+      "mujoco_one_step": 0.0,
+      "engine_build": 3.1876986026763916,
+      "engine_first_step": 1.3948683738708496
+     }
+    },
+    {
+     "scene": "s3_shadow_wrap_box_pyramidal",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.15388846397399902,
+      "engine": 19.209601640701294,
+      "mujoco_one_step": 0.0,
+      "engine_build": 128.89934277534485,
+      "engine_first_step": 1.0006399154663086
+     }
+    },
+    {
+     "scene": "s3_shadow_wrap_box_torsion",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.17362093925476074,
+      "engine": 24.230129957199097,
+      "mujoco_one_step": 0.0,
+      "engine_build": 184.1285765171051,
+      "engine_first_step": 1.3298156261444092
+     }
+    },
+    {
+     "scene": "s3_shadow_wrap_box_heavy",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.16930150985717773,
+      "engine": 35.95419192314148,
+      "mujoco_one_step": 0.0,
+      "engine_build": 177.92354464530945,
+      "engine_first_step": 1.702014446258545
+     }
+    },
+    {
+     "scene": "s3_shadow_wrap_pill_pyramidal",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.14132094383239746,
+      "engine": 15.732449769973755,
+      "mujoco_one_step": 0.0,
+      "engine_build": 2.1127097606658936,
+      "engine_first_step": 0.7286710739135742
+     }
+    },
+    {
+     "scene": "s3_shadow_wrap_pill_torsion",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.17670559883117676,
+      "engine": 20.29620361328125,
+      "mujoco_one_step": 0.0,
+      "engine_build": 136.40799617767334,
+      "engine_first_step": 1.0099496841430664
+     }
+    },
+    {
+     "scene": "s3_shadow_wrap_pill_heavy",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.14710712432861328,
+      "engine": 60.77113318443298,
+      "mujoco_one_step": 0.0,
+      "engine_build": 143.17947936058044,
+      "engine_first_step": 2.8871006965637207
+     }
+    },
+    {
+     "scene": "s3_shadow_poke_ball_nofl",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.1320936679840088,
+      "engine": 15.73240041732788,
+      "mujoco_one_step": 0.0,
+      "engine_build": 2.2775564193725586,
+      "engine_first_step": 0.8234951496124268
+     }
+    },
+    {
+     "scene": "s3_shadow_wrap_box_single",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.13673710823059082,
+      "engine": 19.463260412216187,
+      "mujoco_one_step": 0.0,
+      "engine_build": 134.4961006641388,
+      "engine_first_step": 1.0907132625579834
+     }
+    },
+    {
+     "scene": "s3_inspire_wrap_box_single",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.05917501449584961,
+      "engine": 21.300118684768677,
+      "mujoco_one_step": 0.0,
+      "engine_build": 120.96764731407166,
+      "engine_first_step": 1.5175137519836426
+     }
+    },
+    {
+     "scene": "s3_shadow_poke_ball_far2",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.14547443389892578,
+      "engine": 17.651546955108643,
+      "mujoco_one_step": 0.0,
+      "engine_build": 143.60410237312317,
+      "engine_first_step": 1.1980180740356445
+     }
+    },
+    {
+     "scene": "s3_shadow_poke_ball_far8",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.1466078758239746,
+      "engine": 36.9391131401062,
+      "mujoco_one_step": 0.0,
+      "engine_build": 175.8311803340912,
+      "engine_first_step": 6.831008672714233
+     }
+    },
+    {
+     "scene": "s3_shadow_poke_ball_pyramidal",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.1540367603302002,
+      "engine": 50.53058457374573,
+      "mujoco_one_step": 0.0,
+      "engine_build": 164.21264004707336,
+      "engine_first_step": 1.9880211353302002
+     }
+    }
+   ]
+  },
+  "4": {
+   "scenes": 33,
+   "done": 33,
+   "passed": 33,
+   "verdicts": {
+    "matches": 33
+   },
+   "rows": [
+    {
+     "scene": "s4_g1_smallbox",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.14690709114074707,
+      "engine": 77.22019529342651,
+      "mujoco_one_step": 0.0,
+      "engine_build": 145.11683559417725,
+      "engine_first_step": 2.785966157913208
+     }
+    },
+    {
+     "scene": "s4_g1_largebox",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.2531094551086426,
+      "engine": 40.26996064186096,
+      "mujoco_one_step": 0.0,
+      "engine_build": 114.79222917556763,
+      "engine_first_step": 1.511887550354004
+     }
+    },
+    {
+     "scene": "s4_g1_plasticbox",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.2069389820098877,
+      "engine": 68.43447303771973,
+      "mujoco_one_step": 0.0,
+      "engine_build": 124.67846655845642,
+      "engine_first_step": 7.912973403930664
+     }
+    },
+    {
+     "scene": "s4_g1_suitcase",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.19777703285217285,
+      "engine": 23.169376611709595,
+      "mujoco_one_step": 0.0,
+      "engine_build": 3.458582878112793,
+      "engine_first_step": 1.4207189083099365
+     }
+    },
+    {
+     "scene": "s4_g1_trashcan",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.24738597869873047,
+      "engine": 30.80852723121643,
+      "mujoco_one_step": 0.0,
+      "engine_build": 147.04795694351196,
+      "engine_first_step": 1.3182203769683838
+     }
+    },
+    {
+     "scene": "s4_g1_monitor",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.19907093048095703,
+      "engine": 44.80307459831238,
+      "mujoco_one_step": 0.0,
+      "engine_build": 3.6799304485321045,
+      "engine_first_step": 1.9959731101989746
+     }
+    },
+    {
+     "scene": "s4_g1_smalltable",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.17356324195861816,
+      "engine": 45.28550982475281,
+      "mujoco_one_step": 0.0,
+      "engine_build": 127.50917410850525,
+      "engine_first_step": 1.384852647781372
+     }
+    },
+    {
+     "scene": "s4_g1_largetable",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.13234400749206543,
+      "engine": 40.84635877609253,
+      "mujoco_one_step": 0.0,
+      "engine_build": 126.42708539962769,
+      "engine_first_step": 2.3506312370300293
+     }
+    },
+    {
+     "scene": "s4_g1_woodchair",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.22388911247253418,
+      "engine": 50.96016788482666,
+      "mujoco_one_step": 0.0,
+      "engine_build": 3.845646858215332,
+      "engine_first_step": 2.2679264545440674
+     }
+    },
+    {
+     "scene": "s4_g1_whitechair",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.23021435737609863,
+      "engine": 43.590004205703735,
+      "mujoco_one_step": 0.0,
+      "engine_build": 131.71641540527344,
+      "engine_first_step": 2.8687241077423096
+     }
+    },
+    {
+     "scene": "s4_g1_floorlamp",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.0971536636352539,
+      "engine": 105.64223217964172,
+      "mujoco_one_step": 0.0,
+      "engine_build": 125.97037243843079,
+      "engine_first_step": 5.3230016231536865
+     }
+    },
+    {
+     "scene": "s4_g1_clothesstand",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.1771385669708252,
+      "engine": 49.07686710357666,
+      "mujoco_one_step": 0.0,
+      "engine_build": 140.35237908363342,
+      "engine_first_step": 3.782363176345825
+     }
+    },
+    {
+     "scene": "s4_g1_tripod",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.12044715881347656,
+      "engine": 61.62298369407654,
+      "mujoco_one_step": 0.0,
+      "engine_build": 145.13318920135498,
+      "engine_first_step": 1.8736271858215332
+     }
+    },
+    {
+     "scene": "s4_g1_smallbox_free",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.12604284286499023,
+      "engine": 58.85059952735901,
+      "mujoco_one_step": 0.0,
+      "engine_build": 135.95483875274658,
+      "engine_first_step": 4.546997785568237
+     }
+    },
+    {
+     "scene": "s4_g1_largebox_free",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.2301654815673828,
+      "engine": 71.27801012992859,
+      "mujoco_one_step": 0.0,
+      "engine_build": 127.87726378440857,
+      "engine_first_step": 2.918233633041382
+     }
+    },
+    {
+     "scene": "s4_g1_suitcase_free",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.296536922454834,
+      "engine": 34.389776945114136,
+      "mujoco_one_step": 0.0,
+      "engine_build": 137.15863680839539,
+      "engine_first_step": 1.727971076965332
+     }
+    },
+    {
+     "scene": "s4_g1_smallbox_dt5ms",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.11598420143127441,
+      "engine": 9.861576318740845,
+      "mujoco_one_step": 0.0,
+      "engine_build": 3.289491653442383,
+      "engine_first_step": 0.6687841415405273
+     }
+    },
+    {
+     "scene": "s4_g1_largebox_pyramidal",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.22548580169677734,
+      "engine": 29.628923177719116,
+      "mujoco_one_step": 0.0,
+      "engine_build": 108.75439047813416,
+      "engine_first_step": 1.5927841663360596
+     }
+    },
+    {
+     "scene": "s4_g1_smallbox_feet",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.12751507759094238,
+      "engine": 50.778618574142456,
+      "mujoco_one_step": 0.0,
+      "engine_build": 122.32990145683289,
+      "engine_first_step": 1.302849292755127
+     }
+    },
+    {
+     "scene": "s4_g1_smallbox_self",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.35205817222595215,
+      "engine": 64.38137459754944,
+      "mujoco_one_step": 0.0,
+      "engine_build": 128.83110547065735,
+      "engine_first_step": 1.5338234901428223
+     }
+    },
+    {
+     "scene": "s4_g1_suitcase_far5",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.2176976203918457,
+      "engine": 75.09614682197571,
+      "mujoco_one_step": 0.0,
+      "engine_build": 147.02949237823486,
+      "engine_first_step": 3.7369589805603027
+     }
+    },
+    {
+     "scene": "s4_ph_book",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.13748550415039062,
+      "engine": 32.412047386169434,
+      "mujoco_one_step": 0.0,
+      "engine_build": 133.85489177703857,
+      "engine_first_step": 2.1446924209594727
+     }
+    },
+    {
+     "scene": "s4_ph_bowl",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.2099459171295166,
+      "engine": 33.400667905807495,
+      "mujoco_one_step": 0.0,
+      "engine_build": 3.9684946537017822,
+      "engine_first_step": 1.5368404388427734
+     }
+    },
+    {
+     "scene": "s4_ph_chair",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.21327853202819824,
+      "engine": 30.884774208068848,
+      "mujoco_one_step": 0.0,
+      "engine_build": 133.86566424369812,
+      "engine_first_step": 1.444201946258545
+     }
+    },
+    {
+     "scene": "s4_ph_cup",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.2447223663330078,
+      "engine": 46.46673798561096,
+      "mujoco_one_step": 0.0,
+      "engine_build": 174.2523295879364,
+      "engine_first_step": 2.1725761890411377
+     }
+    },
+    {
+     "scene": "s4_ph_cuttingboard",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.08741331100463867,
+      "engine": 64.72343516349792,
+      "mujoco_one_step": 0.0,
+      "engine_build": 140.53982830047607,
+      "engine_first_step": 2.8734536170959473
+     }
+    },
+    {
+     "scene": "s4_ph_kettle",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.21360254287719727,
+      "engine": 59.68830227851868,
+      "mujoco_one_step": 0.0,
+      "engine_build": 131.87362694740295,
+      "engine_first_step": 3.334832191467285
+     }
+    },
+    {
+     "scene": "s4_ph_knife",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.09656715393066406,
+      "engine": 33.08533191680908,
+      "mujoco_one_step": 0.0,
+      "engine_build": 119.44221758842468,
+      "engine_first_step": 1.7150514125823975
+     }
+    },
+    {
+     "scene": "s4_ph_laptop",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.20668458938598633,
+      "engine": 94.18483543395996,
+      "mujoco_one_step": 0.0,
+      "engine_build": 150.90923833847046,
+      "engine_first_step": 4.698052167892456
+     }
+    },
+    {
+     "scene": "s4_ph_pan",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.19758939743041992,
+      "engine": 38.77447700500488,
+      "mujoco_one_step": 0.0,
+      "engine_build": 140.58820486068726,
+      "engine_first_step": 3.349004030227661
+     }
+    },
+    {
+     "scene": "s4_ph_pot",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.20160293579101562,
+      "engine": 41.41684913635254,
+      "mujoco_one_step": 0.0,
+      "engine_build": 154.18371391296387,
+      "engine_first_step": 2.012091875076294
+     }
+    },
+    {
+     "scene": "s4_ph_potlid",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.2264246940612793,
+      "engine": 55.07214117050171,
+      "mujoco_one_step": 0.0,
+      "engine_build": 137.1588487625122,
+      "engine_first_step": 4.700022459030151
+     }
+    },
+    {
+     "scene": "s4_ph_salt",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.14643096923828125,
+      "engine": 64.21111726760864,
+      "mujoco_one_step": 0.0,
+      "engine_build": 179.63502550125122,
+      "engine_first_step": 4.49710750579834
+     }
+    }
+   ]
+  },
+  "5": {
+   "scenes": 77,
+   "done": 77,
+   "passed": 72,
+   "verdicts": {
+    "matches": 72,
+    "differs": 4,
+    "within solver tolerance": 1
+   },
+   "rows": [
+    {
+     "scene": "s5_grab_phone",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.1463146209716797,
+      "engine": 40.098368644714355,
+      "mujoco_one_step": 0.0,
+      "engine_build": 129.60054564476013,
+      "engine_first_step": 2.7364768981933594
+     }
+    },
+    {
+     "scene": "s5_grab_mug",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.20872879028320312,
+      "engine": 13.374707221984863,
+      "mujoco_one_step": 0.0,
+      "engine_build": 2.2470271587371826,
+      "engine_first_step": 0.9974329471588135
+     }
+    },
+    {
+     "scene": "s5_grab_wineglass",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.23007655143737793,
+      "engine": 32.92912530899048,
+      "mujoco_one_step": 0.0,
+      "engine_build": 142.20124197006226,
+      "engine_first_step": 2.34029483795166
+     }
+    },
+    {
+     "scene": "s5_grab_cup",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.19251537322998047,
+      "engine": 13.67558479309082,
+      "mujoco_one_step": 0.0,
+      "engine_build": 2.923699378967285,
+      "engine_first_step": 1.7371773719787598
+     }
+    },
+    {
+     "scene": "s5_grab_hammer",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.15822434425354004,
+      "engine": 42.20146059989929,
+      "mujoco_one_step": 0.0,
+      "engine_build": 142.58604073524475,
+      "engine_first_step": 2.633894920349121
+     }
+    },
+    {
+     "scene": "s5_grab_apple",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.20151329040527344,
+      "engine": 13.829510688781738,
+      "mujoco_one_step": 0.0,
+      "engine_build": 137.737224817276,
+      "engine_first_step": 1.2281787395477295
+     }
+    },
+    {
+     "scene": "s5_grab_stapler",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.21110248565673828,
+      "engine": 12.629400253295898,
+      "mujoco_one_step": 0.0,
+      "engine_build": 133.6401970386505,
+      "engine_first_step": 1.0017340183258057
+     }
+    },
+    {
+     "scene": "s5_grab_cubesmall",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.1194150447845459,
+      "engine": 11.268304109573364,
+      "mujoco_one_step": 0.0,
+      "engine_build": 139.82072019577026,
+      "engine_first_step": 0.8188023567199707
+     }
+    },
+    {
+     "scene": "s5_grab_spherelarge",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.13605284690856934,
+      "engine": 37.13774371147156,
+      "mujoco_one_step": 0.0,
+      "engine_build": 131.4669427871704,
+      "engine_first_step": 1.6350889205932617
+     }
+    },
+    {
+     "scene": "s5_grab_toruslarge",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.16448712348937988,
+      "engine": 31.72865867614746,
+      "mujoco_one_step": 0.0,
+      "engine_build": 148.31882214546204,
+      "engine_first_step": 2.690310478210449
+     }
+    },
+    {
+     "scene": "s5_grab_teapot",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.20374584197998047,
+      "engine": 12.948166608810425,
+      "mujoco_one_step": 0.0,
+      "engine_build": 133.0515320301056,
+      "engine_first_step": 1.0387516021728516
+     }
+    },
+    {
+     "scene": "s5_grab_binoculars",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.20928382873535156,
+      "engine": 13.85679316520691,
+      "mujoco_one_step": 0.0,
+      "engine_build": 137.50859951972961,
+      "engine_first_step": 1.0171713829040527
+     }
+    },
+    {
+     "scene": "s5_grab_flashlight",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.14155817031860352,
+      "engine": 34.68928861618042,
+      "mujoco_one_step": 0.0,
+      "engine_build": 153.77013683319092,
+      "engine_first_step": 2.623350143432617
+     }
+    },
+    {
+     "scene": "s5_grab_banana",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.16432690620422363,
+      "engine": 18.553532600402832,
+      "mujoco_one_step": 0.0,
+      "engine_build": 148.71049427986145,
+      "engine_first_step": 2.7039549350738525
+     }
+    },
+    {
+     "scene": "s5_grab_knife",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.14524316787719727,
+      "engine": 34.48127579689026,
+      "mujoco_one_step": 0.0,
+      "engine_build": 149.08043766021729,
+      "engine_first_step": 3.0061562061309814
+     }
+    },
+    {
+     "scene": "s5_grab_bowl",
+     "done": true,
+     "passed": false,
+     "error": false,
+     "verdict": "differs",
+     "seconds": {
+      "mujoco": 0.21496820449829102,
+      "engine": 33.210246562957764,
+      "mujoco_one_step": 0.0,
+      "engine_build": 141.98898220062256,
+      "engine_first_step": 0.9120476245880127
+     }
+    },
+    {
+     "scene": "s5_grab_waterbottle",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.195695161819458,
+      "engine": 17.530953884124756,
+      "mujoco_one_step": 0.0,
+      "engine_build": 130.20308780670166,
+      "engine_first_step": 1.3387839794158936
+     }
+    },
+    {
+     "scene": "s5_grab_eyeglasses",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.21005034446716309,
+      "engine": 12.945202350616455,
+      "mujoco_one_step": 0.0,
+      "engine_build": 2.966536283493042,
+      "engine_first_step": 0.777000904083252
+     }
+    },
+    {
+     "scene": "s5_grabns_phone",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.06066465377807617,
+      "engine": 21.080009698867798,
+      "mujoco_one_step": 0.0,
+      "engine_build": 154.0468099117279,
+      "engine_first_step": 1.6819837093353271
+     }
+    },
+    {
+     "scene": "s5_grabns_mug",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.18995165824890137,
+      "engine": 9.68537712097168,
+      "mujoco_one_step": 0.0,
+      "engine_build": 2.3082258701324463,
+      "engine_first_step": 0.9913556575775146
+     }
+    },
+    {
+     "scene": "s5_grabns_wineglass",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.15802812576293945,
+      "engine": 10.594916582107544,
+      "mujoco_one_step": 0.0,
+      "engine_build": 2.4654557704925537,
+      "engine_first_step": 0.8003425598144531
+     }
+    },
+    {
+     "scene": "s5_grabns_cup",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.18302702903747559,
+      "engine": 8.98337173461914,
+      "mujoco_one_step": 0.0,
+      "engine_build": 136.82655906677246,
+      "engine_first_step": 0.7132992744445801
+     }
+    },
+    {
+     "scene": "s5_grabns_hammer",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.12534475326538086,
+      "engine": 7.945947647094727,
+      "mujoco_one_step": 0.0,
+      "engine_build": 133.25789976119995,
+      "engine_first_step": 0.7438592910766602
+     }
+    },
+    {
+     "scene": "s5_grabns_apple",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.12520432472229004,
+      "engine": 11.416919708251953,
+      "mujoco_one_step": 0.0,
+      "engine_build": 135.1889305114746,
+      "engine_first_step": 0.847877025604248
+     }
+    },
+    {
+     "scene": "s5_grabns_stapler",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.12654805183410645,
+      "engine": 9.915499448776245,
+      "mujoco_one_step": 0.0,
+      "engine_build": 2.2778918743133545,
+      "engine_first_step": 0.8154416084289551
+     }
+    },
+    {
+     "scene": "s5_grabns_cubesmall",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.03888988494873047,
+      "engine": 16.046592473983765,
+      "mujoco_one_step": 0.0,
+      "engine_build": 144.05744886398315,
+      "engine_first_step": 1.2583096027374268
+     }
+    },
+    {
+     "scene": "s5_grabns_spherelarge",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.05348849296569824,
+      "engine": 15.252118825912476,
+      "mujoco_one_step": 0.0,
+      "engine_build": 136.66443800926208,
+      "engine_first_step": 1.4728171825408936
+     }
+    },
+    {
+     "scene": "s5_grabns_toruslarge",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.12674474716186523,
+      "engine": 11.954917907714844,
+      "mujoco_one_step": 0.0,
+      "engine_build": 132.99025654792786,
+      "engine_first_step": 0.9310014247894287
+     }
+    },
+    {
+     "scene": "s5_grabns_teapot",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.1520557403564453,
+      "engine": 34.78994655609131,
+      "mujoco_one_step": 0.0,
+      "engine_build": 168.87377667427063,
+      "engine_first_step": 2.101665735244751
+     }
+    },
+    {
+     "scene": "s5_grabns_binoculars",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.13628768920898438,
+      "engine": 11.748141765594482,
+      "mujoco_one_step": 0.0,
+      "engine_build": 136.64943957328796,
+      "engine_first_step": 0.915930986404419
+     }
+    },
+    {
+     "scene": "s5_grabns_flashlight",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.05355525016784668,
+      "engine": 8.851042985916138,
+      "mujoco_one_step": 0.0,
+      "engine_build": 138.27937722206116,
+      "engine_first_step": 0.671334981918335
+     }
+    },
+    {
+     "scene": "s5_grabns_banana",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.07008647918701172,
+      "engine": 11.229811429977417,
+      "mujoco_one_step": 0.0,
+      "engine_build": 132.00063562393188,
+      "engine_first_step": 0.8292586803436279
+     }
+    },
+    {
+     "scene": "s5_grabns_knife",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.05420708656311035,
+      "engine": 29.308614492416382,
+      "mujoco_one_step": 0.0,
+      "engine_build": 184.59169244766235,
+      "engine_first_step": 1.4861233234405518
+     }
+    },
+    {
+     "scene": "s5_grabns_bowl",
+     "done": true,
+     "passed": false,
+     "error": false,
+     "verdict": "within solver tolerance",
+     "seconds": {
+      "mujoco": 0.13895606994628906,
+      "engine": 11.413450479507446,
+      "mujoco_one_step": 0.0,
+      "engine_build": 136.65128350257874,
+      "engine_first_step": 0.8421914577484131
+     }
+    },
+    {
+     "scene": "s5_grabns_waterbottle",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.12160944938659668,
+      "engine": 10.099669933319092,
+      "mujoco_one_step": 0.0,
+      "engine_build": 133.8412618637085,
+      "engine_first_step": 0.8753552436828613
+     }
+    },
+    {
+     "scene": "s5_grabns_eyeglasses",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.1339879035949707,
+      "engine": 12.811182498931885,
+      "mujoco_one_step": 0.0,
+      "engine_build": 131.72456812858582,
+      "engine_first_step": 1.4777584075927734
+     }
+    },
+    {
+     "scene": "s5_grab_phone_pyramidal",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.13452434539794922,
+      "engine": 6.368602991104126,
+      "mujoco_one_step": 0.0,
+      "engine_build": 2.143981456756592,
+      "engine_first_step": 0.6172749996185303
+     }
+    },
+    {
+     "scene": "s5_grab_mug_dt5ms",
+     "done": true,
+     "passed": false,
+     "error": false,
+     "verdict": "differs",
+     "seconds": {
+      "mujoco": 0.19460463523864746,
+      "engine": 6.049978494644165,
+      "mujoco_one_step": 0.0,
+      "engine_build": 139.50153517723083,
+      "engine_first_step": 0.7342631816864014
+     }
+    },
+    {
+     "scene": "s5_grab_mug_far5",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.20437383651733398,
+      "engine": 19.17950129508972,
+      "mujoco_one_step": 0.0,
+      "engine_build": 138.11583161354065,
+      "engine_first_step": 1.9408438205718994
+     }
+    },
+    {
+     "scene": "s5_grab_phone_nogc",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.13439226150512695,
+      "engine": 24.090150356292725,
+      "mujoco_one_step": 0.0,
+      "engine_build": 144.71328115463257,
+      "engine_first_step": 1.1902797222137451
+     }
+    },
+    {
+     "scene": "s5_grab_phone_f1",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.12256765365600586,
+      "engine": 12.993189573287964,
+      "mujoco_one_step": 0.0,
+      "engine_build": 3.1391854286193848,
+      "engine_first_step": 1.1040048599243164
+     }
+    },
+    {
+     "scene": "s5_grab_phone_nogc_f1",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.129425048828125,
+      "engine": 13.215380907058716,
+      "mujoco_one_step": 0.0,
+      "engine_build": 132.92308020591736,
+      "engine_first_step": 1.101426601409912
+     }
+    },
+    {
+     "scene": "s5_grab_phone_heavy",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.12988781929016113,
+      "engine": 14.265363454818726,
+      "mujoco_one_step": 0.0,
+      "engine_build": 170.83522129058838,
+      "engine_first_step": 1.2989394664764404
+     }
+    },
+    {
+     "scene": "s5_grab_phone_imp1",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.137467622756958,
+      "engine": 28.106990814208984,
+      "mujoco_one_step": 0.0,
+      "engine_build": 146.3080394268036,
+      "engine_first_step": 1.8785150051116943
+     }
+    },
+    {
+     "scene": "s5_grab_phone_tplane",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.15578579902648926,
+      "engine": 35.20977163314819,
+      "mujoco_one_step": 0.0,
+      "engine_build": 148.8677453994751,
+      "engine_first_step": 2.1764421463012695
+     }
+    },
+    {
+     "scene": "s5_grab_phone_menfric",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.2709615230560303,
+      "engine": 38.881396770477295,
+      "mujoco_one_step": 0.0,
+      "engine_build": 1.942986249923706,
+      "engine_first_step": 2.8440613746643066
+     }
+    },
+    {
+     "scene": "s5_grab_phone_softbase",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.13269853591918945,
+      "engine": 13.129067420959473,
+      "mujoco_one_step": 0.0,
+      "engine_build": 144.0716712474823,
+      "engine_first_step": 0.9781773090362549
+     }
+    },
+    {
+     "scene": "s5_grab_phone_selfc1",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.13017010688781738,
+      "engine": 11.610106229782104,
+      "mujoco_one_step": 0.0,
+      "engine_build": 136.6164722442627,
+      "engine_first_step": 0.9079077243804932
+     }
+    },
+    {
+     "scene": "s5_grab_mug_selfc1",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.2529561519622803,
+      "engine": 15.496041059494019,
+      "mujoco_one_step": 0.0,
+      "engine_build": 126.96885228157043,
+      "engine_first_step": 1.8071238994598389
+     }
+    },
+    {
+     "scene": "s5_grab_hammer_selfc1",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.1683509349822998,
+      "engine": 9.599137306213379,
+      "mujoco_one_step": 0.0,
+      "engine_build": 134.17965531349182,
+      "engine_first_step": 0.7708303928375244
+     }
+    },
+    {
+     "scene": "s5_grab_cup_selfc1",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.36135387420654297,
+      "engine": 12.86469292640686,
+      "mujoco_one_step": 0.0,
+      "engine_build": 139.02043199539185,
+      "engine_first_step": 0.843012809753418
+     }
+    },
+    {
+     "scene": "s5_grab_phone_anchor",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.12753677368164062,
+      "engine": 28.630748748779297,
+      "mujoco_one_step": 0.0,
+      "engine_build": 144.96079325675964,
+      "engine_first_step": 1.871807336807251
+     }
+    },
+    {
+     "scene": "s5_grab_mug_anchor",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.20623493194580078,
+      "engine": 14.061324834823608,
+      "mujoco_one_step": 0.0,
+      "engine_build": 2.416311025619507,
+      "engine_first_step": 1.705439567565918
+     }
+    },
+    {
+     "scene": "s5_grab_hammer_anchor",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.14538073539733887,
+      "engine": 28.056957960128784,
+      "mujoco_one_step": 0.0,
+      "engine_build": 135.31798601150513,
+      "engine_first_step": 1.899346113204956
+     }
+    },
+    {
+     "scene": "s5_grab_phone_noself",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.06533432006835938,
+      "engine": 31.687854290008545,
+      "mujoco_one_step": 0.0,
+      "engine_build": 199.06331729888916,
+      "engine_first_step": 2.101661205291748
+     }
+    },
+    {
+     "scene": "s5_grab_mug_noself",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.10983967781066895,
+      "engine": 9.468359470367432,
+      "mujoco_one_step": 0.0,
+      "engine_build": 2.3714919090270996,
+      "engine_first_step": 0.8053889274597168
+     }
+    },
+    {
+     "scene": "s5_grab_phone_frozen",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.13614225387573242,
+      "engine": 33.505664110183716,
+      "mujoco_one_step": 0.0,
+      "engine_build": 172.16715264320374,
+      "engine_first_step": 1.9685466289520264
+     }
+    },
+    {
+     "scene": "s5_grab_mug_frozen",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.20614266395568848,
+      "engine": 10.266268730163574,
+      "mujoco_one_step": 0.0,
+      "engine_build": 2.567200183868408,
+      "engine_first_step": 0.7805685997009277
+     }
+    },
+    {
+     "scene": "s5_grab_binoculars_tplane",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.2073965072631836,
+      "engine": 13.917265176773071,
+      "mujoco_one_step": 0.0,
+      "engine_build": 132.15848398208618,
+      "engine_first_step": 1.4402384757995605
+     }
+    },
+    {
+     "scene": "s5_grabns_binoculars_tplane",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.13936567306518555,
+      "engine": 30.951493501663208,
+      "mujoco_one_step": 0.0,
+      "engine_build": 127.35732650756836,
+      "engine_first_step": 2.315977096557617
+     }
+    },
+    {
+     "scene": "s5_grab_binoculars_imp1",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.19427824020385742,
+      "engine": 13.6631441116333,
+      "mujoco_one_step": 0.0,
+      "engine_build": 2.7081804275512695,
+      "engine_first_step": 0.9464144706726074
+     }
+    },
+    {
+     "scene": "s5_grab_binoculars_pyramidal",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.21138811111450195,
+      "engine": 7.112206935882568,
+      "mujoco_one_step": 0.0,
+      "engine_build": 127.62320160865784,
+      "engine_first_step": 0.5877883434295654
+     }
+    },
+    {
+     "scene": "s5_grab_bowl_tplane",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.20496845245361328,
+      "engine": 16.222671270370483,
+      "mujoco_one_step": 0.0,
+      "engine_build": 2.7397427558898926,
+      "engine_first_step": 1.1210417747497559
+     }
+    },
+    {
+     "scene": "s5_grabns_bowl_tplane",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.140549898147583,
+      "engine": 15.829381465911865,
+      "mujoco_one_step": 0.0,
+      "engine_build": 126.88637900352478,
+      "engine_first_step": 1.6289684772491455
+     }
+    },
+    {
+     "scene": "s5_grab_bowl_imp1",
+     "done": true,
+     "passed": false,
+     "error": false,
+     "verdict": "differs",
+     "seconds": {
+      "mujoco": 0.3899118900299072,
+      "engine": 26.836670875549316,
+      "mujoco_one_step": 0.0,
+      "engine_build": 170.1946702003479,
+      "engine_first_step": 1.7076818943023682
+     }
+    },
+    {
+     "scene": "s5_grab_bowl_pyramidal",
+     "done": true,
+     "passed": false,
+     "error": false,
+     "verdict": "differs",
+     "seconds": {
+      "mujoco": 0.22232842445373535,
+      "engine": 7.381372690200806,
+      "mujoco_one_step": 0.0,
+      "engine_build": 127.8135757446289,
+      "engine_first_step": 0.5935838222503662
+     }
+    },
+    {
+     "scene": "s5_grab_phone_box",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.12792015075683594,
+      "engine": 40.35361886024475,
+      "mujoco_one_step": 0.0,
+      "engine_build": 135.8102777004242,
+      "engine_first_step": 2.819591999053955
+     }
+    },
+    {
+     "scene": "s5_grab_mug_box",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.1155843734741211,
+      "engine": 11.919060230255127,
+      "mujoco_one_step": 0.0,
+      "engine_build": 132.06839799880981,
+      "engine_first_step": 0.9176182746887207
+     }
+    },
+    {
+     "scene": "s5_grab_binoculars_box",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.13978219032287598,
+      "engine": 24.5018413066864,
+      "mujoco_one_step": 0.0,
+      "engine_build": 146.6291048526764,
+      "engine_first_step": 1.1194648742675781
+     }
+    },
+    {
+     "scene": "s5_grab_phone_menhand",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.15123677253723145,
+      "engine": 22.72228980064392,
+      "mujoco_one_step": 0.0,
+      "engine_build": 140.43319177627563,
+      "engine_first_step": 1.2855522632598877
+     }
+    },
+    {
+     "scene": "s5_grab_mug_menhand",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.2374556064605713,
+      "engine": 52.00385856628418,
+      "mujoco_one_step": 0.0,
+      "engine_build": 141.82189202308655,
+      "engine_first_step": 3.4647305011749268
+     }
+    },
+    {
+     "scene": "s5_grab_phone_meshtips",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.12638545036315918,
+      "engine": 15.050179243087769,
+      "mujoco_one_step": 0.0,
+      "engine_build": 2.983757972717285,
+      "engine_first_step": 0.9174563884735107
+     }
+    },
+    {
+     "scene": "s5_grab_mug_meshtips",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.2188711166381836,
+      "engine": 50.33813667297363,
+      "mujoco_one_step": 0.0,
+      "engine_build": 170.81137490272522,
+      "engine_first_step": 2.3865716457366943
+     }
+    },
+    {
+     "scene": "s5_grab_phone_c3",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.129852294921875,
+      "engine": 13.797298669815063,
+      "mujoco_one_step": 0.0,
+      "engine_build": 2.1898443698883057,
+      "engine_first_step": 0.8883941173553467
+     }
+    },
+    {
+     "scene": "s5_grab_mug_c3",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.20025634765625,
+      "engine": 14.388696432113647,
+      "mujoco_one_step": 0.0,
+      "engine_build": 157.53416895866394,
+      "engine_first_step": 1.0309085845947266
+     }
+    },
+    {
+     "scene": "s5_grab_phone_dense4",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.13006329536437988,
+      "engine": 37.736711263656616,
+      "mujoco_one_step": 0.0,
+      "engine_build": 141.5894491672516,
+      "engine_first_step": 4.808876276016235
+     }
+    },
+    {
+     "scene": "s5_grab_phone_dense16",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.13576221466064453,
+      "engine": 13.468042373657227,
+      "mujoco_one_step": 0.0,
+      "engine_build": 130.02959966659546,
+      "engine_first_step": 1.1376593112945557
+     }
+    }
+   ]
+  },
+  "6": {
+   "scenes": 32,
+   "done": 32,
+   "passed": 31,
+   "verdicts": {
+    "matches": 31,
+    "differs": 1
+   },
+   "rows": [
+    {
+     "scene": "s6_ramp_slide_cube",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.014984130859375,
+      "engine": 1.4295728206634521,
+      "mujoco_one_step": 0.0,
+      "engine_build": 14.85619568824768,
+      "engine_first_step": 0.3943946361541748
+     }
+    },
+    {
+     "scene": "s6_ramp_slide_slab",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.015086650848388672,
+      "engine": 3.6825613975524902,
+      "mujoco_one_step": 0.0,
+      "engine_build": 14.405750274658203,
+      "engine_first_step": 0.5798897743225098
+     }
+    },
+    {
+     "scene": "s6_ramp_slide_puck",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.015201807022094727,
+      "engine": 3.3433547019958496,
+      "mujoco_one_step": 0.0,
+      "engine_build": 118.06700205802917,
+      "engine_first_step": 0.6636872291564941
+     }
+    },
+    {
+     "scene": "s6_ramp_slide_mcube",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.015108585357666016,
+      "engine": 2.5911810398101807,
+      "mujoco_one_step": 0.0,
+      "engine_build": 101.04312944412231,
+      "engine_first_step": 0.476090669631958
+     }
+    },
+    {
+     "scene": "s6_ramp_slide_rock",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.0194551944732666,
+      "engine": 2.665914297103882,
+      "mujoco_one_step": 0.0,
+      "engine_build": 117.19070219993591,
+      "engine_first_step": 0.503319263458252
+     }
+    },
+    {
+     "scene": "s6_ramp_roll_ball",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.01723623275756836,
+      "engine": 4.235149621963501,
+      "mujoco_one_step": 0.0,
+      "engine_build": 12.769893407821655,
+      "engine_first_step": 0.8789112567901611
+     }
+    },
+    {
+     "scene": "s6_ramp_roll_pill",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.01624774932861328,
+      "engine": 1.3429992198944092,
+      "mujoco_one_step": 0.0,
+      "engine_build": 12.698972463607788,
+      "engine_first_step": 0.38837122917175293
+     }
+    },
+    {
+     "scene": "s6_ramp_push_cube",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.0153961181640625,
+      "engine": 1.445059061050415,
+      "mujoco_one_step": 0.0,
+      "engine_build": 14.286884546279907,
+      "engine_first_step": 0.41141200065612793
+     }
+    },
+    {
+     "scene": "s6_ramp_push_puck",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.018702030181884766,
+      "engine": 3.180427312850952,
+      "mujoco_one_step": 0.0,
+      "engine_build": 103.69309043884277,
+      "engine_first_step": 0.9209041595458984
+     }
+    },
+    {
+     "scene": "s6_ramp_push_rock",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.01746082305908203,
+      "engine": 1.8636419773101807,
+      "mujoco_one_step": 0.0,
+      "engine_build": 111.46613478660583,
+      "engine_first_step": 0.7428288459777832
+     }
+    },
+    {
+     "scene": "s6_steps_cube",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.015119791030883789,
+      "engine": 1.3779280185699463,
+      "mujoco_one_step": 0.0,
+      "engine_build": 12.803162574768066,
+      "engine_first_step": 0.35045671463012695
+     }
+    },
+    {
+     "scene": "s6_steps_ball",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.01640462875366211,
+      "engine": 1.2937700748443604,
+      "mujoco_one_step": 0.0,
+      "engine_build": 12.320059061050415,
+      "engine_first_step": 0.375103235244751
+     }
+    },
+    {
+     "scene": "s6_steps_puck",
+     "done": true,
+     "passed": false,
+     "error": false,
+     "verdict": "differs",
+     "seconds": {
+      "mujoco": 0.016254186630249023,
+      "engine": 1.7981302738189697,
+      "mujoco_one_step": 0.0,
+      "engine_build": 149.24242067337036,
+      "engine_first_step": 0.6070871353149414
+     }
+    },
+    {
+     "scene": "s6_steps_mcube",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.015764951705932617,
+      "engine": 1.778266191482544,
+      "mujoco_one_step": 0.0,
+      "engine_build": 105.27707958221436,
+      "engine_first_step": 0.7199699878692627
+     }
+    },
+    {
+     "scene": "s6_bumps_cube",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.018702030181884766,
+      "engine": 2.257294178009033,
+      "mujoco_one_step": 0.0,
+      "engine_build": 16.241289138793945,
+      "engine_first_step": 1.092836856842041
+     }
+    },
+    {
+     "scene": "s6_bumps_slab",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.022861003875732422,
+      "engine": 1.5869498252868652,
+      "mujoco_one_step": 0.0,
+      "engine_build": 19.588974475860596,
+      "engine_first_step": 0.5025770664215088
+     }
+    },
+    {
+     "scene": "s6_bumps_puck",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.023066043853759766,
+      "engine": 2.1536014080047607,
+      "mujoco_one_step": 0.0,
+      "engine_build": 134.71715378761292,
+      "engine_first_step": 1.0150237083435059
+     }
+    },
+    {
+     "scene": "s6_bumps_rock",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.020268678665161133,
+      "engine": 3.4736440181732178,
+      "mujoco_one_step": 0.0,
+      "engine_build": 158.60209846496582,
+      "engine_first_step": 0.5756866931915283
+     }
+    },
+    {
+     "scene": "s6_tiles_cube",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.02884984016418457,
+      "engine": 2.8441200256347656,
+      "mujoco_one_step": 0.0,
+      "engine_build": 16.879519939422607,
+      "engine_first_step": 0.6532635688781738
+     }
+    },
+    {
+     "scene": "s6_tiles_slab",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.03380703926086426,
+      "engine": 2.729562282562256,
+      "mujoco_one_step": 0.0,
+      "engine_build": 16.295820236206055,
+      "engine_first_step": 0.5194900035858154
+     }
+    },
+    {
+     "scene": "s6_tiles_ball",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.027739286422729492,
+      "engine": 6.227470397949219,
+      "mujoco_one_step": 0.0,
+      "engine_build": 15.560741186141968,
+      "engine_first_step": 2.510289192199707
+     }
+    },
+    {
+     "scene": "s6_tiles_mcube",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.026842832565307617,
+      "engine": 3.7768068313598633,
+      "mujoco_one_step": 0.0,
+      "engine_build": 137.4555480480194,
+      "engine_first_step": 0.5810751914978027
+     }
+    },
+    {
+     "scene": "s6_mound_cube",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.013404369354248047,
+      "engine": 1.3840587139129639,
+      "mujoco_one_step": 0.0,
+      "engine_build": 2.207977771759033,
+      "engine_first_step": 0.32750868797302246
+     }
+    },
+    {
+     "scene": "s6_mound_ball",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.02859020233154297,
+      "engine": 1.5215418338775635,
+      "mujoco_one_step": 0.0,
+      "engine_build": 101.3920910358429,
+      "engine_first_step": 0.49208617210388184
+     }
+    },
+    {
+     "scene": "s6_mound_puck",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.015433788299560547,
+      "engine": 1.504974126815796,
+      "mujoco_one_step": 0.0,
+      "engine_build": 126.63564944267273,
+      "engine_first_step": 0.4068167209625244
+     }
+    },
+    {
+     "scene": "s6_bulldoze3",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.020674705505371094,
+      "engine": 2.0876502990722656,
+      "mujoco_one_step": 0.0,
+      "engine_build": 1.9569344520568848,
+      "engine_first_step": 0.39908528327941895
+     }
+    },
+    {
+     "scene": "s6_bulldoze5",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.028884172439575195,
+      "engine": 5.854384899139404,
+      "mujoco_one_step": 0.0,
+      "engine_build": 139.53365445137024,
+      "engine_first_step": 0.9095966815948486
+     }
+    },
+    {
+     "scene": "s6_bulldoze3_bumps",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.029226303100585938,
+      "engine": 4.720583915710449,
+      "mujoco_one_step": 0.0,
+      "engine_build": 123.74890375137329,
+      "engine_first_step": 0.6703221797943115
+     }
+    },
+    {
+     "scene": "s6_pile5",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.03146696090698242,
+      "engine": 6.667552947998047,
+      "mujoco_one_step": 0.0,
+      "engine_build": 134.07371163368225,
+      "engine_first_step": 1.3524489402770996
+     }
+    },
+    {
+     "scene": "s6_bin4",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.030279874801635742,
+      "engine": 3.266613245010376,
+      "mujoco_one_step": 0.0,
+      "engine_build": 139.74548506736755,
+      "engine_first_step": 1.023087978363037
+     }
+    },
+    {
+     "scene": "s6_dominoes5",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.027312517166137695,
+      "engine": 7.022798776626587,
+      "mujoco_one_step": 0.0,
+      "engine_build": 19.424065828323364,
+      "engine_first_step": 2.4228222370147705
+     }
+    },
+    {
+     "scene": "s6_ramp_pile3",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.025025367736816406,
+      "engine": 29.10698676109314,
+      "mujoco_one_step": 0.0,
+      "engine_build": 127.30041575431824,
+      "engine_first_step": 26.467323303222656
+     }
+    }
+   ]
+  },
+  "7": {
+   "scenes": 10,
+   "done": 10,
+   "passed": 10,
+   "verdicts": {
+    "matches": 10
+   },
+   "rows": [
+    {
+     "scene": "s7_shadow_poke_two",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.15046977996826172,
+      "engine": 63.28765034675598,
+      "mujoco_one_step": 0.0,
+      "engine_build": 128.49118566513062,
+      "engine_first_step": 4.396204471588135
+     }
+    },
+    {
+     "scene": "s7_shadow_poke_bump",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.18709826469421387,
+      "engine": 45.23587417602539,
+      "mujoco_one_step": 0.0,
+      "engine_build": 145.76394367218018,
+      "engine_first_step": 2.2486929893493652
+     }
+    },
+    {
+     "scene": "s7_shadow_poke_step",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.1397385597229004,
+      "engine": 23.10806679725647,
+      "mujoco_one_step": 0.0,
+      "engine_build": 2.2924277782440186,
+      "engine_first_step": 1.1727948188781738
+     }
+    },
+    {
+     "scene": "s7_shadow_wrap_neighbors",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.14557814598083496,
+      "engine": 32.78960561752319,
+      "mujoco_one_step": 0.0,
+      "engine_build": 2.1817023754119873,
+      "engine_first_step": 2.022128105163574
+     }
+    },
+    {
+     "scene": "s7_shadow_wrap_platform",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.1525743007659912,
+      "engine": 67.15251326560974,
+      "mujoco_one_step": 0.0,
+      "engine_build": 120.17975807189941,
+      "engine_first_step": 6.042535066604614
+     }
+    },
+    {
+     "scene": "s7_inspire_poke_two",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.06102633476257324,
+      "engine": 7.996088027954102,
+      "mujoco_one_step": 0.0,
+      "engine_build": 121.99830532073975,
+      "engine_first_step": 0.8375968933105469
+     }
+    },
+    {
+     "scene": "s7_inspire_poke_bump",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.05991196632385254,
+      "engine": 7.079169273376465,
+      "mujoco_one_step": 0.0,
+      "engine_build": 2.6900651454925537,
+      "engine_first_step": 0.5090889930725098
+     }
+    },
+    {
+     "scene": "s7_inspire_poke_step",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.08774089813232422,
+      "engine": 7.3772499561309814,
+      "mujoco_one_step": 0.0,
+      "engine_build": 121.62544703483582,
+      "engine_first_step": 0.6952958106994629
+     }
+    },
+    {
+     "scene": "s7_inspire_wrap_neighbors",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.06855344772338867,
+      "engine": 42.839741468429565,
+      "mujoco_one_step": 0.0,
+      "engine_build": 130.85504031181335,
+      "engine_first_step": 2.871978521347046
+     }
+    },
+    {
+     "scene": "s7_inspire_wrap_platform",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.05991411209106445,
+      "engine": 9.022011995315552,
+      "mujoco_one_step": 0.0,
+      "engine_build": 2.6895976066589355,
+      "engine_first_step": 0.6620221138000488
+     }
+    }
+   ]
+  },
+  "8": {
+   "scenes": 10,
+   "done": 10,
+   "passed": 9,
+   "verdicts": {
+    "matches": 9,
+    "differs": 1
+   },
+   "rows": [
+    {
+     "scene": "s8_clutter2_phone",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.34708356857299805,
+      "engine": 35.3004789352417,
+      "mujoco_one_step": 0.0,
+      "engine_build": 123.08824396133423,
+      "engine_first_step": 2.1053967475891113
+     }
+    },
+    {
+     "scene": "s8_clutter2_mug",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.4073936939239502,
+      "engine": 29.219332218170166,
+      "mujoco_one_step": 0.0,
+      "engine_build": 118.9287359714508,
+      "engine_first_step": 1.7736523151397705
+     }
+    },
+    {
+     "scene": "s8_clutter2_apple",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.42870354652404785,
+      "engine": 40.227457761764526,
+      "mujoco_one_step": 0.0,
+      "engine_build": 124.16202092170715,
+      "engine_first_step": 2.3016014099121094
+     }
+    },
+    {
+     "scene": "s8_clutter2_cup",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.2367997169494629,
+      "engine": 28.36757802963257,
+      "mujoco_one_step": 0.0,
+      "engine_build": 120.91776156425476,
+      "engine_first_step": 1.6588764190673828
+     }
+    },
+    {
+     "scene": "s8_clutter2_hammer",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.3757333755493164,
+      "engine": 30.90289568901062,
+      "mujoco_one_step": 0.0,
+      "engine_build": 137.5273642539978,
+      "engine_first_step": 1.8559257984161377
+     }
+    },
+    {
+     "scene": "s8_clutter3_phone",
+     "done": true,
+     "passed": false,
+     "error": false,
+     "verdict": "differs",
+     "seconds": {
+      "mujoco": 0.3902771472930908,
+      "engine": 40.4676730632782,
+      "mujoco_one_step": 0.0,
+      "engine_build": 118.60087323188782,
+      "engine_first_step": 2.341150999069214
+     }
+    },
+    {
+     "scene": "s8_clutter3_mug",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.5163211822509766,
+      "engine": 41.44919443130493,
+      "mujoco_one_step": 0.0,
+      "engine_build": 127.4225480556488,
+      "engine_first_step": 2.422119140625
+     }
+    },
+    {
+     "scene": "s8_clutter4_phone",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.20825958251953125,
+      "engine": 41.27560830116272,
+      "mujoco_one_step": 0.0,
+      "engine_build": 118.61651134490967,
+      "engine_first_step": 2.771740436553955
+     }
+    },
+    {
+     "scene": "s8_clutter4_mug",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.3085660934448242,
+      "engine": 42.17820692062378,
+      "mujoco_one_step": 0.0,
+      "engine_build": 119.82284784317017,
+      "engine_first_step": 2.7371633052825928
+     }
+    },
+    {
+     "scene": "s8_clutter2ns_phone",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.27232837677001953,
+      "engine": 27.82713484764099,
+      "mujoco_one_step": 0.0,
+      "engine_build": 119.61332297325134,
+      "engine_first_step": 1.5057015419006348
+     }
+    }
+   ]
+  },
+  "9": {
+   "scenes": 11,
+   "done": 11,
+   "passed": 9,
+   "verdicts": {
+    "matches": 9,
+    "differs": 2
+   },
+   "rows": [
+    {
+     "scene": "s9_tilt5_phone",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.12385225296020508,
+      "engine": 13.157241106033325,
+      "mujoco_one_step": 0.0,
+      "engine_build": 2.229290246963501,
+      "engine_first_step": 1.0724618434906006
+     }
+    },
+    {
+     "scene": "s9_tilt5_mug",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.46346282958984375,
+      "engine": 13.770410299301147,
+      "mujoco_one_step": 0.0,
+      "engine_build": 239.3363230228424,
+      "engine_first_step": 1.1327483654022217
+     }
+    },
+    {
+     "scene": "s9_tilt5_apple",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.19341278076171875,
+      "engine": 13.440675497055054,
+      "mujoco_one_step": 0.0,
+      "engine_build": 133.28006196022034,
+      "engine_first_step": 1.0069725513458252
+     }
+    },
+    {
+     "scene": "s9_tilt5_cup",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.2201671600341797,
+      "engine": 17.10984969139099,
+      "mujoco_one_step": 0.0,
+      "engine_build": 142.81443309783936,
+      "engine_first_step": 1.1168084144592285
+     }
+    },
+    {
+     "scene": "s9_tilt10_phone",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.15224838256835938,
+      "engine": 43.73473143577576,
+      "mujoco_one_step": 0.0,
+      "engine_build": 145.27084374427795,
+      "engine_first_step": 3.764655351638794
+     }
+    },
+    {
+     "scene": "s9_tilt10_mug",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.2066175937652588,
+      "engine": 13.696136474609375,
+      "mujoco_one_step": 0.0,
+      "engine_build": 133.6994445323944,
+      "engine_first_step": 1.138599157333374
+     }
+    },
+    {
+     "scene": "s9_plank_phone",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.2970423698425293,
+      "engine": 15.372138500213623,
+      "mujoco_one_step": 0.0,
+      "engine_build": 151.02842211723328,
+      "engine_first_step": 2.9321634769439697
+     }
+    },
+    {
+     "scene": "s9_plank_mug",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.21136140823364258,
+      "engine": 13.306700706481934,
+      "mujoco_one_step": 0.0,
+      "engine_build": 2.591987371444702,
+      "engine_first_step": 0.9887261390686035
+     }
+    },
+    {
+     "scene": "s9_plank_cup",
+     "done": true,
+     "passed": false,
+     "error": false,
+     "verdict": "differs",
+     "seconds": {
+      "mujoco": 0.24709391593933105,
+      "engine": 45.3000009059906,
+      "mujoco_one_step": 0.0,
+      "engine_build": 150.965256690979,
+      "engine_first_step": 3.233283758163452
+     }
+    },
+    {
+     "scene": "s9_plank_clutter2_phone",
+     "done": true,
+     "passed": false,
+     "error": false,
+     "verdict": "differs",
+     "seconds": {
+      "mujoco": 0.36604762077331543,
+      "engine": 31.448890686035156,
+      "mujoco_one_step": 0.0,
+      "engine_build": 4.470446586608887,
+      "engine_first_step": 2.556330680847168
+     }
+    },
+    {
+     "scene": "s9_tilt5_clutter2_mug",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.42517805099487305,
+      "engine": 38.13162326812744,
+      "mujoco_one_step": 0.0,
+      "engine_build": 147.98962354660034,
+      "engine_first_step": 3.73075008392334
+     }
+    }
+   ]
+  },
+  "10": {
+   "scenes": 10,
+   "done": 10,
+   "passed": 10,
+   "verdicts": {
+    "matches": 10
+   },
+   "rows": [
+    {
+     "scene": "s10_g1_smallbox_slope",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.1139822006225586,
+      "engine": 45.31172513961792,
+      "mujoco_one_step": 0.0,
+      "engine_build": 4.127449989318848,
+      "engine_first_step": 2.3404669761657715
+     }
+    },
+    {
+     "scene": "s10_g1_largebox_slope",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.2973363399505615,
+      "engine": 52.58128833770752,
+      "mujoco_one_step": 0.0,
+      "engine_build": 149.783433675766,
+      "engine_first_step": 3.7424607276916504
+     }
+    },
+    {
+     "scene": "s10_g1_suitcase_slope",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.21693921089172363,
+      "engine": 58.63127088546753,
+      "mujoco_one_step": 0.0,
+      "engine_build": 143.51476669311523,
+      "engine_first_step": 1.4119658470153809
+     }
+    },
+    {
+     "scene": "s10_g1_smallbox_boards",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.2298586368560791,
+      "engine": 71.5759825706482,
+      "mujoco_one_step": 0.0,
+      "engine_build": 145.00286841392517,
+      "engine_first_step": 2.7292425632476807
+     }
+    },
+    {
+     "scene": "s10_g1_largebox_boards",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.8293230533599854,
+      "engine": 63.84234356880188,
+      "mujoco_one_step": 0.0,
+      "engine_build": 138.72789645195007,
+      "engine_first_step": 1.4265615940093994
+     }
+    },
+    {
+     "scene": "s10_g1_suitcase_boards",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.2899050712585449,
+      "engine": 42.86531352996826,
+      "mujoco_one_step": 0.0,
+      "engine_build": 146.5129313468933,
+      "engine_first_step": 2.551445722579956
+     }
+    },
+    {
+     "scene": "s10_g1_smallbox_pipes",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.16373682022094727,
+      "engine": 72.75322103500366,
+      "mujoco_one_step": 0.0,
+      "engine_build": 129.05785989761353,
+      "engine_first_step": 4.193188190460205
+     }
+    },
+    {
+     "scene": "s10_g1_largebox_pipes",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.5887908935546875,
+      "engine": 83.90609693527222,
+      "mujoco_one_step": 0.0,
+      "engine_build": 106.72493243217468,
+      "engine_first_step": 4.3349409103393555
+     }
+    },
+    {
+     "scene": "s10_g1_smallbox_free_slope",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.13624787330627441,
+      "engine": 50.91745638847351,
+      "mujoco_one_step": 0.0,
+      "engine_build": 161.08341097831726,
+      "engine_first_step": 3.3083484172821045
+     }
+    },
+    {
+     "scene": "s10_g1_smallbox_free_boards",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.2637646198272705,
+      "engine": 37.33103370666504,
+      "mujoco_one_step": 0.0,
+      "engine_build": 3.974745273590088,
+      "engine_first_step": 1.8694956302642822
+     }
+    }
+   ]
+  },
+  "11": {
+   "scenes": 7,
+   "done": 7,
+   "passed": 7,
+   "verdicts": {
+    "matches": 7
+   },
+   "rows": [
+    {
+     "scene": "s11_g1_largebox_with_smallbox",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.2938501834869385,
+      "engine": 73.15781331062317,
+      "mujoco_one_step": 0.0,
+      "engine_build": 128.72777009010315,
+      "engine_first_step": 1.9673144817352295
+     }
+    },
+    {
+     "scene": "s11_g1_smallbox_with_largebox",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.2873566150665283,
+      "engine": 81.32179975509644,
+      "mujoco_one_step": 0.0,
+      "engine_build": 142.24799132347107,
+      "engine_first_step": 4.3322553634643555
+     }
+    },
+    {
+     "scene": "s11_g1_suitcase_with_smallbox",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.2691333293914795,
+      "engine": 27.737576246261597,
+      "mujoco_one_step": 0.0,
+      "engine_build": 3.8635122776031494,
+      "engine_first_step": 1.3498411178588867
+     }
+    },
+    {
+     "scene": "s11_g1_smallbox_with_suitcase",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.29213547706604004,
+      "engine": 114.88166379928589,
+      "mujoco_one_step": 0.0,
+      "engine_build": 188.34522771835327,
+      "engine_first_step": 33.64884305000305
+     }
+    },
+    {
+     "scene": "s11_g1_largebox_with_suitcase",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.9625451564788818,
+      "engine": 44.619873046875,
+      "mujoco_one_step": 0.0,
+      "engine_build": 131.51513528823853,
+      "engine_first_step": 5.633162498474121
+     }
+    },
+    {
+     "scene": "s11_g1_largebox_with_smallbox_boards",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.32462215423583984,
+      "engine": 28.975667238235474,
+      "mujoco_one_step": 0.0,
+      "engine_build": 4.361912250518799,
+      "engine_first_step": 1.7596452236175537
+     }
+    },
+    {
+     "scene": "s11_g1_smallbox_free_with_largebox",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.2968027591705322,
+      "engine": 97.57111024856567,
+      "mujoco_one_step": 0.0,
+      "engine_build": 198.6107144355774,
+      "engine_first_step": 1.9140427112579346
+     }
+    }
+   ]
+  },
+  "12": {
+   "scenes": 5,
+   "done": 5,
+   "passed": 4,
+   "verdicts": {
+    "matches": 4,
+    "differs": 1
+   },
+   "rows": [
+    {
+     "scene": "s12_clutter4_phone",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.571486234664917,
+      "engine": 48.23175668716431,
+      "mujoco_one_step": 0.0,
+      "engine_build": 8.771989583969116,
+      "engine_first_step": 2.803682804107666
+     }
+    },
+    {
+     "scene": "s12_clutter4_mug",
+     "done": true,
+     "passed": false,
+     "error": false,
+     "verdict": "differs",
+     "seconds": {
+      "mujoco": 0.5587427616119385,
+      "engine": 49.699156045913696,
+      "mujoco_one_step": 0.0,
+      "engine_build": 8.042214632034302,
+      "engine_first_step": 3.0446763038635254
+     }
+    },
+    {
+     "scene": "s12_clutter5_phone",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.48467516899108887,
+      "engine": 140.13536262512207,
+      "mujoco_one_step": 0.0,
+      "engine_build": 183.24118614196777,
+      "engine_first_step": 8.304596662521362
+     }
+    },
+    {
+     "scene": "s12_g1_largebox_with_smallbox_suitcase",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.9097604751586914,
+      "engine": 63.98669719696045,
+      "mujoco_one_step": 0.0,
+      "engine_build": 186.6873698234558,
+      "engine_first_step": 5.163569927215576
+     }
+    },
+    {
+     "scene": "s12_g1_smallbox_free_with_largebox_suitcase",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.46573662757873535,
+      "engine": 37.76380968093872,
+      "mujoco_one_step": 0.0,
+      "engine_build": 6.6932902336120605,
+      "engine_first_step": 1.8502113819122314
+     }
+    }
+   ]
+  },
+  "13": {
+   "scenes": 7,
+   "done": 7,
+   "passed": 7,
+   "verdicts": {
+    "matches": 7
+   },
+   "rows": [
+    {
+     "scene": "s13_tilt5_clutter4_phone",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.8828208446502686,
+      "engine": 82.88255381584167,
+      "mujoco_one_step": 0.0,
+      "engine_build": 186.29755854606628,
+      "engine_first_step": 9.22983431816101
+     }
+    },
+    {
+     "scene": "s13_plank_clutter4_mug",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.6405558586120605,
+      "engine": 120.15384244918823,
+      "mujoco_one_step": 0.0,
+      "engine_build": 8.130500793457031,
+      "engine_first_step": 6.050791263580322
+     }
+    },
+    {
+     "scene": "s13_tilt10_clutter5_phone",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.49027061462402344,
+      "engine": 76.0423755645752,
+      "mujoco_one_step": 0.0,
+      "engine_build": 6.41278862953186,
+      "engine_first_step": 4.141371488571167
+     }
+    },
+    {
+     "scene": "s13_g1_largebox_with_smallbox_suitcase_boards",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.7799336910247803,
+      "engine": 108.17655181884766,
+      "mujoco_one_step": 0.0,
+      "engine_build": 208.2010214328766,
+      "engine_first_step": 9.017035961151123
+     }
+    },
+    {
+     "scene": "s13_g1_largebox_with_smallbox_suitcase_slope",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.562741756439209,
+      "engine": 92.83774495124817,
+      "mujoco_one_step": 0.0,
+      "engine_build": 151.5048143863678,
+      "engine_first_step": 5.753308534622192
+     }
+    },
+    {
+     "scene": "s13_g1_smallbox_free_with_largebox_suitcase_boards",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.6602323055267334,
+      "engine": 44.32525324821472,
+      "mujoco_one_step": 0.0,
+      "engine_build": 10.29286503791809,
+      "engine_first_step": 2.1312332153320312
+     }
+    },
+    {
+     "scene": "s13_g1_smallbox_free_with_largebox_suitcase_pipes",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 1.185638189315796,
+      "engine": 85.50805044174194,
+      "mujoco_one_step": 0.0,
+      "engine_build": 156.08336639404297,
+      "engine_first_step": 3.922729253768921
+     }
+    }
+   ]
+  },
+  "14": {
+   "scenes": 8,
+   "done": 8,
+   "passed": 7,
+   "verdicts": {
+    "matches": 7,
+    "differs": 1
+   },
+   "rows": [
+    {
+     "scene": "s14_held_mug",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.12066769599914551,
+      "engine": 16.739445686340332,
+      "mujoco_one_step": 0.0,
+      "engine_build": 143.93264198303223,
+      "engine_first_step": 0.8318996429443359
+     }
+    },
+    {
+     "scene": "s14_held_phone",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.07578063011169434,
+      "engine": 11.908155918121338,
+      "mujoco_one_step": 0.0,
+      "engine_build": 2.378255605697632,
+      "engine_first_step": 0.6842243671417236
+     }
+    },
+    {
+     "scene": "s14_held_hammer",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.0938730239868164,
+      "engine": 27.764882564544678,
+      "mujoco_one_step": 0.0,
+      "engine_build": 5.220831394195557,
+      "engine_first_step": 1.524580955505371
+     }
+    },
+    {
+     "scene": "s14_held_stapler",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.11826825141906738,
+      "engine": 12.572497367858887,
+      "mujoco_one_step": 0.0,
+      "engine_build": 2.195387363433838,
+      "engine_first_step": 1.0031089782714844
+     }
+    },
+    {
+     "scene": "s14_held_clutter4_phone",
+     "done": true,
+     "passed": false,
+     "error": false,
+     "verdict": "differs",
+     "seconds": {
+      "mujoco": 0.31302452087402344,
+      "engine": 43.763660192489624,
+      "mujoco_one_step": 0.0,
+      "engine_build": 8.73523736000061,
+      "engine_first_step": 2.051077127456665
+     }
+    },
+    {
+     "scene": "s14_held_tilt5_clutter4_phone",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.3714871406555176,
+      "engine": 47.03686285018921,
+      "mujoco_one_step": 0.0,
+      "engine_build": 9.186343908309937,
+      "engine_first_step": 2.4475739002227783
+     }
+    },
+    {
+     "scene": "s14_held_plank_clutter4_mug",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.30274081230163574,
+      "engine": 50.82827973365784,
+      "mujoco_one_step": 0.0,
+      "engine_build": 8.204288959503174,
+      "engine_first_step": 1.9254176616668701
+     }
+    },
+    {
+     "scene": "s14_held_tilt10_clutter5_phone",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.2612454891204834,
+      "engine": 59.04091238975525,
+      "mujoco_one_step": 0.0,
+      "engine_build": 6.62422513961792,
+      "engine_first_step": 2.2735424041748047
+     }
+    }
+   ]
+  },
+  "15": {
+   "scenes": 4,
+   "done": 4,
+   "passed": 4,
+   "verdicts": {
+    "matches": 4
+   },
+   "rows": [
+    {
+     "scene": "s15_twohands_phone_mug",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.6417534351348877,
+      "engine": 104.7412679195404,
+      "mujoco_one_step": 0.0,
+      "engine_build": 145.30728030204773,
+      "engine_first_step": 4.691904783248901
+     }
+    },
+    {
+     "scene": "s15_twohands_hammer_stapler",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.6649966239929199,
+      "engine": 43.15430545806885,
+      "mujoco_one_step": 0.0,
+      "engine_build": 8.942754030227661,
+      "engine_first_step": 2.3225576877593994
+     }
+    },
+    {
+     "scene": "s15_twohands_wineglass_cubesmall",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.5989394187927246,
+      "engine": 80.32654404640198,
+      "mujoco_one_step": 0.0,
+      "engine_build": 163.2173125743866,
+      "engine_first_step": 1.9090263843536377
+     }
+    },
+    {
+     "scene": "s15_twohands_phone_mug_tilt5",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 1.1013197898864746,
+      "engine": 90.69666719436646,
+      "mujoco_one_step": 0.0,
+      "engine_build": 185.55585432052612,
+      "engine_first_step": 6.7464611530303955
+     }
+    }
+   ]
+  },
+  "16": {
+   "scenes": 4,
+   "done": 4,
+   "passed": 4,
+   "verdicts": {
+    "matches": 4
+   },
+   "rows": [
+    {
+     "scene": "s16_twohands_teapot_toruslarge_plank",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.7796342372894287,
+      "engine": 111.80513024330139,
+      "mujoco_one_step": 0.0,
+      "engine_build": 169.54107189178467,
+      "engine_first_step": 8.703389406204224
+     }
+    },
+    {
+     "scene": "s16_twohands_binoculars_bowl_clutter2",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 1.2223968505859375,
+      "engine": 74.33909201622009,
+      "mujoco_one_step": 0.0,
+      "engine_build": 28.46292519569397,
+      "engine_first_step": 3.9882848262786865
+     }
+    },
+    {
+     "scene": "s16_twohands_phone_mug_tilt5_clutter3",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.9332892894744873,
+      "engine": 80.1767737865448,
+      "mujoco_one_step": 0.0,
+      "engine_build": 16.092559814453125,
+      "engine_first_step": 3.9032866954803467
+     }
+    },
+    {
+     "scene": "s16_twohands_hammer_stapler_plank_clutter2",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.9919631481170654,
+      "engine": 72.98170399665833,
+      "mujoco_one_step": 0.0,
+      "engine_build": 19.050836086273193,
+      "engine_first_step": 3.562074899673462
+     }
+    }
+   ]
+  },
+  "17": {
+   "scenes": 6,
+   "done": 6,
+   "passed": 6,
+   "verdicts": {
+    "matches": 6
+   },
+   "rows": [
+    {
+     "scene": "s17_g1_smallbox_rubble",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.30396151542663574,
+      "engine": 85.66030192375183,
+      "mujoco_one_step": 0.0,
+      "engine_build": 147.74008202552795,
+      "engine_first_step": 3.1258232593536377
+     }
+    },
+    {
+     "scene": "s17_g1_largebox_rubble",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.5971429347991943,
+      "engine": 26.814061403274536,
+      "mujoco_one_step": 0.0,
+      "engine_build": 9.020288228988647,
+      "engine_first_step": 1.5453920364379883
+     }
+    },
+    {
+     "scene": "s17_g1_smallbox_free_rubble",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 1.9290294647216797,
+      "engine": 36.85521054267883,
+      "mujoco_one_step": 0.0,
+      "engine_build": 61.27091884613037,
+      "engine_first_step": 2.298717498779297
+     }
+    },
+    {
+     "scene": "s17_grab_phone_pebbles",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.9842531681060791,
+      "engine": 16.34085488319397,
+      "mujoco_one_step": 0.0,
+      "engine_build": 17.682215929031372,
+      "engine_first_step": 1.2041573524475098
+     }
+    },
+    {
+     "scene": "s17_grab_mug_pebbles",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 1.2974565029144287,
+      "engine": 16.69421935081482,
+      "mujoco_one_step": 0.0,
+      "engine_build": 31.114403247833252,
+      "engine_first_step": 1.2749779224395752
+     }
+    },
+    {
+     "scene": "s17_twohands_phone_mug_pebbles",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 2.6528165340423584,
+      "engine": 38.28994131088257,
+      "mujoco_one_step": 0.0,
+      "engine_build": 113.99856615066528,
+      "engine_first_step": 2.4047775268554688
+     }
+    }
+   ]
+  },
+  "18": {
+   "scenes": 6,
+   "done": 6,
+   "passed": 6,
+   "verdicts": {
+    "matches": 6
+   },
+   "rows": [
+    {
+     "scene": "s18_door",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.020897865295410156,
+      "engine": 4.937410354614258,
+      "mujoco_one_step": 0.0,
+      "engine_build": 128.62189769744873,
+      "engine_first_step": 0.765300989151001
+     }
+    },
+    {
+     "scene": "s18_drawer",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.0234677791595459,
+      "engine": 1.843658208847046,
+      "mujoco_one_step": 0.0,
+      "engine_build": 20.91860032081604,
+      "engine_first_step": 0.5805368423461914
+     }
+    },
+    {
+     "scene": "s18_seesaw",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.019490957260131836,
+      "engine": 1.765376329421997,
+      "mujoco_one_step": 0.0,
+      "engine_build": 16.809553861618042,
+      "engine_first_step": 0.46320295333862305
+     }
+    },
+    {
+     "scene": "s18_chain",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.018700361251831055,
+      "engine": 4.750417947769165,
+      "mujoco_one_step": 0.0,
+      "engine_build": 11.056760787963867,
+      "engine_first_step": 0.7356998920440674
+     }
+    },
+    {
+     "scene": "s18_lid",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.019522666931152344,
+      "engine": 1.5559687614440918,
+      "mujoco_one_step": 0.0,
+      "engine_build": 19.05556011199951,
+      "engine_first_step": 0.45369887351989746
+     }
+    },
+    {
+     "scene": "s18_lever",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.019547462463378906,
+      "engine": 3.0738985538482666,
+      "mujoco_one_step": 0.0,
+      "engine_build": 17.830811738967896,
+      "engine_first_step": 0.7783322334289551
+     }
+    }
+   ]
+  },
+  "19": {
+   "scenes": 6,
+   "done": 6,
+   "passed": 6,
+   "verdicts": {
+    "matches": 6
+   },
+   "rows": [
+    {
+     "scene": "s19_shadow_poke_door",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.14789056777954102,
+      "engine": 19.714845180511475,
+      "mujoco_one_step": 0.0,
+      "engine_build": 2.3005549907684326,
+      "engine_first_step": 1.1083476543426514
+     }
+    },
+    {
+     "scene": "s19_shadow_poke_drawer",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.5461368560791016,
+      "engine": 32.86453676223755,
+      "mujoco_one_step": 0.0,
+      "engine_build": 150.01939630508423,
+      "engine_first_step": 1.4662957191467285
+     }
+    },
+    {
+     "scene": "s19_shadow_poke_chain",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.15889358520507812,
+      "engine": 20.989270448684692,
+      "mujoco_one_step": 0.0,
+      "engine_build": 2.3234896659851074,
+      "engine_first_step": 1.2333993911743164
+     }
+    },
+    {
+     "scene": "s19_inspire_poke_door",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.06289410591125488,
+      "engine": 7.091692924499512,
+      "mujoco_one_step": 0.0,
+      "engine_build": 2.672806739807129,
+      "engine_first_step": 0.5429863929748535
+     }
+    },
+    {
+     "scene": "s19_inspire_poke_drawer",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.08948063850402832,
+      "engine": 20.576371431350708,
+      "mujoco_one_step": 0.0,
+      "engine_build": 121.2711570262909,
+      "engine_first_step": 1.2098937034606934
+     }
+    },
+    {
+     "scene": "s19_inspire_poke_chain",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.08623027801513672,
+      "engine": 7.533240079879761,
+      "mujoco_one_step": 0.0,
+      "engine_build": 120.55041217803955,
+      "engine_first_step": 0.6301441192626953
+     }
+    }
+   ]
+  },
+  "20": {
+   "scenes": 6,
+   "done": 6,
+   "passed": 6,
+   "verdicts": {
+    "matches": 6
+   },
+   "rows": [
+    {
+     "scene": "s20_shadow_drawer_pull",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.21541810035705566,
+      "engine": 21.12836503982544,
+      "mujoco_one_step": 0.0,
+      "engine_build": 2.6833620071411133,
+      "engine_first_step": 1.1420810222625732
+     }
+    },
+    {
+     "scene": "s20_shadow_drawer_push",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.22546911239624023,
+      "engine": 62.72232675552368,
+      "mujoco_one_step": 0.0,
+      "engine_build": 2.628164529800415,
+      "engine_first_step": 2.3774471282958984
+     }
+    },
+    {
+     "scene": "s20_shadow_door_push",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.2135467529296875,
+      "engine": 65.64744257926941,
+      "mujoco_one_step": 0.0,
+      "engine_build": 147.43404054641724,
+      "engine_first_step": 3.840956211090088
+     }
+    },
+    {
+     "scene": "s20_inspire_drawer_pull",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.09319782257080078,
+      "engine": 8.177825450897217,
+      "mujoco_one_step": 0.0,
+      "engine_build": 2.5043487548828125,
+      "engine_first_step": 0.8977804183959961
+     }
+    },
+    {
+     "scene": "s20_inspire_drawer_push",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.11500811576843262,
+      "engine": 25.86921787261963,
+      "mujoco_one_step": 0.0,
+      "engine_build": 126.60676884651184,
+      "engine_first_step": 1.6579232215881348
+     }
+    },
+    {
+     "scene": "s20_inspire_door_push",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.10360264778137207,
+      "engine": 25.4880633354187,
+      "mujoco_one_step": 0.0,
+      "engine_build": 153.99397730827332,
+      "engine_first_step": 1.2723510265350342
+     }
+    }
+   ]
+  },
+  "21": {
+   "scenes": 11,
+   "done": 11,
+   "passed": 11,
+   "verdicts": {
+    "matches": 11
+   },
+   "rows": [
+    {
+     "scene": "s21_g1_largebox_artic",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.3065836429595947,
+      "engine": 39.82061171531677,
+      "mujoco_one_step": 0.0,
+      "engine_build": 4.425659418106079,
+      "engine_first_step": 1.8923084735870361
+     }
+    },
+    {
+     "scene": "s21_g1_smallbox_artic",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.2156071662902832,
+      "engine": 38.780733585357666,
+      "mujoco_one_step": 0.0,
+      "engine_build": 3.740945816040039,
+      "engine_first_step": 1.8718087673187256
+     }
+    },
+    {
+     "scene": "s21_g1_suitcase_artic",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.3279695510864258,
+      "engine": 71.28321051597595,
+      "mujoco_one_step": 0.0,
+      "engine_build": 171.6499695777893,
+      "engine_first_step": 3.6096858978271484
+     }
+    },
+    {
+     "scene": "s21_g1_largebox_artic_rubble",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.7779245376586914,
+      "engine": 39.955244064331055,
+      "mujoco_one_step": 0.0,
+      "engine_build": 12.461676836013794,
+      "engine_first_step": 2.158493757247925
+     }
+    },
+    {
+     "scene": "s21_g1_smallbox_free_artic",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.2232060432434082,
+      "engine": 43.31457257270813,
+      "mujoco_one_step": 0.0,
+      "engine_build": 3.6802971363067627,
+      "engine_first_step": 2.057156801223755
+     }
+    },
+    {
+     "scene": "s21_rod_screen_panel2",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.03342127799987793,
+      "engine": 3.8686254024505615,
+      "mujoco_one_step": 0.0,
+      "engine_build": 14.334127426147461,
+      "engine_first_step": 0.6196010112762451
+     }
+    },
+    {
+     "scene": "s21_rod_screen_root",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.015783071517944336,
+      "engine": 4.002511978149414,
+      "mujoco_one_step": 0.0,
+      "engine_build": 2.096851110458374,
+      "engine_first_step": 0.7060680389404297
+     }
+    },
+    {
+     "scene": "s21_tip_cart",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.022579193115234375,
+      "engine": 1.8113572597503662,
+      "mujoco_one_step": 0.0,
+      "engine_build": 14.689610004425049,
+      "engine_first_step": 0.45749402046203613
+     }
+    },
+    {
+     "scene": "s21_tip_toolbox",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.01623845100402832,
+      "engine": 3.3252670764923096,
+      "mujoco_one_step": 0.0,
+      "engine_build": 13.34721302986145,
+      "engine_first_step": 0.5572910308837891
+     }
+    },
+    {
+     "scene": "s21_tip_cart_slabs",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.03191971778869629,
+      "engine": 2.285552740097046,
+      "mujoco_one_step": 0.0,
+      "engine_build": 123.64589405059814,
+      "engine_first_step": 0.4877808094024658
+     }
+    },
+    {
+     "scene": "s21_tip_cart_slabs_single",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.03166770935058594,
+      "engine": 3.439689874649048,
+      "mujoco_one_step": 0.0,
+      "engine_build": 126.43447232246399,
+      "engine_first_step": 0.6164829730987549
+     }
+    }
+   ]
+  },
+  "22": {
+   "scenes": 4,
+   "done": 4,
+   "passed": 4,
+   "verdicts": {
+    "matches": 4
+   },
+   "rows": [
+    {
+     "scene": "s22_twohands_phone_mug_artic",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.6646592617034912,
+      "engine": 61.859137535095215,
+      "mujoco_one_step": 0.0,
+      "engine_build": 10.130721807479858,
+      "engine_first_step": 3.1280860900878906
+     }
+    },
+    {
+     "scene": "s22_twohands_teapot_toruslarge_plank_artic",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 1.0471625328063965,
+      "engine": 129.95158791542053,
+      "mujoco_one_step": 0.0,
+      "engine_build": 217.53625321388245,
+      "engine_first_step": 3.467352867126465
+     }
+    },
+    {
+     "scene": "s22_twohands_hammer_stapler_tilt5_artic",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.7755107879638672,
+      "engine": 62.14110231399536,
+      "mujoco_one_step": 0.0,
+      "engine_build": 11.138788938522339,
+      "engine_first_step": 3.1961209774017334
+     }
+    },
+    {
+     "scene": "s22_twohands_binoculars_bowl_clutter2_artic",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 1.7909595966339111,
+      "engine": 236.51267552375793,
+      "mujoco_one_step": 0.0,
+      "engine_build": 268.635356426239,
+      "engine_first_step": 15.673478841781616
+     }
+    }
+   ]
+  },
+  "23": {
+   "scenes": 4,
+   "done": 4,
+   "passed": 4,
+   "verdicts": {
+    "matches": 4
+   },
+   "rows": [
+    {
+     "scene": "s23_twohands_phone_mug_cabinet",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 1.0744593143463135,
+      "engine": 74.30809831619263,
+      "mujoco_one_step": 0.0,
+      "engine_build": 22.077590465545654,
+      "engine_first_step": 3.7165491580963135
+     }
+    },
+    {
+     "scene": "s23_twohands_teapot_toruslarge_plank_cabinet",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 1.5063247680664062,
+      "engine": 240.19282507896423,
+      "mujoco_one_step": 0.0,
+      "engine_build": 240.1724090576172,
+      "engine_first_step": 12.224848985671997
+     }
+    },
+    {
+     "scene": "s23_twohands_hammer_stapler_tilt5_cabinet",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 1.1320507526397705,
+      "engine": 222.0735261440277,
+      "mujoco_one_step": 0.0,
+      "engine_build": 238.3991973400116,
+      "engine_first_step": 10.491361618041992
+     }
+    },
+    {
+     "scene": "s23_twohands_wineglass_cubesmall_cabinet",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 1.2593801021575928,
+      "engine": 244.51655888557434,
+      "mujoco_one_step": 0.0,
+      "engine_build": 220.92474913597107,
+      "engine_first_step": 13.294790983200073
+     }
+    }
+   ]
+  },
+  "24": {
+   "scenes": 5,
+   "done": 5,
+   "passed": 5,
+   "verdicts": {
+    "matches": 5
+   },
+   "rows": [
+    {
+     "scene": "s24_g1_largebox_furniture",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.6631629467010498,
+      "engine": 43.9210159778595,
+      "mujoco_one_step": 0.0,
+      "engine_build": 10.167113542556763,
+      "engine_first_step": 2.2739145755767822
+     }
+    },
+    {
+     "scene": "s24_g1_smallbox_furniture",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.5148425102233887,
+      "engine": 45.23801875114441,
+      "mujoco_one_step": 0.0,
+      "engine_build": 7.229515075683594,
+      "engine_first_step": 2.2860429286956787
+     }
+    },
+    {
+     "scene": "s24_g1_suitcase_furniture",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.8024752140045166,
+      "engine": 42.05706810951233,
+      "mujoco_one_step": 0.0,
+      "engine_build": 138.31221771240234,
+      "engine_first_step": 2.4212934970855713
+     }
+    },
+    {
+     "scene": "s24_g1_largebox_furniture_rubble",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 2.09710955619812,
+      "engine": 129.26358032226562,
+      "mujoco_one_step": 0.0,
+      "engine_build": 209.86862301826477,
+      "engine_first_step": 9.241666555404663
+     }
+    },
+    {
+     "scene": "s24_g1_suitcase_furniture_rubble",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 1.6100859642028809,
+      "engine": 129.57672023773193,
+      "mujoco_one_step": 0.0,
+      "engine_build": 195.33825087547302,
+      "engine_first_step": 9.274709939956665
+     }
+    }
+   ]
+  },
+  "25": {
+   "scenes": 2,
+   "done": 2,
+   "passed": 2,
+   "verdicts": {
+    "matches": 2
+   },
+   "rows": [
+    {
+     "scene": "s25_shadow_drawer_drag",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.26460695266723633,
+      "engine": 76.01452350616455,
+      "mujoco_one_step": 0.0,
+      "engine_build": 146.64475560188293,
+      "engine_first_step": 5.299000024795532
+     }
+    },
+    {
+     "scene": "s25_inspire_drawer_drag",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.14017271995544434,
+      "engine": 36.51844835281372,
+      "mujoco_one_step": 0.0,
+      "engine_build": 87.84378814697266,
+      "engine_first_step": 2.1886229515075684
+     }
+    }
+   ]
+  },
+  "26": {
+   "scenes": 4,
+   "done": 4,
+   "passed": 4,
+   "verdicts": {
+    "matches": 4
+   },
+   "rows": [
+    {
+     "scene": "s26_g1_largebox_furniture_free",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.700730562210083,
+      "engine": 48.1103310585022,
+      "mujoco_one_step": 0.0,
+      "engine_build": 10.616077184677124,
+      "engine_first_step": 2.219489812850952
+     }
+    },
+    {
+     "scene": "s26_g1_largebox_furniture_free_rubble",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 3.1587886810302734,
+      "engine": 152.27669620513916,
+      "mujoco_one_step": 0.0,
+      "engine_build": 323.6774730682373,
+      "engine_first_step": 9.771159410476685
+     }
+    },
+    {
+     "scene": "s26_g1_smallbox_furniture_free",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.556572675704956,
+      "engine": 148.39302134513855,
+      "mujoco_one_step": 0.0,
+      "engine_build": 256.1412281990051,
+      "engine_first_step": 7.5394532680511475
+     }
+    },
+    {
+     "scene": "s26_g1_smallbox_furniture_free_rubble",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 2.3646771907806396,
+      "engine": 184.35007643699646,
+      "mujoco_one_step": 0.0,
+      "engine_build": 266.56444120407104,
+      "engine_first_step": 8.138355255126953
+     }
+    }
+   ]
+  },
+  "27": {
+   "scenes": 7,
+   "done": 7,
+   "passed": 7,
+   "verdicts": {
+    "matches": 7
+   },
+   "rows": [
+    {
+     "scene": "s27_hf_drop_spheres",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.02407360076904297,
+      "engine": 5.47799015045166,
+      "mujoco_one_step": 0.0,
+      "engine_build": 50.68444085121155,
+      "engine_first_step": 1.0858070850372314
+     }
+    },
+    {
+     "scene": "s27_hf_drop_capsules",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.0699470043182373,
+      "engine": 7.833743572235107,
+      "mujoco_one_step": 0.0,
+      "engine_build": 47.682156801223755,
+      "engine_first_step": 0.8846023082733154
+     }
+    },
+    {
+     "scene": "s27_hf_drop_mixed",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.04469919204711914,
+      "engine": 67.72914910316467,
+      "mujoco_one_step": 0.0,
+      "engine_build": 2.0430800914764404,
+      "engine_first_step": 4.676797151565552
+     }
+    },
+    {
+     "scene": "s27_hf_pile",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.08375191688537598,
+      "engine": 108.26670980453491,
+      "mujoco_one_step": 0.0,
+      "engine_build": 89.33034801483154,
+      "engine_first_step": 8.150396823883057
+     }
+    },
+    {
+     "scene": "s27_hf_rough",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.0431058406829834,
+      "engine": 52.76006627082825,
+      "mujoco_one_step": 0.0,
+      "engine_build": 59.48351240158081,
+      "engine_first_step": 4.483113527297974
+     }
+    },
+    {
+     "scene": "s27_g1_smallbox_hf_free",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.13471460342407227,
+      "engine": 70.26751112937927,
+      "mujoco_one_step": 0.0,
+      "engine_build": 229.14078402519226,
+      "engine_first_step": 1.8944833278656006
+     }
+    },
+    {
+     "scene": "s27_g1_largebox_hf_free",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.22714686393737793,
+      "engine": 33.63174319267273,
+      "mujoco_one_step": 0.0,
+      "engine_build": 4.111414670944214,
+      "engine_first_step": 1.6669461727142334
+     }
+    }
+   ]
+  },
+  "28": {
+   "scenes": 5,
+   "done": 5,
+   "passed": 5,
+   "verdicts": {
+    "matches": 5
+   },
+   "rows": [
+    {
+     "scene": "s28_shadow_poke_ball_hf",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.1804065704345703,
+      "engine": 66.16722559928894,
+      "mujoco_one_step": 0.0,
+      "engine_build": 263.9903144836426,
+      "engine_first_step": 5.1059699058532715
+     }
+    },
+    {
+     "scene": "s28_shadow_poke_pill_hf",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.16912436485290527,
+      "engine": 43.38446068763733,
+      "mujoco_one_step": 0.0,
+      "engine_build": 234.35169529914856,
+      "engine_first_step": 2.4255456924438477
+     }
+    },
+    {
+     "scene": "s28_inspire_poke_ball_hf",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.060282230377197266,
+      "engine": 26.01262068748474,
+      "mujoco_one_step": 0.0,
+      "engine_build": 3.027047634124756,
+      "engine_first_step": 1.2976171970367432
+     }
+    },
+    {
+     "scene": "s28_shadow_wrap_pill_hf",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.15767192840576172,
+      "engine": 35.40474081039429,
+      "mujoco_one_step": 0.0,
+      "engine_build": 2.6451754570007324,
+      "engine_first_step": 2.03755784034729
+     }
+    },
+    {
+     "scene": "s28_inspire_wrap_pill_hf",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.06206226348876953,
+      "engine": 22.5545916557312,
+      "mujoco_one_step": 0.0,
+      "engine_build": 2.818716526031494,
+      "engine_first_step": 1.1393835544586182
+     }
+    }
+   ]
+  },
+  "29": {
+   "scenes": 4,
+   "done": 4,
+   "passed": 1,
+   "verdicts": {
+    "differs": 3,
+    "matches": 1
+   },
+   "rows": [
+    {
+     "scene": "s29_hf_drop_boxes",
+     "done": true,
+     "passed": false,
+     "error": false,
+     "verdict": "differs",
+     "seconds": {
+      "mujoco": 0.027479171752929688,
+      "engine": 34.28302478790283,
+      "mujoco_one_step": 0.0,
+      "engine_build": 82.71312046051025,
+      "engine_first_step": 2.7511768341064453
+     }
+    },
+    {
+     "scene": "s29_hf_drop_mixed",
+     "done": true,
+     "passed": false,
+     "error": false,
+     "verdict": "differs",
+     "seconds": {
+      "mujoco": 0.042328596115112305,
+      "engine": 72.76172947883606,
+      "mujoco_one_step": 0.0,
+      "engine_build": 138.1152868270874,
+      "engine_first_step": 3.891235113143921
+     }
+    },
+    {
+     "scene": "s29_hf_box_pile",
+     "done": true,
+     "passed": false,
+     "error": false,
+     "verdict": "differs",
+     "seconds": {
+      "mujoco": 0.039000749588012695,
+      "engine": 100.37111282348633,
+      "mujoco_one_step": 0.0,
+      "engine_build": 110.49267268180847,
+      "engine_first_step": 8.31769847869873
+     }
+    },
+    {
+     "scene": "s29_hf_rough_boxes",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.02599477767944336,
+      "engine": 14.967344045639038,
+      "mujoco_one_step": 0.0,
+      "engine_build": 1.9801619052886963,
+      "engine_first_step": 1.104095458984375
+     }
+    }
+   ]
+  },
+  "30": {
+   "scenes": 4,
+   "done": 4,
+   "passed": 4,
+   "verdicts": {
+    "matches": 4
+   },
+   "rows": [
+    {
+     "scene": "s30_g1_smallbox_hf_mesh",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.1482856273651123,
+      "engine": 54.11359524726868,
+      "mujoco_one_step": 0.0,
+      "engine_build": 247.68712258338928,
+      "engine_first_step": 2.265735626220703
+     }
+    },
+    {
+     "scene": "s30_g1_largebox_hf_mesh",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.25809717178344727,
+      "engine": 71.39965271949768,
+      "mujoco_one_step": 0.0,
+      "engine_build": 257.87125396728516,
+      "engine_first_step": 2.1844065189361572
+     }
+    },
+    {
+     "scene": "s30_shadow_poke_ball_hf_mesh",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.20240378379821777,
+      "engine": 100.18321967124939,
+      "mujoco_one_step": 0.0,
+      "engine_build": 279.87198877334595,
+      "engine_first_step": 3.481325626373291
+     }
+    },
+    {
+     "scene": "s30_inspire_poke_ball_hf_mesh",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.06892943382263184,
+      "engine": 85.68056178092957,
+      "mujoco_one_step": 0.0,
+      "engine_build": 276.6880362033844,
+      "engine_first_step": 7.679970979690552
+     }
+    }
+   ]
+  },
+  "31": {
+   "scenes": 4,
+   "done": 4,
+   "passed": 3,
+   "verdicts": {
+    "matches": 3,
+    "differs": 1
+   },
+   "rows": [
+    {
+     "scene": "s31_hf_drop_cylinders",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.021312713623046875,
+      "engine": 17.531132698059082,
+      "mujoco_one_step": 0.0,
+      "engine_build": 2.1349833011627197,
+      "engine_first_step": 1.308584451675415
+     }
+    },
+    {
+     "scene": "s31_hf_drop_ellipsoids",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.024878263473510742,
+      "engine": 23.117793321609497,
+      "mujoco_one_step": 0.0,
+      "engine_build": 160.04139137268066,
+      "engine_first_step": 2.0475916862487793
+     }
+    },
+    {
+     "scene": "s31_hf_drop_all",
+     "done": true,
+     "passed": false,
+     "error": false,
+     "verdict": "differs",
+     "seconds": {
+      "mujoco": 0.05078554153442383,
+      "engine": 66.94129252433777,
+      "mujoco_one_step": 0.0,
+      "engine_build": 294.44826102256775,
+      "engine_first_step": 10.626386880874634
+     }
+    },
+    {
+     "scene": "s31_hf_rough",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.030360937118530273,
+      "engine": 24.7581148147583,
+      "mujoco_one_step": 0.0,
+      "engine_build": 226.59793066978455,
+      "engine_first_step": 2.5240468978881836
+     }
+    }
+   ]
+  },
+  "32": {
+   "scenes": 8,
+   "done": 8,
+   "passed": 8,
+   "verdicts": {
+    "matches": 8
+   },
+   "rows": [
+    {
+     "scene": "s32_shadow_poke_egg_hf",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.3087890148162842,
+      "engine": 105.7387330532074,
+      "mujoco_one_step": 0.0,
+      "engine_build": 321.89564180374146,
+      "engine_first_step": 5.866575002670288
+     }
+    },
+    {
+     "scene": "s32_shadow_wrap_can_hf",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.23295092582702637,
+      "engine": 128.14932656288147,
+      "mujoco_one_step": 0.0,
+      "engine_build": 379.1151466369629,
+      "engine_first_step": 9.660317420959473
+     }
+    },
+    {
+     "scene": "s32_inspire_poke_egg_hf",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.08806729316711426,
+      "engine": 36.07984805107117,
+      "mujoco_one_step": 0.0,
+      "engine_build": 279.4233064651489,
+      "engine_first_step": 1.7508978843688965
+     }
+    },
+    {
+     "scene": "s32_inspire_wrap_can_hf",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.09988737106323242,
+      "engine": 98.9789047241211,
+      "mujoco_one_step": 0.0,
+      "engine_build": 240.92499661445618,
+      "engine_first_step": 3.968658208847046
+     }
+    },
+    {
+     "scene": "s32_g1_smallbox_hf_round",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.21372008323669434,
+      "engine": 138.06937646865845,
+      "mujoco_one_step": 0.0,
+      "engine_build": 282.25571393966675,
+      "engine_first_step": 5.654515504837036
+     }
+    },
+    {
+     "scene": "s32_g1_smallbox_hf_ell",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.17726898193359375,
+      "engine": 52.60565733909607,
+      "mujoco_one_step": 0.0,
+      "engine_build": 3.85223650932312,
+      "engine_first_step": 2.5817506313323975
+     }
+    },
+    {
+     "scene": "s32_g1_largebox_hf_round",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.2937488555908203,
+      "engine": 142.11647295951843,
+      "mujoco_one_step": 0.0,
+      "engine_build": 279.89078187942505,
+      "engine_first_step": 6.877418518066406
+     }
+    },
+    {
+     "scene": "s32_g1_largebox_hf_ell",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.30579471588134766,
+      "engine": 141.3604655265808,
+      "mujoco_one_step": 0.0,
+      "engine_build": 262.5760004520416,
+      "engine_first_step": 2.941444158554077
+     }
+    }
+   ]
+  },
+  "33": {
+   "scenes": 6,
+   "done": 6,
+   "passed": 6,
+   "verdicts": {
+    "matches": 6
+   },
+   "rows": [
+    {
+     "scene": "s33_shadow_poke_ball_crowd_hf",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.19083166122436523,
+      "engine": 184.01466846466064,
+      "mujoco_one_step": 0.0,
+      "engine_build": 329.0792622566223,
+      "engine_first_step": 11.721369981765747
+     }
+    },
+    {
+     "scene": "s33_shadow_wrap_pill_crowd_hf",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.1986985206604004,
+      "engine": 61.57534623146057,
+      "mujoco_one_step": 0.0,
+      "engine_build": 3.009622812271118,
+      "engine_first_step": 2.95210599899292
+     }
+    },
+    {
+     "scene": "s33_inspire_poke_ball_crowd_hf",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.08698534965515137,
+      "engine": 61.20942711830139,
+      "mujoco_one_step": 0.0,
+      "engine_build": 3.0009257793426514,
+      "engine_first_step": 3.7344136238098145
+     }
+    },
+    {
+     "scene": "s33_inspire_wrap_pill_crowd_hf",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.08361363410949707,
+      "engine": 166.52634572982788,
+      "mujoco_one_step": 0.0,
+      "engine_build": 381.49867844581604,
+      "engine_first_step": 10.267125844955444
+     }
+    },
+    {
+     "scene": "s33_g1_smallbox_hf_crowd",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.21939373016357422,
+      "engine": 60.8219199180603,
+      "mujoco_one_step": 0.0,
+      "engine_build": 4.900251150131226,
+      "engine_first_step": 2.918473720550537
+     }
+    },
+    {
+     "scene": "s33_g1_largebox_hf_crowd",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.32635951042175293,
+      "engine": 156.29292941093445,
+      "mujoco_one_step": 0.0,
+      "engine_build": 346.4762313365936,
+      "engine_first_step": 6.175338506698608
+     }
+    }
+   ]
+  },
+  "34": {
+   "scenes": 4,
+   "done": 4,
+   "passed": 4,
+   "verdicts": {
+    "matches": 4
+   },
+   "rows": [
+    {
+     "scene": "s34_g1_smallbox_hf_artic",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.24486255645751953,
+      "engine": 120.5815041065216,
+      "mujoco_one_step": 0.0,
+      "engine_build": 318.8776111602783,
+      "engine_first_step": 3.2316200733184814
+     }
+    },
+    {
+     "scene": "s34_g1_largebox_hf_artic",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.34209752082824707,
+      "engine": 154.7566270828247,
+      "mujoco_one_step": 0.0,
+      "engine_build": 313.13692021369934,
+      "engine_first_step": 5.620434045791626
+     }
+    },
+    {
+     "scene": "s34_shadow_drawer_drag_hf",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.26056504249572754,
+      "engine": 34.60719871520996,
+      "mujoco_one_step": 0.0,
+      "engine_build": 2.773120641708374,
+      "engine_first_step": 1.7701516151428223
+     }
+    },
+    {
+     "scene": "s34_inspire_drawer_drag_hf",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.12358283996582031,
+      "engine": 18.156389236450195,
+      "mujoco_one_step": 0.0,
+      "engine_build": 3.031179666519165,
+      "engine_first_step": 0.9469754695892334
+     }
+    }
+   ]
+  },
+  "35": {
+   "scenes": 2,
+   "done": 2,
+   "passed": 2,
+   "verdicts": {
+    "matches": 2
+   },
+   "rows": [
+    {
+     "scene": "s35_twohands_phone_mug_hf",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.6489419937133789,
+      "engine": 168.6793177127838,
+      "mujoco_one_step": 0.0,
+      "engine_build": 304.505343914032,
+      "engine_first_step": 12.724895238876343
+     }
+    },
+    {
+     "scene": "s35_twohands_phone_mug_artic_hf",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.7391924858093262,
+      "engine": 205.8659427165985,
+      "mujoco_one_step": 0.0,
+      "engine_build": 392.0725288391113,
+      "engine_first_step": 11.906452178955078
+     }
+    }
+   ]
+  },
+  "36": {
+   "scenes": 3,
+   "done": 3,
+   "passed": 3,
+   "verdicts": {
+    "matches": 3
+   },
+   "rows": [
+    {
+     "scene": "s36_twohands_binoculars_bowl_clutter2_hf",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 1.3107151985168457,
+      "engine": 90.57139444351196,
+      "mujoco_one_step": 0.0,
+      "engine_build": 348.53813648223877,
+      "engine_first_step": 7.771791696548462
+     }
+    },
+    {
+     "scene": "s36_twohands_hammer_stapler_plank_clutter2_hf",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 1.1853549480438232,
+      "engine": 196.03722834587097,
+      "mujoco_one_step": 0.0,
+      "engine_build": 356.0934693813324,
+      "engine_first_step": 14.304818868637085
+     }
+    },
+    {
+     "scene": "s36_twohands_teapot_toruslarge_plank_hf",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.7413449287414551,
+      "engine": 75.33797216415405,
+      "mujoco_one_step": 0.0,
+      "engine_build": 11.07635760307312,
+      "engine_first_step": 4.011585712432861
+     }
+    }
+   ]
+  },
+  "37": {
+   "scenes": 3,
+   "done": 3,
+   "passed": 2,
+   "verdicts": {
+    "within solver tolerance": 1,
+    "matches": 2
+   },
+   "rows": [
+    {
+     "scene": "s37_g1_smallbox_hf_puppet_crowd",
+     "done": true,
+     "passed": false,
+     "error": false,
+     "verdict": "within solver tolerance",
+     "seconds": {
+      "mujoco": 0.1813490390777588,
+      "engine": 47.076950550079346,
+      "mujoco_one_step": 0.0,
+      "engine_build": 4.195245981216431,
+      "engine_first_step": 2.3539011478424072
+     }
+    },
+    {
+     "scene": "s37_g1_largebox_hf_puppet_crowd",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.4019277095794678,
+      "engine": 48.15666127204895,
+      "mujoco_one_step": 0.0,
+      "engine_build": 5.924480676651001,
+      "engine_first_step": 2.4013562202453613
+     }
+    },
+    {
+     "scene": "s37_g1_suitcase_hf_puppet_crowd",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.29252195358276367,
+      "engine": 44.054214000701904,
+      "mujoco_one_step": 0.0,
+      "engine_build": 4.557262420654297,
+      "engine_first_step": 2.182133197784424
+     }
+    }
+   ]
+  },
+  "38": {
+   "scenes": 5,
+   "done": 5,
+   "passed": 5,
+   "verdicts": {
+    "matches": 5
+   },
+   "rows": [
+    {
+     "scene": "s38_twohands_binoculars_bowl_clutter2_artic_hf",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 1.5843055248260498,
+      "engine": 123.67867279052734,
+      "mujoco_one_step": 0.0,
+      "engine_build": 39.36734485626221,
+      "engine_first_step": 6.285423278808594
+     }
+    },
+    {
+     "scene": "s38_twohands_teapot_toruslarge_plank_artic_hf",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.919529914855957,
+      "engine": 240.69615602493286,
+      "mujoco_one_step": 0.0,
+      "engine_build": 348.602117061615,
+      "engine_first_step": 15.554691076278687
+     }
+    },
+    {
+     "scene": "s38_twohands_phone_mug_cabinet_hf",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 1.1354787349700928,
+      "engine": 88.08071231842041,
+      "mujoco_one_step": 0.0,
+      "engine_build": 22.432748794555664,
+      "engine_first_step": 4.55691385269165
+     }
+    },
+    {
+     "scene": "s38_twohands_teapot_toruslarge_plank_cabinet_hf",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 1.1892435550689697,
+      "engine": 105.93755912780762,
+      "mujoco_one_step": 0.0,
+      "engine_build": 27.129723072052002,
+      "engine_first_step": 5.267507076263428
+     }
+    },
+    {
+     "scene": "s38_twohands_wineglass_cubesmall_cabinet_hf",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 1.0906710624694824,
+      "engine": 248.05639338493347,
+      "mujoco_one_step": 0.0,
+      "engine_build": 333.2508797645569,
+      "engine_first_step": 13.750972509384155
+     }
+    }
+   ]
+  },
+  "39": {
+   "scenes": 21,
+   "done": 21,
+   "passed": 18,
+   "verdicts": {
+    "matches": 18,
+    "within collision tolerance": 1,
+    "within solver tolerance": 2
+   },
+   "rows": [
+    {
+     "scene": "s39_drop_cube",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.013751506805419922,
+      "engine": 5.876453876495361,
+      "mujoco_one_step": 0.0,
+      "engine_build": 11.231667280197144,
+      "engine_first_step": 0.8719987869262695
+     }
+    },
+    {
+     "scene": "s39_drop_ball",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.01660776138305664,
+      "engine": 9.893226385116577,
+      "mujoco_one_step": 0.0,
+      "engine_build": 10.917969226837158,
+      "engine_first_step": 0.7991819381713867
+     }
+    },
+    {
+     "scene": "s39_slide_cube",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.01880788803100586,
+      "engine": 10.898767709732056,
+      "mujoco_one_step": 0.0,
+      "engine_build": 4.6486358642578125,
+      "engine_first_step": 1.0170035362243652
+     }
+    },
+    {
+     "scene": "s39_grip_pad_cube",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.015344381332397461,
+      "engine": 10.737361431121826,
+      "mujoco_one_step": 0.0,
+      "engine_build": 13.151098728179932,
+      "engine_first_step": 0.7651526927947998
+     }
+    },
+    {
+     "scene": "s39_stack3_push",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.023603439331054688,
+      "engine": 8.945502519607544,
+      "mujoco_one_step": 0.0,
+      "engine_build": 16.2554132938385,
+      "engine_first_step": 1.2765638828277588
+     }
+    },
+    {
+     "scene": "s39_table_cube",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.015773773193359375,
+      "engine": 7.590776205062866,
+      "mujoco_one_step": 0.0,
+      "engine_build": 15.707799673080444,
+      "engine_first_step": 0.676020622253418
+     }
+    },
+    {
+     "scene": "s39_shadow_wrap_box",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.15125417709350586,
+      "engine": 180.61998581886292,
+      "mujoco_one_step": 0.0,
+      "engine_build": 152.79345655441284,
+      "engine_first_step": 3.9907476902008057
+     }
+    },
+    {
+     "scene": "s39_inspire_wrap_can",
+     "done": true,
+     "passed": false,
+     "error": false,
+     "verdict": "within collision tolerance",
+     "seconds": {
+      "mujoco": 0.09892535209655762,
+      "engine": 59.93294644355774,
+      "mujoco_one_step": 0.0,
+      "engine_build": 110.44118475914001,
+      "engine_first_step": 4.295208930969238
+     }
+    },
+    {
+     "scene": "s39_g1_smallbox",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.22295260429382324,
+      "engine": 150.7972114086151,
+      "mujoco_one_step": 0.0,
+      "engine_build": 143.90214347839355,
+      "engine_first_step": 6.607715368270874
+     }
+    },
+    {
+     "scene": "s39_grab_mug",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.20913338661193848,
+      "engine": 133.35646986961365,
+      "mujoco_one_step": 0.0,
+      "engine_build": 194.7042908668518,
+      "engine_first_step": 8.089819431304932
+     }
+    },
+    {
+     "scene": "s39_held_mug",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.11944031715393066,
+      "engine": 72.30501532554626,
+      "mujoco_one_step": 0.0,
+      "engine_build": 2.4215407371520996,
+      "engine_first_step": 2.8893444538116455
+     }
+    },
+    {
+     "scene": "s39_twohands_phone_mug",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.5920078754425049,
+      "engine": 126.22531938552856,
+      "mujoco_one_step": 0.0,
+      "engine_build": 8.120803594589233,
+      "engine_first_step": 5.614434480667114
+     }
+    },
+    {
+     "scene": "s39_pile5",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.028689861297607422,
+      "engine": 4.696136474609375,
+      "mujoco_one_step": 0.0,
+      "engine_build": 130.03173875808716,
+      "engine_first_step": 0.5864267349243164
+     }
+    },
+    {
+     "scene": "s39_ramp_slide_cube",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.016056299209594727,
+      "engine": 11.167826652526855,
+      "mujoco_one_step": 0.0,
+      "engine_build": 15.354131937026978,
+      "engine_first_step": 0.8016965389251709
+     }
+    },
+    {
+     "scene": "s39_clutter2_mug",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.3990499973297119,
+      "engine": 107.30416011810303,
+      "mujoco_one_step": 0.0,
+      "engine_build": 4.95998740196228,
+      "engine_first_step": 5.2555975914001465
+     }
+    },
+    {
+     "scene": "s39_twohands_binoculars_bowl_clutter2",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 3.8853707313537598,
+      "engine": 376.80914664268494,
+      "mujoco_one_step": 0.0,
+      "engine_build": 199.70742917060852,
+      "engine_first_step": 12.797636270523071
+     }
+    },
+    {
+     "scene": "s39_g1_smallbox_rubble",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.31220483779907227,
+      "engine": 174.4717652797699,
+      "mujoco_one_step": 0.0,
+      "engine_build": 164.60925483703613,
+      "engine_first_step": 4.518328666687012
+     }
+    },
+    {
+     "scene": "s39_twohands_phone_mug_cabinet",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 1.128044843673706,
+      "engine": 541.4338665008545,
+      "mujoco_one_step": 0.0,
+      "engine_build": 224.7250862121582,
+      "engine_first_step": 11.931499004364014
+     }
+    },
+    {
+     "scene": "s39_g1_smallbox_furniture_free",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.5844912528991699,
+      "engine": 205.34085893630981,
+      "mujoco_one_step": 0.0,
+      "engine_build": 164.19289374351501,
+      "engine_first_step": 6.645576238632202
+     }
+    },
+    {
+     "scene": "s39_hf_drop_boxes",
+     "done": true,
+     "passed": false,
+     "error": false,
+     "verdict": "within solver tolerance",
+     "seconds": {
+      "mujoco": 0.02785205841064453,
+      "engine": 23.294841051101685,
+      "mujoco_one_step": 0.0,
+      "engine_build": 85.8008599281311,
+      "engine_first_step": 1.7455723285675049
+     }
+    },
+    {
+     "scene": "s39_twohands_phone_mug_cabinet_hf",
+     "done": true,
+     "passed": false,
+     "error": false,
+     "verdict": "within solver tolerance",
+     "seconds": {
+      "mujoco": 1.328148603439331,
+      "engine": 593.5953106880188,
+      "mujoco_one_step": 0.0,
+      "engine_build": 336.34051990509033,
+      "engine_first_step": 38.032187700271606
+     }
+    }
+   ]
+  },
+  "40": {
+   "scenes": 5,
+   "done": 5,
+   "passed": 5,
+   "verdicts": {
+    "matches": 5
+   },
+   "rows": [
+    {
+     "scene": "s40_grab_phone_pebbles380",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 2.9520153999328613,
+      "engine": 38.722548723220825,
+      "mujoco_one_step": 0.0,
+      "engine_build": 266.2303042411804,
+      "engine_first_step": 2.3271872997283936
+     }
+    },
+    {
+     "scene": "s40_grab_mug_pebbles380",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 4.996896028518677,
+      "engine": 54.18857288360596,
+      "mujoco_one_step": 0.0,
+      "engine_build": 429.67597222328186,
+      "engine_first_step": 3.176703691482544
+     }
+    },
+    {
+     "scene": "s40_twohands_phone_mug_pebbles380",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 5.8548362255096436,
+      "engine": 98.79879856109619,
+      "mujoco_one_step": 0.0,
+      "engine_build": 902.5900821685791,
+      "engine_first_step": 5.575507164001465
+     }
+    },
+    {
+     "scene": "s40_g1_smallbox_rubble400",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.4695601463317871,
+      "engine": 27.81609582901001,
+      "mujoco_one_step": 0.0,
+      "engine_build": 7.139781713485718,
+      "engine_first_step": 1.33662748336792
+     }
+    },
+    {
+     "scene": "s40_g1_smallbox_free_rubble400",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 13.146522998809814,
+      "engine": 40.16164016723633,
+      "mujoco_one_step": 0.0,
+      "engine_build": 439.72334480285645,
+      "engine_first_step": 4.296187162399292
+     }
+    }
+   ]
+  },
+  "41": {
+   "scenes": 3,
+   "done": 3,
+   "passed": 2,
+   "verdicts": {
+    "differs": 1,
+    "matches": 2
+   },
+   "rows": [
+    {
+     "scene": "s41_grab_phone_apple_in_bowl",
+     "done": true,
+     "passed": false,
+     "error": false,
+     "verdict": "differs",
+     "seconds": {
+      "mujoco": 0.3698611259460449,
+      "engine": 136.87043523788452,
+      "mujoco_one_step": 0.0,
+      "engine_build": 5.334685802459717,
+      "engine_first_step": 6.8199005126953125
+     }
+    },
+    {
+     "scene": "s41_grab_mug_cube_in_bowl",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.43179821968078613,
+      "engine": 334.09037566185,
+      "mujoco_one_step": 0.0,
+      "engine_build": 179.85697531700134,
+      "engine_first_step": 6.48730993270874
+     }
+    },
+    {
+     "scene": "s41_grab_phone_stack3",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.15347528457641602,
+      "engine": 183.43073296546936,
+      "mujoco_one_step": 0.0,
+      "engine_build": 164.62607312202454,
+      "engine_first_step": 6.149182081222534
+     }
+    }
+   ]
+  },
+  "42": {
+   "scenes": 12,
+   "done": 11,
+   "passed": 9,
+   "verdicts": {
+    "matches": 9,
+    "within collision tolerance": 1,
+    "within solver tolerance": 1
+   },
+   "rows": [
+    {
+     "scene": "s42_slide_cube",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.01458287239074707,
+      "engine": 12.64682936668396,
+      "mujoco_one_step": 0.0,
+      "engine_build": 19.98678994178772,
+      "engine_first_step": 1.2863194942474365
+     }
+    },
+    {
+     "scene": "s42_ramp_slide_cube",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.014725923538208008,
+      "engine": 9.763415575027466,
+      "mujoco_one_step": 0.0,
+      "engine_build": 18.602641105651855,
+      "engine_first_step": 0.6742403507232666
+     }
+    },
+    {
+     "scene": "s42_grip_pad_cube",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.017756223678588867,
+      "engine": 5.766513109207153,
+      "mujoco_one_step": 0.0,
+      "engine_build": 19.878042459487915,
+      "engine_first_step": 0.9230751991271973
+     }
+    },
+    {
+     "scene": "s42_shadow_wrap_box",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.20850610733032227,
+      "engine": 123.52037858963013,
+      "mujoco_one_step": 0.0,
+      "engine_build": 183.23678278923035,
+      "engine_first_step": 8.497313022613525
+     }
+    },
+    {
+     "scene": "s42_inspire_wrap_can",
+     "done": true,
+     "passed": false,
+     "error": false,
+     "verdict": "within collision tolerance",
+     "seconds": {
+      "mujoco": 0.0624079704284668,
+      "engine": 74.63829636573792,
+      "mujoco_one_step": 0.0,
+      "engine_build": 120.90148735046387,
+      "engine_first_step": 3.470949411392212
+     }
+    },
+    {
+     "scene": "s42_g1_smallbox",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.14225268363952637,
+      "engine": 165.72288823127747,
+      "mujoco_one_step": 0.0,
+      "engine_build": 133.807466506958,
+      "engine_first_step": 4.06354832649231
+     }
+    },
+    {
+     "scene": "s42_grab_mug",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.23514509201049805,
+      "engine": 162.2862253189087,
+      "mujoco_one_step": 0.0,
+      "engine_build": 181.13952684402466,
+      "engine_first_step": 9.448365211486816
+     }
+    },
+    {
+     "scene": "s42_held_mug",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.13634133338928223,
+      "engine": 181.47097516059875,
+      "mujoco_one_step": 0.0,
+      "engine_build": 3.766627550125122,
+      "engine_first_step": 8.8898766040802
+     }
+    },
+    {
+     "scene": "s42_twohands_phone_mug",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.5878274440765381,
+      "engine": 141.6291162967682,
+      "mujoco_one_step": 0.0,
+      "engine_build": 8.650125980377197,
+      "engine_first_step": 6.248879432678223
+     }
+    },
+    {
+     "scene": "s42_clutter2_mug",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.4403421878814697,
+      "engine": 159.27502536773682,
+      "mujoco_one_step": 0.0,
+      "engine_build": 172.66479396820068,
+      "engine_first_step": 5.413920879364014
+     }
+    },
+    {
+     "scene": "s42_g1_smallbox_rubble",
+     "done": true,
+     "passed": false,
+     "error": false,
+     "verdict": "within solver tolerance",
+     "seconds": {
+      "mujoco": 0.2960934638977051,
+      "engine": 180.0289273262024,
+      "mujoco_one_step": 0.0,
+      "engine_build": 275.7776429653168,
+      "engine_first_step": 13.479665279388428
+     }
+    },
+    {
+     "scene": "s42_twohands_phone_mug_cabinet",
+     "done": false
+    }
+   ]
+  },
+  "43": {
+   "scenes": 3,
+   "done": 3,
+   "passed": 3,
+   "verdicts": {
+    "matches": 3
+   },
+   "rows": [
+    {
+     "scene": "s43_g1_plasticbox_pickup",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 981.5205211639404,
+      "engine": 232.4080069065094,
+      "mujoco_one_step": 0.0,
+      "engine_build": 116.0357837677002,
+      "engine_first_step": 9.996088981628418
+     }
+    },
+    {
+     "scene": "s43_g1_smallbox_pickup",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 318.58917021751404,
+      "engine": 196.78239822387695,
+      "mujoco_one_step": 0.0,
+      "engine_build": 97.99370265007019,
+      "engine_first_step": 4.312426328659058
+     }
+    },
+    {
+     "scene": "s43_g1_trashcan_pickup",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 315.410076379776,
+      "engine": 101.02951550483704,
+      "mujoco_one_step": 0.0,
+      "engine_build": 101.40555429458618,
+      "engine_first_step": 4.457417011260986
+     }
+    }
+   ]
+  },
+  "44": {
+   "scenes": 10,
+   "done": 10,
+   "passed": 9,
+   "verdicts": {
+    "matches": 9,
+    "within solver tolerance": 1
+   },
+   "rows": [
+    {
+     "scene": "s44_drop_ball_rubber",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.014388084411621094,
+      "engine": 11.177197933197021,
+      "mujoco_one_step": 0.0,
+      "engine_build": 11.63930892944336,
+      "engine_first_step": 1.0129377841949463
+     }
+    },
+    {
+     "scene": "s44_drop_ball_wood",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.01674795150756836,
+      "engine": 13.756743907928467,
+      "mujoco_one_step": 0.0,
+      "engine_build": 11.253894805908203,
+      "engine_first_step": 3.858074426651001
+     }
+    },
+    {
+     "scene": "s44_drop_cube_wood",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.013511180877685547,
+      "engine": 9.249417781829834,
+      "mujoco_one_step": 0.0,
+      "engine_build": 15.118448734283447,
+      "engine_first_step": 0.6774818897247314
+     }
+    },
+    {
+     "scene": "s44_drop_cube_plastic",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.015410184860229492,
+      "engine": 10.517788648605347,
+      "mujoco_one_step": 0.0,
+      "engine_build": 13.897918462753296,
+      "engine_first_step": 0.8088867664337158
+     }
+    },
+    {
+     "scene": "s44_drop_puck_plastic",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.018758296966552734,
+      "engine": 6.5298848152160645,
+      "mujoco_one_step": 0.0,
+      "engine_build": 11.179747343063354,
+      "engine_first_step": 0.8816115856170654
+     }
+    },
+    {
+     "scene": "s44_drop_egg_glass",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.016947507858276367,
+      "engine": 5.625324726104736,
+      "mujoco_one_step": 0.0,
+      "engine_build": 97.44695234298706,
+      "engine_first_step": 2.4247682094573975
+     }
+    },
+    {
+     "scene": "s44_drop_pill_rubber",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.017060041427612305,
+      "engine": 7.870570659637451,
+      "mujoco_one_step": 0.0,
+      "engine_build": 11.676249504089355,
+      "engine_first_step": 0.8636837005615234
+     }
+    },
+    {
+     "scene": "s44_drop_slab_wood",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.015454769134521484,
+      "engine": 3.7015626430511475,
+      "mujoco_one_step": 0.0,
+      "engine_build": 12.25732970237732,
+      "engine_first_step": 0.6425139904022217
+     }
+    },
+    {
+     "scene": "s44_pile5_wood",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 0.030612468719482422,
+      "engine": 8.51805853843689,
+      "mujoco_one_step": 0.0,
+      "engine_build": 122.9488570690155,
+      "engine_first_step": 1.058845043182373
+     }
+    },
+    {
+     "scene": "s44_hf_drop_boxes_wood",
+     "done": true,
+     "passed": false,
+     "error": false,
+     "verdict": "within solver tolerance",
+     "seconds": {
+      "mujoco": 0.024913787841796875,
+      "engine": 66.65122103691101,
+      "mujoco_one_step": 0.0,
+      "engine_build": 85.06690621376038,
+      "engine_first_step": 3.233922004699707
+     }
+    }
+   ]
+  },
+  "45": {
+   "scenes": 3,
+   "done": 3,
+   "passed": 3,
+   "verdicts": {
+    "matches": 3
+   },
+   "rows": [
+    {
+     "scene": "s45_g1_plasticbox_pickup_planned",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 958.761969089508,
+      "engine": 210.3842134475708,
+      "mujoco_one_step": 0.0,
+      "engine_build": 98.08306431770325,
+      "engine_first_step": 9.162604331970215
+     }
+    },
+    {
+     "scene": "s45_g1_smallbox_pickup_planned",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 395.14993715286255,
+      "engine": 128.78391027450562,
+      "mujoco_one_step": 0.0,
+      "engine_build": 98.51737093925476,
+      "engine_first_step": 4.325755834579468
+     }
+    },
+    {
+     "scene": "s45_g1_trashcan_pickup_planned",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 431.41791820526123,
+      "engine": 202.31588864326477,
+      "mujoco_one_step": 0.0,
+      "engine_build": 3.3261115550994873,
+      "engine_first_step": 9.18653154373169
+     }
+    }
+   ]
+  },
+  "46": {
+   "scenes": 3,
+   "done": 3,
+   "passed": 3,
+   "verdicts": {
+    "matches": 3
+   },
+   "rows": [
+    {
+     "scene": "s46_g1_plasticbox_pickup_planned_hf",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 896.1761651039124,
+      "engine": 205.00526595115662,
+      "mujoco_one_step": 0.0,
+      "engine_build": 156.62044978141785,
+      "engine_first_step": 8.70388650894165
+     }
+    },
+    {
+     "scene": "s46_g1_smallbox_pickup_planned_hf",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 350.70568466186523,
+      "engine": 107.25985407829285,
+      "mujoco_one_step": 0.0,
+      "engine_build": 172.614022731781,
+      "engine_first_step": 4.439324617385864
+     }
+    },
+    {
+     "scene": "s46_g1_trashcan_pickup_planned_hf",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "verdict": "matches",
+     "seconds": {
+      "mujoco": 408.33995246887207,
+      "engine": 137.53999090194702,
+      "mujoco_one_step": 0.0,
+      "engine_build": 168.01450157165527,
+      "engine_first_step": 10.145153284072876
+     }
+    }
+   ]
+  }
+ },
+ "flags": {
+  "DK_CCD_DOUBLE": "1",
+  "DK_FP64": "1",
+  "DK_FOREST_CCD_COOP": "1",
+  "DK_FOREST_FREE_GYRO": "1",
+  "DK_CACHE_DIR": "/iopsstor/scratch/cscs/paulmist/nablaengine-parity/cache/d619de7aedcf-fp1"
+ }
+}

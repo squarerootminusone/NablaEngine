@@ -32,6 +32,8 @@ CAPBOX_COOP_VAR = "DK_SM90_CAPBOX_COOP"
 TREE_ADJ_CAPS = {"sm_90": ("ADJ_MAXNREG=168",), "sm_90a": ("ADJ_MAXNREG=168",)}
 TREE_ADJ_VAR = "DK_SM90_ADJ_CAP"
 FOREST_TER_CAP_VAR = "DK_SM90_FOREST_ADJ_CAP"
+SM90_FOREST_ADJ_VAR = "DK_SM90_FOREST_ADJ_N"
+SM90_FOREST_ADJ_TARGETS = ("sm_90", "sm_90a")
 FOREST_HOLD_TARGETS = ("sm_90", "sm_90a")
 FOREST_HESS_VAR = "DK_FOREST_HESS_UNROLL"
 FOREST_CHOL_VAR = "DK_FOREST_CHOL_REG"
@@ -443,14 +445,34 @@ def forest_adj_light(m):
     return all(int(m.geom_type[g]) in light for g in list(m.pair_geom1) + list(m.pair_geom2))
 
 
+def sm90_forest_adj_cap():
+    """$DK_SM90_FOREST_ADJ_N: a register cap N (64..255) on the forest engine's k_adjoint on sm_90 / sm_90a, every model
+    (no terrain needed); unset or 0: none, the default. At 255 registers a 1-warp k_adjoint block fits 8 per SM, so 2,048
+    worlds take two waves on a GH200 (132 SMs); 168 registers fit 12 per SM, 128 fit 16 (one wave). Register allocation
+    only, meant bitwise unchanged; spills can make it slower. Opt-in until checked per model (the P2P tool scene:
+    play2perfect-repro bptt/tools/bitcheck.py)."""
+    v = (os.environ.get(SM90_FOREST_ADJ_VAR) or "0").strip()
+    if v == "0":
+        return 0
+    if v.isdigit() and 64 <= int(v) <= 255:
+        return int(v)
+    raise ValueError(f"${SM90_FOREST_ADJ_VAR}={v!r}: must be 0 or a register count 64..255")
+
+
 def adjoint_defines(target=None, options=(), nvcc_path=None, forest=False, light=True):
     """The -D options of a unit that launches k_adjoint (the FFI library's adjoint variant units, the adjoint check
     binary) for its build target (ADJ_CAPS: sm_103 ['-DADJ_MAXNREG=120'] where $DK_SM103_REG_CAPS is 1, the default),
     unless `options` already bound k_adjoint; every other target: none. forest: a forest-engine unit (FOREST_ADJ_CAPS:
     sm_103 ['-DADJ_MAXNREG=128'] where `light` (forest_adj_light of the model) and $DK_SM103_FOREST_ADJ_CAP is 1, the
     default; none with 0; ['-DADJ_MAXNREG=N'] for every forest model with N). Register allocation only (bitwise
-    unchanged)."""
+    unchanged). sm_90 / sm_90a forest units: ['-DADJ_MAXNREG=N'] where $DK_SM90_FOREST_ADJ_N is N (sm90_forest_adj_cap),
+    else none."""
     target = target or arch()
+    if forest and target in SM90_FOREST_ADJ_TARGETS:
+        n = sm90_forest_adj_cap()
+        if not n or not _maxnreg_ok(nvcc_path or nvcc(), SM90_FOREST_ADJ_VAR):
+            return []
+        return reg_caps_defines(options, (f"ADJ_MAXNREG={n}",))
     table = FOREST_ADJ_CAPS if forest else ADJ_CAPS
     if target not in table or not reg_caps(target):
         return []

@@ -18,6 +18,9 @@ project pages under it.
 
    **Updates**: **Engine updates on main** (`CHANGES`, newest first, one card each: Before / Now / Gradients / Note),
    **Open directions** (`OPEN`: measured value now, status, next step), **What makes training harder** (`HAZARDS`).
+
+   **Play2Perfect port**: the audit of our Play2Perfect port against the original and the real robot, a copy of
+   `parity/report/p2p_audit.html` (ids prefixed `p2p-`, CSS scoped to the tab). Link: `#p2p`.
 3. **Find scenes**, below the tabs: every scene in one table, filters (group, float64/float32 verdict, gradient,
    difficulty, note, text), sortable; difficulty = float64 one-step error as a share of its match limit. A row opens
    its card in Validation.
@@ -50,6 +53,7 @@ a step ran twice, the run with the newer scene set (parity commit) wins. Files w
 | found, fixed or parked an engine problem | `OPEN` row (direction, measured value, status, next) | edit `status.py`; take the number from a run, never guess |
 | opened or closed an upstream PR | `CHANGES` upstream column | edit `status.py` |
 | learned what makes training through the engine harder | `HAZARDS` row (what, why, seen, what helps) | edit `status.py`; cite the run or paper |
+| changed the Play2Perfect port audit | Play2Perfect port tab | in play2perfect-timing run `python3 timing/oscillation/report/build.py`, copy its `index.html` to `parity/report/p2p_audit.html` |
 
 Then `bash tools/publish_status.sh`. Any session may publish: the lease makes a clash fail instead of overwriting,
 so just rerun. Check the page renders (headless Chrome) before publishing a layout change.

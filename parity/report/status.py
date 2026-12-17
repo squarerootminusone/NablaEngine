@@ -179,6 +179,58 @@ HAZARDS = [
 ]
 
 
+# The Play2Perfect port audit (play2perfect-timing, timing/oscillation/report: build.py writes index.html), shown as a
+# tab: a copy of that page, its ids prefixed with p2p- and its CSS scoped to the tab.
+AUDIT = Path(__file__).with_name("p2p_audit.html")
+
+
+def scope_css(css, root="#tab-p2p"):
+    """The audit page's CSS with every rule limited to the tab (:root and body: the tab itself; main: its column)."""
+    out, i = [], 0
+    while i < len(css):
+        j = css.find("{", i)
+        if j < 0:
+            break
+        sel = css[i:j].strip()
+        if sel.startswith("@media"):
+            depth, k = 1, j + 1
+            while depth:
+                depth += {"{": 1, "}": -1}.get(css[k], 0)
+                k += 1
+            out.append(sel + "{" + scope_css(css[j + 1:k - 1], root) + "}")
+            i = k
+            continue
+        k = css.find("}", j)
+        def one(x):
+            x = x.strip()
+            if x in (":root", "body", "html"):
+                return root
+            if x == "main" or x.startswith("main "):
+                return root + " .p2pa" + x[4:]
+            return root + " " + x
+        out.append(",".join(one(x) for x in sel.split(",")) + css[j:k + 1])
+        i = k + 1
+    return "".join(out)
+
+
+def p2p_audit(w):
+    """The audit as the tab tab-p2p; returns the CSS it needs ("" without the copy)."""
+    if not AUDIT.exists():
+        return ""
+    page = AUDIT.read_text()
+    css = re.sub(r"/\*.*?\*/", "", page[page.index("<style>") + 7:page.index("</style>")], flags=re.S)
+    body = page[page.index("<main>") + 6:page.index("</main>")]
+    ids = set(re.findall(r' id="([^"]+)"', body))
+    body = re.sub(r' id="([^"]+)"', lambda m: f' id="p2p-{m.group(1)}"', body)
+    body = re.sub(r'href="#([^"]+)"', lambda m: f'href="#p2p-{m.group(1)}"' if m.group(1) in ids else m.group(0), body)
+    w('<div class="panel" id="tab-p2p" role="tabpanel" aria-labelledby="t-p2p" hidden><div class="p2pa">' + body + "</div></div>")
+    return (scope_css(css) + "#tab-p2p{background:transparent;font-size:16px}#tab-p2p .p2pa{max-width:none;padding:0}"
+            "#tab-p2p .wide{max-width:none;margin-left:0;transform:none;width:auto}"
+            "#tab-p2p h1,#tab-p2p h2,#tab-p2p h3{font-family:inherit}#tab-p2p h1{margin-top:0}"
+            "#tab-p2p th,#tab-p2p td{white-space:normal;min-width:0}#tab-p2p td.n,#tab-p2p th.n{white-space:nowrap}"
+            "#tab-p2p thead th{border-bottom:1px solid var(--rule)}")
+
+
 def hazards(w):
     w('<section class="stack" aria-labelledby="h-hz"><h2 id="h-hz">What makes training harder</h2>'
       '<p class="meta">Things that make the gradients ill-behaved or training slower, as seen in our runs or in the '
@@ -391,7 +443,9 @@ def main():
     w('<div class="tabbox"><nav class="tabs" role="tablist" aria-label="Sections">'
       '<button role="tab" id="t-val" aria-controls="tab-val" aria-selected="true">Validation</button>'
       '<button role="tab" id="t-perf" aria-controls="tab-perf" aria-selected="false" tabindex="-1">Performance</button>'
-      '<button role="tab" id="t-upd" aria-controls="tab-upd" aria-selected="false" tabindex="-1">Updates</button></nav>')
+      '<button role="tab" id="t-upd" aria-controls="tab-upd" aria-selected="false" tabindex="-1">Updates</button>'
+      + ('<button role="tab" id="t-p2p" aria-controls="tab-p2p" aria-selected="false" tabindex="-1">Play2Perfect port</button>'
+         if AUDIT.exists() else "") + '</nav>')
     w('<div class="panel stack" id="tab-val" role="tabpanel" aria-labelledby="t-val">')
     find = []
     tracker_section(w, T, per, find.append)
@@ -449,7 +503,9 @@ def main():
     w("</div></section>")
     open_dirs(w, T)
     hazards(w)
-    w("</div></div>")
+    w("</div>")
+    audit_css = p2p_audit(w)
+    w("</div>")
     out.extend(find)
 
     js = """
@@ -474,7 +530,7 @@ function key(el,f){el.addEventListener('click',f);el.addEventListener('keydown',
 $$('tr.grp').forEach(function(r){key(r,function(){setGrp(r.dataset.g,r.getAttribute('aria-expanded')!=='true');});});
 $$('tr.step').forEach(function(r){key(r,function(){setStep(r.dataset.step,r.getAttribute('aria-expanded')!=='true');});});
 $$('tr.cat').forEach(function(r){key(r,function(){setCat(r.dataset.cat,r.getAttribute('aria-expanded')!=='true');});});
-function hash(){var h=location.hash.slice(1);if(h==='updates'||h==='performance'){tab(h==='updates'?'tab-upd':'tab-perf');return;}if(!h)return;
+function hash(){var h=location.hash.slice(1);if(h==='updates'||h==='performance'||h==='p2p'){tab(h==='updates'?'tab-upd':h==='p2p'?'tab-p2p':'tab-perf');return;}if(!h)return;
   var el=document.getElementById(h);if(!el)return;
   if(el.classList.contains('step')){setGrp(el.dataset.g,true);setStep(el.dataset.step,true);}
   else if(el.classList.contains('cat'))showCat(el.dataset.cat);
@@ -526,7 +582,7 @@ filt();
         "MuJoCo C per scene, the engine changes on main and known gaps. Light dashboard with tables and bar charts.'>"
         '<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>'
         '<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">'
-        f"<style>{CSS}</style></head><body><main>{''.join(out)}</main><script>{js}</script></body></html>")
+        f"<style>{CSS}{audit_css}</style></head><body><main>{''.join(out)}</main><script>{js}</script></body></html>")
     print(f"wrote {site / 'index.html'}")
 
 

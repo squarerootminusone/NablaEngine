@@ -110,6 +110,13 @@ __device__ T cyl_sphere_t(const T* sp, T sr, const T* c, const T* axis, T cr, T 
   return d;
 }
 
+// the tilt at which the adjoint of a cylinder standing on its cap takes its derivative (ADJ_PLANE)
+#ifdef DK_FP64_UNIT
+#define CYL_FLAT_TILT 1e-4f
+#else
+#define CYL_FLAT_TILT 1e-3f
+#endif
+
 // the forward's and the replay's single float copies
 __device__ __noinline__ void cyl_plane(const float* pp, const float* n, const float* c, const float* axis,
                                        const float* xax, float r, float hh, float* dist, float* pos) {
@@ -160,15 +167,38 @@ ADJ_PLANE = """    if (t2 == 5) {  // plane-cylinder (g1_engine.cylinder): the f
       if (cot) {
         D1 P[3], N[3];
         for (int t = 0; t < 3; t++) { P[t] = D1(p1[t]); N[t] = D1(n[t]); }
+        // A cylinder within 1e-6 of standing on its cap: the forward drops the derivative of its tilt direction (of
+        // order r / tilt) and, exactly flat, takes its x axis. MuJoCo C's step there still has a slope along a tilt
+        // that is linear in the tilt's direction to a few percent: the three rim points turn together and those
+        // terms cancel to a finite limit. The derivative is taken at the pose tilted by CYL_FLAT_TILT towards the
+        // forward's triangle (vec), which is that limit up to the tilt; the contact's values stay the forward's.
+        float av[3] = {axis[0], axis[1], axis[2]};
+        {
+          const float pa = n[0] * axis[0] + n[1] * axis[1] + n[2] * axis[2];
+          const float sg = pa > 0.f ? -1.f : 1.f;  // sg * axis points towards the plane, as in cyl_plane_t
+          float vu[3];
+          for (int t = 0; t < 3; t++) vu[t] = sg * axis[t] * (sg * pa) - n[t];
+          const float l2 = vu[0] * vu[0] + vu[1] * vu[1] + vu[2] * vu[2];
+          if (!(l2 >= 1e-12f)) {
+            float vh[3];
+            if (l2 >= 1e-30f) { const float il = 1.f / sqrtf(l2); for (int t = 0; t < 3; t++) vh[t] = vu[t] * il; }
+            else for (int t = 0; t < 3; t++) vh[t] = xax[t];
+            const float ct = cosf(CYL_FLAT_TILT), st = sinf(CYL_FLAT_TILT);
+            float ap[3];  // the axis towards the plane, tilted so that its vec points along +vh
+            for (int t = 0; t < 3; t++) ap[t] = -n[t] * ct - vh[t] * st;
+            const float la = 1.f / sqrtf(ap[0] * ap[0] + ap[1] * ap[1] + ap[2] * ap[2]);
+            for (int t = 0; t < 3; t++) av[t] = sg * ap[t] * la;
+          }
+        }
         for (int j = 0; j < 6; j++) {
           float ea[3] = {0.f, 0.f, 0.f}, ta[3], tx[3];
           ea[j % 3] = 1.f;
-          cross(ea, axis, ta);
+          cross(ea, av, ta);
           cross(ea, xax, tx);
           D1 C[3], A[3], X[3], dd[4], pp[12];
           for (int t = 0; t < 3; t++) {
             C[t] = D1(p2[t], j < 3 && t == j ? 1.f : 0.f);
-            A[t] = D1(axis[t], j >= 3 ? ta[t] : 0.f);
+            A[t] = D1(av[t], j >= 3 ? ta[t] : 0.f);
             X[t] = D1(xax[t], j >= 3 ? tx[t] : 0.f);
           }
           cyl_plane_t<D1>(P, N, C, A, X, D1(sz2[0]), D1(sz2[1]), dd, pp);

@@ -19,7 +19,7 @@ Arm target at the joint range| hard clip| hard clip| none
 Control rate| 60 Hz| 50 Hz| 50 Hz against 60 Hz  
 **Reward, goals and success**| | |   
 Motion penalty| on joint speed: arm 0.03, hand 0.003| on joint speed: arm 0.03, hand 0.003| rounded below 0.05 rad/s, so it has a slope at rest  
-Reward shape| progress since the best so far, plus bonuses| smooth levels, plus a slope of 2 per metre that reaches far goals| levels at every step in place of progress records and bonuses  
+Reward shape| progress since the best so far, plus bonuses| smooth levels: reach, lift, a goal term and the near payment| levels at every step in place of progress records and bonuses  
 Keypoints| one fixed size for every tool, largest distance| 12 points on two spheres around the tool in the reward, Play2Perfect's fixed box, largest distance, in the success test| the reward measures the tool on spheres of its own size  
 Success test| within 3 cm, 10 steps in total| within 3 cm, 10 steps in total, and the tool within 15° of the goal| the 15° limit  
 Goals| first goal anywhere, then a chain of nearby goals| first goal anywhere, then a chain of nearby goals, 10 s each| goals beyond 0.99 m from the shoulder or with the tool in the table are left out  
@@ -408,7 +408,7 @@ I do not copy their reward. Its bonuses have zero gradient, and its record-keepi
 
 **Against the real robot:** Their reward is exploration shaping for PPO, inherited from a predecessor that was never run on hardware.
 
-**Status:** With the chained goals I added a constant slope of 2 per metre of keypoint distance, up to 60 cm (`task.w_far`). The rest of the shape is still ours.
+**Status:** With the chained goals I added a constant slope of 2 per metre of keypoint distance, up to 60 cm (`task.w_far`). On 19 December I removed it and the 2 cm bonus (`task.w_far = 0`, `task.w_bonus = 0`): 1 h on Clariden, noisy config, seed 0, training eval 21.7 against 17.9 and 17.1 with both, 33.8 goals over 120 s against 21.9 and 24.1, and half the falls. Removing the bonus alone scored 16.0; removing reach and lift too dropped it to 3.9. The reward is now reach, lift, goal, near and the costs.
 
 ### Keypoints
 

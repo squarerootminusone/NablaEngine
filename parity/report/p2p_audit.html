@@ -88,7 +88,7 @@ li{margin:.3rem 0}
 <tr class="v-real" title="Realistic"><td><a href="#act-9">Control rate</a></td><td>60 Hz</td><td class="v-real" title="Realistic">50 Hz</td><td class="diff">50 Hz against 60 Hz</td></tr>
 <tr class="grp"><td colspan="4">Reward, goals and success</td></tr>
 <tr class="v-real" title="Realistic"><td><a href="#rew-0">Motion penalty</a></td><td>on joint speed: arm 0.03, hand 0.003</td><td class="v-real" title="Realistic">on joint speed: arm 0.03, hand 0.003</td><td class="diff">rounded below 0.05 rad/s, so it has a slope at rest</td></tr>
-<tr class="v-na" title="Not a realism question"><td><a href="#rew-1">Reward shape</a></td><td>progress since the best so far, plus bonuses</td><td class="v-na" title="Not a realism question">smooth levels, plus a slope of 2 per metre that reaches far goals</td><td class="diff">levels at every step in place of progress records and bonuses</td></tr>
+<tr class="v-na" title="Not a realism question"><td><a href="#rew-1">Reward shape</a></td><td>progress since the best so far, plus bonuses</td><td class="v-na" title="Not a realism question">smooth levels: reach, lift, a goal term and the near payment</td><td class="diff">levels at every step in place of progress records and bonuses</td></tr>
 <tr class="v-real" title="Realistic"><td><a href="#rew-2">Keypoints</a></td><td>one fixed size for every tool, largest distance</td><td class="v-real" title="Realistic">12 points on two spheres around the tool in the reward, Play2Perfect&#x27;s fixed box, largest distance, in the success test</td><td class="diff">the reward measures the tool on spheres of its own size</td></tr>
 <tr class="v-real" title="Realistic"><td><a href="#rew-3">Success test</a></td><td>within 3 cm, 10 steps in total</td><td class="v-real" title="Realistic">within 3 cm, 10 steps in total, and the tool within 15° of the goal</td><td class="diff">the 15° limit</td></tr>
 <tr class="v-real" title="Realistic"><td><a href="#rew-4">Goals</a></td><td>first goal anywhere, then a chain of nearby goals</td><td class="v-real" title="Realistic">first goal anywhere, then a chain of nearby goals, 10 s each</td><td class="diff">goals beyond 0.99 m from the shoulder or with the tool in the table are left out</td></tr>
@@ -455,7 +455,7 @@ li{margin:.3rem 0}
 <dl>
 <dt>How it was checked</dt><dd>Agent reconstructed both rewards term by term from the code. The slopes are its arithmetic.</dd>
 <dt>Against the real robot</dt><dd>Their reward is exploration shaping for PPO, inherited from a predecessor that was never run on hardware.</dd>
-<dt>Status</dt><dd>With the chained goals I added a constant slope of 2 per metre of keypoint distance, up to 60 cm (<code>task.w_far</code>). The rest of the shape is still ours.</dd>
+<dt>Status</dt><dd>With the chained goals I added a constant slope of 2 per metre of keypoint distance, up to 60 cm (<code>task.w_far</code>). On 19 December I removed it and the 2 cm bonus (<code>task.w_far = 0</code>, <code>task.w_bonus = 0</code>): 1 h on Clariden, noisy config, seed 0, training eval 21.7 against 17.9 and 17.1 with both, 33.8 goals over 120 s against 21.9 and 24.1, and half the falls. Removing the bonus alone scored 16.0; removing reach and lift too dropped it to 3.9. The reward is now reach, lift, goal, near and the costs.</dd>
 </dl>
 </section>
 <section class="pt" id="rew-2">

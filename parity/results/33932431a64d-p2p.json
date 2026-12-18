@@ -1,0 +1,40 @@
+{
+ "s_lpeg05": {
+  "one_step": {
+   "table": {
+    "pos": {
+     "engine_p99": 6.272760089132204e-16,
+     "floor_p99": 2.8192270740134993e-12,
+     "pass": true
+    },
+    "hand": {
+     "engine_p99": 3.230665734932379e-14,
+     "floor_p99": 4.20773793897513e-05,
+     "pass": true
+    },
+    "pass": true
+   },
+   "hand": {
+    "pos": {
+     "engine_p99": 6.804140584293362e-15,
+     "floor_p99": 6.507798050447995e-12,
+     "pass": true
+    },
+    "hand": {
+     "engine_p99": 1.3531481490858297e-13,
+     "floor_p99": 7.205715357727652e-10,
+     "pass": true
+    },
+    "pass": true
+   }
+  },
+  "grad": {
+   "pass": 64,
+   "pass_vs_tight": 0,
+   "pass_trend": 0,
+   "mujoco_rough": 0,
+   "fail": 0
+  },
+  "pass": true
+ }
+}

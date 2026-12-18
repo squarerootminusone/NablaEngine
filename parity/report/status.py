@@ -126,11 +126,12 @@ CHANGES = [
 
 # Open upgrade directions: (direction, metric key, metric label, status, next step). Metrics come from tracker.json.
 OPEN = [
-    ("Sharpa hand gradients", "56 of 128", "gradient directions off by 1–170% with Play2Perfect's Sharpa hand on the "
-     "arm (a plain box, f64, main a7c99c5; 105 of 128 with the hand floating), smooth, against central differences of "
-     "the engine and of MuJoCo C that agree; also with 1,000 solver iterations and without contacts; the Shadow hand "
-     "passes 128/128 in the same scene; the forward step matches MuJoCo C. Found by the L-peg socket check (s_lpeg05)",
-     "open", "bisect the Sharpa model: servo velocity gains (kv) under implicitfast, force limits, armature, pad joints"),
+    ("Sharpa hand gradients", "170%", "the largest gradient error with Play2Perfect's Sharpa hand under the default "
+     "adjoint (clamp_kv 0, MuJoCo Warp's surrogate: -kv lambda kept on a servo at its force limit): its servos have "
+     "velocity gains and saturate often (72 of 128 directions pass on the arm, 23 floating; without kv or without the "
+     "force limits 128/128). Exact mode (clamp_kv 1) passes 128/128 in every Sharpa scene and the L-peg socket "
+     "(s_lpeg05, 64/64). Not an engine bug: the default is documented (docs/api.md)", "open",
+     "Play2Perfect: task.adj_clamp_kv=1 (play2perfect-repro 32c9bf0, off by default) against the default in training"),
     ("Stiffer contacts in float32", "hand32", "hand scenes off in f32, fine in f64", "open",
      "stiff contacts in f64 inside the f32 step, or a softer adjoint"),
     ("Long-rollout gradients", "4e8", "median grad error at 150 steps (0.1 at 10)", "open",
@@ -850,7 +851,8 @@ P2P_CHECKS = {   # parity/clariden/p2p.sbatch's checks (play2perfect tools/p2pch
     "s_float": "Play2Perfect's pool objects under the floating Shadow hand",
     "s_arm2": "Play2Perfect's pool objects, the Shadow hand on the KUKA arm",
     "s_lpeg05": "stage 2: an L-peg of two boxes into a socket of five boxes, 0.5 mm clearance per side, the Sharpa hand "
-                "on the arm, native CCD off; the peg put into or just above the hole every 10 steps",
+                "on the arm, native CCD off; the peg put into or just above the hole every 10 steps; gradient in exact "
+                "mode (clamp_kv 1)",
 }
 
 

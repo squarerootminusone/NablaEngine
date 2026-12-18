@@ -32,7 +32,15 @@ run() {  # run GPU NAME args...
   echo "$n rc=$? $(tail -1 $O/$n.log | cut -c1-300)"
 }
 echo "start $(date +%T) engine $SHA handplay $HANDPLAY"
-if [ "${LPEG:-0}" = 1 ]; then
+if [ "${NOSLIP:-0}" = 1 ]; then
+  # NOSLIP=1 (a play2perfect bptt snapshot with task.noslip as HANDPLAY, its learner's src as NABLAPO): Play2Perfect's
+  # training scene (Sharpa on the arm, its table, the tool pool through object_size + body_inertial, per_world_mass)
+  # with MuJoCo's noslip pass in both simulators (s_ns), and the same scene without it (s_ns0); exact adjoint (clamp_kv 1)
+  NAMES="s_ns s_ns0"
+  SH="--cyl 1 --per 8 --steps 45 --arm --table p2p --hand sharpa --invweight per_world_mass --grad 32 --grad_free --mjnative --clamp_kv 1"
+  run 0 s_ns $SH --noslip 10 &
+  run 1 s_ns0 $SH &
+elif [ "${LPEG:-0}" = 1 ]; then
   NAMES=s_lpeg05
   run 0 s_lpeg05 --cube --lpeg 0.0005 --arm --table p2p --hand sharpa --per 8 --steps 60 --grad 16 --grad_free --cdump 20 --clamp_kv 1 &
 else

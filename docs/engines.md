@@ -194,7 +194,12 @@ unactuated object and another non-world body).
 
 Limits: pyramidal cone; no equality constraints, tendons, terrain, motor limits, BAM, margins or contact-gradient
 surrogates; at most 31 bodies and 64 dofs. The backward costs about twice the plain one. Measured on a standing G1: qvel
-against float64 MuJoCo C, median relative error 1.1e-5.
+against float64 MuJoCo C, median relative error 1.1e-5. (This paragraph predates m14, which added the elliptic cone,
+frictionloss and equality rows, up to 63 bodies and 128 dofs.)
+
+Per-world parameters with noslip: `object_size`, `torso_mass`, `torso_inertia`, `body_inertial`, `dof_damping` and the
+foot fields (foot pairs outside the noslip rows); `body_inertial` is checked on Play2Perfect's tool scene
+(`parity/clariden/p2p.sbatch` with `NOSLIP=1`).
 
 ## Terrain on the forest engine
 

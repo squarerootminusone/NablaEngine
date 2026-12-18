@@ -96,7 +96,10 @@ def check(m):
 
 
 PARAM_FIELDS = ("object_size", "torso_mass", "torso_inertia", "dof_damping", "foot_solref", "foot_solimp",
-                "foot_torsional")
+                "foot_torsional", "body_inertial")
+# body_inertial (feat/noslip-body-inertial): the bodies' mass and inertia enter M through the kinematics as the torso's
+# do (body_params.inertial), so pass B's lam1' M(q) (a_ns - a*) carries their parameter gradient by the same channel;
+# verified by the parity harness's gradient check on Play2Perfect's tool scene (parity/clariden/p2p.sbatch NOSLIP=1)
 
 
 def resolve_pairs(m, spec):

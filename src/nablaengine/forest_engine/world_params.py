@@ -60,6 +60,12 @@ def _cone_hooks(m, src, hooks):
             ELLIPTIC_SKIPPED.append(h[0][:70])
         else:
             keep.append(h)
+    # the contact-parameter partials' call (G.ADJ[0]) names sref / simp, which the foot edit declares at the adjoint's
+    # impedance line; the elliptic adjoint rewrote that line (its own invweight), so declare them there (no foot pairs
+    # with the elliptic cone: the pair's own solref / solimp, and the partials' foot terms never run)
+    ell = "  adj_row_impedance(PSOLREF(pair), PSOLIMP(pair), d, RADD(c_binvw[b1], c_binvw[b2]), ri);  // (elliptic invweight)\n"
+    if src.count(ell) == 1:
+        keep.append((ell, "  const float *sref = PSOLREF(pair), *simp = PSOLIMP(pair);  // (world_params, elliptic)\n" + ell, 1))
     return tuple(keep)
 
 

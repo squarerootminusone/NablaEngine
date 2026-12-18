@@ -140,7 +140,13 @@ OPEN = [
     ("Forward solve latency (k_post)", "9%", "achieved occupancy of k_post with P2P at 1,024 worlds (one warp per "
      "world, 168 registers; 35 ms per update, as much as k_adjoint with capsule tools)", "open",
      "more than one warp per world in the Newton solve, or fewer registers; Newton factor reuse is already on "
-     "(DK_FOREST_CHOL_WIDE=1)"),
+     "(DK_FOREST_CHOL_WIDE=1). DK_FOREST_POST_CAP=1 (128 registers) is bitwise equal on the P2P tool scene but no "
+     "faster at 2,048 worlds (0.254 against 0.254 s per update, 18 Dec)"),
+    ("Backward instruction cache (k_adjoint)", "71%", "of k_adjoint's stall samples wait for instructions (P2P capsule "
+     "tools, 2,048 worlds, m17, GH200): 403 KB of SASS, 139 KB hot, above the ~128 KB instruction cache; 4.1 ms per "
+     "launch, 94 of ~250 ms per update. k_pre 34% (242 KB), k_post 12%", "open",
+     "shrink the hot code: rolled loops, __noinline__ on rarely taken pair VJPs, k_adjoint split by phase. Register caps "
+     "(feat/sm90-forest-adj-cap, DK_SM90_FOREST_ADJ_N=128/168; bitwise equal with deterministic XLA) gain at most 4%"),
 ]
 
 # What makes training harder, in particular the gradients more ill-behaved: (what, why, seen, what helps). Kept as

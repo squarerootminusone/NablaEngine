@@ -150,14 +150,16 @@ OPEN = [
     ("Two robots in one world", "6.2×", "slower per world-substep with twin Play2Perfect arms (71 dofs, 2,259 collision "
      "pairs) than with one (36 dofs, 81 pairs): 3,060 against 490 ns at 1,024 worlds in float32 (step 48). Without the "
      "pairs between the robots 1,800, with only the palms and fingertips crossing 2,160; the G1 with two Sharpa hands "
-     "(85 dofs, fewer pairs) 1,190 to 1,640 (steps 50 and 51)", "open",
+     "(85 dofs, fewer pairs) 1,190 to 1,730 (steps 50 and 51). Step 52 keeps only palm and fingertip pairs between "
+     "the robots: 2,040 to 2,190, and it still matches MuJoCo C", "open",
      "pair culling by body before the geom pairs; a solve per constraint island, as MuJoCo does (each robot alone is "
      "its own island); a faster factor above 64 dofs than nv128.py's dense one"),
-    ("Float32 with two hands", "2 of 14", "Play2Perfect scenes of steps 47–51 missing the float32 99th-percentile gate: "
-     "twin arms with a marker and an eraser (3.1e-3 against a floor of 7.7e-4; still 2.1e-3 with both solves run to "
-     "1e-12, so not where the solve stops) and the standing G1 (2.5e-3). All 14 match in float64 and pass the float64 "
-     "gradient check", "open", "find the states behind the 99th percentile (hand–hand contacts, the rows of the two "
-     "robots in one solve)"),
+    ("Float32 with two hands", "4 of 21", "Play2Perfect scenes of steps 47–52 differing in float32: twin arms with a "
+     "marker and an eraser (99th percentile 3.1e-3 against a floor of 7.7e-4; still 2.1e-3 with both solves run to "
+     "1e-12, so not where the solve stops; it matches with only palm and fingertip pairs between the robots, step 52), "
+     "the standing G1 with the hammer (2.5e-3) and the screwdriver (free run, narrowly), one step 52 scene (median, 5 "
+     "windows). All 21 match in float64 and pass the float64 gradient check", "open",
+     "find the states behind the 99th percentile (contacts between the robots' arms and hands other than the tips)"),
 ]
 
 # What makes training harder, in particular the gradients more ill-behaved: (what, why, seen, what helps). Kept as

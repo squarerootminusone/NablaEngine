@@ -145,8 +145,13 @@ OPEN = [
     ("Backward instruction cache (k_adjoint)", "71%", "of k_adjoint's stall samples wait for instructions (P2P capsule "
      "tools, 2,048 worlds, m17, GH200): 403 KB of SASS, 139 KB hot, above the ~128 KB instruction cache; 4.1 ms per "
      "launch, 94 of ~250 ms per update. k_pre 34% (242 KB), k_post 12%", "open",
-     "shrink the hot code: rolled loops, __noinline__ on rarely taken pair VJPs, k_adjoint split by phase. Register caps "
-     "(feat/sm90-forest-adj-cap, DK_SM90_FOREST_ADJ_N=128/168; bitwise equal with deterministic XLA) gain at most 4%"),
+     "feat/adj-code-size (8e69b61), DK_CONTACT_ROLL=1: the box-box and capsule-box loops of the adjoint's dual copies "
+     "rolled, the box clip out of line (they were ~20% of executed instructions, ~30% of the fetch stalls): k_adjoint "
+     "403 → 357 KB, bitwise equal on the P2P tool scene, 1.8% faster per update at 1,024 worlds, parity verdicts "
+     "unchanged (validate and gradcheck, w16; 18 Dec). Rolling every copy (=2) gives 3.6% but moves FMA fusion in the "
+     "forward, so its rounding changes. Left: the plain-float hot code (tree passes, triangular solve, poses), which "
+     "cannot shrink without changing rounding; k_adjoint split by phase. Register caps (DK_SM90_FOREST_ADJ_N) gain at "
+     "most 4%"),
     ("Two robots in one world", "6.2×", "slower per world-substep with twin Play2Perfect arms (71 dofs, 2,259 collision "
      "pairs) than with one (36 dofs, 81 pairs): 3,060 against 490 ns at 1,024 worlds in float32 (step 48). Without the "
      "pairs between the robots 1,800, with only the palms and fingertips crossing 2,160; the G1 with two Sharpa hands "

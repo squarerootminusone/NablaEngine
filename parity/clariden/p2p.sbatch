@@ -36,10 +36,14 @@ if [ "${NOSLIP:-0}" = 1 ]; then
   # NOSLIP=1 (a play2perfect bptt snapshot with task.noslip as HANDPLAY, its learner's src as NABLAPO): Play2Perfect's
   # training scene (Sharpa on the arm, its table, the tool pool through object_size + body_inertial, per_world_mass)
   # with MuJoCo's noslip pass in both simulators (s_ns), and the same scene without it (s_ns0); exact adjoint (clamp_kv 1)
-  NAMES="s_ns s_ns0"
+  # s_nsc: the pass run to convergence (200 sweeps, tolerance 0), the fixed point the adjoint differentiates; s_ns: MuJoCo's
+  # default stop (10 sweeps or tolerance 1e-6), whose truncation the adjoint does not see; _o: only the tool's pairs
+  NAMES="s_ns s_nsc s_nsco s_ns0"
   SH="--cyl 1 --per 8 --steps 45 --arm --table p2p --hand sharpa --invweight per_world_mass --grad 32 --grad_free --mjnative --clamp_kv 1"
   run 0 s_ns $SH --noslip 10 &
-  run 1 s_ns0 $SH &
+  run 1 s_nsc $SH --noslip 200 --noslip_tol 0 &
+  run 2 s_nsco $SH --noslip 200 --noslip_tol 0 --noslip_pairs objects &
+  run 3 s_ns0 $SH &
 elif [ "${LPEG:-0}" = 1 ]; then
   NAMES=s_lpeg05
   run 0 s_lpeg05 --cube --lpeg 0.0005 --arm --table p2p --hand sharpa --per 8 --steps 60 --grad 16 --grad_free --cdump 20 --clamp_kv 1 &

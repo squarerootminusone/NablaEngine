@@ -119,6 +119,10 @@ CHANGES = [
 
 # Open upgrade directions: (direction, metric key, metric label, status, next step). Metrics come from tracker.json.
 OPEN = [
+    ("L-peg socket gradients", "5 of 16", "states of the stage-2 L-peg socket (0.5 mm, s_lpeg05, f64, main a7c99c5) whose "
+     "gradient is off by 10–130% in every direction, smooth (no kink) and with the engine's and MuJoCo's own central "
+     "differences agreeing; the forward step matches MuJoCo C to 1e-14 m", "open",
+     "find the contact pairs of the failing states (p2pcheck now lists them): the socket's box-box or the Sharpa hand"),
     ("Stiffer contacts in float32", "hand32", "hand scenes off in f32, fine in f64", "open",
      "stiff contacts in f64 inside the f32 step, or a softer adjoint"),
     ("Long-rollout gradients", "4e8", "median grad error at 150 steps (0.1 at 10)", "open",
@@ -474,6 +478,7 @@ def main():
     w('<div class="panel stack" id="tab-val" role="tabpanel" aria-labelledby="t-val">')
     find = []
     tracker_section(w, T, per, find.append)
+    p2p_checks(w)
     history(w, T)
 
     w("</div>")
@@ -830,6 +835,50 @@ def card(r):
             f'<div class="name">{esc(sc)}</div><div class="what">{esc(r.get("what", ""))}</div>'
             f'<div class="row">{"".join(pills)}</div><dl class="num">'
             + "".join(f"<dt>{esc(a)}</dt><dd>{esc(b)}</dd>" for a, b in dl) + f"</dl>{note}</div></article>")
+
+
+P2P_CHECKS = {   # parity/clariden/p2p.sbatch's checks (play2perfect tools/p2pcheck.py, float64), newest engine first
+    "s_float": "Play2Perfect's pool objects under the floating Shadow hand",
+    "s_arm2": "Play2Perfect's pool objects, the Shadow hand on the KUKA arm",
+    "s_lpeg05": "stage 2: an L-peg of two boxes into a socket of five boxes, 0.5 mm clearance per side, the Sharpa hand "
+                "on the arm, native CCD off; the peg put into or just above the hole every 10 steps",
+}
+
+
+def p2p_checks(w):
+    """The Play2Perfect checks against MuJoCo C (parity/results/<sha>-p2p.json, from collect.py): the newest result of
+    each check, one control step from MuJoCo's own states; the engine's p99 against MuJoCo's floor (its own change
+    from a state nudged by 1e-12, or its tight GJK/EPA)."""
+    latest = {}
+    for f in RES.glob("*-p2p.json"):
+        sha = f.name.split("-")[0]
+        try:
+            t = int(git("log", "-1", "--format=%ct", sha))
+        except subprocess.CalledProcessError:
+            continue
+        for name, v in json.loads(f.read_text()).items():
+            if name not in latest or t > latest[name][0]:
+                latest[name] = (t, sha, v)
+    if not latest:
+        return
+    w('<section class="stack" aria-labelledby="h-p2pc"><h2 id="h-p2pc">Play2Perfect scenes against MuJoCo C</h2>')
+    w('<p class="meta">float64 · one control step from MuJoCo\'s own trajectory · passes when the engine\'s p99 is within '
+      "3x MuJoCo's own floor (its change from a state nudged by 1e-12) · parity/clariden/p2p.sbatch</p>")
+    w('<div class="scroll"><table><thead><tr><th>Check</th><th class="l">Scene</th><th>Engine</th>'
+      "<th>Object position p99, hand on it (engine / floor)</th><th>Object on the table only</th><th>Gradient</th>"
+      "<th>Verdict</th></tr></thead><tbody>")
+    m = lambda d: (f'{d["pos"]["engine_p99"]:.0e} / {d["pos"]["floor_p99"]:.0e} m' if d else "–")
+    for name in sorted(latest, key=lambda n: (n not in P2P_CHECKS, list(P2P_CHECKS).index(n) if n in P2P_CHECKS else 0, n)):
+        t, sha, v = latest[name]
+        g = v.get("grad") or {}
+        gs = (f'{g.get("pass", 0) + g.get("pass_vs_tight", 0) + g.get("pass_trend", 0)}/{sum(g.values())}'
+              if g else "–")
+        w(f"<tr><td><code>{esc(name)}</code></td><td class=\"cap l\" style=\"white-space:normal;min-width:24em\">"
+          f"{esc(P2P_CHECKS.get(name, ''))}</td><td><code>{esc(sha[:7])}</code> "
+          f"{esc(datetime.fromtimestamp(t).strftime('%-d %b'))}</td><td>{m(v['one_step'].get('hand'))}</td>"
+          f"<td>{m(v['one_step'].get('table'))}</td><td>{gs}</td>"
+          f'<td>{"passes" if v.get("pass") else "fails"}</td></tr>')
+    w("</tbody></table></div></section>")
 
 
 def history(w, T):

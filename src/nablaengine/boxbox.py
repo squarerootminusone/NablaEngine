@@ -4,7 +4,23 @@ box_box and _box_box_clip, the same in MuJoCo Warp 3.17 and 4.0; Copyright 2025 
 incident face clipped against the reference face (up to 8 contacts) or one edge-edge contact. Its order of operations,
 so that the contacts agree with MuJoCo Warp's up to float rounding."""
 
-DEVICE = r"""
+ROLL_DEVICE = r"""
+#ifndef DK_ROLL_DEVICE
+#define DK_ROLL_DEVICE
+#ifndef DK_CONTACT_ROLL
+#define DK_CONTACT_ROLL 0
+#endif
+// the contact routines' loops over a scalar type T (box-box, capsule-box): #pragma unroll (dk_roll<T>::n), and the box
+// clip out of line where n is 1. n 0: the pragma is ignored (the compiler's own unrolling, as before). DK_CONTACT_ROLL
+// ($DK_CONTACT_ROLL, jax_ffi) 1: n 1 for the adjoint's dual numbers D1 only (nablaengine.dual specialises dk_roll<D1>),
+// so the forward's code is unchanged; 2: n 1 for every type; 0: n 0 everywhere. The same arithmetic in less machine code
+template <class T>
+struct dk_roll { static const int n = DK_CONTACT_ROLL >= 2 ? 1 : 0; };
+#define DK_ROLL _Pragma("unroll (dk_roll<T>::n)")
+#endif
+"""
+
+DEVICE = ROLL_DEVICE + r"""
 // MuJoCo Warp's box_box (collision_primitive_core.py; nablaengine.boxbox), over a scalar type
 #define BB_SEPEPS 1e-6f    // slack on the separation tests, times the box scale
 #define BB_PAREPS 1e-7f    // sin^2 below which an edge-cross axis is noise
@@ -24,6 +40,7 @@ template <class T>
 __device__ int bb_clip(int nin, T (*poly)[3], int coord, float sign, float limit) {
   T d[BB_MAXVERT];
   bool all_inside = true;
+  DK_ROLL
   for (int k = 0; k < nin; k++) {
     d[k] = sign * poly[k][coord] - limit;
     if (!(d[k] <= 0.f)) all_inside = false;
@@ -31,6 +48,7 @@ __device__ int bb_clip(int nin, T (*poly)[3], int coord, float sign, float limit
   if (all_inside) return nin;
   T out[BB_MAXVERT][3];
   int nout = 0;
+  DK_ROLL
   for (int k = 0; k < nin; k++) {
     const int k1 = k + 1 == nin ? 0 : k + 1;
     const T dp = d[k], dq = d[k1];
@@ -44,9 +62,16 @@ __device__ int bb_clip(int nin, T (*poly)[3], int coord, float sign, float limit
       nout++;
     }
   }
+  DK_ROLL
   for (int k = 0; k < nout; k++)
     for (int c = 0; c < 3; c++) poly[k][c] = out[k][c];
   return nout;
+}
+
+// bb_clip out of line (dk_roll<T>::n 1: one copy instead of four inlined ones)
+template <class T>
+__device__ __noinline__ int bb_clip_ool(int nin, T (*poly)[3], int coord, float sign, float limit) {
+  return bb_clip(nin, poly, coord, sign, limit);
 }
 
 template <class T>
@@ -82,7 +107,9 @@ __device__ int bb_box_box_t(const T* p1, const T* R1, const float* s1, const T* 
   }
   const T sep_face = sep_best;
   const int code_face = code;
+  DK_ROLL
   for (int i = 0; i < 3; i++)  // edge-cross axes: axis i of box 1 x axis j of box 2
+    DK_ROLL
     for (int j = 0; j < 3; j++) {
       const int i1 = (i + 1) % 3, i2 = (i + 2) % 3;
       T ax1 = -rot[i2][j], ax2 = rot[i1][j];
@@ -140,7 +167,9 @@ __device__ int bb_box_box_t(const T* p1, const T* R1, const float* s1, const T* 
     T denom = 1.f - b * b;
     T w1[3] = {T(0.f), T(0.f), T(0.f)}, w2[3] = {T(0.f), T(0.f), T(0.f)};
     T best_d2 = T(BB_MAXVAL);
+    DK_ROLL
     for (int v1 = 0; v1 < (amb1 >= 0 ? 2 : 1); v1++)
+      DK_ROLL
       for (int v2 = 0; v2 < (amb2 >= 0 ? 2 : 1); v2++) {
         T c1[3] = {T(0.f), T(0.f), T(0.f)}, cc[3] = {T(0.f), T(0.f), T(0.f)}, c2[3];
         c1[i1] = T(axis[i1] >= 0.f ? s1[i1] : -s1[i1]);
@@ -213,12 +242,20 @@ __device__ int bb_box_box_t(const T* p1, const T* R1, const float* s1, const T* 
     for (int r = 0; r < 3; r++) poly[k][r] = cx[r] + su * du[r] + sv * dv[r];
   }
   int nvert = 4;
-  nvert = bb_clip(nvert, poly, 0, 1.f, sref[ax]);
-  nvert = bb_clip(nvert, poly, 0, -1.f, sref[ax]);
-  nvert = bb_clip(nvert, poly, 1, 1.f, sref[ay]);
-  nvert = bb_clip(nvert, poly, 1, -1.f, sref[ay]);
+  if constexpr (dk_roll<T>::n == 1) {
+    nvert = bb_clip_ool(nvert, poly, 0, 1.f, sref[ax]);
+    nvert = bb_clip_ool(nvert, poly, 0, -1.f, sref[ax]);
+    nvert = bb_clip_ool(nvert, poly, 1, 1.f, sref[ay]);
+    nvert = bb_clip_ool(nvert, poly, 1, -1.f, sref[ay]);
+  } else {
+    nvert = bb_clip(nvert, poly, 0, 1.f, sref[ax]);
+    nvert = bb_clip(nvert, poly, 0, -1.f, sref[ax]);
+    nvert = bb_clip(nvert, poly, 1, 1.f, sref[ay]);
+    nvert = bb_clip(nvert, poly, 1, -1.f, sref[ay]);
+  }
   int naccept = 0;
   const float dupe2 = BB_DUPEPS * (sref[ax] * sref[ax] + sref[ay] * sref[ay]);
+  DK_ROLL
   for (int k = 0; k < nvert; k++) {
     if (poly[k][2] > margin) continue;
     bool dupe = false;
@@ -234,6 +271,7 @@ __device__ int bb_box_box_t(const T* p1, const T* R1, const float* s1, const T* 
   if (naccept == 0) return 0;
   const float nsign = ref1 ? sgn : -sgn;
   for (int r = 0; r < 3; r++) cnrm[r] = nsign * mref[3 * r + a];
+  DK_ROLL
   for (int k = 0; k < naccept; k++) {
     T v[3] = {cpos[k][0], cpos[k][1], cpos[k][2]}, pc[3];
     pc[ax] = v[0];

@@ -142,9 +142,16 @@ def capbox_source():
     body = re.sub(r"__device__ (__noinline__ )?(void|int) ", r"template <class T>\n__device__ \1\2 ", body)
     if "add_contact" in body or "atomic" in body:
         raise RuntimeError("capbox_source: unexpected side effects in the generated text")
+    from nablaengine.boxbox import ROLL_DEVICE
+    for loop in ("  for (int i = -1; i < 2; i += 2) {  // a capsule end closest to a face\n",
+                 "  for (int i = 0; i < 8; i++)  // a box edge closest\n",
+                 "    for (int j = 0; j < 3; j++) {\n      if (i & (1 << j)) continue;\n"):
+        if body.count(loop) != 1:  # (DK_CONTACT_ROLL, boxbox.ROLL_DEVICE: the candidate search's loops rolled)
+            raise RuntimeError(f"capbox_source: {loop[:50]!r}")
+        body = body.replace(loop, loop[:len(loop) - len(loop.lstrip())] + "DK_ROLL\n" + loop)
     rf = "#ifndef DK_RF_DEVICE\n#define DK_RF_DEVICE\n" + RF_DEVICE + "#endif\n"
     return ("// sphere-box and capsule-box contacts over a scalar type (model_hooks.capbox_source: step.py's sphere_box"
-            " and\n// capsule_box's candidate search, generated from their text)\n" + DUAL_DEVICE + rf + body + r"""
+            " and\n// capsule_box's candidate search, generated from their text)\n" + DUAL_DEVICE + rf + ROLL_DEVICE + body + r"""
 // the centre of capsule_box's candidate sphere at segment parameter seg (cb_segs_t), capsule_box's arithmetic
 template <class T>
 __device__ void cb_point_t(const T* cp, const T* axisw, T hl, const T* bp, const T* R, T seg, T* ce) {

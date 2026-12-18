@@ -1612,7 +1612,11 @@ def _build(units, defines, arch, include, consts, unit_arch=None, prefix="libdk_
             raise RuntimeError(f"nvcc link failed:\n{r.stdout[-4000:]}")
         os.replace(work / "lib.so", out)
     finally:
-        shutil.rmtree(work, ignore_errors=True)
+        from nablaengine import workdir
+        if workdir.keep_requested():  # $DK_KEEP_WORK: keep the generated units and objects (code-size work)
+            print(f"nablaengine.jax_ffi: kept the build directory {work}", flush=True)
+        else:
+            shutil.rmtree(work, ignore_errors=True)
     STATS["builds"] += 1
     STATS["build_seconds"] += time.time() - t0
     return out, True, key

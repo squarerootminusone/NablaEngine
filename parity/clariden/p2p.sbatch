@@ -11,7 +11,9 @@
 #   sbatch --export=ALL,REF=<sha>,HANDPLAY=<dir with handplay/ and tools/> p2p.sbatch
 # LPEG=1 (a play2perfect-repro bptt snapshot as HANDPLAY, its learner's src as NABLAPO): instead the stage-2 L-peg
 # socket (s_lpeg05): the Sharpa hand on the arm, Play2Perfect's table, an L-peg of two boxes in a socket of five boxes
-# with 0.5 mm clearance per side, native CCD off; the peg is put into or just above the hole every 10 steps.
+# with 0.5 mm clearance per side, native CCD off; the peg is put into or just above the hole every 10 steps. The
+# gradient in exact mode (clamp_kv 1): the Sharpa servos have velocity gains and saturate, where the default surrogate
+# (clamp_kv 0, MuJoCo Warp's) is off by up to 170% (docs/api.md).
 set -u
 P=/iopsstor/scratch/cscs/paulmist/nablaengine-parity
 export NABLAENGINE_MIRROR=/iopsstor/scratch/cscs/paulmist/NablaEngine.git
@@ -32,7 +34,7 @@ run() {  # run GPU NAME args...
 echo "start $(date +%T) engine $SHA handplay $HANDPLAY"
 if [ "${LPEG:-0}" = 1 ]; then
   NAMES=s_lpeg05
-  run 0 s_lpeg05 --cube --lpeg 0.0005 --arm --table p2p --hand sharpa --per 8 --steps 60 --grad 16 --grad_free --cdump 20 &
+  run 0 s_lpeg05 --cube --lpeg 0.0005 --arm --table p2p --hand sharpa --per 8 --steps 60 --grad 16 --grad_free --cdump 20 --clamp_kv 1 &
 else
   NAMES="s_float s_arm2"
   run 0 s_float --cyl 1 --per 8 --steps 45 --grad 32 --grad_free --mjnative --tolfloor &

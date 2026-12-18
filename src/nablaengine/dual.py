@@ -5,7 +5,9 @@ A collision routine generated over D1 from its float text and replayed once per 
 by the values, gives the exact derivative of its outputs (forest_engine.model_hooks: box-box, meshes; g1_engine:
 capsule-box terrain contacts)."""
 
-DUAL_DEVICE = r"""
+from nablaengine.boxbox import ROLL_DEVICE as _ROLL_DEVICE
+
+DUAL_DEVICE = _ROLL_DEVICE + r"""
 #ifndef DK_DUAL_DEVICE  // (included once: the forward's CV_ROUNDED mesh collision may bring it first)
 #define DK_DUAL_DEVICE
 struct D1 {
@@ -93,6 +95,8 @@ __device__ __forceinline__ void t_rotmore_of(int f, T* r) {
   rotmore_of(f, rf);
   for (int k = 0; k < 9; k++) r[k] = T(rf[k]);
 }
+template <>  // (boxbox.ROLL_DEVICE: DK_CONTACT_ROLL 1 rolls the contact routines' loops over D1 only)
+struct dk_roll<D1> { static const int n = DK_CONTACT_ROLL >= 1 ? 1 : 0; };
 #endif  // DK_DUAL_DEVICE
 """
 

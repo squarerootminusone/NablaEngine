@@ -1555,9 +1555,13 @@ def _build(units, defines, arch, include, consts, unit_arch=None, prefix="libdk_
                      for d in os.environ.get("DK_FP32_DEFINES", "CV_EPA_C=1").split())
         if ex:
             units = {n: ex + t for n, t in units.items()}
-    if os.environ.get("DK_CONTACT_ROLL", "0").strip() not in ("", "0"):  # the contact routines' loops rolled, the box
-        # clip out of line (boxbox.ROLL_DEVICE): the same arithmetic in less machine code (k_adjoint's instruction cache)
-        units = {n: "#define DK_CONTACT_ROLL 1\n" + t for n, t in units.items()}
+    roll = (os.environ.get("DK_CONTACT_ROLL") or "0").strip()  # the contact routines' loops rolled, the box clip out
+    # of line (boxbox.ROLL_DEVICE): 1 the adjoint's D1 copies only, 2 every scalar type; less machine code (k_adjoint's
+    # instruction cache)
+    if roll not in ("0", "1", "2"):
+        raise ValueError(f"$DK_CONTACT_ROLL={roll!r}: must be 0, 1 or 2")
+    if roll != "0":
+        units = {n: f"#define DK_CONTACT_ROLL {roll}\n" + t for n, t in units.items()}
     if os.environ.get("DK_HSCALE") == "1":  # per-world step length (forest_engine.hscale): fric[w] scales the step
         from nablaengine.forest_engine import hscale as _hscale
         units = _hscale.apply(units)

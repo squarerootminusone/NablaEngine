@@ -94,6 +94,7 @@ li{margin:.3rem 0}
 <tr class="v-real" title="Realistic"><td><a href="#rew-4">Goals</a></td><td>first goal anywhere, then a chain of nearby goals</td><td class="v-real" title="Realistic">first goal anywhere, then a chain of nearby goals, 10 s each</td><td class="diff">goals beyond 0.99 m from the shoulder or with the tool in the table are left out</td></tr>
 <tr class="v-na" title="Not a realism question"><td><a href="#rew-5">Chained-goal mode pays nothing for a goal</a></td><td>about 1,000 per goal</td><td class="v-na" title="Not a realism question">about 300 per goal</td><td class="diff">300 against about 1,000</td></tr>
 <tr class="v-real" title="Realistic"><td><a href="#rew-6">Terminations and the table edge</a></td><td>tool falls off a 0.475 × 0.4 m table</td><td class="v-real" title="Realistic">tool falls off a 0.475 × 0.4 m table</td><td class="diff">the episode also ends when the tool leaves a box of ±0.4 m towards the arm and ±0.6 m sideways</td></tr>
+<tr class="v-na" title="Not a realism question"><td><a href="#rew-7">Grip effort</a></td><td>none</td><td class="v-na" title="Not a realism question">no cost on finger effort or contact force</td><td class="diff"><span class="mute">none</span></td></tr>
 <tr class="grp"><td colspan="4">Observations and critic</td></tr>
 <tr class="v-na" title="Not a realism question"><td><a href="#obs-0">Quaternion sign</a></td><td>simulator&#x27;s quaternion, continuous</td><td class="v-na" title="Not a realism question">simulator&#x27;s quaternion, continuous</td><td class="diff"><span class="mute">none</span></td></tr>
 <tr class="v-na" title="Not a realism question"><td><a href="#obs-1">Critic input</a></td><td>18 terms, with palm and object velocity</td><td class="v-na" title="Not a realism question">the actor&#x27;s 10 terms</td><td class="diff">no palm or object velocity, timers or trackers</td></tr>
@@ -129,7 +130,7 @@ li{margin:.3rem 0}
 
 <p>Our policies for Play2Perfect's tool task grab a tool, carry it for about a second and then stop. The fingers hold one posture and the arm creeps. I traced the stop to one difference between our port and the original: Play2Perfect commands the fingers with absolute positions, and our port used increments that get stuck at the end of a joint's range.</p>
 
-<p>That raised the question of what else differs. Five agents compared our port with the released Play2Perfect code line by line. Three more checked each Play2Perfect setting against the real robot: the KUKA iiwa 14 arm, the Sharpa hand, and what the paper and its predecessor ran on hardware. This page lists every difference they found, 40 points in all.</p>
+<p>That raised the question of what else differs. Five agents compared our port with the released Play2Perfect code line by line. Three more checked each Play2Perfect setting against the real robot: the KUKA iiwa 14 arm, the Sharpa hand, and what the paper and its predecessor ran on hardware. This page lists every difference they found, 41 points in all.</p>
 
 <p>Matching Play2Perfect is not the same as matching reality. Some of its settings describe the robot, some only roughly, and some are values the robot cannot have. Each point rates both Play2Perfect's setting and ours.</p>
 
@@ -311,8 +312,8 @@ li{margin:.3rem 0}
 
 <div class="tiles">
 <div class="tile"><b>29</b><span>points where our default differs from Play2Perfect</span></div>
-<div class="tile"><b>11</b><span>points where it is the same</span></div>
-<div class="tile"><b>14</b><span>points about our code or training, not the robot</span></div>
+<div class="tile"><b>12</b><span>points where it is the same</span></div>
+<div class="tile"><b>15</b><span>points about our code or training, not the robot</span></div>
 </div>
 
 <h2 id="read">How to read the colours</h2>
@@ -322,7 +323,7 @@ li{margin:.3rem 0}
 <tr class="v-real"><td>Realistic</td><td>The hardware has this value or could run with it, or it describes how the robot is used. 17 points for Play2Perfect, 14 for us.</td></tr>
 <tr class="v-part"><td>Partly realistic</td><td>Simplified, or true for only part of the robot. 7 points for Play2Perfect, 9 for us.</td></tr>
 <tr class="v-no"><td>Not realistic</td><td>The real robot does not behave this way. 2 points for Play2Perfect, 3 for us.</td></tr>
-<tr class="v-na"><td>Not a realism question</td><td>It concerns our code or how the policy is trained. 14 points.</td></tr>
+<tr class="v-na"><td>Not a realism question</td><td>It concerns our code or how the policy is trained. 15 points.</td></tr>
 </tbody>
 </table>
 <p class="note">None of this was measured on a robot by me. The real-robot verdicts come from the paper, the released robot code of the predecessor project, manufacturer figures and published measurements. Where a verdict rests on inference, the point says so.</p>
@@ -508,6 +509,16 @@ li{margin:.3rem 0}
 <dt>How it was checked</dt><dd>Agent read both sides.</dd>
 <dt>Against the real robot</dt><dd>A finite table is real. The paper also describes ending an episode at 100 N of table force, which is absent from the released play code.</dd>
 <dt>Status</dt><dd><code>task.table = "p2p"</code> since 16 December: a box of Play2Perfect's size, and the episode ends when the tool is 0.43 m below its top, as there. In MuJoCo, 36 of 36 tools whose centre of mass started past the edge fell off, and 48 tools placed on the table stayed as still as on the plane, with slightly more wobble for cylinder handles. We also still end an episode when the tool leaves a box of ±0.4 m towards the arm and ±0.6 m sideways. In round 5 about a quarter of the episodes end with the tool off this table, as many as for Play2Perfect's own policy.</dd>
+</dl>
+</section>
+<section class="pt" id="rew-7">
+<h3 class="v-na" title="Not a realism question">Grip effort</h3>
+<p>Neither reward charges for finger effort or contact force; the only finger cost is 0.003 per rad/s of joint speed. Our 10 h default presses on the tool with a median 40 N while touching it, 50 N with the noisy config, against 26 N for Play2Perfect's 7-day policy. The tools weigh 0.04 to 5 N.</p>
+<p>A touching finger's servo target sits about 11 mm inside the tool, so the squeeze is each servo's stiffness times that depth. It is not wasted: every change that lowered it on its own raised tool drops per goal by 15 to 65%, because the policy carries fast and the squeeze is its margin against slips.</p>
+<dl>
+<dt>How it was checked</dt><dd>Measured on Clariden: contact force, its force balance and the servo target depth on the 10 h policies, and 32 one-hour training tests of the causes (soft and stiff contacts, friction, noise, effort and force costs, caps).</dd>
+<dt>Against the real robot</dt><dd>No measurement of the real hand's grip force on this task exists.</dd>
+<dt>Status</dt><dd><code>task.w_grip</code>: a cost on the mean of (servo stiffness × target error / force limit)² over the finger servos. 1 h on Clariden, seed 0, with the reward before 19 December: weight 5 halved the median grip to 19 N at 14.7 goals per 20 s, against 14.8 and 16.3 for the default on seeds 0 and 1, with 0.039 drops per goal against 0.031 and 0.025. Weight 4 on seeds 0 and 1 and weight 5 on seed 1 are running (Clariden job 4230125).</dd>
 </dl>
 </section>
 <h2 id="obs">Observations and critic</h2>

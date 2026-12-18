@@ -25,6 +25,7 @@ Success test| within 3 cm, 10 steps in total| within 3 cm, 10 steps in total, an
 Goals| first goal anywhere, then a chain of nearby goals| first goal anywhere, then a chain of nearby goals, 10 s each| goals beyond 0.99 m from the shoulder or with the tool in the table are left out  
 Chained-goal mode pays nothing for a goal| about 1,000 per goal| about 300 per goal| 300 against about 1,000  
 Terminations and the table edge| tool falls off a 0.475 × 0.4 m table| tool falls off a 0.475 × 0.4 m table| the episode also ends when the tool leaves a box of ±0.4 m towards the arm and ±0.6 m sideways  
+Grip effort| none| no cost on finger effort or contact force| none  
 **Observations and critic**| | |   
 Quaternion sign| simulator's quaternion, continuous| simulator's quaternion, continuous| none  
 Critic input| 18 terms, with palm and object velocity| the actor's 10 terms| no palm or object velocity, timers or trackers  
@@ -57,7 +58,7 @@ Population and data| 6 blocks of 4,096 environments, 6.4 billion steps in 10 h| 
 
 Our policies for Play2Perfect's tool task grab a tool, carry it for about a second and then stop. The fingers hold one posture and the arm creeps. I traced the stop to one difference between our port and the original: Play2Perfect commands the fingers with absolute positions, and our port used increments that get stuck at the end of a joint's range.
 
-That raised the question of what else differs. Five agents compared our port with the released Play2Perfect code line by line. Three more checked each Play2Perfect setting against the real robot: the KUKA iiwa 14 arm, the Sharpa hand, and what the paper and its predecessor ran on hardware. This page lists every difference they found, 40 points in all.
+That raised the question of what else differs. Five agents compared our port with the released Play2Perfect code line by line. Three more checked each Play2Perfect setting against the real robot: the KUKA iiwa 14 arm, the Sharpa hand, and what the paper and its predecessor ran on hardware. This page lists every difference they found, 41 points in all.
 
 Matching Play2Perfect is not the same as matching reality. Some of its settings describe the robot, some only roughly, and some are values the robot cannot have. Each point rates both Play2Perfect's setting and ours.
 
@@ -228,9 +229,9 @@ The likely cause is the size of the payment. A goal pays up to 800 with the curv
 
 **29** points where our default differs from Play2Perfect
 
-**11** points where it is the same
+**12** points where it is the same
 
-**14** points about our code or training, not the robot
+**15** points about our code or training, not the robot
 
 ## How to read the colours
 
@@ -240,7 +241,7 @@ Realistic| The hardware has this value or could run with it, or it describes how
 ---|---  
 Partly realistic| Simplified, or true for only part of the robot. 7 points for Play2Perfect, 9 for us.  
 Not realistic| The real robot does not behave this way. 2 points for Play2Perfect, 3 for us.  
-Not a realism question| It concerns our code or how the policy is trained. 14 points.  
+Not a realism question| It concerns our code or how the policy is trained. 15 points.  
   
 None of this was measured on a robot by me. The real-robot verdicts come from the paper, the released robot code of the predecessor project, manufacturer figures and published measurements. Where a verdict rests on inference, the point says so.
 
@@ -473,6 +474,18 @@ Play2Perfect ends an episode when the tool falls off its narrow table. Ours has 
 **Against the real robot:** A finite table is real. The paper also describes ending an episode at 100 N of table force, which is absent from the released play code.
 
 **Status:** `task.table = "p2p"` since 16 December: a box of Play2Perfect's size, and the episode ends when the tool is 0.43 m below its top, as there. In MuJoCo, 36 of 36 tools whose centre of mass started past the edge fell off, and 48 tools placed on the table stayed as still as on the plane, with slightly more wobble for cylinder handles. We also still end an episode when the tool leaves a box of ±0.4 m towards the arm and ±0.6 m sideways. In round 5 about a quarter of the episodes end with the tool off this table, as many as for Play2Perfect's own policy.
+
+### Grip effort
+
+Neither reward charges for finger effort or contact force; the only finger cost is 0.003 per rad/s of joint speed. Our 10 h default presses on the tool with a median 40 N while touching it, 50 N with the noisy config, against 26 N for Play2Perfect's 7-day policy. The tools weigh 0.04 to 5 N.
+
+A touching finger's servo target sits about 11 mm inside the tool, so the squeeze is each servo's stiffness times that depth. It is not wasted: every change that lowered it on its own raised tool drops per goal by 15 to 65%, because the policy carries fast and the squeeze is its margin against slips.
+
+**How it was checked:** Measured on Clariden: contact force, its force balance and the servo target depth on the 10 h policies, and 32 one-hour training tests of the causes (soft and stiff contacts, friction, noise, effort and force costs, caps).
+
+**Against the real robot:** No measurement of the real hand's grip force on this task exists.
+
+**Status:** `task.w_grip`: a cost on the mean of (servo stiffness × target error / force limit)² over the finger servos. 1 h on Clariden, seed 0, with the reward before 19 December: weight 5 halved the median grip to 19 N at 14.7 goals per 20 s, against 14.8 and 16.3 for the default on seeds 0 and 1, with 0.039 drops per goal against 0.031 and 0.025. Weight 4 on seeds 0 and 1 and weight 5 on seed 1 are running (Clariden job 4230125).
 
 ## Observations and critic
 

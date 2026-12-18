@@ -54,7 +54,7 @@ a step ran twice, the run with the newer scene set (parity commit) wins. Files w
 | found, fixed or parked an engine problem | `OPEN` row (direction, measured value, status, next) | edit `status.py`; take the number from a run, never guess |
 | opened or closed an upstream PR | `CHANGES` upstream column | edit `status.py` |
 | learned what makes training through the engine harder | `HAZARDS` row (what, why, seen, what helps) | edit `status.py`; cite the run or paper |
-| changed the Play2Perfect settings | P2P settings tab, p2p_results.md | in play2perfect-timing run `python3 timing/oscillation/report/build.py`, copy its `index.html` to `parity/report/p2p_audit.html` and `results.md` to `parity/report/p2p_results.md` |
+| changed the Play2Perfect settings | P2P settings tab, p2p_results.md | in play2perfect-timing run `python3 timing/oscillation/report/build.py`, copy its `full.html` (not `index.html`) to `parity/report/p2p_audit.html` and `results.md` to `parity/report/p2p_results.md` |
 
 Then `bash tools/publish_status.sh`. Any session may publish: the lease makes a clash fail instead of overwriting,
 so just rerun. Check the page renders (headless Chrome) before publishing a layout change.

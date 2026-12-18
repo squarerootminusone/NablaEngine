@@ -538,7 +538,7 @@ li{margin:.3rem 0}
 <dt>Realism</dt><dd>Play2Perfect <span class="chip v-real">Realistic</span> Ours <span class="chip v-real">Realistic</span></dd>
 <dt>How it was checked</dt><dd>Agent read both configs.</dd>
 <dt>Against the real robot</dt><dd>Memory matters on hardware in related work: in OpenAI's hand experiments the policy with memory reached a median 13 goals in a row against 3 to 3.5 without. The released hand node publishes no joint velocities, so where the real joint velocity comes from is unknown.</dd>
-<dt>Status</dt><dd>No LSTM in the default. Round 3 put an LSTM of 1,024 units in front of the MLP, with the tool's exact velocity, and round 7 with late, noisy inputs. It scored below the default in both. With the noisy config the actor also sees its last 4 actions (<code>task.act_hist = 4</code>), which related work found better than memory under short delays: 10.7 against 8.8 goals in the first 20 s on 18 December.</dd>
+<dt>Status</dt><dd>No LSTM in the default. Round 3 put an LSTM of 1,024 units in front of the MLP, with the tool's exact velocity, and round 7 with late, noisy inputs. It scored below the default in both. With the noisy config the actor also sees its last 4 actions (<code>task.act_hist = 4</code>), which related work found better than memory under short delays. Over two seeds it gained about 1 goal in the first 20 s, within the spread between seeds.</dd>
 </dl>
 </section>
 <section class="pt" id="obs-3">
@@ -661,7 +661,7 @@ li{margin:.3rem 0}
 <dt>Realism</dt><dd>Play2Perfect <span class="chip v-real">Realistic</span> Ours <span class="chip v-no">Not realistic</span></dd>
 <dt>How it was checked</dt><dd>Agent read the code and the run config.</dd>
 <dt>Against the real robot</dt><dd>The paper says the delays and noise were set to match measured levels. This is the best-justified block of their setup. No latency measurement of the real system is published.</dd>
-<dt>Status</dt><dd><code>task.delay_act = 2</code>, <code>task.delay_obs = 2</code>, off by default and on in <code>configs/p2p_tools_noisy.toml</code>. Our steps are 20 ms and theirs 16.7 ms, so the same counts are 20% longer in time. On 18 December, 1 h on Clariden, seed 0, delays up to 60 ms cost a third of the goals (training eval 13.9 against 20.8); every goal took 35% longer and stalls doubled. Giving the actor its last 4 actions (<code>task.act_hist = 4</code>, now in the noisy config) recovered part of it: 10.7 goals in the first 20 s against 8.8, stalls 2.0% of attempts against 3.2%. The delays themselves as inputs (<code>task.obs_lag</code>) added nothing on top.</dd>
+<dt>Status</dt><dd><code>task.delay_act = 2</code>, <code>task.delay_obs = 2</code>, off by default and on in <code>configs/p2p_tools_noisy.toml</code>. Our steps are 20 ms and theirs 16.7 ms, so the same counts are 20% longer in time. On 18 December, 1 h on Clariden, seed 0, delays up to 60 ms cost a third of the goals (training eval 13.9 against 20.8); every goal took 35% longer and stalls doubled. Giving the actor its last 4 actions (<code>task.act_hist = 4</code>, now in the noisy config) helps a little at most: over two seeds, 10.7 and 10.1 goals in the first 20 s against 8.8 and 10.2, stalls 2.2% of attempts against 3.0%. The delays themselves as inputs (<code>task.obs_lag</code>) added nothing on top.</dd>
 </dl>
 </section>
 <section class="pt" id="rand-2">

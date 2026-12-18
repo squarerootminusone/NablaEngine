@@ -510,7 +510,7 @@ The actor's 10 terms contain no object velocity on either side. Play2Perfect's a
 
 **Against the real robot:** Memory matters on hardware in related work: in OpenAI's hand experiments the policy with memory reached a median 13 goals in a row against 3 to 3.5 without. The released hand node publishes no joint velocities, so where the real joint velocity comes from is unknown.
 
-**Status:** No LSTM in the default. Round 3 put an LSTM of 1,024 units in front of the MLP, with the tool's exact velocity, and round 7 with late, noisy inputs. It scored below the default in both. With the noisy config the actor also sees its last 4 actions (`task.act_hist = 4`), which related work found better than memory under short delays: 10.7 against 8.8 goals in the first 20 s on 18 December.
+**Status:** No LSTM in the default. Round 3 put an LSTM of 1,024 units in front of the MLP, with the tool's exact velocity, and round 7 with late, noisy inputs. It scored below the default in both. With the noisy config the actor also sees its last 4 actions (`task.act_hist = 4`), which related work found better than memory under short delays. Over two seeds it gained about 1 goal in the first 20 s, within the spread between seeds.
 
 ### Observation precision
 
@@ -660,7 +660,7 @@ Each step, Play2Perfect applies an action drawn from the last three and shows th
 
 **Against the real robot:** The paper says the delays and noise were set to match measured levels. This is the best-justified block of their setup. No latency measurement of the real system is published.
 
-**Status:** `task.delay_act = 2`, `task.delay_obs = 2`, off by default and on in `configs/p2p_tools_noisy.toml`. Our steps are 20 ms and theirs 16.7 ms, so the same counts are 20% longer in time. On 18 December, 1 h on Clariden, seed 0, delays up to 60 ms cost a third of the goals (training eval 13.9 against 20.8); every goal took 35% longer and stalls doubled. Giving the actor its last 4 actions (`task.act_hist = 4`, now in the noisy config) recovered part of it: 10.7 goals in the first 20 s against 8.8, stalls 2.0% of attempts against 3.2%. The delays themselves as inputs (`task.obs_lag`) added nothing on top.
+**Status:** `task.delay_act = 2`, `task.delay_obs = 2`, off by default and on in `configs/p2p_tools_noisy.toml`. Our steps are 20 ms and theirs 16.7 ms, so the same counts are 20% longer in time. On 18 December, 1 h on Clariden, seed 0, delays up to 60 ms cost a third of the goals (training eval 13.9 against 20.8); every goal took 35% longer and stalls doubled. Giving the actor its last 4 actions (`task.act_hist = 4`, now in the noisy config) helps a little at most: over two seeds, 10.7 and 10.1 goals in the first 20 s against 8.8 and 10.2, stalls 2.2% of attempts against 3.0%. The delays themselves as inputs (`task.obs_lag`) added nothing on top.
 
 ### Stale and noisy object state
 

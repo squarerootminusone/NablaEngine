@@ -8,7 +8,7 @@ Point| Play2Perfect| Ours| Differences
 ---|---|---|---  
 **Commands and actuation**| | |   
 Finger commands| absolute position, 0.1 filter| absolute position, filter 0.12 per 50 Hz step| none in effect: the same 0.16 s time constant at our 50 Hz  
-Arm speed| 0.15 rad/s at full command| 0.21, 0.25, 0.29, 0.41, 0.70, 0.45, 0.67 rad/s on joints 1 to 7| 1.4 to 4.7 times faster, one limit per joint  
+Arm speed| 0.15 rad/s at full command| 0.5 rad/s on every joint| 3.3 times faster  
 Arm servo gains| stiffness 600 to 200, damping 27 to 9| stiffness 600 to 200; damping at a ratio of 0.8 on joints 1 to 4 and 9.75, 9.15, 9.15 on 5 to 7; 80% velocity feed-forward| more damping on joints 1 to 4 (ratio 0.8 against 0.24 to 0.58), and velocity feed-forward  
 Arm torque limit| 300 N·m on every joint| 320, 320, 176, 176, 110, 40, 40 N·m| the real arm's limits: 20 N·m more on joints 1 and 2, 124 to 260 N·m less on 3 to 7  
 Arm rotor inertia, joint friction, speed limit| 0, 0, 10 rad/s| 0, 0, none| no joint speed limit (theirs never acts)  

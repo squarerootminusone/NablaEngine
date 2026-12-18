@@ -75,7 +75,7 @@ li{margin:.3rem 0}
 <tbody>
 <tr class="grp"><td colspan="4">Commands and actuation</td></tr>
 <tr class="v-real" title="Realistic"><td>Finger commands</td><td>absolute position, 0.1 filter</td><td class="v-real" title="Realistic">absolute position, filter 0.12 per 50 Hz step</td><td class="diff">none in effect: the same 0.16 s time constant at our 50 Hz</td></tr>
-<tr class="v-real" title="Realistic"><td>Arm speed</td><td>0.15 rad/s at full command</td><td class="v-part" title="Partly realistic">0.21, 0.25, 0.29, 0.41, 0.70, 0.45, 0.67 rad/s on joints 1 to 7</td><td class="diff">1.4 to 4.7 times faster, one limit per joint</td></tr>
+<tr class="v-real" title="Realistic"><td>Arm speed</td><td>0.15 rad/s at full command</td><td class="v-part" title="Partly realistic">0.5 rad/s on every joint</td><td class="diff">3.3 times faster</td></tr>
 <tr class="v-part" title="Partly realistic"><td>Arm servo gains</td><td>stiffness 600 to 200, damping 27 to 9</td><td class="v-part" title="Partly realistic">stiffness 600 to 200; damping at a ratio of 0.8 on joints 1 to 4 and 9.75, 9.15, 9.15 on 5 to 7; 80% velocity feed-forward</td><td class="diff">more damping on joints 1 to 4 (ratio 0.8 against 0.24 to 0.58), and velocity feed-forward</td></tr>
 <tr class="v-no" title="Not realistic"><td>Arm torque limit</td><td>300 N·m on every joint</td><td class="v-real" title="Realistic">320, 320, 176, 176, 110, 40, 40 N·m</td><td class="diff">the real arm&#x27;s limits: 20 N·m more on joints 1 and 2, 124 to 260 N·m less on 3 to 7</td></tr>
 <tr class="v-no" title="Not realistic"><td>Arm rotor inertia, joint friction, speed limit</td><td>0, 0, 10 rad/s</td><td class="v-no" title="Not realistic">0, 0, none</td><td class="diff">no joint speed limit (theirs never acts)</td></tr>

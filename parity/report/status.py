@@ -119,10 +119,11 @@ CHANGES = [
 
 # Open upgrade directions: (direction, metric key, metric label, status, next step). Metrics come from tracker.json.
 OPEN = [
-    ("L-peg socket gradients", "5 of 16", "states of the stage-2 L-peg socket (0.5 mm, s_lpeg05, f64, main a7c99c5) whose "
-     "gradient is off by 10–130% in every direction, smooth (no kink) and with the engine's and MuJoCo's own central "
-     "differences agreeing; the forward step matches MuJoCo C to 1e-14 m", "open",
-     "find the contact pairs of the failing states (p2pcheck now lists them): the socket's box-box or the Sharpa hand"),
+    ("Sharpa hand gradients", "56 of 128", "gradient directions off by 1–170% with Play2Perfect's Sharpa hand on the "
+     "arm (a plain box, f64, main a7c99c5; 105 of 128 with the hand floating), smooth, against central differences of "
+     "the engine and of MuJoCo C that agree; also with 1,000 solver iterations and without contacts; the Shadow hand "
+     "passes 128/128 in the same scene; the forward step matches MuJoCo C. Found by the L-peg socket check (s_lpeg05)",
+     "open", "bisect the Sharpa model: servo velocity gains (kv) under implicitfast, force limits, armature, pad joints"),
     ("Stiffer contacts in float32", "hand32", "hand scenes off in f32, fine in f64", "open",
      "stiff contacts in f64 inside the f32 step, or a softer adjoint"),
     ("Long-rollout gradients", "4e8", "median grad error at 150 steps (0.1 at 10)", "open",

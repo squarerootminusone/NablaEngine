@@ -25,7 +25,7 @@ Success test| within 3 cm, 10 steps in total| within 3 cm, 10 steps in total, an
 Goals| first goal anywhere, then a chain of nearby goals| first goal anywhere, then a chain of nearby goals, 10 s each| goals beyond 0.99 m from the shoulder or with the tool in the table are left out  
 Chained-goal mode pays nothing for a goal| about 1,000 per goal| about 300 per goal| 300 against about 1,000  
 Terminations and the table edge| tool falls off a 0.475 × 0.4 m table| tool falls off a 0.475 × 0.4 m table| the episode also ends when the tool leaves a box of ±0.4 m towards the arm and ±0.6 m sideways  
-Grip effort| none| no cost on finger effort or contact force| none  
+Grip effort| none| finger effort cost 4 (task.w_grip)| Play2Perfect has none  
 **Observations and critic**| | |   
 Quaternion sign| simulator's quaternion, continuous| simulator's quaternion, continuous| none  
 Critic input| 18 terms, with palm and object velocity| the actor's 10 terms| no palm or object velocity, timers or trackers  
@@ -227,9 +227,9 @@ With the curve the policy gets twice as close to each goal, as intended, and is 
 
 The likely cause is the size of the payment. A goal pays up to 800 with the curve, half of it for the approach, against 300 in the default. Averaged over the steps with the tool in the air, the near terms pay 16 to 17 per step against 6, and all other terms together about 4 in both. In training the curve's policies already lost the tool three times as often from 4,500 updates on. A curve scaled down to 300 per goal would test this. I have not run it.
 
-**29** points where our default differs from Play2Perfect
+**30** points where our default differs from Play2Perfect
 
-**12** points where it is the same
+**11** points where it is the same
 
 **15** points about our code or training, not the robot
 
@@ -485,7 +485,7 @@ A touching finger's servo target sits about 11 mm inside the tool, so the squeez
 
 **Against the real robot:** No measurement of the real hand's grip force on this task exists.
 
-**Status:** `task.w_grip`: a cost on the mean of (servo stiffness × target error / force limit)² over the finger servos. 1 h on Clariden, seed 0, with the reward before 19 December: weight 5 halved the median grip to 19 N at 14.7 goals per 20 s, against 14.8 and 16.3 for the default on seeds 0 and 1, with 0.039 drops per goal against 0.031 and 0.025. Weight 4 on seeds 0 and 1 and weight 5 on seed 1 are running (Clariden job 4230125).
+**Status:** `task.w_grip = 4` in the default since 19 December: a cost on the mean of (servo stiffness × target error / force limit)² over the finger servos. 1 h on Clariden, seed 0, with the reward before 19 December: weight 5 halved the median grip to 19 N at 14.7 goals per 20 s, against 14.8 and 16.3 for the default on seeds 0 and 1, with 0.039 drops per goal against 0.031 and 0.025. Weight 1 kept 33 N and weight 20 cost goals (11.7). No run has trained at weight 4 yet.
 
 ## Observations and critic
 

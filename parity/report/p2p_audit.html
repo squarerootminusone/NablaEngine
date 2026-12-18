@@ -94,7 +94,7 @@ li{margin:.3rem 0}
 <tr class="v-real" title="Realistic"><td><a href="#rew-4">Goals</a></td><td>first goal anywhere, then a chain of nearby goals</td><td class="v-real" title="Realistic">first goal anywhere, then a chain of nearby goals, 10 s each</td><td class="diff">goals beyond 0.99 m from the shoulder or with the tool in the table are left out</td></tr>
 <tr class="v-na" title="Not a realism question"><td><a href="#rew-5">Chained-goal mode pays nothing for a goal</a></td><td>about 1,000 per goal</td><td class="v-na" title="Not a realism question">about 300 per goal</td><td class="diff">300 against about 1,000</td></tr>
 <tr class="v-real" title="Realistic"><td><a href="#rew-6">Terminations and the table edge</a></td><td>tool falls off a 0.475 × 0.4 m table</td><td class="v-real" title="Realistic">tool falls off a 0.475 × 0.4 m table</td><td class="diff">the episode also ends when the tool leaves a box of ±0.4 m towards the arm and ±0.6 m sideways</td></tr>
-<tr class="v-na" title="Not a realism question"><td><a href="#rew-7">Grip effort</a></td><td>none</td><td class="v-na" title="Not a realism question">no cost on finger effort or contact force</td><td class="diff"><span class="mute">none</span></td></tr>
+<tr class="v-na" title="Not a realism question"><td><a href="#rew-7">Grip effort</a></td><td>none</td><td class="v-na" title="Not a realism question">finger effort cost 4 (task.w_grip)</td><td class="diff">Play2Perfect has none</td></tr>
 <tr class="grp"><td colspan="4">Observations and critic</td></tr>
 <tr class="v-na" title="Not a realism question"><td><a href="#obs-0">Quaternion sign</a></td><td>simulator&#x27;s quaternion, continuous</td><td class="v-na" title="Not a realism question">simulator&#x27;s quaternion, continuous</td><td class="diff"><span class="mute">none</span></td></tr>
 <tr class="v-na" title="Not a realism question"><td><a href="#obs-1">Critic input</a></td><td>18 terms, with palm and object velocity</td><td class="v-na" title="Not a realism question">the actor&#x27;s 10 terms</td><td class="diff">no palm or object velocity, timers or trackers</td></tr>
@@ -311,8 +311,8 @@ li{margin:.3rem 0}
 
 
 <div class="tiles">
-<div class="tile"><b>29</b><span>points where our default differs from Play2Perfect</span></div>
-<div class="tile"><b>12</b><span>points where it is the same</span></div>
+<div class="tile"><b>30</b><span>points where our default differs from Play2Perfect</span></div>
+<div class="tile"><b>11</b><span>points where it is the same</span></div>
 <div class="tile"><b>15</b><span>points about our code or training, not the robot</span></div>
 </div>
 
@@ -518,7 +518,7 @@ li{margin:.3rem 0}
 <dl>
 <dt>How it was checked</dt><dd>Measured on Clariden: contact force, its force balance and the servo target depth on the 10 h policies, and 32 one-hour training tests of the causes (soft and stiff contacts, friction, noise, effort and force costs, caps).</dd>
 <dt>Against the real robot</dt><dd>No measurement of the real hand's grip force on this task exists.</dd>
-<dt>Status</dt><dd><code>task.w_grip</code>: a cost on the mean of (servo stiffness × target error / force limit)² over the finger servos. 1 h on Clariden, seed 0, with the reward before 19 December: weight 5 halved the median grip to 19 N at 14.7 goals per 20 s, against 14.8 and 16.3 for the default on seeds 0 and 1, with 0.039 drops per goal against 0.031 and 0.025. Weight 4 on seeds 0 and 1 and weight 5 on seed 1 are running (Clariden job 4230125).</dd>
+<dt>Status</dt><dd><code>task.w_grip = 4</code> in the default since 19 December: a cost on the mean of (servo stiffness × target error / force limit)² over the finger servos. 1 h on Clariden, seed 0, with the reward before 19 December: weight 5 halved the median grip to 19 N at 14.7 goals per 20 s, against 14.8 and 16.3 for the default on seeds 0 and 1, with 0.039 drops per goal against 0.031 and 0.025. Weight 1 kept 33 N and weight 20 cost goals (11.7). No run has trained at weight 4 yet.</dd>
 </dl>
 </section>
 <h2 id="obs">Observations and critic</h2>

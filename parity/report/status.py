@@ -115,6 +115,13 @@ CHANGES = [
          now="up to 4,095 rows (12-bit row count); the Newton line search streams the rows from memory instead of "
              "keeping them in registers",
          note="not with noslip or heightfields; builds of 1,023 rows or fewer compile exactly as before"),
+    dict(tag="m18", name="Smaller backward kernel (DK_CONTACT_ROLL)", applies="opt-in, DK_CONTACT_ROLL=1",
+         before="k_adjoint 403 KB of machine code on the P2P tool scene, above the ~128 KB instruction cache; 62% of its "
+                "stalls waiting for instructions",
+         now="the box-box and capsule-box loops of the adjoint's dual-number copies kept rolled and the box clip out of "
+             "line: 357 KB, 1.8% faster per update at 1,024 worlds, bitwise equal to m17",
+         note="parity verdicts unchanged (validate and gradcheck, w16); DK_CONTACT_ROLL=2 (every copy) is faster but "
+              "changes rounding, so it is not part of the merge's claim"),
 ]
 
 # Open upgrade directions: (direction, metric key, metric label, status, next step). Metrics come from tracker.json.
@@ -150,7 +157,7 @@ OPEN = [
     ("Backward instruction cache (k_adjoint)", "71%", "of k_adjoint's stall samples wait for instructions (P2P capsule "
      "tools, 2,048 worlds, m17, GH200): 403 KB of SASS, 139 KB hot, above the ~128 KB instruction cache; 4.1 ms per "
      "launch, 94 of ~250 ms per update. k_pre 34% (242 KB), k_post 12%", "open",
-     "feat/adj-code-size (8e69b61), DK_CONTACT_ROLL=1: the box-box and capsule-box loops of the adjoint's dual copies "
+     "merged as m18 (opt-in), DK_CONTACT_ROLL=1: the box-box and capsule-box loops of the adjoint's dual copies "
      "rolled, the box clip out of line (they were ~20% of executed instructions, ~30% of the fetch stalls): k_adjoint "
      "403 → 357 KB, bitwise equal on the P2P tool scene, 1.8% faster per update at 1,024 worlds, parity verdicts "
      "unchanged (validate and gradcheck, w16; 18 Dec). Rolling every copy (=2) gives 3.6% but moves FMA fusion in the "
@@ -646,7 +653,8 @@ AIM = {"m1": ("per-world step and friction anchor", "cases"), "m2": ("plane agai
        "m14": ("noslip on the elliptic cone, frictionloss, equalities", "cases"),
        "m15": ("k_post shared-memory capacity 64 / 256", "speed"),
        "m16": ("up to 511 contacts per world", "cases"),
-       "m17": ("up to 4,095 constraint rows per world", "cases")}
+       "m17": ("up to 4,095 constraint rows per world", "cases"),
+       "m18": ("smaller k_adjoint, DK_CONTACT_ROLL", "speed")}
 
 
 def svg_lines(xs, series, ymin, ymax, h=210):

@@ -20,7 +20,7 @@ Control rate| 60 Hz| 50 Hz| 50 Hz against 60 Hz
 **Reward, goals and success**| | |   
 Motion penalty| on joint speed: arm 0.03, hand 0.003| on joint speed: arm 0.03, hand 0.003| rounded below 0.05 rad/s, so it has a slope at rest  
 Reward shape| progress since the best so far, plus bonuses| smooth levels, plus a slope of 2 per metre that reaches far goals| levels at every step in place of progress records and bonuses  
-Keypoints| one fixed size for every tool, largest distance| one fixed size for every tool, mean distance in the reward, largest in the success test| the reward uses the mean of the four distances, theirs the largest  
+Keypoints| one fixed size for every tool, largest distance| 12 points on two spheres around the tool in the reward, Play2Perfect's fixed box, largest distance, in the success test| the reward measures the tool on spheres of its own size  
 Success test| within 3 cm, 10 steps in total| within 3 cm, 10 steps in total, and the tool within 15° of the goal| the 15° limit  
 Goals| first goal anywhere, then a chain of nearby goals| first goal anywhere, then a chain of nearby goals, 10 s each| goals beyond 0.99 m from the shoulder or with the tool in the table are left out  
 Chained-goal mode pays nothing for a goal| about 1,000 per goal| about 300 per goal| 300 against about 1,000  
@@ -28,7 +28,7 @@ Terminations and the table edge| tool falls off a 0.475 × 0.4 m table| tool fal
 **Observations and critic**| | |   
 Quaternion sign| simulator's quaternion, continuous| simulator's quaternion, continuous| none  
 Critic input| 18 terms, with palm and object velocity| the actor's 10 terms| no palm or object velocity, timers or trackers  
-Memory and object velocity for the actor| LSTM over noisy, delayed inputs| one-frame MLP, no LSTM| no memory, so no way to recover the tool's velocity  
+Memory and object velocity for the actor| LSTM over noisy, delayed inputs| one-frame MLP, no LSTM| no memory; with the noisy config the actor also sees its last 4 actions  
 Observation precision| 32-bit, 16-bit after normalising| 16-bit before normalising| arm angles above 1 rad are stored in 7.8 mrad steps  
 **Physics and contact**| | |   
 Friction| fingertips 1.5, everything else 0.5| 1.0 at the fingertips, 0.5 elsewhere| none in effect: MuJoCo takes a contact's larger value where PhysX averages, so each contact gets theirs  
@@ -42,9 +42,9 @@ Solver| PhysX, 8 position iterations at 120 Hz| Newton, 10 iterations at 150 Hz|
 Objects| 1,200 tools, 7 to 539 g| 1,200 tools, 7 to 539 g| none  
 **Starts and randomisation**| | |   
 Start states| tool dropped at any orientation, hand open and high| tool at rest, fingers pre-bent above it| tool turned only about the vertical, within ±6 cm; arm varied by ±0.05 rad against ±0.2 to 0.3  
-Action and observation delay| 0 to 2 control steps each| none| no delay in the default; round 7 tested theirs  
-Stale and noisy object state| up to 9 steps old, 1 cm and 5° noise| exact and current| exact pose in the default; round 7 tested theirs. Their noise is the right size while the tool is in view; neither models fingers hiding it, and we won't  
-Pushes on a lifted tool| 20 N and 2 N·m per kg, at random| none| no pushes  
+Action and observation delay| 0 to 2 control steps each| none| none in the default; the noisy config has 0 to 2 steps  
+Stale and noisy object state| up to 9 steps old, 1 cm and 5° noise| exact and current| exact pose in the default; the noisy config has theirs. Their noise is the right size while the tool is in view; neither models fingers hiding it, and we won't  
+Pushes on a lifted tool| 20 N and 2 N·m per kg, at random| none| none in the default; the noisy config has theirs  
 No randomised physics| friction, mass and gains fixed| friction, mass and gains fixed| none  
 **Learner**| | |   
 Exploration| action noise of 1.0 to 1.4 of the range| action noise of 0.1 of the range| 10 to 14 times less noise  
@@ -226,9 +226,9 @@ With the curve the policy gets twice as close to each goal, as intended, and is 
 
 The likely cause is the size of the payment. A goal pays up to 800 with the curve, half of it for the approach, against 300 in the default. Averaged over the steps with the tool in the air, the near terms pay 16 to 17 per step against 6, and all other terms together about 4 in both. In training the curve's policies already lost the tool three times as often from 4,500 updates on. A curve scaled down to 300 per goal would test this. I have not run it.
 
-**31** points where our default differs from Play2Perfect
+**29** points where our default differs from Play2Perfect
 
-**9** points where it is the same
+**11** points where it is the same
 
 **14** points about our code or training, not the robot
 
@@ -510,7 +510,7 @@ The actor's 10 terms contain no object velocity on either side. Play2Perfect's a
 
 **Against the real robot:** Memory matters on hardware in related work: in OpenAI's hand experiments the policy with memory reached a median 13 goals in a row against 3 to 3.5 without. The released hand node publishes no joint velocities, so where the real joint velocity comes from is unknown.
 
-**Status:** No LSTM in the default. Round 3 put an LSTM of 1,024 units in front of the MLP, with the tool's exact velocity, and round 7 with late, noisy inputs. It scored below the default in both.
+**Status:** No LSTM in the default. Round 3 put an LSTM of 1,024 units in front of the MLP, with the tool's exact velocity, and round 7 with late, noisy inputs. It scored below the default in both. With the noisy config the actor also sees its last 4 actions (`task.act_hist = 4`), which related work found better than memory under short delays: 10.7 against 8.8 goals in the first 20 s on 18 December.
 
 ### Observation precision
 
@@ -660,7 +660,7 @@ Each step, Play2Perfect applies an action drawn from the last three and shows th
 
 **Against the real robot:** The paper says the delays and noise were set to match measured levels. This is the best-justified block of their setup. No latency measurement of the real system is published.
 
-**Status:** `task.delay_act = 2`, `task.delay_obs = 2`, off by default. Our steps are 20 ms and theirs 16.7 ms, so the same counts are 20% longer in time. Round 7 trains with them.
+**Status:** `task.delay_act = 2`, `task.delay_obs = 2`, off by default and on in `configs/p2p_tools_noisy.toml`. Our steps are 20 ms and theirs 16.7 ms, so the same counts are 20% longer in time. On 18 December, 1 h on Clariden, seed 0, delays up to 60 ms cost a third of the goals (training eval 13.9 against 20.8); every goal took 35% longer and stalls doubled. Giving the actor its last 4 actions (`task.act_hist = 4`, now in the noisy config) recovered part of it: 10.7 goals in the first 20 s against 8.8, stalls 2.0% of attempts against 3.2%. The delays themselves as inputs (`task.obs_lag`) added nothing on top.
 
 ### Stale and noisy object state
 
@@ -672,7 +672,7 @@ Play2Perfect shows the policy an object pose drawn from the last 10 steps, up to
 
 **Against the real robot:** The robot tracks the tool with one camera at 30 Hz and reuses the latest pose at 60 Hz. Tracking loss caused 44% of the failures in the predecessor's 120 real rollouts. Of everything our simulation leaves out, the exact and current object state is the most likely to break transfer. Published measurements of this tracker against motion capture put its error at 0.4 to 0.9 cm and 3 to 8° while the tool is in view, so 1 cm and 5° is the right size. With fingers hiding the tool the error grows to about 2 cm and 34°, and the tracker sometimes loses it. Play2Perfect's fresh noise at every step does not cover that, and we won't model occlusion either.
 
-**Status:** `task.delay_obj = 9`, `task.noise_obj_pos = 0.01`, `task.noise_obj_rot = 5`, off by default. Only the policy sees the late, noisy pose. The critic and the reward see the true one. Round 7 trains with it.
+**Status:** `task.delay_obj = 9`, `task.noise_obj_pos = 0.01`, `task.noise_obj_rot = 5`, off by default and on in the noisy config. Only the policy sees the late, noisy pose. The critic and the reward see the true one. On 18 December, 1 h on Clariden, seed 0, it cost about 8% of the goals (19.1 against 20.8).
 
 ### Pushes on a lifted tool
 
@@ -684,7 +684,7 @@ Play2Perfect kicks a lifted tool for one step with a force of about twice its we
 
 **Against the real robot:** Drops caused 35% of the predecessor's real failures, mostly with heavy tools.
 
-**Status:** Not changed.
+**Status:** `task.push_force = 16.7`, `task.push_torque = 1.67` (N and N·m per kg for one 20 ms step: Play2Perfect's impulse at 60 Hz), a chance of 0.12 to 12% per step drawn per world, once the tool has been 15 cm up, as Play2Perfect's latch. Off by default, on in the noisy config. Scaling the torque by mass rather than inertia spins a thin tool in free flight at about 70 rad/s after one push. On 18 December, 1 h on Clariden, seed 0, pushes cost about 8% of the goals (18.9 against 20.8).
 
 ### No randomised physics
 

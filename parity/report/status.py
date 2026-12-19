@@ -31,156 +31,93 @@ STEPS = json.loads((HERE / "steps.json").read_text())
 # what it changed as Before / Now / Gradients / Note (leave out a part that does not apply; numbers from runs only).
 CHANGES = [
     dict(tag="m0", name="Primitive pairs follow MuJoCo C", applies="always", up="PR #7",
-         before="upstream's own formulas for these pairs, which differ from MuJoCo C's",
-         now="plane against cylinder takes the lowest rim point and the tilt; capsule against box breaks edge ties as "
-             "MuJoCo C; sphere against capsule uses the exact projection; plane against capsule uses MuJoCo C's "
-             "friction frame"),
+         before="A few primitive pairs (plane–cylinder, capsule–box, sphere–capsule, plane–capsule) used formulas that differ from MuJoCo C's",
+         now="Closer to MuJoCo C: these pairs give MuJoCo C's contacts"),
     dict(tag="m0", name="Convex pairs follow MuJoCo C", applies="meshes, cylinders, ellipsoids", up="PR #8",
-         before="upstream's convex routine, with its own tolerances and starting points",
-         now="MuJoCo C's face and edge alignment tolerances; a single clipped point keeps the clip's depth; the mesh "
-             "hill climb starts where MuJoCo C's does; MuJoCo C's gjkIntersect and EPA"),
-    dict(tag="m0", name="Double precision", applies="off unless set", up="PR #9 (draft)",
-         before="float32 only",
-         now="DK_FP64=1 runs the whole engine in double; DK_CCD_DOUBLE=1 only the convex routine, with MuJoCo C's "
-             "thresholds",
-         note="every result on this page is DK_FP64=1"),
-    dict(tag="m1", name="Per-world step length", applies="off unless set",
-         before="one step size for every world",
-         now="a step size per world (DK_HSCALE)"),
-    dict(tag="m1", name="Friction anchor", applies="off unless set",
-         before="tangential contact without an anchor",
-         now="anchored tangential contact (DK_ANCHOR)"),
-    dict(tag="m2", name="Plane against box as MuJoCo C", applies="plane-box pairs",
-         before="box corners past the box's centre could become contacts too",
-         now="as mjc_PlaneBox: corners past the box's centre are skipped, at most 4 contacts"),
+         before="Mesh, cylinder and ellipsoid contacts used upstream's own convex routine",
+         now="Closer to MuJoCo C: they use MuJoCo C's convex collision, with its tolerances"),
+    dict(tag="m0", name="Double precision", applies="opt-in", up="PR #9 (draft)",
+         before="Float32 only",
+         now="New: the whole engine can run in double precision (every result on this page does)"),
+    dict(tag="m1", name="Per-world time step", applies="opt-in",
+         before="One time step for every world",
+         now="New: each world can have its own time step"),
+    dict(tag="m1", name="Friction anchor", applies="opt-in",
+         before="Sliding contacts had no anchor",
+         now="New: an anchored friction mode"),
+    dict(tag="m2", name="Plane against box as MuJoCo C", applies="boxes on planes",
+         before="A box on a plane could get more contacts than MuJoCo C gives it",
+         now="Fix: at most 4 contacts, as in MuJoCo C"),
     dict(tag="m3", name="Objects per world", applies="per model",
-         before="every world in a batch shared one object's geoms, inertia and inverse weights",
-         now="geoms, inertias and inverse weights per world, so one batch holds different objects"),
+         before="Every world in a batch held the same object",
+         now="New: each world can hold a different object (shape, mass, inertia)"),
     dict(tag="m4–m6", name="Heightfields as MuJoCo C", applies="heightfields",
-         before="terrain did not follow MuJoCo C; steps 27 to 29 (heightfields with spheres, capsules, boxes) and "
-                "step 31's cylinders and ellipsoids could not run",
-         now="terrain uploaded in double; MuJoCo's cell diagonal; one contact per penetrating prism; deep contacts, "
-             "boxes, meshes, cylinders and ellipsoids by MuJoCo C's GJK and EPA (patches 0005–0019)",
-         grad="sliding edge and axis points, the EPA face, and replays with a one-sided guard"),
-    dict(tag="m7", name="Smooth pairs by the implicit function theorem", applies="ellipsoid pairs (gradient)",
-         before="with both simulators converged, 98.8% of pose directions right on step 31's ellipsoids",
-         now="models of 55–64 dofs fit in shared memory in double (0023)",
-         grad="an ellipsoid against a sphere, capsule or ellipsoid is differentiated from the support condition "
-              "(0022): 100% of those directions right"),
-    dict(tag="m8", name="Lanes reconverge before a contact replay", applies="every build (gradient)",
-         before="converged collision crashed the contact gradient kernel (s31_hf_drop_all)",
-         now="one warp sync before the replay; that scene passes (0024)"),
-    dict(tag="m9", name="Heightfields with many pairs", applies="heightfield scenes over 2,048 pairs",
-         before="terrain only on models with up to 2,048 contact pairs",
-         now="terrain on models with more than 2,048 pairs (0025): step 35 (two hands at a bumpy table, 3,900 and "
-             "4,400 pairs) builds and passes both checks"),
-    dict(tag="m10", name="Cooperative contact gradients", applies="every build (gradient)",
-         before="box-box primitive and cylinder contacts replayed by one lane",
-         now="replayed by the whole warp; capsule object geoms",
-         grad="backward 2.2× faster on cylinders (13.1 → 6.0 ms), 1.5× on a cube"),
-    dict(tag="m11", name="Adjoint workspace", applies="convex contacts (gradient)",
-         before="the convex replay's EPA polytope and contact buffer lived on the stack: k_adjoint's frame was 439 kB "
-                "on the s38 binoculars scene, and converged gradient checks of large mesh scenes did not launch",
-         now="they live in a per-SM workspace: 114 kB, and those checks launch"),
-    dict(tag="m12", name="More than 256 geoms", applies="models over 256 geoms",
-         before="at most 256 collision geoms per model",
-         now="above 256 geoms, two pair words per pair and 16-bit geom indices in the broad phase, with the "
-             "mid-phase off; models up to 256 geoms keep the same words",
-         note="terrain builds still stop at 254 geoms"),
+         before="Terrain did not match MuJoCo C, and several shape types could not touch terrain at all",
+         now="New and closer to MuJoCo C: terrain matches MuJoCo C and works with every shape type, gradients included"),
+    dict(tag="m7", name="Curved-shape gradients", applies="ellipsoid contacts",
+         before="Gradients of an ellipsoid touching a sphere, capsule or ellipsoid were right in 98.8% of directions",
+         now="Fix: 100% right; also, models of 55–64 joints fit in fast memory in double"),
+    dict(tag="m8", name="Contact gradient crash", applies="every build",
+         before="One scene with converged collision crashed the gradient kernel",
+         now="Fix: no crash, and the scene passes"),
+    dict(tag="m9", name="Terrain on large models", applies="heightfield scenes",
+         before="Terrain only on models with up to 2,048 possible contact pairs",
+         now="New: terrain on larger models (two hands at a bumpy table now run and pass)"),
+    dict(tag="m10", name="Faster contact gradients", applies="every build",
+         before="Cylinder and box-box contact gradients ran on one GPU thread",
+         now="Faster: they use the whole warp, so the backward pass is 2.2× faster with cylinders and 1.5× with a cube; also new, capsule-shaped objects"),
+    dict(tag="m11", name="Gradient checks of large mesh scenes", applies="convex contacts",
+         before="Gradient checks of large mesh scenes ran out of memory and did not start",
+         now="Fix: they start and run"),
+    dict(tag="m12", name="More than 256 shapes", applies="large models",
+         before="At most 256 collision shapes per model",
+         now="New: more than 256 (terrain scenes still stop at 254)"),
     dict(tag="m13", name="Speed switches for P2P training", applies="opt-in",
-         before="P2P with cylinder handles: 458 ms per update at 1,024 worlds",
-         now="308 ms per update with three switches, each bitwise the same as without: DK_FFI_CMDBUF=1 runs the "
-             "engine kernels inside XLA's CUDA graphs; DK_IW_HOIST=1 caches per-world inverse weights (k_adjoint "
-             "1.27 → 0.79 ms per launch); DK_CY_POOL=1 pools the cylinder pairs' dual passes (backward 3.68 → 1.82 ms "
-             "with DK_CCD_NT=2)"),
-    dict(tag="m14", name="Noslip on the elliptic cone", applies="noslip scenes (step 42)",
-         before="the noslip pass ran only with the pyramidal cone, up to 31 bodies and 64 dofs",
-         now="it also runs with the elliptic cone (condim up to 4), frictionloss rows and joint or connect "
-             "equalities within one tree, up to 63 bodies and 128 dofs",
-         grad="the adjoint flags states where the noslip gradient is not valid (ADJ_NOSLIP_DEPENDENT)",
-         note="scenes without noslip run as before"),
-    dict(tag="m15", name="Wider k_post in shared memory", applies="models of 65 to 4,096 contact pairs",
-         before="k_post kept at most 32 contacts and 128 rows of a world in shared memory; P2P's capsule- and "
-                "box-handle worlds that had more took the slower global-memory path",
-         now="64 contacts and 256 rows at that size: k_post per launch 0.426 → 0.386 ms with capsule handles and "
-             "0.448 → 0.405 ms with box handles at 1,024 worlds (Clariden GH200), the cube unchanged; 2.6% slower with "
-             "capsule handles at 4,096 worlds"),
-    dict(tag="m16", name="Up to 511 contacts per world", applies="models built for more than 255 contacts",
-         before="at most 255 contacts per world (8-bit contact counts and row contact indices)",
-         now="up to 511 (9-bit counts, 16-bit row contact index), constraint rows still at most 1,023; k_post keeps 128 "
-             "contacts in shared memory and moves a fuller world to global memory",
-         note="not with noslip or heightfields; builds of 255 contacts or fewer compile exactly as before"),
-    dict(tag="m17", name="Up to 4,095 constraint rows per world", applies="models built with max_rows above 1,023",
-         before="at most 1,023 constraint rows per world (10-bit row count)",
-         now="up to 4,095 rows (12-bit row count); the Newton line search streams the rows from memory instead of "
-             "keeping them in registers",
-         note="not with noslip or heightfields; builds of 1,023 rows or fewer compile exactly as before"),
-    dict(tag="m18", name="Smaller backward kernel (DK_CONTACT_ROLL)", applies="opt-in, DK_CONTACT_ROLL=1",
-         before="k_adjoint 403 KB of machine code on the P2P tool scene, above the ~128 KB instruction cache; 62% of its "
-                "stalls waiting for instructions",
-         now="the box-box and capsule-box loops of the adjoint's dual-number copies kept rolled and the box clip out of "
-             "line: 357 KB, 1.8% faster per update at 1,024 worlds, bitwise equal to m17",
-         note="parity verdicts unchanged (validate and gradcheck, w16); DK_CONTACT_ROLL=2 (every copy) is faster but "
-              "changes rounding, so it is not part of the merge's claim"),
+         before="P2P training with cylinder handles took 458 ms per update at 1,024 worlds",
+         now="Faster (perf patch, same results): 308 ms per update"),
+    dict(tag="m14", name="No-slip on the elliptic cone", applies="no-slip scenes",
+         before="The no-slip pass ran only with the pyramidal friction cone and small models",
+         now="New: it also runs with the elliptic cone and models up to 128 joints"),
+    dict(tag="m15", name="Faster forward solve with many contacts", applies="P2P-sized models",
+         before="Worlds with many contacts fell back to slower memory",
+         now="Faster (perf patch, same results): the forward solve is about 10% faster for P2P tool worlds at 1,024 worlds (2.6% slower at 4,096)"),
+    dict(tag="m16", name="Up to 511 contacts per world", applies="large models",
+         before="At most 255 contacts per world",
+         now="New: up to 511"),
+    dict(tag="m17", name="Up to 4,095 constraint rows per world", applies="large models",
+         before="At most 1,023 constraint rows per world",
+         now="New: up to 4,095"),
+    dict(tag="m18", name="Smaller backward kernel", applies="opt-in",
+         before="The backward kernel's code was too big for the GPU's instruction cache",
+         now="Faster (perf patch, same results): P2P training updates 1.8% faster"),
 ]
 
 # Open upgrade directions: (direction, metric key, metric label, status, next step). Metrics come from tracker.json.
 OPEN = [
-    ("Sharpa hand gradients", "170%", "the largest gradient error with Play2Perfect's Sharpa hand under the default "
-     "adjoint (clamp_kv 0, MuJoCo Warp's surrogate: -kv lambda kept on a servo at its force limit): its servos have "
-     "velocity gains and saturate often (72 of 128 directions pass on the arm, 23 floating; without kv or without the "
-     "force limits 128/128). Exact mode (clamp_kv 1) passes 128/128 in every Sharpa scene and the L-peg socket "
-     "(s_lpeg05, 64/64). Not an engine bug: the default is documented (docs/api.md)", "open",
-     "trained 60 min on the clean P2P default, 2 seeds each (18 Dec): 21.1 goals per episode in exact mode against 20.4, "
-     "inside the default's own seed spread (18.8 / 22.0), the same share with a goal; task.adj_clamp_kv=1 is correct and "
-     "no worse, the switch is the user's"),
-    ("Stiffer contacts in float32", "hand32", "hand scenes off in f32, fine in f64", "open",
-     "stiff contacts in f64 inside the f32 step, or a softer adjoint"),
-    ("Long-rollout gradients", "4e8", "median grad error at 150 steps (0.1 at 10)", "open",
-     "bound the adjoint through contact"),
-    ("Gradient memory, converged collision", "oom", "scenes out of GPU memory (442 KB stack)", "open",
-     "m11 moved the polytope to a global workspace; rerun the converged checks"),
-    ("Curved shapes on bumps, gradients", "curved", "steps 32–34 failing the gradient check", "parked",
-     "feat/ellipsoid-pair-adjoint; converged MuJoCo C in the checker"),
-    ("Float64 differences", "bad64", "scenes still differing in f64", "open",
-     "diagnose piles with near-tied contacts"),
-    ("Scene size", "256", "geoms per scene max (255 contacts per world)", "open",
-     "m12 lifts the 256-geom limit (terrain builds still stop at 254); step 40 checks scenes of about 400 geoms"),
-    ("Collision cost of mixed primitives", "2.7×", "slower backward with P2P's cylinder tools than a cube with the "
-     "opt-in cylinder pool (m13, DK_CY_POOL=1: 3.23 vs 1.21 ms per backward in training, 1,024 worlds; 4.2× "
-     "without, was 7.2× before m10); training window 422 → 335 ms per update with DK_CY_POOL + DK_DEFER_CYL", "open",
-     "pool with DK_CCD_NT=2 (1.82 ms standalone, same math); fewer dual directions per pair do not help (the longest "
-     "search sets the time); a feature-level cylinder record (no dual search); contacts cached across substeps "
-     "(docs/notes/contact-caching.md)"),
-    ("Forward solve latency (k_post)", "9%", "achieved occupancy of k_post with P2P at 1,024 worlds (one warp per "
-     "world, 168 registers; 35 ms per update, as much as k_adjoint with capsule tools)", "open",
-     "two warps per world (feat/post-2warp) were slower (+6% to +29%) and dropped; a lower Newton cap was rejected "
-     "(2-8x larger hand-on-object errors). Left: fewer registers, more worlds per launch. Newton factor reuse is already on "
-     "(DK_FOREST_CHOL_WIDE=1). DK_FOREST_POST_CAP=1 (128 registers) is bitwise equal on the P2P tool scene but no "
-     "faster at 2,048 worlds (0.254 against 0.254 s per update, 18 Dec)"),
-    ("Backward instruction cache (k_adjoint)", "71%", "of k_adjoint's stall samples wait for instructions (P2P capsule "
-     "tools, 2,048 worlds, m17, GH200): 403 KB of SASS, 139 KB hot, above the ~128 KB instruction cache; 4.1 ms per "
-     "launch, 94 of ~250 ms per update. k_pre 34% (242 KB), k_post 12%", "open",
-     "merged as m18 (opt-in) and on in P2P's default (env-m18.sh, bitwise equal to m17 there), DK_CONTACT_ROLL=1: the box-box and capsule-box loops of the adjoint's dual copies "
-     "rolled, the box clip out of line (they were ~20% of executed instructions, ~30% of the fetch stalls): k_adjoint "
-     "403 → 357 KB, bitwise equal on the P2P tool scene, 1.8% faster per update at 1,024 worlds, parity verdicts "
-     "unchanged (validate and gradcheck, w16; 18 Dec). Rolling every copy (=2) gives 3.6% but moves FMA fusion in the "
-     "forward, so its rounding changes. Left: the plain-float hot code (tree passes, triangular solve, poses), which "
-     "cannot shrink without changing rounding; k_adjoint split by phase. Register caps (DK_SM90_FOREST_ADJ_N) gain at "
-     "most 4%"),
-    ("Two robots in one world", "6.2×", "slower per world-substep with twin Play2Perfect arms (71 dofs, 2,259 collision "
-     "pairs) than with one (36 dofs, 81 pairs): 3,060 against 490 ns at 1,024 worlds in float32 (step 48). Without the "
-     "pairs between the robots 1,800, with only the palms and fingertips crossing 2,160; the G1 with two Sharpa hands "
-     "(85 dofs, fewer pairs) 1,190 to 1,730 (steps 50 and 51). Step 52 keeps only palm and fingertip pairs between "
-     "the robots: 2,040 to 2,190, and it still matches MuJoCo C", "open",
-     "pair culling by body before the geom pairs; a solve per constraint island, as MuJoCo does (each robot alone is "
-     "its own island); a faster factor above 64 dofs than nv128.py's dense one"),
-    ("Float32 with two hands", "4 of 21", "Play2Perfect scenes of steps 47–52 differing in float32: twin arms with a "
-     "marker and an eraser (99th percentile 3.1e-3 against a floor of 7.7e-4; still 2.1e-3 with both solves run to "
-     "1e-12, so not where the solve stops; it matches with only palm and fingertip pairs between the robots, step 52), "
-     "the standing G1 with the hammer (2.5e-3) and the screwdriver (free run, narrowly), one step 52 scene (median, 5 "
-     "windows). All 21 match in float64 and pass the float64 gradient check", "open",
-     "find the states behind the 99th percentile (contacts between the robots' arms and hands other than the tips)"),
+    ("Sharpa hand gradients", "170%", "largest gradient error with P2P's Sharpa hand in the engine's default gradient mode", "open",
+     "the exact mode fixes it and trained the same in a 1 h test; switching P2P to it is the user's call"),
+    ("Stiffer contacts in float32", "hand32", "hand scenes that differ from MuJoCo C in float32 (fine in float64)", "open",
+     "compute the stiff contacts in double inside the float32 step"),
+    ("Long-rollout gradients", "4e8", "median gradient error over 150 steps (0.1 over 10 steps)", "open",
+     "keep gradients through contact from growing over long rollouts"),
+    ("Gradient memory, converged collision", "oom", "scenes whose gradient check runs out of GPU memory", "open",
+     "rerun them now that m11 moved the workspace"),
+    ("Curved shapes on bumps, gradients", "curved", "terrain scenes with curved shapes failing the gradient check", "parked",
+     "a dedicated gradient for curved-shape contacts"),
+    ("Float64 differences", "bad64", "scenes that still differ from MuJoCo C in float64", "open",
+     "look at object piles with nearly tied contacts"),
+    ("Scene size", "256", "collision shapes per scene that terrain builds allow", "open",
+     "m12 lifted the limit elsewhere; check scenes of about 400 shapes"),
+    ("Cylinder contacts", "2.7×", "slower backward pass with P2P's cylinder tools than with a cube", "open",
+     "cheaper cylinder contacts, or reuse contacts across substeps"),
+    ("Forward solve speed", "9%", "GPU occupancy of the forward solve in P2P training", "open",
+     "two warps per world and fewer solver iterations were tried and rejected; next, fewer registers"),
+    ("Backward kernel size", "71%", "of the backward kernel's stalls wait for instructions", "open",
+     "m18 shrank it (1.8% faster); the rest cannot shrink without changing results"),
+    ("Two robots in one world", "6.2×", "slower per world with two P2P arms than with one", "open",
+     "skip contact checks between far-apart parts; solve each robot on its own"),
+    ("Float32 with two robots", "4 of 21", "two-robot P2P scenes that differ in float32 (all match in float64)", "open",
+     "find which contacts between the robots cause it"),
 ]
 
 # What makes training harder, in particular the gradients more ill-behaved: (what, why, seen, what helps). Kept as

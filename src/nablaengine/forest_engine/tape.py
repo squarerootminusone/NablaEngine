@@ -90,9 +90,9 @@ def _table(m, max_contacts=None, max_rows=None, motor=False, terrain=False):
     if int(m.opt.noslip_iterations) > 0:
         fields = fields + _noslip_fields(m)
     from nablaengine.forest_engine import anchor as _anchor
-    if _anchor.enabled():  # the contacts' anchor offsets along t1, t2 (forest_engine.anchor); before L_H, whose
+    if _anchor.enabled():  # the contacts' anchor offsets along t1, t2, the spin (forest_engine.anchor); before L_H, whose
         i = [f[0] for f in fields].index("con") + 1  # writers pad up to the next field
-        fields = fields[:i] + (("anc", "OFF_ANC", lambda nq, nv, ntri, nc, nef: 2 * nc),) + fields[i:]
+        fields = fields[:i] + (("anc", "OFF_ANC", lambda nq, nv, ntri, nc, nef: 3 * nc),) + fields[i:]
     st = _storage(m)
     out, off = [], 0
     for name, define, n in fields:

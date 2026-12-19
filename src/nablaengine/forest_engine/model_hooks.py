@@ -641,6 +641,77 @@ ENGINE_SPRING = (
 )
 
 
+# DK_SOFT_JOINT=1 (soft objects: foam, paper): a hinge / slide joint's user words (k3, eta) give a hardening spring,
+# force k d + k3 d^3 (d = q - springref), and dry friction proportional to it, the frictionloss row's bound
+# frictionloss + eta |k d + k3 d^3| at the substep's position (a constant of the solve, like the anchors' memory). The
+# adjoint: the spring's position derivative k + 3 k3 d^2, and on a frictionloss row's linear pieces (f = -F sign(x),
+# x = a + b v) the bound's, sign(x) eta sign(g) (k + 3 k3 d^2) lam.
+ENGINE_SOFT = (
+    ("DKC float c_stiff[NV], c_sref[NV];  // joint stiffness, spring reference (model_hooks)\n",
+     "DKC float c_stiff[NV], c_sref[NV];  // joint stiffness, spring reference (model_hooks)\n"
+     "DKC float c_k3[NV], c_eta[NV];  // hardening spring, proportional frictionloss (model_hooks: DK_SOFT_JOINT)\n"
+     "__device__ __forceinline__ float soft_spring(float d, int i) { return c_stiff[i] * d + c_k3[i] * d * d * d; }\n"
+     "__device__ __forceinline__ float soft_dspring(float d, int i) { return c_stiff[i] + 3.f * c_k3[i] * d * d; }\n", 1),
+    ("c_stiff[i] * (s.qpos[c_dqadr[i]] - c_sref[i]) - s.qsm[i];",
+     "soft_spring(s.qpos[c_dqadr[i]] - c_sref[i], i) - s.qsm[i];", 1),
+    ("    s.Pq[i] += c_stiff[i] * s.lam[i];  // joint spring (model_hooks)\n",
+     "    s.Pq[i] += soft_dspring(s.q[DQADR(i)] - c_sref[i], i) * s.lam[i];  // joint spring (model_hooks: DK_SOFT_JOINT)\n",
+     1),
+    ("__device__ __forceinline__ float row_floss(const S& s, int r) {  // frictionloss bound of row r (0 for the others)\n",
+     "__device__ __forceinline__ float row_floss(const S& s, int r) {  // frictionloss bound of row r (0 for the others)\n"
+     "  if (NFLOSS > 0 && r < NFLOSS) {  // (model_hooks: DK_SOFT_JOINT, the bound grows with the spring force)\n"
+     "    const int i = s.efc_a[r];\n"
+     "    if (c_eta[i] > 0.f) return c_floss[i] + c_eta[i] * fabsf(soft_spring(s.qpos[DQADR(i)] - c_sref[i], i));\n"
+     "  }\n", 1),
+    ("""      if ((s.zone[r >> 5] >> (r & 31)) & 1u) {
+        float ri[6];
+        adj_row_impedance(c_dsolref, c_dsolimp, 0.f, c_dinvw[i], ri);
+        s.Pv[i] += ri[4] * ri[1] * s.lam[i];
+      }
+""", """      float ri[6];
+      adj_row_impedance(c_dsolref, c_dsolimp, 0.f, c_dinvw[i], ri);
+      if ((s.zone[r >> 5] >> (r & 31)) & 1u) {
+        s.Pv[i] += ri[4] * ri[1] * s.lam[i];
+      } else if (c_eta[i] > 0.f) {  // a linear piece, f = -F sign(x): the bound's position derivative (DK_SOFT_JOINT)
+        const float d = s.q[DQADR(i)] - c_sref[i];
+        const float x = s.a[i] + ri[1] * s.v[i];
+        s.Pq[i] += copysignf(1.f, x) * c_eta[i] * copysignf(1.f, soft_spring(d, i)) * soft_dspring(d, i) * s.lam[i];
+      }
+""", 1),
+)
+
+
+def soft_joint(m):
+    """DK_SOFT_JOINT=1 and a hinge / slide joint with user words (k3, eta) not both 0."""
+    if (config.env.get("DK_SOFT_JOINT") or "").strip() != "1":
+        return False
+    import numpy as np
+    if m.nuser_jnt < 2:
+        raise ValueError("DK_SOFT_JOINT=1: the model has no joint user words (<size nuser_jnt=\"2\"/>, user=\"k3 eta\")")
+    k3, eta = soft_joint_constants(m)
+    if not ((k3 != 0).any() or (eta != 0).any()):
+        return False
+    if (k3 < 0).any() or (eta < 0).any():
+        raise ValueError("DK_SOFT_JOINT: k3 and eta must be >= 0")
+    if (eta > 0).any() and not (m.dof_frictionloss[eta > 0] > 0).all():
+        raise ValueError("DK_SOFT_JOINT: a joint with eta > 0 needs frictionloss > 0 (its row)")
+    if not has_spring(m):
+        raise ValueError("DK_SOFT_JOINT: needs joint stiffness (the spring hook)")
+    if int(m.opt.noslip_iterations) > 0:
+        raise ValueError("DK_SOFT_JOINT: not with noslip (its frictionloss bound is the constant one)")
+    return True
+
+
+def soft_joint_constants(m):
+    """(c_k3, c_eta) per dof from the hinge / slide joints' user words 0 and 1 (0 elsewhere)."""
+    import numpy as np
+    k3, eta = np.zeros(m.nv), np.zeros(m.nv)
+    for j in range(m.njnt):
+        if int(m.jnt_type[j]) in (2, 3):     # slide, hinge
+            k3[m.jnt_dofadr[j]], eta[m.jnt_dofadr[j]] = m.jnt_user[j, 0], m.jnt_user[j, 1]
+    return k3, eta
+
+
 def has_spring(m):
     """A hinge / slide joint with stiffness (free joints: none, source.constants asserts)."""
     return bool((m.jnt_stiffness > 0).any())
@@ -691,6 +762,8 @@ def apply(src, m, part="engine", damped=False):
         hooks += ENGINE_EULER if integrator(m) == "euler" or damped else ENGINE_EXPLICIT
     if part == "engine" and has_spring(m):
         hooks += ENGINE_SPRING
+        if soft_joint(m):
+            hooks += ENGINE_SOFT
     if box_pairs(m)[0] and part == "engine":
         hooks += ENGINE_PLANE_BOX
     mesh = has_mesh(m)

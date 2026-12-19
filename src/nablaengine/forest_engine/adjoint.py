@@ -1744,6 +1744,9 @@ def engine_constants(m, foot_pairs, com_body=None, terrain=None):
     if model_hooks.has_spring(m):
         consts = np.concatenate([consts] + [np.asarray(x, np.float32) for x in model_hooks.spring_constants(m)])
         lays += [("c_stiff", "f", "nv", 1), ("c_sref", "f", "nv", 1)]
+        if model_hooks.soft_joint(m):
+            consts = np.concatenate([consts] + [np.asarray(x, np.float32) for x in model_hooks.soft_joint_constants(m)])
+            lays += [("c_k3", "f", "nv", 1), ("c_eta", "f", "nv", 1)]
     from nablaengine.forest_engine import margin
     mc = margin.constants(m)
     if mc is not None:

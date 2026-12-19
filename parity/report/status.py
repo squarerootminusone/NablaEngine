@@ -113,6 +113,14 @@ CHANGES = [
          now="New: spin spring kappa x the normal force and torsional friction x cbrt(f_n / f0), from the last "
              "substep (a Hertz gel fingertip); Sharpa reference twist within 2.6% at 1.5 to 3 N; off: bitwise as "
              "before; MuJoCo C parity unchanged (138 / 130 of 147, every 4th scene)"),
+    dict(tag="m24", name="Soft joints", applies="opt-in (DK_SOFT_JOINT; joint user words k3, eta)",
+         before="A soft object's segment joint had a linear spring and a constant frictionloss; a hardening spring "
+                "was only possible as an explicit applied force, unstable at P2P's 6.67 ms step",
+         now="New: spring k q + k3 q^3, frictionloss bound + eta |spring| from the substep's start, the soft spring "
+             "backward Euler at the predicted position (held in the joint's range); toy hinge and slide match "
+             "MuJoCo C (emulated) to the bit, one-step gradient median error 2e-4 to 2e-3; P2P 10-capsule toilet "
+             "roll passes the squeeze bench at 1.92x / 1.84x the default step; off: generated source identical "
+             "(source matrix); MuJoCo C parity unchanged (138 / 130 of 147, every 4th scene)"),
 ]
 
 # Open upgrade directions: (direction, metric key, metric label, status, next step). Metrics come from tracker.json.
@@ -152,6 +160,13 @@ OPEN = [
 # What makes training harder, in particular the gradients more ill-behaved: (what, why, seen, what helps). Kept as
 # measured in our runs or in the cited papers; extend when a run shows a new one.
 HAZARDS = [
+    ("Large dry friction on light dofs", "a frictionloss row near its bound switches between stick and slip; the "
+     "exact one-step gradient does not see the switches finite differences cross",
+     "P2P soft roll, 8-step window: grasp-state median relative error 0.99 with frictionloss 0.5 N (solimpfriction "
+     "0.9999) against 0.12 near zero friction; 0.09-0.14 at solimpfriction 0.99; any active friction also costs "
+     "about 20% of the forward (more solver work)",
+     "softer friction rows (solimpfriction 0.99-0.999, at the cost of slow creep); keep friction-made hysteresis "
+     "small where the bench allows"),
     ("Stiff contacts", "a short solref time constant or solimp near 1 makes the step Jacobian large; products over "
      "the window blow up although each step's gradient is exact",
      "timeconst 0.005 s: 5% of per-sample gradients over 1000× the median, training diverges without clipping, "
@@ -635,7 +650,8 @@ AIM = {"m1": ("per-world step and friction anchor", "cases"), "m2": ("plane agai
        "m20": ("per-world parameters on the elliptic cone", "cases"),
        "m21": ("friction anchors on condim-4 contacts", "cases"),
        "m22": ("cheaper anchor bookkeeping", "speed"),
-       "m23": ("load-dependent fingertip twist", "cases")}
+       "m23": ("load-dependent fingertip twist", "cases"),
+       "m24": ("soft joints: hardening spring, load-proportional friction", "cases")}
 
 
 def svg_lines(xs, series, ymin, ymax, h=210):

@@ -70,10 +70,12 @@ ROWS_LOOKUP = r"""#if DK_ANCHOR
         if (tri) {
           const float key = (float)(256 * s.con_pair[c] + (int)s.con_slot[c] + 1);
           float sw[3] = {0.f, 0.f, 0.f}, th = 0.f;
-          for (int e = 0; e < MAXCON; e++)
-            if (s.anc_tab[e][0] == key) {
-              sw[0] = s.anc_tab[e][1]; sw[1] = s.anc_tab[e][2]; sw[2] = s.anc_tab[e][3]; th = s.anc_tab[e][4];
-            }
+          int hit = s.anc_tab[c][0] == key ? c : -1;  // the slot the contact had last substep (keys are unique)
+          for (int e = 0; hit < 0 && e < MAXCON; e++)
+            if (s.anc_tab[e][0] == key) hit = e;
+          if (hit >= 0) {
+            sw[0] = s.anc_tab[hit][1]; sw[1] = s.anc_tab[hit][2]; sw[2] = s.anc_tab[hit][3]; th = s.anc_tab[hit][4];
+          }
           if (s.con_dim[c] != 4) th = 0.f;
           ast[3] = th;
           const float* fr = s.con_frame[c];
@@ -101,14 +103,17 @@ ROWS_AREF_NEW = """#if DK_ANCHOR
 #endif
 """
 POST_FORCE = r"""#if DK_ANCHOR
-  {  // (anchor) the contacts' normal forces at the solution (the rows' forces, as the oforce block), for the cap
-    for (int r = lane; r < s.nefc; r += 32) {
-      float ds, dd, cst;
-      row_eval(s, r, s.efc_jar[r], &ds, &dd, &cst);
-      s.efc_jv[r] = -ds;
+  {  // (anchor) the contacts' normal forces at the solution (their normal rows' forces, as the oforce block), for the cap
+    for (int c = lane; c < ncon; c += 32) {
+      float fn = 0.f;
+      if (s.con_dim[c] >= 3) {
+        const int r = s.con_row[c];
+        float ds, dd, cst;
+        row_eval(s, r, s.efc_jar[r], &ds, &dd, &cst);
+        fn = -ds;
+      }
+      s.con_anc[c][4] = fn;
     }
-    __syncwarp();
-    for (int c = lane; c < ncon; c += 32) s.con_anc[c][4] = s.con_dim[c] >= 3 ? s.efc_jv[s.con_row[c]] : 0.f;
     __syncwarp();
   }
 #endif

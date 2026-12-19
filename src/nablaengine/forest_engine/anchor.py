@@ -70,10 +70,12 @@ ROWS_LOOKUP = r"""#if DK_ANCHOR
         if (tri) {
           const float key = (float)(256 * s.con_pair[c] + (int)s.con_slot[c] + 1);
           float sw[3] = {0.f, 0.f, 0.f}, th = 0.f;
+#if !(DK_ANCHOR_EXP & 4)
           for (int e = 0; e < MAXCON; e++)
             if (s.anc_tab[e][0] == key) {
               sw[0] = s.anc_tab[e][1]; sw[1] = s.anc_tab[e][2]; sw[2] = s.anc_tab[e][3]; th = s.anc_tab[e][4];
             }
+#endif
           if (s.con_dim[c] != 4) th = 0.f;
           ast[3] = th;
           const float* fr = s.con_frame[c];
@@ -100,7 +102,7 @@ ROWS_AREF_NEW = """#if DK_ANCHOR
           s.efc_aref[r0 + t] = t ? -bb * s.con_dot[c][t] : -k * imp * pos - bb * s.con_dot[c][0];
 #endif
 """
-POST_FORCE = r"""#if DK_ANCHOR
+POST_FORCE = r"""#if DK_ANCHOR && !(DK_ANCHOR_EXP & 1)
   {  // (anchor) the contacts' normal forces at the solution (the rows' forces, as the oforce block), for the cap
     for (int r = lane; r < s.nefc; r += 32) {
       float ds, dd, cst;
@@ -114,7 +116,9 @@ POST_FORCE = r"""#if DK_ANCHOR
 #endif
 """
 POST_UPDATE = r"""#if DK_ANCHOR
+#if !(DK_ANCHOR_EXP & 2)
   con_jv(s, s.qvel, lane);  // (anchor) J at the substep's start times the new velocity: the contacts' slip
+#endif
   for (int c = lane; c < MAXCON; c += 32) {
     float* tab = s.anc_tab[c];
     const bool on = c < ncon && s.con_dim[c] >= 3 && s.con_anc[c][5] > 0.f;
@@ -300,7 +304,7 @@ def apply(units):
             seen[g] += bool(hit)
         if got.get("sim") and not got.get("rows_dt"):
             raise RuntimeError(f"anchor: {n} has the structs but not the elliptic rows")
-        out[n] = f"#define DK_ANCHOR 1\n#define ANC_K {k!r}f\n#define NWARM (NV + 5 * MAXCON)\n" + t
+        out[n] = f"#define DK_ANCHOR 1\n#define DK_ANCHOR_EXP {int(os.environ.get('DK_ANCHOR_EXP') or 0)}\n#define ANC_K {k!r}f\n#define NWARM (NV + 5 * MAXCON)\n" + t
     if maxcon is None:
         raise RuntimeError("anchor: no unit defines MAXCON")
     if not seen["host"] or not seen["device"] or not seen["adjoint"]:

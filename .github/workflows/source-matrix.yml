@@ -79,37 +79,56 @@ jobs:
   compare:
     needs: run
     runs-on: ubuntu-latest
+    timeout-minutes: 120
     steps:
       - uses: actions/checkout@v7
         with:
+          fetch-depth: 0
           persist-credentials: false
       - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
+      - name: Install
+        run: python -m pip install mujoco==3.17.0 numpy==2.5.4
       - uses: actions/download-artifact@v8
         with:
           path: out
           merge-multiple: true
-      - name: Compare
+      - name: Compare generated text, then the preprocessed code of what differs
         env:
           MSG: ${{ github.event.head_commit.message }}
         run: |
           python scripts/source_matrix.py merge --out base.json out/base_*.json
           python scripts/source_matrix.py merge --out head.json out/head_*.json
           set +e
-          python scripts/source_matrix.py compare base.json head.json --coverage | tee compare.txt
+          python scripts/source_matrix.py compare base.json head.json --coverage --diff-out diff.json --pp-clears \
+            | tee compare.txt
           rc=${PIPESTATUS[0]}
-          set -e
-          if [ $rc -ne 0 ] && { echo "$MSG" | grep -q '\[source-change\]' || echo "$GITHUB_REF" | grep -q 'source-change'; }; then
-            if grep -q '^NEW PATCH ERROR' compare.txt; then exit 1; fi
-            echo "source changes declared ([source-change]): not failing"; exit 0
+          pprc=0
+          if [ -s diff.json ] && [ "$(cat diff.json)" != "{}" ]; then
+            base=$(git merge-base HEAD origin/main)
+            if [ "$base" = "$(git rev-parse HEAD)" ]; then base=$(git rev-parse HEAD~1); fi
+            git worktree add ../base "$base"
+            python scripts/source_matrix.py pp --src src --cases diff.json --out pp_head.json
+            python scripts/source_matrix.py pp --src ../base/src --cases diff.json --out pp_base.json
+            python scripts/source_matrix.py compare-pp pp_base.json pp_head.json | tee compare_pp.txt
+            pprc=${PIPESTATUS[0]}
           fi
-          exit $rc
+          set -e
+          if [ $rc -ne 0 ] || [ $pprc -ne 0 ]; then
+            if grep -q '^NEW PATCH ERROR' compare.txt; then exit 1; fi
+            if echo "$MSG" | grep -q '\[source-change\]'; then
+              echo "source changes declared ([source-change]): not failing"; exit 0
+            fi
+            exit 1
+          fi
       - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: matrix-compare
           path: |
             compare.txt
+            compare_pp.txt
+            diff.json
             base.json
             head.json

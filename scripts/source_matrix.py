@@ -265,7 +265,7 @@ def capture_key(jax_ffi, units, defines, arch, consts, unit_arch, prefix):
     raise RuntimeError("_build returned without reaching the cache key")
 
 
-def run_case(loader, opt_builder, env, target):
+def run_case(loader, opt_builder, env, target, pp_units=None):
     """One case -> record dict (status ok / refused / patch / error, unit hashes, key hash), plus the DK_* read."""
     import numpy as np
     from nablaengine import jax_ffi
@@ -295,15 +295,29 @@ def run_case(loader, opt_builder, env, target):
         ffi = units.pop("dk_ffi.cu", None)
         kd, lib = capture_key(jax_ffi, units, plan["defines"], target, plan["consts"], plan["unit_arch"] or None,
                               "libdk_g1")
-        u = {n: sha(t) for n, t in sorted(kd.pop("units").items())}
+        u = {n: sha(t) for n, t in sorted(kd["units"].items())}
         if ffi is not None:
             u["dk_ffi.cu"] = sha(ffi)
+        pp = {}
+        if pp_units:
+            texts = dict(kd["units"]) if "units" in kd else {}
+            if ffi is not None:
+                texts["dk_ffi.cu"] = ffi
+            defs = dict(kd.get("defines") or plan["defines"])
+            for n in sorted(pp_units):
+                if n in texts:
+                    pp[n] = preprocess(texts[n], list(defs.get(n, [])) + [x for x in kd.get("common", [])
+                                                                          if isinstance(x, str)], target)
         kd.pop("nvcc", None)
+        kd_units = kd.pop("units")
         r = dict(status="ok", units=u, key=sha(json.dumps(kd, sort_keys=True, default=str)),
                  lib=re.sub(r"_[0-9a-f]{20}\.so$", "", lib),
                  plan=sha(json.dumps(dict(arch_flags=plan["arch_flags"], split=plan["split"],
                                           forward_unit=plan["forward_unit"],
                                           forward_defines=plan["forward_defines"]), sort_keys=True)))
+        if pp_units:
+            r["pp"] = pp
+        del kd_units
     except _Done as d:
         r = d.args[0]
     except Exception as e:  # a refusal is part of the result: it must not change either
@@ -319,6 +333,50 @@ def run_case(loader, opt_builder, env, target):
     r["read"] = sorted(rec.read - NOT_SOURCE)
     r["seconds"] = round(time.time() - t0, 2)
     return r
+
+
+# --- preprocessed source (step-1 refactors: text patches become #if blocks) -----------------------------------------
+
+STUB_HEADERS = ("cuda_runtime.h", "math.h", "vector", "climits", "string", "mutex", "cstdio", "cstdint", "cstdlib",
+                "cmath", "optional", "cstring", "optix.h", "optix_stubs.h", "optix_function_table_definition.h",
+                "xla/ffi/api/ffi.h", "xla/ffi/api/api.h", "xla/ffi/api/c_api.h")
+_STUB = []
+
+
+def _stub_dir():
+    if not _STUB:
+        import tempfile
+        d = Path(tempfile.mkdtemp(prefix="srcmatrix_stub_"))
+        for h in STUB_HEADERS:
+            (d / h).parent.mkdir(parents=True, exist_ok=True)
+            (d / h).write_text("")
+        _STUB.append(d)
+    return _STUB[0]
+
+
+def preprocess(text, defines, target):
+    """sha of the unit after the C preprocessor (host cpp, system headers stubbed), whitespace collapsed: the device
+    pass (__CUDA_ARCH__ of target) and the host pass. Equal hashes: the same code reaches the compiler."""
+    import subprocess
+    import tempfile
+    out = {}
+    arch = int(target[3:]) * 10 if target.startswith("sm_") and target[3:].isdigit() else 860
+    with tempfile.NamedTemporaryFile("w", suffix=".cu", delete=False) as f:
+        f.write(text)
+        path = f.name
+    try:
+        for pas, extra in (("device", [f"-D__CUDA_ARCH__={arch}"]), ("host", [])):
+            cmd = ["cpp", "-P", "-undef", "-nostdinc", "-x", "c++", "-I", str(_stub_dir()), "-D__CUDACC__",
+                   "-D__CUDACC_VER_MAJOR__=12", "-D__CUDACC_VER_MINOR__=8", "-D__NVCC__",
+                   *[d for d in defines if d.startswith(("-D", "-U"))], *extra, path]
+            r = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, universal_newlines=True)
+            if r.returncode:
+                out[pas] = "cpp-error: " + (r.stderr.strip().splitlines() or ["?"])[0][:200]
+            else:
+                out[pas] = sha(" ".join(r.stdout.split()))
+    finally:
+        os.unlink(path)
+    return out
 
 
 # --- driver ----------------------------------------------------------------------------------------------------------
@@ -435,6 +493,53 @@ def cmd_run(a):
     print(json.dumps(dict(cases=len(out["cases"]), status=st, seconds=out["seconds"])))
 
 
+def cmd_pp(a):
+    """Preprocess the listed (case, units) of --cases (compare --diff-out) on the tree --src."""
+    src = Path(a.src).resolve()
+    sys.path.insert(0, str(src))
+    os.environ.setdefault("DK_FP64", "0")
+    import nablaengine  # noqa: F401
+    from nablaengine import cuda
+    cuda._n7_applies = lambda target, nvcc_path: True
+    cuda._maxnreg_ok = lambda nvcc_path, var: True
+    cuda.nvcc = lambda: "/stub/nvcc"
+    want = json.loads(Path(a.cases).read_text())
+    specs = dict(model_specs(src.parent, False))
+    out, t0 = {}, time.time()
+    for cid, units in sorted(want.items()):
+        model, oname, env, target = cid.split("|")
+        if model not in specs or target == "lib":
+            out[cid] = dict(status="skipped")
+            continue
+        opts = dict(option_cases(model))
+        envd = dict({"DK_FP64": "0"}, **dict(x.split("=", 1) for x in env.split(",") if x and x != "-"))
+        r = run_case(specs[model], opts[oname], envd, target, pp_units=set(units))
+        out[cid] = dict(status=r["status"], pp=r.get("pp", {}))
+    Path(a.out).write_text(json.dumps(out, indent=0, sort_keys=True))
+    print(f"{len(out)} cases preprocessed in {time.time() - t0:.0f} s")
+
+
+def cmd_compare_pp(a):
+    A = json.loads(Path(a.base).read_text())
+    B = json.loads(Path(a.head).read_text())
+    bad, same, skipped = [], 0, 0
+    for cid in sorted(set(A) & set(B)):
+        ra, rb = A[cid], B[cid]
+        if ra["status"] == "skipped" or rb["status"] == "skipped":
+            skipped += 1
+            continue
+        for n in sorted(set(ra.get("pp", {})) | set(rb.get("pp", {}))):
+            pa, pb = ra.get("pp", {}).get(n), rb.get("pp", {}).get(n)
+            if pa != pb:
+                bad.append((cid, n, pa, pb))
+            else:
+                same += 1
+    print(f"preprocessed units: {same} identical, {len(bad)} differing, {skipped} cases skipped")
+    for cid, n, pa, pb in bad[:200]:
+        print("PP DIFF", cid, n, pa, "->", pb)
+    return 1 if bad else 0
+
+
 def cmd_merge(a):
     out = dict(cases={}, coverage=dict(seen=[]))
     seen = set()
@@ -483,6 +588,22 @@ def cmd_compare(a):
     patch_b = sorted(c for c, r in B.items() if r["status"] == "patch")
     patch_new = [c for c in patch_b if A.get(c, {}).get("status") != "patch"]
     errors = sorted(c for c, r in B.items() if r["status"] == "error")
+    if a.diff_out:
+        diff = {}
+        for cid, _ in bad:
+            ra, rb = A[cid], B[cid]
+            if ra["status"] == rb["status"] == "ok":
+                units = [n for n in sorted(set(ra["units"]) | set(rb["units"]))
+                         if ra["units"].get(n) != rb["units"].get(n)]
+                if units:
+                    diff[cid] = units
+        keys = sorted(diff, key=lambda c: hashlib.sha256(c.encode()).hexdigest())[:a.diff_max]
+        Path(a.diff_out).write_text(json.dumps({k: diff[k] for k in keys}, indent=0))
+        print(f"text differences in {len(diff)} ok cases; {len(keys)} written to {a.diff_out} for preprocessing")
+        # a case whose only difference is unit text (same status, key, lib, plan) can be cleared by the pp stage
+        textonly = {cid for cid, _ in bad if A[cid]["status"] == B[cid]["status"] == "ok"
+                    and all(A[cid].get(k) == B[cid].get(k) for k in ("key", "lib", "plan"))}
+        bad = [(c, w) for c, w in bad if c not in textonly] + ([] if a.pp_clears else [(c, "unit text") for c in sorted(textonly)])
     print(f"cases: base {len(A)}, head {len(B)}, common {len(set(A) & set(B))}, differing {len(bad)}")
     print(f"only in base {len(only_a)}, only in head {len(only_b)} (knobs one side reads and the other does not)")
     for c in only_a[:20]:
@@ -531,11 +652,26 @@ def main():
     c.add_argument("head")
     c.add_argument("--coverage", action="store_true")
     c.add_argument("--strict-only", action="store_true", help="also fail on cases only one side has")
+    c.add_argument("--diff-out", default="", help="write {case: [units]} whose generated text differs")
+    c.add_argument("--diff-max", type=int, default=1500)
+    c.add_argument("--pp-clears", action="store_true",
+                   help="text-only differences do not fail here (the preprocessed stage decides)")
+    q = sp.add_parser("pp")
+    q.add_argument("--src", required=True)
+    q.add_argument("--cases", required=True)
+    q.add_argument("--out", required=True)
+    cq = sp.add_parser("compare-pp")
+    cq.add_argument("base")
+    cq.add_argument("head")
     a = p.parse_args()
     if a.cmd == "run":
         cmd_run(a)
     elif a.cmd == "merge":
         cmd_merge(a)
+    elif a.cmd == "pp":
+        cmd_pp(a)
+    elif a.cmd == "compare-pp":
+        sys.exit(cmd_compare_pp(a))
     else:
         sys.exit(cmd_compare(a))
 

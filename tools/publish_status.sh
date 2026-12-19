@@ -29,6 +29,7 @@ if git -C "$T" fetch -q "$URL" gh-pages 2>/dev/null; then
 fi
 python3 parity/report/status.py
 cp parity/report/site/index.html "$T/index.html"
+rm -rf "$T/badges"; cp -R parity/report/site/badges "$T/badges"   # README badges (shields.io endpoint JSON)
 rm -rf "$T/validation"   # (a separate tracker page, merged into index.html on 15 Dec)
 if [ -n "$CLIPS" ]; then
   rm -rf "$T/vid"; mkdir -p "$T/vid"

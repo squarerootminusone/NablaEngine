@@ -1,37 +1,33 @@
 # Extended NablaEngine
 
+[![validation](https://img.shields.io/endpoint?url=https%3A%2F%2Fpaulm.ist%2FNablaEngine%2Fbadges%2Fvalidation.json)](https://paulm.ist/NablaEngine/)
+[![engine](https://img.shields.io/endpoint?url=https%3A%2F%2Fpaulm.ist%2FNablaEngine%2Fbadges%2Fengine.json)](https://paulm.ist/NablaEngine/#updates)
+[![status page](https://img.shields.io/badge/status%20page-paulm.ist%2FNablaEngine-6a4ce2)](https://paulm.ist/NablaEngine/)
+
 [sailab-ai/NablaEngine](https://github.com/sailab-ai/NablaEngine) (a differentiable GPU physics engine with MuJoCo's
 physics and exact gradients), extended to hands, arms, tools, assembly, and humanoids among objects and terrain. Every
 change on `main` is checked against MuJoCo C first. Results per scene, speed and open problems are on the
 [status board](https://paulm.ist/NablaEngine/).
 
-<table>
-<tr>
-<td width="33%"><img src="docs/assets/readme/tools_marker.jpg" alt="Sharpa hand on a KUKA arm holding a marker"><br><sub>A marker through chained goals</sub></td>
-<td width="33%"><img src="docs/assets/readme/tools_hammer.jpg" alt="Sharpa hand picking up a hammer"><br><sub>Picking up a hammer</sub></td>
-<td width="33%"><img src="docs/assets/readme/screwing.jpg" alt="Hand screwing a leg into a box"><br><sub>Screwing a leg into a box</sub></td>
-</tr>
-<tr>
-<td><img src="docs/assets/readme/insertion.jpg" alt="Hand inserting a peg into a socket"><br><sub>A peg into a socket with 0.5 mm clearance</sub></td>
-<td><img src="docs/assets/readme/two_hands_cabinet.jpg" alt="Two hands with a teapot and a cabinet of drawers on a bumpy table"><br><sub>Two hands at a cabinet of drawers on a bumpy table</sub></td>
-<td><img src="docs/assets/readme/drawer_drag.jpg" alt="Shadow hand dragging a cabinet by its drawer"><br><sub>Dragging a cabinet by its drawer over bumps</sub></td>
-</tr>
-<tr>
-<td><img src="docs/assets/readme/g1_carry_bumps.jpg" alt="Unitree G1 carrying a box over bumpy ground among loose objects"><br><sub>The G1 carrying a box over bumps among loose objects</sub></td>
-<td><img src="docs/assets/readme/mug_pebbles.jpg" alt="Hand lifting a mug off a field of pebbles"><br><sub>Lifting a mug off 380 pebbles</sub></td>
-<td><img src="docs/assets/readme/g1_rubble.jpg" alt="Unitree G1 holding a box above rubble"><br><sub>The G1 with a box over 400 rubble slabs</sub></td>
-</tr>
-</table>
+<p align="center"><img src="docs/assets/readme/scenes.webp" alt="Nine scenes: a Sharpa hand on a KUKA arm with a marker, a hammer, a screw and a peg; two hands at a cabinet; a hand dragging a cabinet; the G1 carrying boxes over bumps and rubble; a hand lifting a mug off pebbles" width="880"></p>
 
-The first four are policies trained through the engine's gradients (Play2Perfect's Sharpa hand on a KUKA arm). The
-other five are MuJoCo C checks: NablaEngine in green, drawn inside MuJoCo C's orange and blue.
+- **Trained through the engine's gradients** (Play2Perfect's Sharpa hand on a KUKA arm): a marker through chained
+  goals, picking up a hammer, screwing a leg into a box, a peg into a socket with 0.5 mm clearance.
+- **Checked against MuJoCo C** (NablaEngine in green, inside MuJoCo C's orange and blue): two hands at a cabinet of
+  drawers on a bumpy table, dragging a cabinet by its drawer over bumps, the G1 carrying a box over bumps among loose
+  objects, a mug lifted off 380 pebbles, the G1 with a box over 400 rubble slabs.
 
 ## Speed against Isaac Lab
 
-<p align="center"><img src="docs/assets/readme/vs_isaac.png" alt="Seconds per million steps of training: NablaEngine at 1,024 envs 5.0 s with gradients, Isaac Lab + SAPG 3.9 s (play, 24,576 envs) and 7.5 s (finetune, 12,288 envs)" width="880"></p>
+<p align="center"><img src="docs/assets/readme/speed_vs_isaac.svg" alt="Seconds per million training steps: NablaEngine 5.0 s at 1,024 envs with gradients; Isaac Lab + SAPG 3.9 s (play, 24,576 envs) and 7.5 s (finetune, 12,288 envs)" width="880"></p>
 
-NablaEngine runs 1,024 envs with a gradient through every step; Isaac Lab runs 12,288 to 24,576 envs, forward only.
-Split by Nsight Systems; engine m17.
+Play2Perfect's tool task on one GH200: the Sharpa hand on a KUKA arm with 1,200 tools. Each bar is the whole training
+loop for one million steps, split by Nsight Systems.
+
+- **NablaEngine** (engine m17): Play2Perfect's default with chained goals, a [1024,1024,512,512] actor and critic and
+  3 × 6.67 ms substeps. Every step is differentiated; the 4,096 forward-only collector envs are not counted.
+- **Isaac Lab + SAPG**: the authors' learner with TF32 and a one-hot lookup, plus fused Adam and `torch.compile` for
+  the finetune (tight insertion); PhysX at 2 × 8.33 ms substeps, forward only.
 
 ## What this fork adds to NablaEngine 1.0.5
 

@@ -613,6 +613,15 @@ filt();
         '<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">'
         f"<style>{CSS}{audit_css}</style></head><body><main>{''.join(out)}</main><script>{js}</script></body></html>")
     print(f"wrote {site / 'index.html'}")
+    # shields.io endpoint badges for the README (https://shields.io/badges/endpoint-badge), published beside index.html
+    match, share = tot["vok"] + tot["vtol"], (tot["vok"] + tot["vtol"]) / tot["n"] if tot["n"] else 0
+    (site / "badges").mkdir(exist_ok=True)
+    for name, label, msg, color in (
+            ("engine", "engine", merged, "blue"),
+            ("validation", "validation", f"{match}/{tot['n']} match",
+             "brightgreen" if share >= 0.95 else "green" if share >= 0.85 else "yellow")):
+        (site / "badges" / f"{name}.json").write_text(
+            json.dumps({"schemaVersion": 1, "label": label, "message": msg, "color": color}) + "\n")
 
 
 # Before this repo: the nabla session's 212-scene validation set (12-13 Dec), as published in sailab-ai/NablaMimic #2, #3

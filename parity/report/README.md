@@ -1,6 +1,6 @@
 # The status page: how it is built
 
-Live at https://paulm.ist/NablaEngine/ (GitHub Pages, branch `gh-pages`): one page that holds both this repo's own
+Live at https://paulm.ist/NablaEngine/ (GitHub Pages, branch `gh-pages`; `badges/*.json` beside it feed the README badges): one page that holds both this repo's own
 checks of the engine and the nabla session's validation tracker (every scene with its numbers and clips of both
 simulators). The URL sits on paulm.ist because the account's user site has that custom domain, and GitHub serves
 project pages under it.

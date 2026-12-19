@@ -445,7 +445,7 @@ def check_forest(m, foot_pairs=None, com_body=None):
     add("T1", nb <= 128, "at most 128 bodies, the world included (bodies l, l + 32, l + 64, l + 96 on lane l; beyond 32: "
         "forest_engine.nb64, beyond 64: forest_engine.nb128)", nb)
     nch = max((len(c) for c in children[1:]), default=0)
-    add("T2", nch <= 8, "at most 8 children per body (c_child)", nch)
+    add("T2", nch <= 16, "at most 16 children per body (c_child; checked to 12 on handplay's soft stress ball)", nch)
     add("H4", nv <= 128, "nv <= 128 (dofs l, l + 32, l + 64, l + 96 on lane l; beyond 64: forest_engine.nv128)", nv)
     bad = {}
     for b in range(1, nb):

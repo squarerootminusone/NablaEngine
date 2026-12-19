@@ -17,7 +17,7 @@ CONST_LAYOUT = (
 JFREE, JHINGE, JSLIDE = 0, 1, 2
 
 
-MAX_CHILDREN = 8
+MAX_CHILDREN = 16   # c_child is sized per model (child_width); 16: the capability check T2
 MIN_NV = 1
 
 

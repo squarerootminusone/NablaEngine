@@ -25,7 +25,8 @@ JOINTS = dict(hinge=dict(k=0.6, k3=40.0, eta=0.3, f0=0.002, amp=(0.05, 0.12, 0.2
 
 
 def toy_xml(k3_scale=1.0, eta_scale=1.0):
-    j = {n: dict(v, k3=v["k3"] * k3_scale, eta=v["eta"] * eta_scale) for n, v in JOINTS.items()}
+    j = {n: dict(v, k3=v["k3"] * k3_scale, eta=v["eta"] * eta_scale, f0=v["f0"] if eta_scale > 0 else 0.0)
+         for n, v in JOINTS.items()}   # (no eta: no frictionloss rows, whose stick / slip switches are kinks)
     sol = 'solreffriction="0.02 1" solimpfriction="0.9999 0.9999 0.001"'
     return f"""<mujoco><compiler angle="radian"/><size nuser_jnt="2"/>
 <option timestep="{H}" integrator="implicitfast" gravity="0 0 0"/>
@@ -148,6 +149,8 @@ def grad_check(xml, U, iterations, n_dir, eps, point, seed=0):
     G = dict(q=np.asarray(gq), v=np.asarray(gv), u=np.asarray(gc))
     for _ in range(n_dir):
         dq, dv, dc = (rng.standard_normal(x.shape) * x for x in (qa, va, ca))
+        dq[:, :7] = 0.0    # not the free body (its quaternion's perturbation leaves the unit sphere)
+        dv[:, :6] = 0.0
         an = (np.sum(G["q"] * dq, 1) + np.sum(G["v"] * dv, 1) + np.sum(G["u"] * dc, 1))
         fd = (np.asarray(lf(q + eps * J(dq), v + eps * J(dv), c0 + eps * J(dc)))
               - np.asarray(lf(q - eps * J(dq), v - eps * J(dv), c0 - eps * J(dc)))) / (2 * eps)

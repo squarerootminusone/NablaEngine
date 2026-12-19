@@ -1,6 +1,7 @@
 """The gyroscopic velocity derivative of standalone free bodies in implicitfast (MuJoCo 3.17)."""
 import mujoco
 import numpy as np
+from nablaengine import _patch
 
 FWD_ANCHOR = "  if (rec) {  // tape: L_Q = chol(M + h kv), a* and a_adv"
 DEF_ANCHOR = "template <bool NARROW> struct ZWord { typedef unsigned T; };"
@@ -292,13 +293,6 @@ __device__ __forceinline__ void fg_adj_compose(Adj& s, int lane) {
 """
 
 
-def _once(src, a, b):
-    n = src.count(a)
-    if n != 1:
-        raise RuntimeError(f"free_gyro: anchor found {n} times: {a[:70]!r}")
-    return src.replace(a, b)
-
-
 def apply(src, m):
     """The edits for a model with standalone free bodies under implicitfast (bodies()); the text unchanged otherwise.
     On the final text (after world_params: a per-world damping build reads s.dampw)."""
@@ -315,15 +309,15 @@ def apply(src, m):
         pw = "out[4 + k]" in src[i:src.index("\n}\n", i)]
     if pw and src.index("void body_ipos(") > src.index(DEF_ANCHOR):
         raise RuntimeError("free_gyro: body_ipos is defined after the free-body block's anchor")
-    src = _once(src, DEF_ANCHOR, _defs(m, damp.replace("[d]", "[(d)]"), pw) + DEF_ANCHOR)
+    src = _patch.sub(src, DEF_ANCHOR, _defs(m, damp.replace("[d]", "[(d)]"), pw) + DEF_ANCHOR)
     if pw:  # the split forward's SimNT reads the world's com words through a pointer into its Hand (as qsm)
-        src = _once(src, SIMN_OUT, SIMN_OUT + "  const float* com;  // (free_gyro: Hand::com, the world's inertials)\n")
+        src = _patch.sub(src, SIMN_OUT, SIMN_OUT + "  const float* com;  // (free_gyro: Hand::com, the world's inertials)\n")
         # and the world's Hand keeps a copy of the words (k_pre copies them, k_post points SimN at them: the host
         # kernel's edits, world_params.apply_params part "host")
         w = "CIPW" if "#define CIPW" in src else "7"
-        src = _once(src, HAND_HEAD, HAND_HEAD + f"  float fgcom[{w}];  // (free_gyro: the world's com words, for SimN)\n")
-    src = _once(src, ADJ_DEF_ANCHOR, ADJ_DEVICE + ADJ_DEF_ANCHOR)
-    src = _once(src, FWD_ANCHOR, "#if DK_FREE_GYRO  // (forest_engine.free_gyro: a_adv of the standalone free bodies)\n"
+        src = _patch.sub(src, HAND_HEAD, HAND_HEAD + f"  float fgcom[{w}];  // (free_gyro: the world's com words, for SimN)\n")
+    src = _patch.sub(src, ADJ_DEF_ANCHOR, ADJ_DEVICE + ADJ_DEF_ANCHOR)
+    src = _patch.sub(src, FWD_ANCHOR, "#if DK_FREE_GYRO  // (forest_engine.free_gyro: a_adv of the standalone free bodies)\n"
                 "  __syncwarp();\n  for (int f = lane; f < NFG; f += 32) fg_solve(s, f, h);\n  __syncwarp();\n#endif\n"
                 + FWD_ANCHOR)
     i = src.index(ADJ_Y_ANCHOR) + len(ADJ_Y_ANCHOR)
@@ -331,10 +325,10 @@ def apply(src, m):
     if "s.L" not in line or "s.y" not in line:
         raise RuntimeError(f"free_gyro: adj_solves' solve line: {line!r}")
     solves = "".join(line.replace("s.y", z) for z in ("s.y", "s.lam", "s.ny"))
-    src = _once(src, ADJ_Y_ANCHOR, "#if DK_FREE_GYRO  // (forest_engine.free_gyro: a_adv bar -> u = Q0 y)\n"
+    src = _patch.sub(src, ADJ_Y_ANCHOR, "#if DK_FREE_GYRO  // (forest_engine.free_gyro: a_adv bar -> u = Q0 y)\n"
                 "  fg_adj_cols(s, s.y, s.lam, s.ny, lane);\n" + solves + "  __syncwarp();\n"
                 "  fg_adj_u(s, s.y, s.lam, s.ny, lane);\n#endif\n" + ADJ_Y_ANCHOR)
     head = ADJ_COMPOSE_ANCHOR if ADJ_COMPOSE_ANCHOR in src else ADJ_COMPOSE_MOTOR
-    src = _once(src, head, head + "#if DK_FREE_GYRO  // (forest_engine.free_gyro)\n"
+    src = _patch.sub(src, head, head + "#if DK_FREE_GYRO  // (forest_engine.free_gyro)\n"
                 "  fg_adj_compose(s, lane);\n#endif\n")
     return src

@@ -1,5 +1,6 @@
 """More than 64 bodies in the forest engine (capability T1: at most 128, the world included; nv128 design, nb128)."""
 import numpy as np
+from nablaengine import _patch
 
 NOTE = "  // (nb128: NB > 64)"
 
@@ -71,20 +72,6 @@ def ancmask_packed(m, mask):
     return halves.astype(np.float32), ("c_ancmask", "u", "nb", 4)
 
 
-def _apply(src, hooks):
-    for a, b, n in hooks:
-        if src.count(a) != n:
-            raise RuntimeError(f"nb128 hook anchor found {src.count(a)} times, expected {n}: {a[:70]!r}")
-        src = src.replace(a, b)
-    return src
-
-
-def _one(src, a, b, what):
-    if src.count(a) != 1:
-        raise RuntimeError(f"nb128: {what} found {src.count(a)} times, expected 1")
-    return src.replace(a, b)
-
-
 def apply(src, m, part="engine"):
     """src (part "engine": adjoint.cuda_source's text after nb64 and nv128; "kinematics": the kinematics text after
     nb64's) with the edits for more than 64 bodies; unchanged for at most 64."""
@@ -92,8 +79,8 @@ def apply(src, m, part="engine"):
         return src
     assert m.nbody <= 128, "nb128: at most 128 bodies (four per lane)"
     if part == "kinematics":
-        return _apply(src, KIN)
-    src = _one(src, DECL, HEADER + "DKC BMask c_ancmask[NB];" + NOTE + "\n", "c_ancmask's declaration")
+        return _patch.apply(src, KIN)
+    src = _patch.sub(src, DECL, HEADER + "DKC BMask c_ancmask[NB];" + NOTE + "\n", what="c_ancmask's declaration")
     n = src.count("support_mask(unsigned long long x) {")
     if n != 1:
         raise RuntimeError(f"nb128: support_mask found {n} times, expected 1")
@@ -101,18 +88,18 @@ def apply(src, m, part="engine"):
     if "#if DOF_BODY_ROOT6\n  return (unsigned long long)(x >> 2) << 6" in src:
         src = src.replace("#if DOF_BODY_ROOT6\n  return (unsigned long long)(x >> 2) << 6",
                           "#if 0  // (nb128: the closed form needs NV <= 64)\n  return (unsigned long long)(x >> 2) << 6", 1)
-    src = _apply(src, FORWARD)
+    src = _patch.apply(src, FORWARD)
     if "__global__ void k_adjoint(" in src:
         if "adj_sur_hessian(" in src:
-            src = _apply(src, SURROGATE)
-        src = _apply(src, ADJOINT)
+            src = _patch.apply(src, SURROGATE)
+        src = _patch.apply(src, ADJOINT)
         if src.count(WALK[0]) != (2 if "adj_sur_hessian(" in src else 1):
             raise RuntimeError(f"nb128: the support walk found {src.count(WALK[0])} times")
         src = src.replace(WALK[0], WALK[1])
         if ADJ_JTF[0] in src:
-            src = _one(src, ADJ_JTF[0], ADJ_JTF[1], "adj_jtf's masks")
-        src = _one(src, ASSERT[0], ASSERT[1], "the reduction's assert")
-        src = _one(src, RED[0], RED[1], "the reduction's pass loop")
+            src = _patch.sub(src, ADJ_JTF[0], ADJ_JTF[1], what="adj_jtf's masks")
+        src = _patch.sub(src, ASSERT[0], ASSERT[1], what="the reduction's assert")
+        src = _patch.sub(src, RED[0], RED[1], what="the reduction's pass loop")
     if "unsigned long long m1 = c_ancmask" in src or "__ffsll(hb)" in src:
         raise RuntimeError("nb128: a 64-bit body mask left in the text")
     return src

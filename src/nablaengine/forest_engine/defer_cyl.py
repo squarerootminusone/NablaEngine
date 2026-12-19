@@ -8,7 +8,7 @@ pairs, and with $DK_DEFER_BOX the box pairs), so that k_ccd's warps each take pa
 k_ccd dispatches them to cyl_ccd_pair (the same function as collide_pair's branch: the same contacts), and k_pre sorts
 the contacts canonically (step.sort_contacts) as for every deferred pair. The contacts are the inline ones; only their
 order in the table changes (canonical instead of the collision's), which changes the solve at float rounding."""
-import os
+from nablaengine import config
 
 VAR = "DK_DEFER_CYL"
 
@@ -16,7 +16,7 @@ COND = "(((t1) == 2 && (t2) == 5) || ((t1) == 5 && ((t2) == 5 || (t2) == 3)))"  
 
 
 def enabled():
-    v = (os.environ.get(VAR) or "0").strip()
+    v = (config.env.get(VAR) or "0").strip()
     if v not in ("0", "1"):
         raise ValueError(f"${VAR}={v!r}: must be 0 or 1")
     return v == "1"

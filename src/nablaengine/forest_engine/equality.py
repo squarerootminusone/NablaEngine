@@ -3,8 +3,6 @@ forward rows and their adjoint."""
 import mujoco
 import numpy as np
 
-EQ_KIND = 5
-
 
 def _f32(x):
     return repr(float(np.float32(x))) + "f"

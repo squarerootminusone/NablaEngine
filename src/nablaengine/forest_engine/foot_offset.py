@@ -3,6 +3,7 @@ the contact output (jax_ffi.init(foot_normal=True): contact_forces Spec.foot_spl
 the generated text only for a build with them; every other build is unchanged."""
 import mujoco
 import numpy as np
+from nablaengine import _patch
 
 FIELD = "foot_offset"
 
@@ -231,13 +232,6 @@ def _sub_line(src, a, tail, what):
     return src[:j] + tail + src[j:]
 
 
-def _sub(src, a, b, n, what):
-    k = src.count(a)
-    if k != n:
-        raise RuntimeError(f"foot_offset: {what}: anchor found {k} times, expected {n}: {a[:80]!r}")
-    return src.replace(a, b)
-
-
 SAND_DEVICE = r"""// ---- (TerrainConfig.terrain_sand) a foot contact's sand fraction k: its terrain element's (g_tmat word 8),
 // FOFF_KOTHER off the terrain (the floor plane's pairs, the object slots)
 __device__ __forceinline__ float foff_k(int pair, int e) {
@@ -293,10 +287,10 @@ __device__ __forceinline__ bool add_contact(S& s, int pair, int slot, float dist
 """
     compact = COMPACT
     if sand:
-        compact = _sub(compact, *_SAND_COMPACT, 1, "foff_contacts (terrain_sand)")
+        compact = _patch.sub(compact, *_SAND_COMPACT, 1, "foff_contacts (terrain_sand)")
         compact = f"#define FOFF_KOTHER {_f(kother)}  // (terrain_sand) k off the terrain\n" + SAND_DEVICE + compact
-    src = _sub(src, add, DEVICE + compact + add, 1, "add_contact")
-    src = _sub(src, _COMPACT_AT, _COMPACT_AT + _COMPACT_CALL, 1, "substep_pre's collision end")
+    src = _patch.sub(src, add, DEVICE + compact + add, 1, what="add_contact")
+    src = _patch.sub(src, _COMPACT_AT, _COMPACT_AT + _COMPACT_CALL, 1, what="substep_pre's collision end")
     i = src.index(_HEAD) if src.count(_HEAD) == 1 else -1
     if i < 0:
         raise RuntimeError("foot_offset: adj_contact_one's head")
@@ -319,18 +313,17 @@ __device__ __forceinline__ bool add_contact(S& s, int pair, int slot, float dist
         raise RuntimeError(f"foot_offset: adj_contact_one's replay found {len(rp)} times")
     tail, xterm = _REPLAY_TAIL, _XTERM.replace("    FOFF_SPLIT_TERM\n", "")
     if sand:
-        tail = _sub(_sub(tail, *_SAND_REPLAY_DECL, 1, "replay (terrain_sand)"), *_SAND_REPLAY, 1, "replay (terrain_sand)")
+        tail = _patch.sub(_patch.sub(tail, *_SAND_REPLAY_DECL, 1, "replay (terrain_sand)"), *_SAND_REPLAY, 1, "replay (terrain_sand)")
         for a, b in _SAND_XTERM:
-            xterm = _sub(xterm, a, b, 1, "x term (terrain_sand)")
+            xterm = _patch.sub(xterm, a, b, 1, what="x term (terrain_sand)")
     fn = fn.replace(rp[0], rp[0] + tail)
-    fn = _sub(fn, _PRIM, xterm + _PRIM, 1, "adj_contact_one's primitive VJP")
+    fn = _patch.sub(fn, _PRIM, xterm + _PRIM, 1, what="adj_contact_one's primitive VJP")
     fn = _sub_line(fn, _B2VJP, _B2VJP_NEW[len(_B2VJP):], "adj_contact_one's body-2 pose cotangent")
     src = src[:body] + fn + src[end:]
-    src = _sub(src, _PP_DECL, _PP_DECL + "\n    float fop[5] = {0.f, 0.f, 0.f, 0.f, 0.f};  // (foot_offset)", 1,
-               "adj_contacts' pp")
+    src = _patch.sub(src, _PP_DECL, _PP_DECL + "\n    float fop[5] = {0.f, 0.f, 0.f, 0.f, 0.f};  // (foot_offset)", 1, what="adj_contacts' pp")
     if "HAS_TERRAIN 1" in src and "#define CB_COOP_ON" in src:
-        src = _sub(src, _COOP_AT, _COOP_AT + _COOP_FIX, 1, "adj_contacts' cb_coop call")
-    src = _sub(src, _SUM_AT, _SUM + _SUM_AT, 1, "adj_contacts' parameter sums")
+        src = _patch.sub(src, _COOP_AT, _COOP_AT + _COOP_FIX, 1, what="adj_contacts' cb_coop call")
+    src = _patch.sub(src, _SUM_AT, _SUM + _SUM_AT, 1, what="adj_contacts' parameter sums")
     return defines(m, params) + src
 
 
@@ -362,7 +355,7 @@ def host_split(src, sand=False):
     TerrainConfig.terrain_sand): the sand-fraction word too."""
     i = src.index("__device__ __forceinline__ void cf_write(")
     j = src.index(_CFW_AT, i)
-    return src[:j] + (_sub(_CFW, *_CFW_SAND, 1, "cf_write (foot_sand)") if sand else _CFW) + src[j:]
+    return src[:j] + (_patch.sub(_CFW, *_CFW_SAND, 1, "cf_write (foot_sand)") if sand else _CFW) + src[j:]
 
 
 def engine_split(src):
@@ -375,4 +368,4 @@ def engine_split(src):
     fop4 = ("    fop[4] = fo_C;  // (a capsule-box terrain contact of the cooperative pass: its foot-pose term after "
             "cb_coop)\n")
     cot = "    for (int t = 0; t < 3; t++) cot[1 + t] += fo_C * fo_aw[t];\n"
-    return _sub(src, fop4 + cot, term + fop4 + cot, 1, "the x term (foot_split)")
+    return _patch.sub(src, fop4 + cot, term + fop4 + cot, 1, what="the x term (foot_split)")

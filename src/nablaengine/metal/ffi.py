@@ -11,9 +11,11 @@ import threading
 from pathlib import Path
 
 import numpy as np
+from nablaengine._shared import _yaw_rotation, grid_pattern  # noqa: F401 (also this module's API)
+from nablaengine import config
 
 HERE = Path(__file__).resolve().parent
-SLOTS = int(os.environ.get("DK_METAL_FFI_SLOTS", "40"))
+SLOTS = int(config.env.get("DK_METAL_FFI_SLOTS", "40"))
 _STATE = {}
 
 
@@ -21,7 +23,7 @@ _TOOLS = {}
 
 
 def _metal_compiler():
-    if os.environ.get("DK_METAL_RUNTIME", "0") == "1":
+    if config.env.get("DK_METAL_RUNTIME", "0") == "1":
         return False
     if "metal" not in _TOOLS:
         try:
@@ -59,7 +61,7 @@ def host_library():
     sha = hashlib.sha256(HOST_SRC.read_bytes()).hexdigest()
     out = _cache() / f"host_{sha[:16]}" / "libnabla_metal.dylib"
     err = None
-    if not out.exists() and os.environ.get("DK_METAL_PREBUILT_HOST", "0") != "1":
+    if not out.exists() and config.env.get("DK_METAL_PREBUILT_HOST", "0") != "1":
         out.parent.mkdir(parents=True, exist_ok=True)
         tmp = out.with_suffix(f".{os.getpid()}.tmp")
         try:
@@ -70,7 +72,7 @@ def host_library():
             err = "swiftc not found"
         except RuntimeError as e:
             err = f"swiftc failed ({e})"
-    if not out.exists() or os.environ.get("DK_METAL_PREBUILT_HOST", "0") == "1":
+    if not out.exists() or config.env.get("DK_METAL_PREBUILT_HOST", "0") == "1":
         meta = PREBUILT.with_suffix(".json")
         if not (PREBUILT.exists() and meta.exists() and json.loads(meta.read_text()).get("engine_swift_sha256") == sha):
             raise RuntimeError(
@@ -91,13 +93,13 @@ def library(d):
     """The library a cache entry's engines load: its offline metallib, or its Metal source (compiled at run time) where
     there is no metallib or DK_METAL_RUNTIME=1."""
     d = Path(d)
-    if os.environ.get("DK_METAL_RUNTIME", "0") != "1" and (d / "engine.metallib").exists():
+    if config.env.get("DK_METAL_RUNTIME", "0") != "1" and (d / "engine.metallib").exists():
         return d / "engine.metallib"
     return d / "engine.metal"
 
 
 def _cache():
-    return Path(os.environ.get("DK_METAL_CACHE", Path.home() / ".cache" / "nablaengine_metal"))
+    return Path(config.env.get("DK_METAL_CACHE", Path.home() / ".cache" / "nablaengine_metal"))
 
 
 def _run(cmd, **kw):
@@ -150,7 +152,7 @@ def build(m, foot_pairs=None, com_body=None, clamp_kv=0, normal=3, **options):
         warnings.filterwarnings("ignore", message=r"\$DK_FOREST_REUSE_SMALL=1: no effect")
         src, consts, defs, meta = metal_source(m, foot_pairs if foot_pairs is not None else [], com_body, **options)
     defines = " ".join([f"DK_ADJ_CLAMP_KV={int(clamp_kv)}", f"DK_ADJ_NORMAL={int(normal)}"] + [d[2:] for d in defs]
-                       + os.environ.get("DK_METAL_FFI_DEFINES", "").split())
+                       + config.env.get("DK_METAL_FFI_DEFINES", "").split())
     key = hashlib.sha256((src + defines + (HERE / "to_metal.py").read_text() + (HERE / "prelude.metal").read_text()
                           + (HERE / "engine.swift").read_text() + (HERE / "ffi_source.py").read_text()
                           + Path(__file__).read_text()).encode() + consts.tobytes()).hexdigest()[:16]
@@ -190,6 +192,7 @@ def init(device=None, artifact=None, model_dir=None, model=None, foot_pairs=None
         raise RuntimeError(f"torch_ffi (Metal): the Metal backend needs macOS on Apple silicon, this is {sys.platform}; "
                            "unset DK_BACKEND or set DK_BACKEND=cuda")
     from nablaengine import actuators, engines, jax_ffi
+    from nablaengine import sources
     from nablaengine.params import as_params
     if artifact is not None:
         raise ValueError("torch_ffi (Metal).init: no artifacts (the build is made from the model)")
@@ -207,9 +210,9 @@ def init(device=None, artifact=None, model_dir=None, model=None, foot_pairs=None
     motor = act.motor if act is not None else None
     bam = act.bam if act is not None else None
     engines.require(m, fp, com, "torch_ffi (Metal).init")
-    mc_in, mr_in, _, _ = jax_ffi.capacity(m, terrain, max_contacts, max_rows)
-    cspec = jax_ffi.contact_spec(m, contact_forces, foot_wrench, contact_frame, terrain, foot_normal)
-    nsp = jax_ffi._noslip_pairs(m, fp, noslip_pairs)
+    mc_in, mr_in, _, _ = sources.capacity(m, terrain, max_contacts, max_rows)
+    cspec = sources.contact_spec(m, contact_forces, foot_wrench, contact_frame, terrain, foot_normal)
+    nsp = sources._noslip_pairs(m, fp, noslip_pairs)
     opts = {k: v for k, v in (("params", params or None), ("max_contacts", mc_in), ("max_rows", mr_in), ("motor", motor),
                               ("contact_forces", cspec), ("noslip_pairs", nsp), ("bam", bam), ("terrain", terrain))
             if v is not None}
@@ -229,7 +232,7 @@ def init(device=None, artifact=None, model_dir=None, model=None, foot_pairs=None
                 act_words=2 * m.nv + 2 if bam is not None else 0, bam=bam is not None, nv=m.nv, nu=m.nu,
                 contact_forces=cspec is not None, kinematics=bool(meta.get("kinematics")), split=bool(meta.get("split")),
                 terrain=terrain is not None,
-                com_layout={k: list(v) for k, v in jax_ffi.com_layout(m, terrain, params or None).items()},
+                com_layout={k: list(v) for k, v in sources.com_layout(m, terrain, params or None).items()},
                 adj_clamp_kv=int(clamp_kv), adj_normal=int(normal))
     _STATE["info"] = info
     return info
@@ -305,38 +308,6 @@ def set_terrain(terrain, device=None, cell=1.0):
     with _STATE["lock"]:
         _STATE["dir"], _STATE["engines"] = d, {}
         _STATE.pop("last", None)
-
-
-def grid_pattern(size=(1.0, 1.0), resolution=0.1, direction=(0.0, 0.0, -1.0), device=None):
-    """torch_ffi.grid_pattern: (offsets (N, 3), directions (N, 3)) of a grid of parallel rays in the frame."""
-    import torch
-    x = torch.arange(-size[0] / 2, size[0] / 2 + resolution * 0.5, resolution, device=device, dtype=torch.float32)
-    y = torch.arange(-size[1] / 2, size[1] / 2 + resolution * 0.5, resolution, device=device, dtype=torch.float32)
-    gx, gy = torch.meshgrid(x, y, indexing="xy")
-    off = torch.zeros((gx.numel(), 3), device=device, dtype=torch.float32)
-    off[:, 0], off[:, 1] = gx.flatten(), gy.flatten()
-    d = torch.tensor(direction, device=device, dtype=torch.float32)
-    return off, (d / d.norm()).unsqueeze(0).expand(gx.numel(), 3).clone()
-
-
-def _yaw_rotation(rot):
-    import torch
-    x = rot[:, :, 0].clone()
-    x[:, 2] = 0
-    xn = x.norm(dim=1)
-    sing = xn < 0.1
-    if sing.any():
-        y = rot[:, :, 1].clone()
-        y[:, 2] = 0
-        y = y / y.norm(dim=1).clamp(min=1e-6).unsqueeze(-1)
-        xy = torch.zeros_like(y)
-        xy[:, 0], xy[:, 1] = y[:, 1], -y[:, 0]
-        x[sing] = xy[sing]
-        xn[sing] = 1.0
-    x = x / xn.clamp(min=1e-6).unsqueeze(-1)
-    out = torch.zeros((rot.shape[0], 3, 3), device=rot.device, dtype=rot.dtype)
-    out[:, 0, 0], out[:, 1, 0], out[:, 0, 1], out[:, 1, 1], out[:, 2, 2] = x[:, 0], x[:, 1], -x[:, 1], x[:, 0], 1
-    return out
 
 
 def raycast(pos, rot, offsets, directions, alignment="base", max_distance=10.0):

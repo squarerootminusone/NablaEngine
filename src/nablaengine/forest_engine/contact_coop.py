@@ -15,8 +15,8 @@ nbar = make_frame_vjp(fr, cot + 4), a marker in cw[19]); after the batch's calls
 and each contact's lane gathers its 12 directions and applies geom_to_body_vjp as adj_contact_one did. Every value is
 computed by the same expressions on the same inputs as before, so the gradients are the lane-serial ones' (bitwise
 where nvcc contracts the same FMAs). $DK_FOREST_CONTACT_COOP=0 leaves the text unchanged (the previous build)."""
-import os
 import re
+from nablaengine import config
 
 VAR = "DK_FOREST_CONTACT_COOP"
 
@@ -559,7 +559,7 @@ CYC_FN = ("// the forward's contact `slot` of a convex pair with a cylinder (dis
 
 def enabled():
     """$DK_FOREST_CONTACT_COOP: 1 (default) the passes, 0 the text unchanged."""
-    v = (os.environ.get(VAR) or "1").strip()
+    v = (config.env.get(VAR) or "1").strip()
     if v not in ("0", "1"):
         raise ValueError(f"${VAR}={v!r}: must be 0 or 1")
     return v == "1"
@@ -605,7 +605,7 @@ POOL_VAR = "DK_CY_POOL"
 
 
 def pool_enabled():
-    v = (os.environ.get(POOL_VAR) or "0").strip()
+    v = (config.env.get(POOL_VAR) or "0").strip()
     if v not in ("0", "1"):
         raise ValueError(f"${POOL_VAR}={v!r}: must be 0 or 1")
     return v == "1"

@@ -1,6 +1,5 @@
 """Which MuJoCo models the engine supports: input validation of a model before anything is built."""
 
-import os
 import warnings
 from dataclasses import asdict, dataclass
 
@@ -8,6 +7,7 @@ import mujoco
 import numpy as np
 
 from nablaengine.model import fields as F
+from nablaengine import config
 
 ALLOW_VAR = "DK_ALLOW_UNSUPPORTED"
 COM_BODY = "torso_link"
@@ -30,7 +30,6 @@ DISABLE_OK = (D.mjDSBL_SENSOR, D.mjDSBL_EULERDAMP, D.mjDSBL_AUTORESET, D.mjDSBL_
 DISABLE_OK_NO_BOX = (D.mjDSBL_NATIVECCD, D.mjDSBL_MULTICCD)
 DISABLE_NOOP = (D.mjDSBL_SPRING, D.mjDSBL_DAMPER, D.mjDSBL_EQUALITY)
 ENABLE_OK = (E.mjENBL_ENERGY, E.mjENBL_FWDINV, E.mjENBL_INVDISCRETE)
-STATUSES = ("error", "warn", "info", "ok")
 CTRLSPEC_OK = (0, int(mujoco.mjtCtrlInput.mjINPUT_POS))
 
 
@@ -622,7 +621,7 @@ def check_forest(m, foot_pairs=None, com_body=None):
 
 def allowed_codes():
     """The codes $DK_ALLOW_UNSUPPORTED lets through (a set; {"all"} for every code)."""
-    v = os.environ.get(ALLOW_VAR, "").strip()
+    v = config.env.get(ALLOW_VAR, "").strip()
     return {c.strip() for c in v.split(",") if c.strip()}
 
 
@@ -637,7 +636,7 @@ def require(m, foot_pairs=None, com_body=COM_BODY, scope="engine", context=""):
         if kept:
             raise UnsupportedModel(CapabilityReport(scope, [f for f in rep.findings if f not in errs or f in kept]),
                                    context)
-        warnings.warn(f"nablaengine: ${ALLOW_VAR}={os.environ.get(ALLOW_VAR)}: building for a model the engine does "
+        warnings.warn(f"nablaengine: ${ALLOW_VAR}={config.env.get(ALLOW_VAR)}: building for a model the engine does "
                       f"not support ({', '.join(sorted({f.code for f in errs}))}): its physics is not MuJoCo's"
                       + (f" ({context})" if context else ""), RuntimeWarning, stacklevel=2)
     return rep

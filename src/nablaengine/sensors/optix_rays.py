@@ -16,6 +16,7 @@ from pathlib import Path
 import numpy as np
 
 from nablaengine.sensors import raycore
+from nablaengine import config
 
 TERRAIN_WALL = -1
 
@@ -418,7 +419,7 @@ extern "C" int dkx_cast(void* h, cudaStream_t st, const Scene* S, int B, int N, 
 
 def optix_include():
     """The OptiX include directory ($OPTIX_ROOT/include), or None."""
-    root = os.environ.get("OPTIX_ROOT")
+    root = config.env.get("OPTIX_ROOT")
     if root and (Path(root) / "include" / "optix.h").exists():
         return str(Path(root) / "include")
     return None

@@ -1,13 +1,13 @@
 """The G1 model and the reference corpora of the checks."""
 
 import json
-import os
 from pathlib import Path
 
 import mujoco
 import numpy as np
 
 from nablaengine import _paths
+from nablaengine import config
 
 CHECKOUT = _paths.CHECKOUT
 ROOT = CHECKOUT / "fixtures"
@@ -21,12 +21,12 @@ NCOT = 3
 
 def fixtures_dir():
     """The fixtures directory: $DK_FIXTURES (relative to the current directory) when set and not empty, else DEFAULT."""
-    return Path(os.environ.get("DK_FIXTURES") or DEFAULT)
+    return Path(config.env.get("DK_FIXTURES") or DEFAULT)
 
 
 def bench_dir():
     """The benchmark corpora's directory: $DK_BENCH_DATA when set and not empty, else BENCH_DATA."""
-    return Path(os.environ.get("DK_BENCH_DATA") or BENCH_DATA)
+    return Path(config.env.get("DK_BENCH_DATA") or BENCH_DATA)
 
 
 def bench_path(name):
@@ -229,15 +229,3 @@ def self_contact_axis_distance(m, qpos):
     return out
 
 
-def free_flight_states(m, qpos, lift=0.0, joint_margin=0.0):
-    """Corpus states moved away from the floor and the joint limits (a test without contact and limit rows): the root
-    raised by `lift` metres and every limited hinge angle clipped to at least `joint_margin` rad inside its range
-    (joint_margin <= 0: unchanged). float64 arithmetic, returned as float32 (the input of both engines)."""
-    q = np.array(qpos, np.float64)
-    q[:, 2] += lift
-    if joint_margin > 0:
-        for j in range(m.njnt):
-            if m.jnt_type[j] == mujoco.mjtJoint.mjJNT_HINGE and m.jnt_limited[j]:
-                a = m.jnt_qposadr[j]
-                q[:, a] = np.clip(q[:, a], m.jnt_range[j, 0] + joint_margin, m.jnt_range[j, 1] - joint_margin)
-    return q.astype(np.float32)

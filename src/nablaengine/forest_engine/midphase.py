@@ -1,9 +1,9 @@
 """Collision mid-phase of the forest engine: skip whole groups of contact pairs whose bounding spheres are apart."""
 import json
-import os
 
 import mujoco
 import numpy as np
+from nablaengine import config
 
 CHAIN = 4
 PAD_REL, PAD_ABS = 1e-4, 1e-4
@@ -11,7 +11,7 @@ TEXT = "nablaengine_midphase"
 
 
 def mode():
-    v = os.environ.get("DK_MIDPHASE", "auto").strip().lower() or "auto"
+    v = config.env.get("DK_MIDPHASE", "auto").strip().lower() or "auto"
     if v not in ("auto", "0", "1", "2"):
         raise ValueError(f"DK_MIDPHASE={v!r}: auto, 0, 1 or 2")
     return v

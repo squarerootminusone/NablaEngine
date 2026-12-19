@@ -6,6 +6,7 @@ import sys
 from pathlib import Path
 
 import numpy as np
+from nablaengine import config
 
 HERE = Path(__file__).resolve().parent
 THREAD_REFS = {"CapCap", "EllLs", "CSink", "DSink", "CGeom", "GJKResult", "Polytope", "Simplex", "SupportPoint", "MultiBuf", "f3",
@@ -140,8 +141,8 @@ FOREST = [False]
 def preprocess(text, extra=()):
     text = text.replace("#include <cuda_runtime.h>", "")
     import os
-    defs = list(extra) + [f"-D{d}" for d in os.environ.get("DK_DEFINES", "").split()]
-    if (os.environ.get("DK_METAL_NEWTON_REUSE", "1") != "0" and not any(d.startswith("-DNEWTON_REUSE") for d in defs)
+    defs = list(extra) + [f"-D{d}" for d in config.env.get("DK_DEFINES", "").split()]
+    if (config.env.get("DK_METAL_NEWTON_REUSE", "1") != "0" and not any(d.startswith("-DNEWTON_REUSE") for d in defs)
             and not FOREST[0]):
         defs.append("-DNEWTON_REUSE=1")
     r = subprocess.run(["clang", "-E", "-P", "-x", "c++", "-std=c++17", "-w", *defs, "-"], input=text, capture_output=True, text=True)
@@ -594,7 +595,7 @@ def split_order():
     counted by k_pre into buckets after the Hand records); default 1, as the engine's (G1, M4 Pro: 2-4 % faster);
     0 off. Scheduling only: results are unchanged."""
     import os
-    return os.environ.get("DK_METAL_SPLIT_ORDER", "1") == "1"
+    return config.env.get("DK_METAL_SPLIT_ORDER", "1") == "1"
 
 
 K_WPT = """kernel void k_wpt(device uint* o [[buffer(0)]]) {  // the worlds per threadgroup of k_substep, k_adjoint, k_pre, k_post
@@ -606,7 +607,7 @@ K_WPT = """kernel void k_wpt(device uint* o [[buffer(0)]]) {  // the worlds per 
 def wpt_config(split):
     import os
     w = dict(substep=1, adjoint=1, pre=1, post=1)
-    spec = os.environ.get("DK_METAL_WPT", "").strip()
+    spec = config.env.get("DK_METAL_WPT", "").strip()
     if spec.isdigit():
         w = {k: int(spec) for k in w}
     elif spec:
@@ -720,7 +721,7 @@ def main():
         raise ValueError("the forest engine's two-warp modes (DK_PRE2W, DK_ADJ_WARPS 2): one SIMD group per world on Metal")
     cv_defer = bool(re.search(r"#define HAS_DEFER [1-9]", src))
     split = "__global__ void SPLIT_PRE_BOUNDS k_pre(" in src
-    if FOREST[0] and cv_defer and os.environ.get("DK_METAL_CCD", "1") == "0":
+    if FOREST[0] and cv_defer and config.env.get("DK_METAL_CCD", "1") == "0":
         split = False
     dev, kern, loader = cut(src, split)
     if "__device__ TerrainPtrs g_ter;" in dev:
@@ -746,7 +747,7 @@ def main():
         dev = re.sub(r"(\n\s*)const float\* dampw;", r"\1dk_rof dampw;", dev)
     if split:
         dev = device_members(dev)
-    adj_spec = os.environ.get("DK_METAL_ADJ_DEVICE", "auto")
+    adj_spec = config.env.get("DK_METAL_ADJ_DEVICE", "auto")
     nv_src = int((re.search(r"^#define NV (\d+)", src, flags=re.M) or [0, 0])[1])
     adj_dev = adj_spec == "1" or (adj_spec == "auto" and nv_src > 32)
     ua_names = []
@@ -754,9 +755,9 @@ def main():
         if adj_spec not in ("1", "auto"):
             raise ValueError("DK_METAL_ADJ_DEVICE: 1 (the union UA), 0 or auto")
         dev, ua_names = adj_union_to_device(dev, ("UA",))
-    if os.environ.get("DK_METAL_CHOL", "0") == "1":
+    if config.env.get("DK_METAL_CHOL", "0") == "1":
         dev = metal_solver(dev)
-    if os.environ.get("DK_METAL_CHOL") == "noop":
+    if config.env.get("DK_METAL_CHOL") == "noop":
         dev = dev.replace("__device__ __forceinline__ void chol_solve_warp(",
                           "#undef CHOL_SOLVE\n#define CHOL_SOLVE(A, L, b, lane, cb) __syncwarp()\n__device__ __forceinline__ void chol_solve_warp(", 1)
     dev = re.sub(r"(\n\s*)float \(\*oforce\)\[3\];(\s*// null, or con_fo)", r"\1threadgroup float (*oforce)[3];\2", dev)

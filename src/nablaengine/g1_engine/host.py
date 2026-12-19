@@ -5,6 +5,8 @@ forward (k_pre / k_post, two launches per substep, dk_forward_split: the product
 default; bitwise the same results), and loader(), the host code that copies the packed model constants into the
 kernels' DKC arrays (scripts/engine_step_check.py re-exports both)."""
 
+from nablaengine._shared import loader  # noqa: F401 (also this module's API)
+
 
 KERNEL = r"""
 #ifndef DK_SPLIT
@@ -353,23 +355,3 @@ static inline cudaError_t dk_forward_split(cudaStream_t st, int nw, const float*
 """
 
 
-def loader(layouts, sizes):
-    """C++ statements copying the packed constants (float32 array at the host pointer p, advanced as they are read)
-    into the DKC symbols of layouts [(symbol, kind, count, width)] with sizes {unit: n}: kind "i" int, "u" unsigned 32-bit
-    as two 16-bit halves, else float."""
-    lines, tmp = [], 0
-    for sym, kind, cnt, width in layouts:
-        size = (sizes[cnt] if isinstance(cnt, str) else cnt) * width
-        if kind == "i":
-            lines.append(f"  {{ static int t{tmp}[{size}]; for (int i = 0; i < {size}; i++) t{tmp}[i] = (int)p[i]; "
-                         f"cudaMemcpyToSymbol({sym}, t{tmp}, {size * 4}); p += {size}; }}")
-            tmp += 1
-        elif kind == "u":
-            n = size
-            lines.append(f"  {{ static unsigned int t{tmp}[{n}]; for (int i = 0; i < {n}; i++) "
-                         f"t{tmp}[i] = (unsigned int)p[2 * i] | ((unsigned int)p[2 * i + 1] << 16); "
-                         f"cudaMemcpyToSymbol({sym}, t{tmp}, {n * 4}); p += {2 * n}; }}")
-            tmp += 1
-        else:
-            lines.append(f"  cudaMemcpyToSymbol({sym}, p, {size * 4}); p += {size};")
-    return "\n".join(lines)

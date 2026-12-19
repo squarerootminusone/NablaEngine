@@ -2,6 +2,7 @@
 (adjoint.cuda_source), the host kernels (host.KERNEL) and the kinematics (kinematics.KIN_DEVICE) of a build with
 parameters; a build without them is unchanged."""
 from nablaengine.g1_engine import model_hooks, source
+from nablaengine import _patch
 
 
 def header(m, params, pw_off):
@@ -346,9 +347,9 @@ def _torso(src, part):
         raise RuntimeError("world_params: no ip[3] for the torso fields")
     src = src.replace("float ip[3]", "float ip[7]")
     if part == "engine":
-        src = _apply(src, TORSO_ENGINE)
+        src = _patch.apply(src, TORSO_ENGINE)
     else:
-        src = _apply(src, TORSO_KIN)
+        src = _patch.apply(src, TORSO_KIN)
         for a in ("    Mb = c_mass[b];\n", "    const float Mb = c_mass[b];\n", "    const float m = c_mass[b];\n"):
             src = src.replace(a, a.replace("c_mass[b]", "ip[3]"))
         if "c_mass[" in src:
@@ -365,14 +366,6 @@ DIRECT_SOLREF = (
      "                       : 1.f / fmaxf(1e-15f, RMUL(RMUL(RMUL(RMUL(RMUL(dmax, dmax), tc), tc), dr), dr));\n"
      "  *b = solref[1] <= 0.f ? -solref[1] / fmaxf(1e-15f, dmax) : 2.f / fmaxf(1e-15f, RMUL(dmax, tc));\n", 1),
 )
-
-
-def _apply(src, hooks):
-    for a, b, n in hooks:
-        if src.count(a) != n:
-            raise RuntimeError(f"world_params anchor found {src.count(a)} times, expected {n}: {a[:70]!r}")
-        src = src.replace(a, b)
-    return src
 
 
 COMPOSE_MOTOR = "__device__ void adj_compose(Adj& s, int lane, const float* rec) {\n"
@@ -421,27 +414,27 @@ def apply_params(src, m, params, part, pw_off=3):
     if tors and not c4:
         raise ValueError("PhysicsParams foot_torsional: the model has no condim-4 pairs")
     if part == "host":
-        src = _apply(src, SPLIT + (TORS_HOST if tors else ()))
+        src = _patch.apply(src, SPLIT + (TORS_HOST if tors else ()))
         return src.replace(*TORSO_LOAD) if torso else src
-    src = header(m, params, pw_off) + _apply(src, STATE + ADJ + FOOT + (partials4(tors) if c4 else PARTIALS))
+    src = header(m, params, pw_off) + _patch.apply(src, STATE + ADJ + FOOT + (partials4(tors) if c4 else PARTIALS))
     if tors:
-        src = _apply(src, TORS_ENGINE)
+        src = _patch.apply(src, TORS_ENGINE)
         for a, b in (("PMUS(s.con_pair[a])", "s.con_mus[a]"), ("PMUS(s.con_pair[c])", "s.con_mus[c]")):
             if a not in src:
                 raise RuntimeError(f"world_params: {a} not found (foot_torsional)")
             src = src.replace(a, b)
     if "foot_solref" in params.fields:
-        src = _apply(src, DIRECT_SOLREF)
+        src = _patch.apply(src, DIRECT_SOLREF)
     if "dof_damping" in params.fields:
         if source.has_damping(m):
             if src.count("c_damp[i]") != 6:
                 raise RuntimeError(f"world_params: c_damp[i] found {src.count('c_damp[i]')} times, expected 6")
             src = src.replace("c_damp[i]", "s.dampw[i]")
         else:
-            src = _apply(src, tuple((a, b.replace("c_damp[i]", "s.dampw[i]"), k)
+            src = _patch.apply(src, tuple((a, b.replace("c_damp[i]", "s.dampw[i]"), k)
                                     for a, b, k in model_hooks.ENGINE_DAMPING[1:]))
     if "dof_armature" in params.fields:
-        src = _apply(src, ARMATURE)
+        src = _patch.apply(src, ARMATURE)
     if torso:
         src = _torso(src, part)
     return src

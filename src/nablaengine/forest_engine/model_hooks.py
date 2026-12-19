@@ -103,6 +103,8 @@ ENGINE_FLOSS = (
 
 
 from nablaengine.dual import DUAL_DEVICE
+from nablaengine import _patch
+from nablaengine import config
 
 
 def has_sphere_box(m):
@@ -659,14 +661,6 @@ def needed(m):
     return True
 
 
-def _apply(src, hooks):
-    for a, b, n in hooks:
-        if src.count(a) != n:
-            raise RuntimeError(f"model hook anchor found {src.count(a)} times, expected {n}: {a[:70]!r}")
-        src = src.replace(a, b)
-    return src
-
-
 def apply(src, m, part="engine", damped=False):
     """src with the hooks model m needs (the forest engine: NCH and joint damping are in its text; the contact pairs
     beyond the mjlab primitives get their forward and adjoint hooks here: plane-box, box-box, sphere-box, capsule-box,
@@ -736,7 +730,7 @@ def apply(src, m, part="engine", damped=False):
     if part in ("engine", "forward"):
         hooks += convex_mj_hooks(m, part)
     from nablaengine import ccd
-    src = _apply(src, hooks)
+    src = _patch.apply(src, hooks)
     if part == "engine" and (any(ccd_pairs(m)) or cylinder.ccd_pairs(m) or ellipsoid.ccd_pairs(m)):
         from nablaengine.g1_engine import cylccd
         src = cylccd.apply_rec(src)
@@ -803,7 +797,7 @@ ADJ_CCD = """  if ((t2 == 4 && t1 != 0) || (BOX_BOX_CCD && t1 == 3 && t2 == 3)) 
 
 def _ccd_float():
     import os
-    return os.environ.get("DK_CCD_FLOAT", "0") not in ("", "0")
+    return config.env.get("DK_CCD_FLOAT", "0") not in ("", "0")
 
 
 def _ccd_double():
@@ -813,7 +807,7 @@ def _ccd_double():
     RF replay: where that finds no contact in the forward's slot, the contact has no pose gradient."""
     import os
     from nablaengine.forest_engine import fp64
-    return os.environ.get("DK_CCD_DOUBLE", "0") not in ("", "0") and not fp64.enabled()
+    return config.env.get("DK_CCD_DOUBLE", "0") not in ("", "0") and not fp64.enabled()
 
 
 def _ccd_c_thresholds():
@@ -823,8 +817,8 @@ def _ccd_c_thresholds():
     polygon clip (a mesh face on a box face) and gave those contacts no gradient. DK_CCD_DOUBLE_TOL=0 keeps the port's."""
     import os
     from nablaengine.forest_engine import fp64
-    return (os.environ.get("DK_CCD_DOUBLE", "0") not in ("", "0") and fp64.enabled()
-            and os.environ.get("DK_CCD_DOUBLE_TOL", "1") not in ("", "0"))
+    return (config.env.get("DK_CCD_DOUBLE", "0") not in ("", "0") and fp64.enabled()
+            and config.env.get("DK_CCD_DOUBLE_TOL", "1") not in ("", "0"))
 
 
 def _ccd_fwd():
@@ -921,7 +915,7 @@ def convex_mj_hooks(m, part):
             fwd = fwd.replace(f + ".v", "(float)" + f)
         ddev = cylccd.instantiate("cycb", "double")
         import os as _os
-        if _os.environ.get("DK_CCD_DOUBLE_TOL", "1") not in ("", "0"):   # 0: the port's float32 thresholds (A/B)
+        if config.env.get("DK_CCD_DOUBLE_TOL", "1") not in ("", "0"):   # 0: the port's float32 thresholds (A/B)
             ddev = ccd_double_thresholds(ddev)
         if ellipsoid.has_ellipsoid(m):
             ddev = ellipsoid.support_text(ddev)

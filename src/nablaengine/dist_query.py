@@ -1,12 +1,12 @@
 """Distance queries of the forest engine: signed distances, closest points and normals between chosen geom or body
 pairs, batched over worlds on the GPU, with the VJP with respect to qpos, from JAX and PyTorch."""
 import ctypes
-import os
 import threading
 
 import numpy as np
+from nablaengine import config
+from nablaengine import compiler, sources
 
-QUERY_TYPES = ("plane", "sphere", "capsule", "box", "mesh", "cylinder", "ellipsoid")
 MAX_SLOTS = 128
 TERRAIN = "@terrain"
 TERRAIN_GEOM = -1
@@ -239,7 +239,7 @@ def engine_text(m, foot_pairs, com_body, max_contacts=None, max_rows=None, terra
     consts, lays, sizes = adjoint.engine_constants(m, foot_pairs, com_body, **({"terrain": ter} if ter else {}))
     load = host.loader(lays, sizes)
     load = re.sub(r"cudaMemcpyToSymbol\(([^;]*)\);", r"cudaMemcpyToSymbolAsync(\1, 0, cudaMemcpyHostToDevice, st);", load)
-    mc_in, mr_in, mc, _ = jax_ffi.capacity(m, terrain, max_contacts, max_rows)
+    mc_in, mr_in, mc, _ = sources.capacity(m, terrain, max_contacts, max_rows)
     engine = adjoint.cuda_source(m, mc_in, ter, **({"max_rows": mr_in} if mr_in is not None else {}),
                                  **({"params": params} if params else {}))
     engine = engine.replace("#include <cuda_runtime.h>\n", "")
@@ -315,7 +315,7 @@ def _build(m, foot_pairs, com_body, pairs, max_contacts, max_rows, ffi, arch, in
         defines[n] = list(defines[n]) + cuda.forest_hold_defines(arch, units[n], defines[n])
     flags = cuda.arch_flags(None, arch)
     unit_arch = {n: flags for n in units} if flags != [f"-arch={arch}"] else None
-    path, built, key = jax_ffi._build(units, defines, arch, include, consts, unit_arch, prefix=prefix)
+    path, built, key = compiler._build(units, defines, arch, include, consts, unit_arch, prefix=prefix)
     return dict(path=str(path), built=built, key=key, slots=slots, labels=labels, geoms=geoms, consts=consts,
                 nslot=len(slots))
 
@@ -340,6 +340,7 @@ def jax_terrain_hooks(lib, prefixes, who="nablaengine.dist_query"):
     uploaded."""
     import jax
     from nablaengine import jax_ffi
+    from nablaengine import compiler, sources
     fns = []
     for t in prefixes:
         f = getattr(lib, f"{t}_set_terrain")
@@ -388,6 +389,7 @@ def init(model, pairs, max_distance=1.0, *, foot_pairs=(), com_body=None, max_co
     info). One query library per process."""
     import jax
     from nablaengine import jax_ffi
+    from nablaengine import compiler, sources
     check_terrain_params(terrain, params)
     with _LOCK:
         if _J:
@@ -523,7 +525,7 @@ def torch_init(model, pairs, max_distance=1.0, *, device=None, foot_pairs=(), co
             raise ValueError("nablaengine.dist_query: not with an actuator model yet")
         dev = torch_ffi._device_index(device)
         cc = torch.cuda.get_device_capability(dev)
-        arch = os.environ.get("DK_ARCH") or f"sm_{cc[0]}{cc[1]}"
+        arch = config.env.get("DK_ARCH") or f"sm_{cc[0]}{cc[1]}"
         b = _build(model, einfo["foot_pairs"], einfo["com_body"], pairs, max_contacts, max_rows, False, arch, None,
                    "libdk_dist_torch", terrain, params)
         lib = ctypes.cdll.LoadLibrary(b["path"])

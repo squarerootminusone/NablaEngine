@@ -21,7 +21,8 @@ the scratch allocator and stay unmarked (XLA runs them as ordinary thunks). Kern
 the default build's: results are bitwise the same. Part of the build (the FFI unit's text), so it keys the library
 cache."""
 
-import os
+from nablaengine import _patch
+from nablaengine import config
 
 VAR = "DK_FFI_CMDBUF"
 TRAITS = ", {ffi::Traits::kCmdBufferCompatible}"
@@ -29,16 +30,10 @@ MARKED = ("DkStepBwd", "DkStepBwdSoft", "DkKin", "DkKinBwd", "DkDiag", "DkLast")
 
 
 def enabled():
-    v = (os.environ.get(VAR) or "0").strip()
+    v = (config.env.get(VAR) or "0").strip()
     if v not in ("0", "1"):
         raise ValueError(f"${VAR}={v!r}: 0 or 1")
     return v == "1"
-
-
-def _sub(t, a, b, n=1):
-    assert t.count(a) == n, (f"{VAR}=1: the FFI unit differs from the text this switch edits ({t.count(a)} x {a[:80]!r}); "
-                             "another build option rewrote it")
-    return t.replace(a, b)
 
 
 READY_OLD = """  if (g_ready[dev]) return ffi::Error::Success();
@@ -129,10 +124,10 @@ def _mark(t, sym):
 
 def ffi_unit(t):
     """The FFI unit's text (jax_ffi.FFI_UNIT after the build's other edits) -> the command-buffer-safe one."""
-    t = _sub(t, READY_OLD, READY_NEW)
-    t = _sub(t, SIG_OLD, SIG_NEW)
-    t = _sub(t, WORK_OLD, WORK_NEW)
-    t = _sub(t, HANDLERS_OLD, HANDLERS_NEW)
+    t = _patch.sub(t, READY_OLD, READY_NEW)
+    t = _patch.sub(t, SIG_OLD, SIG_NEW)
+    t = _patch.sub(t, WORK_OLD, WORK_NEW)
+    t = _patch.sub(t, HANDLERS_OLD, HANDLERS_NEW)
     for s in MARKED:
         t = _mark(t, s)
     return t

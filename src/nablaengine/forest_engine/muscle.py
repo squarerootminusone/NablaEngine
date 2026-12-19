@@ -7,6 +7,7 @@ dynamics (integrator, filter, filterexact), on joint (hinge / slide) and tendon 
 the activation as a per-world state of the step (forward and adjoint)."""
 import mujoco
 import numpy as np
+from nablaengine import _patch
 
 Dyn, Gain, Bias, Trn = mujoco.mjtDyn, mujoco.mjtGain, mujoco.mjtBias, mujoco.mjtTrn
 DYN_CODE = {int(Dyn.mjDYN_NONE): 0, int(Dyn.mjDYN_INTEGRATOR): 1, int(Dyn.mjDYN_FILTER): 2,
@@ -373,27 +374,20 @@ ADJ_ACT = """  __syncwarp();
 """
 
 
-def _sub(src, a, b, count=1):
-    n = src.count(a)
-    if n != count:
-        raise RuntimeError(f"forest muscle: {n} x {a[:90]!r} (expected {count})")
-    return src.replace(a, b)
-
-
 def apply(src, m):
     """src (the spatial build's unit text, after forest_engine.tendon / spatial) with the general actuators."""
     bad = check(m)
     if bad:
         raise ValueError(f"general actuators the forest engine does not support: {bad[:4]}")
-    src = _sub(src, TSW_OLD, TSW_NEW)
-    src = _sub(src, DEV_AT, DEVICE + DEV_AT)
-    src = _sub(src, FWD_OLD, FWD_NEW)
+    src = _patch.sub(src, TSW_OLD, TSW_NEW)
+    src = _patch.sub(src, DEV_AT, DEVICE + DEV_AT)
+    src = _patch.sub(src, FWD_OLD, FWD_NEW)
     if "__device__ __noinline__ void adj_spatial(Adj& s, int lane)" in src:
-        src = _sub(src, ADJ_MEMBER_AT, ADJ_MEMBER_AT + ADJ_MEMBER)
-        src = _sub(src, ADJ_REPLAY_AT, ADJ_REPLAY_AT + ADJ_REPLAY)
-        src = _sub(src, ADJ_W_OLD, ADJ_W_NEW)
-        src = _sub(src, ADJ_P_OLD, ADJ_P_NEW)
-        src = _sub(src, ADJ_U_OLD, ADJ_U_NEW)
+        src = _patch.sub(src, ADJ_MEMBER_AT, ADJ_MEMBER_AT + ADJ_MEMBER)
+        src = _patch.sub(src, ADJ_REPLAY_AT, ADJ_REPLAY_AT + ADJ_REPLAY)
+        src = _patch.sub(src, ADJ_W_OLD, ADJ_W_NEW)
+        src = _patch.sub(src, ADJ_P_OLD, ADJ_P_NEW)
+        src = _patch.sub(src, ADJ_U_OLD, ADJ_U_NEW)
         i = src.index("  for (int i = lane; i < NV; i += 32) {  // the tendons (forest_engine.tendon)\n")
         j = src.index(ADJ_ACT_AT, i)
         src = src[:j] + ADJ_ACT + src[j:]
@@ -416,9 +410,9 @@ ADJ_IO = (
 def _act_io(src):
     from nablaengine.g1_engine import bam_hooks as T
     a, b, n = T.ADJOINT[6]
-    src = _sub(src, a, b, n)
+    src = _patch.sub(src, a, b, n)
     for a, b in ADJ_IO:
-        src = _sub(src, a, b)
+        src = _patch.sub(src, a, b)
     return src
 
 
@@ -455,14 +449,14 @@ def host(text):
     """The forest's host.KERNEL with the activation state read by the first substep and written after the last (the
     act / act' pointers of forest_engine.bam_hooks' host signatures)."""
     from nablaengine.g1_engine import bam_hooks as T
-    return T._apply(text, _host_items(), "forest muscle host")
+    return _patch.apply(text, _host_items(), "forest muscle host")
 
 
 def ffi(text, na):
     """The FFI unit with the act input / output (ACT_WORDS = na) and the handlers DkStepAct, DkStepFwdAct, DkStepBwdAct
     (forest_engine.bam_hooks' FFI text, the messages naming the activation state)."""
     from nablaengine.g1_engine import bam_hooks as T
-    text = T._apply(T._apply(text, T.FFI, "ffi"), T.FFI_ADJ, "ffi backward")
+    text = _patch.apply(_patch.apply(text, T.FFI, "ffi"), T.FFI_ADJ, "ffi backward")
     text = text.replace("this build has the BAM servo model: its state act (B, ACT_WORDS)",
                         "this build has actuators with activation: its state act (B, ACT_WORDS)")
     text = text.replace("this build has the BAM servo model: its backward takes the state act (B, ACT_WORDS)",

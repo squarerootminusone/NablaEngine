@@ -6,6 +6,7 @@ copied). After the Newton solve, with the Newton forces f* of every row:"""
 
 import mujoco
 import numpy as np
+from nablaengine import _patch
 
 NS_FLAG_NONCONV = 1 << 8
 NS_FLAG_OVERFLOW = 1 << 9
@@ -193,7 +194,7 @@ PFOOT_PARTIALS = "  if (PFOOT(pair) && zone) {  // the foot pair's parameters (w
 
 def params_hooks(src):
     """The world_params text with noslip: the foot pairs' parameter partials in pass A only."""
-    return _rep(src, PFOOT_PARTIALS, "  if (PFOOT(pair) && zone && !s.ns_pass) {  // the foot pair's parameters "
+    return _patch.sub(src, PFOOT_PARTIALS, "  if (PFOOT(pair) && zone && !s.ns_pass) {  // the foot pair's parameters "
                 "(world_params; noslip: pass A only)\n")
 
 
@@ -745,24 +746,19 @@ POST_ANCHOR = "template <class S>\n__device__ void substep_post(S& s, int iterat
 HAND_ANCHOR = "  SimNfull big;  // k_post's state of a world whose contacts or rows exceed SimN's capacity\n"
 
 
-def _rep(src, a, b, n=1):
-    assert src.count(a) == n, f"noslip anchor found {src.count(a)} times (want {n}): {a[:80]!r}"
-    return src.replace(a, b)
-
-
 def apply_forward(src, m, max_contacts=None, pairs=None):
     """The engine text (adjoint.cuda_source's) with the forward pass; asserts every anchor."""
-    src = _rep(src, "#define REC_WORDS", defines(m, max_contacts) + mask_text(m, pairs) + "#define REC_WORDS")
-    src = _rep(src, HAND_ANCHOR, HAND_ANCHOR + HAND)
+    src = _patch.sub(src, "#define REC_WORDS", defines(m, max_contacts) + mask_text(m, pairs) + "#define REC_WORDS")
+    src = _patch.sub(src, HAND_ANCHOR, HAND_ANCHOR + HAND)
     if src.count(PRE_ANCHOR) == 0 and src.count(PRE_ANCHOR_W1) == 1:
-        src = _rep(src, PRE_ANCHOR_W1, PRE_ADD[:-len("}\n")] + "  }  // warp 1 (or the only warp)\n")
+        src = _patch.sub(src, PRE_ANCHOR_W1, PRE_ADD[:-len("}\n")] + "  }  // warp 1 (or the only warp)\n")
     else:
-        src = _rep(src, PRE_ANCHOR, PRE_ADD)
-    src = _rep(src, ZONE_BLOCK, "")
-    src = _rep(src, NITER, NITER + ZONE_BLOCK + "  noslip_pass(s, lane, rec);  // (forest_engine.noslip)\n")
-    src = _rep(src, OFORCE_EVAL, "    const int nc = min(s.ncon, MAXCON);  // (noslip_pass left the rows' forces)\n")
-    src = _rep(src, LQ_PUT, "    tape_put(rec + OFF_LQ, s.L, NTRI, OFF_NSQN - OFF_LQ, lane);\n")
-    src = _rep(src, POST_ANCHOR, FWD_DECL + POST_ANCHOR)
+        src = _patch.sub(src, PRE_ANCHOR, PRE_ADD)
+    src = _patch.sub(src, ZONE_BLOCK, "")
+    src = _patch.sub(src, NITER, NITER + ZONE_BLOCK + "  noslip_pass(s, lane, rec);  // (forest_engine.noslip)\n")
+    src = _patch.sub(src, OFORCE_EVAL, "    const int nc = min(s.ncon, MAXCON);  // (noslip_pass left the rows' forces)\n")
+    src = _patch.sub(src, LQ_PUT, "    tape_put(rec + OFF_LQ, s.L, NTRI, OFF_NSQN - OFF_LQ, lane);\n")
+    src = _patch.sub(src, POST_ANCHOR, FWD_DECL + POST_ANCHOR)
     i = src.index("struct SimP {")
     j = src.index("\n};\n", i) + 4
     src = src[:j] + _fwd_text(m) + src[j:]
@@ -1653,9 +1649,9 @@ def apply_adjoint(src, m, surrogate=False):
     if fl and surrogate:
         raise ValueError("noslip with frictionloss rows: not with the contact-gradient surrogates (not implemented)")
     if ell or fl or m.neq:
-        src = _rep(src, "#define REC_WORDS", f"#define NS_NEQR {'NEQR' if m.neq else '0'}  // (noslip adjoint) the "
+        src = _patch.sub(src, "#define REC_WORDS", f"#define NS_NEQR {'NEQR' if m.neq else '0'}  // (noslip adjoint) the "
                    "equality rows before the contacts\n#define REC_WORDS")
-    src = _rep(src, "#define REC_WORDS", "#define NS_QC (NV < NS_CAP ? NV : NS_CAP)  // (noslip adjoint) QR columns\n"
+    src = _patch.sub(src, "#define REC_WORDS", "#define NS_QC (NV < NS_CAP ? NV : NS_CAP)  // (noslip adjoint) QR columns\n"
                "#define NS_ROW_W(r, z, zp) ((z) ? 1.f : 0.f)  // a contact row's weight in lam_tot's psi term: its zone\n"
                "#define NS_TOT_SOLVE(L, w, lane) tri_solve_packed(L, w, lane)\n#define NS_ALL_ROWS 0\n"
                "#ifdef DK_ADJ_DEBUG\n#error \"forest_engine.noslip: no -DDK_ADJ_DEBUG build\"\n#endif\n"
@@ -1663,24 +1659,23 @@ def apply_adjoint(src, m, surrogate=False):
                "#define REC_WORDS")
     extra = (("  float ns_Mt[NTRI];  // (elliptic) M~, packed\n" if ell else "")
              + ("  float ns_kf[NV];  int ns_colf[NV];  // (frictionloss rows) kappa, Q column\n" if fl else ""))
-    src = _rep(src, ADJ_STRUCT_ANCHOR, ADJ_STRUCT.replace(ADJ_STRUCT_ANCHOR, extra + ADJ_STRUCT_ANCHOR))
-    src = _rep(src, "__device__ __forceinline__ float adj_contact_one(", PSI_DEVICE + (ELL_PSI_DEVICE if ell else "")
+    src = _patch.sub(src, ADJ_STRUCT_ANCHOR, ADJ_STRUCT.replace(ADJ_STRUCT_ANCHOR, extra + ADJ_STRUCT_ANCHOR))
+    src = _patch.sub(src, "__device__ __forceinline__ float adj_contact_one(", PSI_DEVICE + (ELL_PSI_DEVICE if ell else "")
                + "__device__ __forceinline__ float adj_contact_one(")
     if ell:
         if src.count(ELL_PSI_OLD4):
-            src = _rep(src, ELL_PSI_OLD4, ELL_PSI_NEW4)
-        src = _rep(src, ELL_PSI_OLD3, ELL_PSI_NEW3)
+            src = _patch.sub(src, ELL_PSI_OLD4, ELL_PSI_NEW4)
+        src = _patch.sub(src, ELL_PSI_OLD3, ELL_PSI_NEW3)
     elif not surrogate:
         if src.count(PSI_CALL4):
-            src = _rep(src, PSI_CALL4, PSI_NEW4)
-        src = _rep(src, PSI_CALL3, PSI_NEW3)
+            src = _patch.sub(src, PSI_CALL4, PSI_NEW4)
+        src = _patch.sub(src, PSI_CALL3, PSI_NEW3)
     if fl:
-        src = _rep(src, "        s.Pv[i] += ri[4] * ri[1] * s.lam[i];\n",
-                   "        s.Pv[i] += ri[4] * ri[1] * (s.lam[i] - s.ns_l1[i]);  // (noslip: the row's Newton force"
+        src = _patch.sub(src, "        s.Pv[i] += ri[4] * ri[1] * s.lam[i];\n", "        s.Pv[i] += ri[4] * ri[1] * (s.lam[i] - s.ns_l1[i]);  // (noslip: the row's Newton force"
                    " is replaced; pass A only)\n")
-    src = _rep(src, A0_ANCHOR, A0_ADD)
-    src = _rep(src, FLAGS_ANCHOR, FLAGS_ADD)
-    src = _rep(src, PASSES_OLD, PASSES_NEW)
+    src = _patch.sub(src, A0_ANCHOR, A0_ADD)
+    src = _patch.sub(src, FLAGS_ANCHOR, FLAGS_ADD)
+    src = _patch.sub(src, PASSES_OLD, PASSES_NEW)
     compose = COMPOSE_NEW
     if fl:
         compose = compose.replace("  adj_tree_up(s, s.ns_zero, s.ns_l1, lane);\n",
@@ -1692,8 +1687,8 @@ def apply_adjoint(src, m, surrogate=False):
                                   "      s.Pv[i] += s.ns_kf[i] * ri[1];\n"
                                   "    }\n  __syncwarp();\n", 1)
         assert compose != COMPOSE_NEW
-    src = _rep(src, COMPOSE_OLD, compose)
-    src = _rep(src, SUBSTEP_ANCHOR, _adj_text(m) + SUBSTEP_ANCHOR)
+    src = _patch.sub(src, COMPOSE_OLD, compose)
+    src = _patch.sub(src, SUBSTEP_ANCHOR, _adj_text(m) + SUBSTEP_ANCHOR)
     return src
 
 
@@ -1734,7 +1729,7 @@ def surrogate_hooks(src):
         inner = "".join("  " + line + "\n" for line in call.rstrip("\n").split("\n"))
         if not src.count(inner):
             continue
-        src = _rep(src, inner, "".join("  " + line + "\n" for line in new.rstrip("\n").split("\n")))
+        src = _patch.sub(src, inner, "".join("  " + line + "\n" for line in new.rstrip("\n").split("\n")))
     pat = re.compile(r"    const float fm = contact_psi_vjp_sur\(Vv, Va, Vl, fr, mu, dim, zone, d, D, dD, k, b, imp, dimp, Wv, Wa, Wl, cot,\n"
                      r"\s+cot \+ 4, s\.sur_mu(?P<a4>[^;]*)\);\n")
     def sub(mt):
@@ -1748,11 +1743,9 @@ def surrogate_hooks(src):
                 f"                                   cot + 4, s.sur_mu, s.ns_phi[c]{a4});\n")
     src, n = pat.subn(sub, src)
     assert n >= 1, "noslip.surrogate_hooks: the surrogate's psi call"
-    src = _rep(src, "#define NS_ROW_W(r, z, zp) ((z) ? 1.f : 0.f)  // a contact row's weight in lam_tot's psi term: its zone\n",
-               "#define NS_ROW_W(r, z, zp) (s.sur_mu > 0.f ? sur_weight(__ldcs(rec + OFF_NSJAR + (r)), s.sur_mu) "
+    src = _patch.sub(src, "#define NS_ROW_W(r, z, zp) ((z) ? 1.f : 0.f)  // a contact row's weight in lam_tot's psi term: its zone\n", "#define NS_ROW_W(r, z, zp) (s.sur_mu > 0.f ? sur_weight(__ldcs(rec + OFF_NSJAR + (r)), s.sur_mu) "
                ": ((z) ? 1.f : 0.f))  // (cone_mu: the central-path weight)\n")
-    src = _rep(src, "#define NS_ALL_ROWS 0\n", "#define NS_ALL_ROWS (s.sur_mu > 0.f)\n")
-    src = _rep(src, "#define NS_TOT_SOLVE(L, w, lane) tri_solve_packed(L, w, lane)\n",
-               "#define NS_TOT_SOLVE(L, w, lane) do { if (s.sur_mu > 0.f) { __syncwarp(); adj_sur_hessian(s, lane); "
+    src = _patch.sub(src, "#define NS_ALL_ROWS 0\n", "#define NS_ALL_ROWS (s.sur_mu > 0.f)\n")
+    src = _patch.sub(src, "#define NS_TOT_SOLVE(L, w, lane) tri_solve_packed(L, w, lane)\n", "#define NS_TOT_SOLVE(L, w, lane) do { if (s.sur_mu > 0.f) { __syncwarp(); adj_sur_hessian(s, lane); "
                "chol_solve_compact(L, L, w, lane); } else tri_solve_packed(L, w, lane); } while (0)\n")
     return src

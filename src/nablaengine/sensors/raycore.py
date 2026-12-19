@@ -19,6 +19,7 @@ import hashlib
 import os
 import subprocess
 from pathlib import Path
+from nablaengine import config
 
 ID_BOX, ID_HFIELD, ID_FLOOR, ID_OBJECT, ID_ROBOT = 0 << 24, 1 << 24, 2 << 24, 3 << 24, 4 << 24
 ID_MASK = (1 << 24) - 1
@@ -603,7 +604,7 @@ XLA_FFI_DEFINE_HANDLER_SYMBOL(DkSceneRays, scene_rays_impl,
 
 
 def cache_dir():
-    d = Path(os.environ.get("DK_CACHE_DIR") or Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache")
+    d = Path(config.env.get("DK_CACHE_DIR") or Path(config.env.get("XDG_CACHE_HOME") or Path.home() / ".cache")
              / "nablaengine")
     d.mkdir(parents=True, exist_ok=True)
     return d
@@ -615,7 +616,7 @@ def build(arch, include=None):
     from nablaengine import cuda
     nvcc = cuda.nvcc()
     flags = ["-O3", f"-arch={arch}", "-std=c++17", "-shared", "-Xcompiler", "-fPIC", "-cudart", "static"]
-    flags += os.environ.get("DK_RAYS_FLAGS", "").split()
+    flags += config.env.get("DK_RAYS_FLAGS", "").split()
     text = SOURCE if include is None else SOURCE.replace("#include <math.h>\n", "#include <math.h>\n#include <climits>\n") + FFI_SOURCE
     if include is not None:
         flags.append(f"-I{include}")

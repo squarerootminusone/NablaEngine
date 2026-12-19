@@ -6,15 +6,10 @@ substep (step(..., kinematics=True): the output state's) and on its own (jax_ffi
 
 import mujoco
 import numpy as np
+from nablaengine._shared import shapes  # noqa: F401 (also this module's API)
 
 KIN_WPB = 4
 OUTPUTS = ("qpos_n", "xpos", "xquat", "cvel", "subtree_com")
-
-
-def shapes(m, B):
-    """{output: shape} of one call for batch size B."""
-    nb = m.nbody
-    return dict(qpos_n=(B, m.nq), xpos=(B, nb, 3), xquat=(B, nb, 4), cvel=(B, nb, 6), subtree_com=(B, nb, 3))
 
 
 def check_model(m):

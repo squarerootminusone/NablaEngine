@@ -10,13 +10,15 @@
 """CUDA source of one G1 physics substep (block per world): collision, constraints, Newton solver, implicitfast update."""
 
 import math
-import os
 import warnings
 
 import mujoco
 import numpy as np
 
 from nablaengine.model import invweight as _invw
+from nablaengine import _patch
+from nablaengine._shared import dof_body_root6  # noqa: F401 (also this module's API)
+from nablaengine import config
 
 NEFC = 192
 MAX_CONTACTS = 64
@@ -136,10 +138,10 @@ def maxcon(m):
     model (502 pairs; up to 28 foot contacts alone). $DK_MAXCON overrides it (experiments); it
     changes every build, the FFI library included, so it warns."""
     default = 32 if m.npair <= 64 else 64
-    if os.environ.get("DK_MAXCON"):
-        warnings.warn(f"DK_MAXCON={os.environ['DK_MAXCON']} overrides the contact capacity (default {default}) of the "
+    if config.env.get("DK_MAXCON"):
+        warnings.warn(f"DK_MAXCON={config.env['DK_MAXCON']} overrides the contact capacity (default {default}) of the "
                       "engine builds and the FFI library (an experiment switch)", RuntimeWarning, stacklevel=2)
-        return int(os.environ["DK_MAXCON"])
+        return int(config.env["DK_MAXCON"])
     return default
 
 
@@ -270,13 +272,6 @@ def solimp_pow2(m):
     return all(float(x) == 2.0 for x in pw)
 
 
-def dof_body_root6(m):
-    """True when body 1 (the free root) has dofs 0-5 and every later dof i is the only dof of body i - 4 (bodies and
-    dofs in the same order): a contact's support mask is then a shift of its bodies' chain mask (support_mask)."""
-    d = np.asarray(m.dof_bodyid)
-    return m.nv >= 6 and bool((d[:6] == 1).all() and (d[6:] == np.arange(6, m.nv) - 4).all())
-
-
 CLAMP_IMPLICIT_DELTA = 0.2
 
 
@@ -290,11 +285,11 @@ def clamp_implicit():
                    of the unclamped PD force (w = 1 at the limit: continuous; 1's limit deep in saturation); the tape
                    records w per dof and the adjoint differentiates it
     delta: $DK_CLAMP_IMPLICIT_DELTA (mode 2 only; default CLAMP_IMPLICIT_DELTA)."""
-    raw = os.environ.get("DK_CLAMP_IMPLICIT", "") or "0"
+    raw = config.env.get("DK_CLAMP_IMPLICIT", "") or "0"
     if raw not in ("0", "1", "2"):
         raise ValueError(f"DK_CLAMP_IMPLICIT={raw!r}: 0, 1 or 2")
     mode = int(raw)
-    draw = os.environ.get("DK_CLAMP_IMPLICIT_DELTA", "")
+    draw = config.env.get("DK_CLAMP_IMPLICIT_DELTA", "")
     if draw and mode != 2:
         raise ValueError("DK_CLAMP_IMPLICIT_DELTA is DK_CLAMP_IMPLICIT=2's width")
     delta = float(np.float32(draw)) if draw else CLAMP_IMPLICIT_DELTA
@@ -320,7 +315,7 @@ def tree_chol():
       1            those, and where tree_hessian(m) holds: the Newton factorization, its re-use
                    (NEWTON_REUSE: chol_resolve) and the adjoint's L_H solve too (the tape's L_H = R)
     Not bitwise against the dense path (rounding)."""
-    raw = os.environ.get("DK_TREE_CHOL", "") or "0"
+    raw = config.env.get("DK_TREE_CHOL", "") or "0"
     if raw not in ("0", "1", "mass"):
         raise ValueError(f"DK_TREE_CHOL={raw!r}: 0, 1 or mass")
     return raw
@@ -4230,24 +4225,15 @@ def capbox_segs_source(text=None):
     return src + "  segs[0] = bestseg;\n  if (!(second > -3.f)) return 1;\n  segs[1] = bestseg + second;\n  return 2;\n}\n"
 
 
-def apply_hooks(src, hooks):
-    """src with each (anchor, replacement) of hooks applied; every anchor must occur exactly once."""
-    for a, b in hooks:
-        if src.count(a) != 1:
-            raise RuntimeError(f"terrain hook anchor found {src.count(a)} times: {a[:60]!r}")
-        src = src.replace(a, b)
-    return src
-
-
 def terrain_source(src, terrain=None):
     """src (STEP_DEVICE + STEP_KERNEL, or text containing them) with the terrain hooks for a terrain build; unchanged
     when terrain is None."""
     if terrain is None:
         return src
     dev = capbox_segs_source() + "\n" + TERRAIN_DEVICE.lstrip("\n") + "\n"
-    src = apply_hooks(src, [(a, dev + a if b is None else b) for a, b in TERRAIN_HOOKS])
+    src = _patch.apply(src, [(a, dev + a if b is None else b) for a, b in TERRAIN_HOOKS])
     if terrain[0].mode == "native":
-        src = apply_hooks(src, TERRAIN_NATIVE_HOOKS)
+        src = _patch.apply(src, TERRAIN_NATIVE_HOOKS)
     return src
 
 

@@ -1,13 +1,14 @@
 """Opt-in: Newton factor re-use for chol_solve_small (forest engine, NV <= 32) with a bitwise re-solve
 ($DK_FOREST_REUSE_SMALL=1; default 0: the text unchanged). Experimental."""
-import os
 import warnings
+from nablaengine import _patch
+from nablaengine import config
 
 VAR = "DK_FOREST_REUSE_SMALL"
 
 
 def on():
-    v = (os.environ.get(VAR) or "0").strip()
+    v = (config.env.get(VAR) or "0").strip()
     if v not in ("0", "1"):
         raise ValueError(f"${VAR}={v!r}: 0 or 1")
     return v == "1"
@@ -48,12 +49,6 @@ REUSE = "#if NEWTON_REUSE || NEWTON_REUSE_WIDE\n    if (zsame && !refact) {"
 FACT = "      CHOL_H_SOLVE(s.L, s.L, s.p, lane, s.cbuf);\n"
 
 
-def _rep(src, a, b):
-    if src.count(a) != 1:
-        raise RuntimeError(f"forest_engine.reuse_small: anchor found {src.count(a)} times: {a[:60]!r}")
-    return src.replace(a, b)
-
-
 def apply(src, m):
     """adjoint.cuda_source's text with the bitwise re-use where on() and m.nv <= 32; else src."""
     if not on():
@@ -69,14 +64,14 @@ def apply(src, m):
     body = src[i:j + len(FN_END) - len("#undef SFMS\n#undef SMUL\n")]
     copy = (body.replace(FN, FN.replace("void chol_solve_small(", "float chol_solve_small_r("))
             .replace("  if (own) b[r] = y;\n  __syncwarp();\n}\n", "  if (own) b[r] = y;\n  __syncwarp();\n  return myinv;\n}\n"))
-    src = _rep(src, FN_END, FN_END.replace("#undef SFMS\n", "// chol_solve_small returning lane k's inv_k "
+    src = _patch.sub(src, FN_END, FN_END.replace("#undef SFMS\n", "// chol_solve_small returning lane k's inv_k "
                                            "(DK_FOREST_REUSE_SMALL)\n" + copy + RESOLVE + "#undef SFMS\n"))
-    src = _rep(src, SEL, SEL + SEL_ADD)
-    src = _rep(src, LOOP, LOOP + "#if NEWTON_REUSE_SMALL\n  float hinv = 0.f;  // lane k: the Newton factor's inv_k\n#endif\n")
-    src = _rep(src, REUSE, "#if NEWTON_REUSE_SMALL\n    if (zsame && !refact) {  // (DK_FOREST_REUSE_SMALL)\n"
+    src = _patch.sub(src, SEL, SEL + SEL_ADD)
+    src = _patch.sub(src, LOOP, LOOP + "#if NEWTON_REUSE_SMALL\n  float hinv = 0.f;  // lane k: the Newton factor's inv_k\n#endif\n")
+    src = _patch.sub(src, REUSE, "#if NEWTON_REUSE_SMALL\n    if (zsame && !refact) {  // (DK_FOREST_REUSE_SMALL)\n"
                "      for (int i = lane; i < NV; i += 32) s.p[i] = -s.grad[i];\n      __syncwarp();\n"
                "      chol_resolve_small(s.L, s.p, lane, hinv);\n    } else\n"
                "#elif NEWTON_REUSE || NEWTON_REUSE_WIDE\n    if (zsame && !refact) {")
-    src = _rep(src, FACT, "#if NEWTON_REUSE_SMALL\n      hinv = chol_solve_small_r(s.L, s.L, s.p, lane, s.cbuf);\n#else\n"
+    src = _patch.sub(src, FACT, "#if NEWTON_REUSE_SMALL\n      hinv = chol_solve_small_r(s.L, s.L, s.p, lane, s.cbuf);\n#else\n"
                + FACT + "#endif\n")
     return src

@@ -1,5 +1,6 @@
 """Text edits of the tree engine (g1_engine) for the BAM servo model (nablaengine.actuators.bam; init(actuator="bam")):
 the forward, the adjoint and the state input / output. Without BAM no edits are made (the text unchanged)."""
+from nablaengine import _patch
 
 PRE_BLOCK = """#if DK_BAM
   // BAM (bam_hooks): this substep's voltage scale and friction budget from the previous solve's torques
@@ -539,21 +540,12 @@ FFI_ADJ = (
 )
 
 
-def _apply(src, hooks, what):
-    for old, new, count in hooks:
-        n = src.count(old)
-        if n != count:
-            raise RuntimeError(f"bam_hooks ({what}): {old[:90]!r} found {n} times, expected {count}")
-        src = src.replace(old, new)
-    return src
-
-
 def engine(src, bam, nv):
     """adjoint.cuda_source's unit with BAM in its forward device code (bam: a nablaengine.actuators.Bam); the tape
     record grows by actuators.bam.tape_words(nv) words at OFF_BAM (its old length)."""
     import re
     from nablaengine.actuators import bam as B
-    src = _apply(src, ENGINE, "engine")
+    src = _patch.apply(src, ENGINE, "engine")
     mt = re.search(r"^#define REC_WORDS (\d+)", src, re.M)
     if not mt or src.count("struct Sim {\n") != 1:
         raise RuntimeError("bam_hooks: REC_WORDS / struct Sim")
@@ -561,35 +553,35 @@ def engine(src, bam, nv):
     src = src.replace(mt.group(0), f"#define OFF_BAM {old}  // BAM (bam_hooks): scale, tau[NV], ext[NV], act[NV], cur[NV]\n"
                                    f"#define BAM_TAPE_WORDS {B.tape_words(nv)}\n"
                                    f"#define REC_WORDS {old + B.tape_words(nv)}", 1)
-    src = _apply(src, ADJOINT, "adjoint")
+    src = _patch.apply(src, ADJOINT, "adjoint")
     a = "__device__ void adj_compose(Adj& s, int lane) {"
     if src.count(a) != 1:
         raise RuntimeError("bam_hooks: adj_compose")
     src = src.replace(a, ADJ_C2 + a, 1)
     if "chol_tree_factor(" in src:
-        src = _apply(src, (("  tri_mul_llt(s.L, s.beb, s.bw1, s.bw2, lane);\n",
+        src = _patch.apply(src, (("  tri_mul_llt(s.L, s.beb, s.bw1, s.bw2, lane);\n",
                             "  tri_mul_rtr(s.L, s.beb, s.bw1, s.bw2, lane);  // (DK_TREE_CHOL: L_Q is R)\n", 1),), "tree_chol")
     return src.replace("struct Sim {\n", B.device_header(bam) + BUDGET_D + ADJ_GUARDS + "struct Sim {\n", 1)
 
 
 def host(text):
     """host.KERNEL with the BAM state rows read by the first substep and written by the last."""
-    return _apply(text, HOST, "host")
+    return _patch.apply(text, HOST, "host")
 
 
 def adj_unit(text):
     """A variant unit's text with its adjoint entry <unit>_adjoint taking bam, gbam_out, gbam_in (after clamp_soft)."""
-    return _apply(text, ADJ_UNIT, "adjoint entry")
+    return _patch.apply(text, ADJ_UNIT, "adjoint entry")
 
 
 def fwd_shim(text):
     """A forward unit's text with the forward entry taking bam, obam (before work)."""
-    return _apply(text, FWD_SHIM, "forward entry")
+    return _patch.apply(text, FWD_SHIM, "forward entry")
 
 
 def ffi(text, nv):
     """The FFI unit with the act input / output (ACT_WORDS) and the handlers DkStepAct, DkStepFwdAct, DkStepBwdAct."""
-    text = _apply(_apply(text, FFI, "ffi"), FFI_ADJ, "ffi backward")
+    text = _patch.apply(_patch.apply(text, FFI, "ffi"), FFI_ADJ, "ffi backward")
     anchor = "#define NQ "
     if text.count(anchor) != 1:
         raise RuntimeError("bam_hooks: the FFI unit's #define NQ")

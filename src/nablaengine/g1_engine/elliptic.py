@@ -229,7 +229,6 @@ ROWS4 = """        int nr = max(0, min(tri ? (s.con_dim[c] == 4 ? 4 : 3) : 1, NE
         }
 """
 
-LS_OLD = None
 
 LS_NEW = r"""    constexpr int RT = (NEFC + 31) / 32;
     const int nefc = s.nefc;

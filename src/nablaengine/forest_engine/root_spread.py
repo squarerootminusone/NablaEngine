@@ -1,6 +1,7 @@
 """Free-body lane spreading in the forest adjoint's contact reduction (adj_contacts)."""
 import mujoco
 import numpy as np
+from nablaengine import _patch
 
 SETUP_OLD = """\
   const bool body = lane >= 1 && lane < NB;
@@ -100,12 +101,6 @@ def _macros(bodies):
             f"#define ADJ_SPREAD_N {len(bodies)}\n#define ADJ_SPREAD_BODY(k) {sel}\n")
 
 
-def _rep(src, a, b):
-    if src.count(a) != 1:
-        raise RuntimeError(f"root_spread anchor found {src.count(a)} times, expected 1: {a[:70]!r}")
-    return src.replace(a, b)
-
-
 def _switch(new, old):
     return "#if DK_ADJ_SPREAD\n" + new + "#else\n" + old + "#endif\n"
 
@@ -118,9 +113,9 @@ def apply(src, m):
     i = src.index(FN)
     j = src.index("\n}\n", i) + 3
     fn = src[i:j]
-    fn = _rep(fn, SETUP_OLD, _switch(SETUP_NEW, SETUP_OLD))
+    fn = _patch.sub(fn, SETUP_OLD, _switch(SETUP_NEW, SETUP_OLD))
     for a, b in LOOP:
-        fn = _rep(fn, a, _switch(b, a))
-    fn = _rep(fn, END_OLD, _switch(END_NEW, END_OLD))
+        fn = _patch.sub(fn, a, _switch(b, a))
+    fn = _patch.sub(fn, END_OLD, _switch(END_NEW, END_OLD))
     head = "#ifndef DK_ADJ_SPREAD\n#define DK_ADJ_SPREAD 1\n#endif\n" + _macros(bodies)
     return src[:i] + head + fn + src[j:]

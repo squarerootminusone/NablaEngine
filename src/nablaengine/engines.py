@@ -4,11 +4,11 @@ fixed-base arm and free objects, the DeepMind Control Suite tasks, a dexterous h
 (jax_ffi, torch_ffi) build from the modules modules(m) returns and report the engine they picked as info["engine"]
 ("g1" or "forest"); the G1 class's text is g1_engine's, unchanged
 (scripts/identity_gate.py). docs/engines.md: one interface, two engines."""
-import os
 import weakref
 from types import SimpleNamespace
 
 import mujoco
+from nablaengine import config
 
 G1, FOREST = "g1", "forest"
 ENV = "DK_ENGINE"
@@ -40,9 +40,9 @@ def prefer_tree(m):
 
 def choice():
     """$DK_ENGINE as "auto", "tree" or "forest" (ValueError for another value)."""
-    v = (os.environ.get(ENV) or "").strip().lower()
+    v = (config.env.get(ENV) or "").strip().lower()
     if v not in CHOICES:
-        raise ValueError(f"${ENV}={os.environ.get(ENV)!r}: one of tree, forest, auto")
+        raise ValueError(f"${ENV}={config.env.get(ENV)!r}: one of tree, forest, auto")
     return CHOICES[v]
 
 

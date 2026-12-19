@@ -27,8 +27,10 @@ e1ec350 is 1.0.5 plus six upstream commits (Metal and MLX fixes, README), not an
 
 1. Never edit an engine dir on a cluster by hand. Make a branch here, commit, push, push the mirror, build by SHA.
 2. Pin a full commit SHA in env scripts, not a branch name. Build with `tools/build_ref.sh SHA DEST`.
-3. Give every engine commit its own `DK_CACHE_DIR`. The kernel cache key does not cover patched source.
-4. Log `nablaengine.engine_commit()` and every `DK_*` variable into each run's directory.
+3. The kernel cache key covers the final generated source (`compiler._build`), so engine commits can share a
+   `DK_CACHE_DIR`. A separate one per commit still keeps old libraries easy to delete.
+4. Log `nablaengine.engine_commit()` and the build's knobs into each run's directory: `jax_ffi.init()` returns them
+   as `info["config"]` (`torch_ffi.build()` writes them into the artifact's JSON).
 5. Always set `DK_FP64` explicitly. On `main` an unset `DK_FP64` means float32. On `legacy/p2p`, `legacy/p2p-anchor`
    and `legacy/p2p-objects` (nabla-objects patch 0009) unset means float64. `legacy/p2p-repro` has no float64 build at
    all.
@@ -36,6 +38,10 @@ e1ec350 is 1.0.5 plus six upstream commits (Metal and MLX fixes, README), not an
    Don't leave it as a patch file in your repo.
 
 ## Physics flags that change results
+
+Every `DK_*` variable the engine reads is listed in `docs/configuration.md` and `nablaengine.config.KNOBS`
+(CI: `scripts/check_knobs.py`). A new knob goes into both.
+
 
 `DK_FP64`, `DK_CCD_DOUBLE`, `DK_FOREST_FREE_GYRO` (needed on sm_90, GH200), `DK_FOREST_CCD_COOP`, `DK_FOREST_CHOL_WIDE`,
 `DK_HSCALE` (`legacy/p2p*`), `DK_ANCHOR` (`legacy/p2p-anchor`). Record them with the commit.

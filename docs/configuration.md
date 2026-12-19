@@ -53,6 +53,22 @@ knobs. There are two kinds of `DK_*` knobs:
 | `DK_FOREST_REUSE_SMALL` (experimental) | `0` | `1`: forest models with at most 32 dofs re-use the Newton factor while no row changes zone (RTX 3090, Microduck, 4096 worlds: forward 2.50 -> 2.32 ms per control step); no effect where `DK_FOREST_TREE_CHOL=1` takes the Newton factor | no |
 | `DK_FOREST_BAM_C2` (experimental) | `0` | `1`: forest BAM builds (`actuator="bam"`, at most 32 bodies) run the backward's pass through M(q) as channel-2-only sweeps (RTX 3090, 4096 worlds, forward + backward: Microduck 4.04 -> 3.76 ms, G1 7.6 -> 6.9 ms) | rounding (gradients; the forward bitwise) |
 | `DK_FOREST_CHOL_BLK` (experimental) | `0` | `1`: register-blocked Cholesky for forest models with 44-64 dofs (faster from 44 dofs on V100) | 49-64 dofs on V100: no; otherwise rounding |
+| `DK_FP64` | `0` | `1`: the whole engine in float64 (`forest_engine.fp64`; the JAX side needs `jax_enable_x64`). Set it explicitly: older engines (`legacy/p2p*`) default to float64 | yes |
+| `DK_CCD_DOUBLE` | `0` | `1`: the convex collision routine (GJK / EPA) in float64 inside a float32 build | rounding (contacts near ties) |
+| `DK_CCD_DOUBLE_TOL` | `1` | with `DK_CCD_DOUBLE=1` in a float64 build: the double routine's tolerances; `0` keeps the float32 ones | rounding |
+| `DK_CCD_FLOAT` | `0` | `1`: the float forward experiment for the convex routine (no contact margins) | yes |
+| `DK_ANCHOR` | unset | stiffness k > 0: friction anchors (a position term on tangential and torsional rows, `forest_engine.anchor`); needs an elliptic-cone float32 build | yes |
+| `DK_ANCHOR_SPIN` | unset | `kappa[,f0]` with `DK_ANCHOR`: a soft fingertip's load-dependent twist; kappa (m/rad): the spin spring is kappa x the normal force; f0 (N): torsional friction x cbrt(f_n / f0), clamped to [1/4, 4] x | yes |
+| `DK_HSCALE` | unset | `1`: a step length per world (`forest_engine.hscale`; the friction input's last word scales the step) | yes (per world) |
+| `DK_FOREST_CONTACT_COOP` | `1` | cooperative VJP passes for box-box and cylinder contacts in the forest adjoint; `0`: the text unchanged | no |
+| `DK_CY_POOL` | `0` | `1`: cylinder pairs' dual passes pooled over worlds and substeps before `k_adjoint` | no |
+| `DK_DEFER_CYL` | `0` | `1`: cylinder pairs run in the split forward's `k_ccd` queue instead of on their world's lanes | rounding (contact order) |
+| `DK_IW_HOIST` | `0` | `1`: per-world `invweight0` cached once per step (`k_iw`); its gradient skipped without COM cotangents | no |
+| `DK_NV128_HFORCE` | unset | `nv128` Hessian path: `dense`, `sparse_all`, `dense_all`, `lowrank_all`, `hp_only` (diagnosis) | rounding |
+| `DK_NV128_HWCOLS` | `HW_COLS` | `nv128` low-rank Hessian column capacity (a multiple of CD; diagnosis) | no |
+| `DK_TREE_CHOL` | `0` | the tree-sparse Cholesky mode a PyTorch artifact or Metal build was made with (set by the Metal build); a different value at load time is refused | rounding |
+| `DK_FFI_CMDBUF` | `0` | `1`: FFI handlers XLA may record into command buffers (CUDA graphs); constants upload eagerly per device | no |
+| `DK_ENVS_REUSE_FRAMES` | `1` | `nablaengine.envs`: reuse frame buffers between steps; `0` allocates each step | no |
 
 ### Apple GPUs (Metal)
 
@@ -62,6 +78,15 @@ knobs. There are two kinds of `DK_*` knobs:
 | `DK_METAL_CACHE` | `~/.cache/nablaengine_metal` | where the Metal builds are kept | no |
 | `DK_METAL_FFI_SLOTS` | `40` | tape slots per pool; pools are added as a differentiable window needs them | no |
 | `DK_METAL_RUNTIME` | `0` | `1`: compile the Metal source at run time even where Xcode's offline compiler is installed (without it, always) | no |
+| `DK_METAL_ADJ_DEVICE` | `auto` | Adj's unions in a per-world device record instead of threadgroup memory (`1`), or automatic by size | no |
+| `DK_METAL_CCD` | `1` | `0`: deferred convex pairs collided in `k_pre` instead of their own pass | rounding (contact order) |
+| `DK_METAL_CHOL` | `0` | `1`: the Metal port's Cholesky variant; `noop` (timing only) | `noop`: yes |
+| `DK_METAL_NEWTON_REUSE` | `1` | reuse the Newton factor while no row changes zone; `0` off | rounding |
+| `DK_METAL_SPLIT_ORDER` | `1` | `k_post` dispatch ordered by row count; `0` off | no |
+| `DK_METAL_WPT` | unset | worlds per threadgroup: `n` for every kernel, or `substep=a,adjoint=b,pre=c,post=d` | no |
+| `DK_METAL_PREBUILT_HOST` | `0` | `1`: use the prebuilt host library only (no Swift build) | no |
+| `DK_METAL_FFI_DEFINES` | empty | extra `-D` options of the Metal FFI host | depends |
+| `DK_DEFINES` | empty | extra `-D` options of the Metal translation | depends |
 
 ### Per-architecture code generation
 
@@ -103,6 +128,10 @@ knobs. There are two kinds of `DK_*` knobs:
 | `CUOBJDUMP` | next to nvcc, then `PATH`, then conda | tool for SASS digests | no |
 | `PTXAS` | pip `nvidia.cuda_nvcc`, then next to nvcc | ptxas for targets the local nvcc cannot compile for (SASS digests only) | no |
 | `ROBOT_DROP_BOX` | unset | robot comparison script: drop box-geom pairs | yes |
+| `DK_FP32_DEFINES` | `CV_EPA_C=1` | `#define`s ahead of every float32 unit (`" "`: none, MuJoCo Warp's GJK end and EPA) | yes |
+| `DK_FP64_DEFINES` | empty | debug `#define`s ahead of every float64 unit | depends |
+| `DK_NVCC_EXTRA` | empty | extra nvcc flags of every library unit | depends |
+| `DK_RAYS_FLAGS` | empty | extra nvcc flags of the ray-cast library | no |
 
 Benchmark and timing kits document their own `*_BENCH_*` variables; none changes results.
 

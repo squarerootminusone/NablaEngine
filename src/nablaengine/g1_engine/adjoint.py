@@ -4,6 +4,7 @@ import numpy as np
 
 from nablaengine.dual import DUAL_DEVICE
 from nablaengine.g1_engine import adjoint_contact, condim4, elliptic, model_hooks, motor_hooks, source, step, tape
+from nablaengine import _patch
 
 ADJ_ROWS_SKIPPED = 1 << 12
 ADJ_REPLAY_MISMATCH = 1 << 13
@@ -1609,16 +1610,16 @@ def cuda_source(m, max_contacts=None, terrain=None, params=None, max_rows=None, 
     maxd = source.max_depth(m)
     adj = adjoint_contact.source(m) + ADJ_DEVICE + ADJ_KERNEL
     if terrain is not None:
-        adj = step.apply_hooks(adj, ADJ_TERRAIN_HOOKS)
-        adj = step.apply_hooks(adj, (
+        adj = _patch.apply(adj, ADJ_TERRAIN_HOOKS)
+        adj = _patch.apply(adj, (
             ("__device__ __noinline__ int adj_terrain_geom(", DUAL_DEVICE + capbox_dual_source() + CBTER_DIR_VJP_TREE
              + "__device__ __noinline__ int adj_terrain_geom("),
             ("  if (!cot) return br;\n  const float* pb = cot + 1;\n",
              "  if (!cot) return br;\n" + ADJ_CAPBOX_DUAL_TREE + "  const float* pb = cot + 1;\n")))
         adj = step.object_hooks(adj, step.OBJECT_ADJ_HOOKS, terrain)
         if terrain[0].mode == "native":
-            adj = step.apply_hooks(adj, ADJ_NATIVE_HOOKS)
-    src = model_hooks.apply(condim4.apply(step.apply_hooks(
+            adj = _patch.apply(adj, ADJ_NATIVE_HOOKS)
+    src = model_hooks.apply(condim4.apply(_patch.apply(
         source.header(m, maxd, 1) + step.EXTRA_HEADER + step.step_header(m, max_contacts, terrain, max_rows)
         + tape.header(m, max_contacts, tape.kind(terrain), max_rows, motor is not None) + header(m) + source.DEVICE
         + step.terrain_source(step.STEP_DEVICE + step.STEP_KERNEL, terrain) + adj,
@@ -1626,12 +1627,12 @@ def cuda_source(m, max_contacts=None, terrain=None, params=None, max_rows=None, 
         + elliptic.adj_hooks(m) + motor_hooks.hooks(m, motor)), m), m)
     import mujoco
     if terrain is not None and any(int(m.geom_type[g]) == mujoco.mjtGeom.mjGEOM_BOX for g, _, _ in terrain[1]):
-        src = model_hooks._apply(src, model_hooks.terrain_box_geom_hooks(m))
+        src = _patch.apply(src, model_hooks.terrain_box_geom_hooks(m))
     robot_cb, terrain_cb = "cbt_dir_vjp(" in src, "cbter_dir_vjp(" in src
     if robot_cb or terrain_cb:
-        src = model_hooks._apply(src, model_hooks.capbox_coop_hooks(model_hooks.tree_coop_dispatch(robot_cb, terrain_cb),
+        src = _patch.apply(src, model_hooks.capbox_coop_hooks(model_hooks.tree_coop_dispatch(robot_cb, terrain_cb),
                                                                     model_hooks.tree_coop_dev(robot_cb)))
-    src = step.apply_hooks(src, step.tree_chol_hooks(m) + tree_chol_hooks(m))
+    src = _patch.apply(src, step.tree_chol_hooks(m) + tree_chol_hooks(m))
     from nablaengine.g1_engine import world_params
     from nablaengine.model import invweight
     src = invweight.apply(src, m, step.collision_geoms(m))

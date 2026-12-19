@@ -3,6 +3,7 @@
 parameters; a build without them is unchanged. The device code and most anchors are the G1 engine's
 (g1_engine.world_params); this module holds the forest engine's differences:"""
 from nablaengine.g1_engine import world_params as G
+from nablaengine import _patch
 
 FOREST_FIELDS = ("foot_solref", "foot_solimp", "dof_damping", "dof_armature", "dof_frictionloss", "frictionloss_solref",
                  "frictionloss_solimp", "torso_mass", "torso_inertia", "foot_torsional", "object_size", "gravity",
@@ -197,7 +198,7 @@ def apply_params(src, m, params, part, pw_off):
         if not torso:
             return src
         src = src.replace("float ip[3]", "float ip[7]")
-        src = G._apply(src, G.TORSO_KIN)
+        src = _patch.apply(src, G.TORSO_KIN)
         # (more than 32 bodies: nb64's kinematics text declares the first as "const float Mb = c_mass[b];")
         for alts in (("    Mb = c_mass[b];\n", "    const float Mb = c_mass[b];\n"), ("    const float m = c_mass[b];\n",)):
             hit = [a for a in alts if src.count(a) == 1]
@@ -222,11 +223,11 @@ def apply_params(src, m, params, part, pw_off):
         raise RuntimeError(f"world_params (forest): com loads found {src.count(G.LOAD[0])} times, expected {n}")
     src = src.replace(*(G.LOAD_ADJ if part == "engine" else G.LOAD))
     if tors:
-        src = G._apply(src, ((TORS_LOAD, TORS_LOAD_NEW, n),))
+        src = _patch.apply(src, ((TORS_LOAD, TORS_LOAD_NEW, n),))
     from nablaengine.forest_engine import floss
     from nablaengine.forest_engine import actuator_gains
     if part == "host":
-        src = G._apply(src, G.SPLIT + (TORS_SPLIT if tors else ()))
+        src = _patch.apply(src, G.SPLIT + (TORS_SPLIT if tors else ()))
         src = src.replace(*G.TORSO_LOAD) if torso else src
         src = body_params.inertial(src, part) if inertial else src
         from nablaengine.forest_engine import free_gyro
@@ -250,10 +251,10 @@ def apply_params(src, m, params, part, pw_off):
            + (f"#define PW_OSIZE {lay['object_size'][0]}  // the object's size (forest_engine.object_size)\n"
               f"#define OSZ_W {lay['object_size'][1]}  // its words (forest_engine.object_size)\n"
               if "object_size" in lay else "")
-           + _coop_safe(src, lambda t: G._apply(t, _cone_hooks(m, t, G.STATE + (G.ADJ[0], ADJ_COMPOSE, ADJ_GCTRL)
+           + _coop_safe(src, lambda t: _patch.apply(t, _cone_hooks(m, t, G.STATE + (G.ADJ[0], ADJ_COMPOSE, ADJ_GCTRL)
                                                                  + G.FOOT + PARTIALS))))
     if tors:
-        src = G._apply(src, TORS_STATE + (TORS_SUM,))
+        src = _patch.apply(src, TORS_STATE + (TORS_SUM,))
         for a in ("s.con_pair[a]", "s.con_pair[c]"):
             if f"PMUS({a})" not in src:
                 raise RuntimeError(f"world_params (forest): PMUS({a}) not found (foot_torsional)")
@@ -263,19 +264,19 @@ def apply_params(src, m, params, part, pw_off):
             raise RuntimeError(f"world_params (forest): {old!r} found {src.count(old)} times, expected 2")
         src = src.replace(old, "dim == 4 ? " + MUS_FOOT.format(p="pair") + " : 0.f")
     if "foot_solref" in params.fields:
-        src = G._apply(src, G.DIRECT_SOLREF)
+        src = _patch.apply(src, G.DIRECT_SOLREF)
     if "dof_damping" in params.fields:
         nd, want = src.count("c_damp[i]"), {"explicit": 2, "euler": 4, "implicitfast": 5}[integ]
         if nd != want:
             raise RuntimeError(f"world_params (forest): c_damp[i] found {nd} times, expected {want}")
         src = src.replace("c_damp[i]", "s.dampw[i]")
     if "dof_armature" in params.fields:
-        src = G._apply(src, ARMATURE)
+        src = _patch.apply(src, ARMATURE)
     src = floss.apply(src, m, params, part)
     src = actuator_gains.apply(src, m, params, part, integ)
     if torso:
         src = src.replace("float ip[3]", "float ip[7]")
-        src = G._apply(src, TORSO_ENGINE)
+        src = _patch.apply(src, TORSO_ENGINE)
         src = src.replace(*G.TORSO_LOAD)
         if inertial:
             src = body_params.inertial(src, part)

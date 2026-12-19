@@ -1,14 +1,16 @@
 """PyTorch interface of the engine: the same CUDA library and semantics as nablaengine.jax_ffi, on torch's current CUDA
 stream."""
 import ctypes
+import functools
 import hashlib
 import json
 import math
-import os
 import threading
 from pathlib import Path
 
 import numpy as np
+from nablaengine._shared import _yaw_rotation, grid_pattern  # noqa: F401 (also this module's API)
+from nablaengine import config
 
 ITERATIONS, SUBSTEPS, CLAMP_KV, NORMAL = 10, 4, 0, 3
 CLAMP_SOFT, GRAD_DECAY = 0.2, 1.0
@@ -17,7 +19,7 @@ DIAG = ("fwd_calls", "fwd_worlds", "fwd_unsupported_worlds", "fwd_iteration_limi
         "nonfinite_qpos_rows", "nonfinite_qvel_rows", "nonfinite_ctrl_rows", "nonfinite_cotangent_rows",
         "replay_mismatch_worlds", "fwd_contact_overflow_worlds", "fwd_row_overflow_worlds", "noslip_dependent_worlds")
 OVERFLOW_CONTACTS, OVERFLOW_ROWS = 4, 16
-_OVERFLOW_WARN = [os.environ.get("DK_OVERFLOW_WARN", "0") not in ("", "0")]
+_OVERFLOW_WARN = [config.env.get("DK_OVERFLOW_WARN", "0") not in ("", "0")]
 
 
 def _ns_dep():
@@ -144,7 +146,7 @@ def _torch_unit(m, rec_words=None):
 
 def cache_dir():
     """$DK_CACHE_DIR, else $XDG_CACHE_HOME/nablaengine, else ~/.cache/nablaengine (as jax_ffi.cache_dir)."""
-    d = Path(os.environ.get("DK_CACHE_DIR") or Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache")
+    d = Path(config.env.get("DK_CACHE_DIR") or Path(config.env.get("XDG_CACHE_HOME") or Path.home() / ".cache")
              / "nablaengine")
     d.mkdir(parents=True, exist_ok=True)
     return d
@@ -157,7 +159,7 @@ def sources_sha256():
     from nablaengine import _paths
     root = Path(__file__).resolve().parent
     files = sorted({f for pat in SOURCES for f in root.glob(pat)})
-    fix = Path(os.environ.get("DK_FIXTURES") or _paths.default_fixtures())
+    fix = Path(config.env.get("DK_FIXTURES") or _paths.default_fixtures())
     files += [f for f in (fix / "g1_train.mjb", fix / "g1_meta.json") if f.exists()]
     h = hashlib.sha256()
     for f in files:
@@ -165,7 +167,7 @@ def sources_sha256():
     return h.hexdigest()
 
 
-def build(arch, model_dir=None, model=None, foot_pairs=None, set_current=True, terrain=None, com_body=None,
+def _build(arch, model_dir=None, model=None, foot_pairs=None, set_current=True, terrain=None, com_body=None,
           params=None, max_contacts=None, max_rows=None, motor_limits=None, contact_forces=False, actuator=None,
           contact_surrogate=False, foot_wrench=None, contact_frame=False, contact_grad=False, noslip_pairs=None,
           foot_normal=False, capacity_diag=False):
@@ -185,6 +187,7 @@ def build(arch, model_dir=None, model=None, foot_pairs=None, set_current=True, t
     capacity_diag: the forward info's capacity counts, info (B, 6) (as jax_ffi.init; never made current)."""
     import nablaengine
     from nablaengine import jax_ffi
+    from nablaengine import compiler, sources
     from nablaengine import actuators
     from nablaengine.params import as_params
     params, act = as_params(params), actuators.resolve(actuator, motor_limits, "torch_ffi.build")
@@ -201,10 +204,10 @@ def build(arch, model_dir=None, model=None, foot_pairs=None, set_current=True, t
     bam = act.bam if act is not None else None
     g1_kin, g1_step, g1_tape = E.kinematics, E.step, E.tape
     engines.require(m, fp, com, "torch_ffi.build")
-    mc_in, mr_in, mc, nefc = jax_ffi.capacity(m, terrain, max_contacts, max_rows)
+    mc_in, mr_in, mc, nefc = sources.capacity(m, terrain, max_contacts, max_rows)
     if mc_in is not None or mr_in is not None:
         set_current = False
-    cspec = jax_ffi.contact_spec(m, contact_forces, foot_wrench, contact_frame, terrain, foot_normal)
+    cspec = sources.contact_spec(m, contact_forces, foot_wrench, contact_frame, terrain, foot_normal)
     if cspec is None and contact_grad:
         from nablaengine.g1_engine import contact_forces as _cf
         cspec = _cf.as_spec("last", None, False, terrain is not None, m)
@@ -213,10 +216,10 @@ def build(arch, model_dir=None, model=None, foot_pairs=None, set_current=True, t
         set_current = False
     if contact_surrogate or contact_grad or capacity_diag:
         set_current = False
-    nsp = jax_ffi._noslip_pairs(m, fp, noslip_pairs)
+    nsp = sources._noslip_pairs(m, fp, noslip_pairs)
     if nsp is not None:
         set_current = False
-    plan = jax_ffi.build_plan(m, fp, arch, terrain, com, params, mc_in, mr_in, motor, contact_forces,
+    plan = sources.build_plan(m, fp, arch, terrain, com, params, mc_in, mr_in, motor, contact_forces,
                               **({"bam": bam} if bam is not None else {}),
                               **({"surrogate": True} if contact_surrogate else {}),
                               **({"contact_grad": True} if contact_grad else {}),
@@ -231,8 +234,8 @@ def build(arch, model_dir=None, model=None, foot_pairs=None, set_current=True, t
     unit_arch = {k: v for k, v in (plan["unit_arch"] or {}).items() if k in units}
     rec = g1_tape.rec_words(m, mc, g1_tape.kind(terrain), mr_in, **({"motor": True} if motor is not None else {}))
     if bam is not None:
-        rec += jax_ffi._bam_tape_words(m)
-    rec += jax_ffi._gain_tape_words(m, params) + jax_ffi._iw_tape_words(m, params)
+        rec += sources._bam_tape_words(m)
+    rec += sources._gain_tape_words(m, params) + sources._iw_tape_words(m, params)
     units["dk_torch.cu"], defines["dk_torch.cu"] = _torch_unit(m, rec), []
     if capacity_diag:
         from nablaengine._optional import FOREST, load as _load
@@ -248,7 +251,7 @@ def build(arch, model_dir=None, model=None, foot_pairs=None, set_current=True, t
         if adj:
             unit_arch["dk_torch.cu"] = adj
     consts = np.ascontiguousarray(plan["consts"], np.float32)
-    path, built, key = jax_ffi._build(units, defines, arch, None, consts, unit_arch or None, prefix="libdk_g1_torch")
+    path, built, key = compiler._build(units, defines, arch, None, consts, unit_arch or None, prefix="libdk_g1_torch")
     try:
         g1_kin.check_model(m)
         kin_error = None
@@ -256,8 +259,8 @@ def build(arch, model_dir=None, model=None, foot_pairs=None, set_current=True, t
         kin_error = f"the model does not meet the kinematics outputs' assumptions ({e!r})"
     stem = path.with_suffix("")
     np.save(stem.with_suffix(".npy"), consts)
-    meta = dict(artifact_version=ARTIFACT_VERSION, engine=E.name, adj_stage=jax_ffi.adj_stage(E, m),
-                com_layout=jax_ffi.com_layout(m, terrain, params), com_body=com, library=path.name, consts=stem.with_suffix(".npy").name, key=key,
+    meta = dict(config=config.snapshot(), artifact_version=ARTIFACT_VERSION, engine=E.name, adj_stage=sources.adj_stage(E, m),
+                com_layout=sources.com_layout(m, terrain, params), com_body=com, library=path.name, consts=stem.with_suffix(".npy").name, key=key,
                 arch=arch, version=nablaengine.__version__, sources_sha256=sources_sha256(),
                 terrain=terrain.key() if terrain is not None else None,
                 terrain_geoms=tgeoms if terrain is not None else None,
@@ -267,12 +270,12 @@ def build(arch, model_dir=None, model=None, foot_pairs=None, set_current=True, t
                 obj_vel_words=terrain.velocity_words() if terrain is not None else 0,
                 obj_mat_words=terrain.material_words() if terrain is not None else 0,
                 motor_limits=motor.key(m) if motor is not None else None,
-                actuator=act.key(m) if act is not None else None, **jax_ffi._act_info(m, bam),
+                actuator=act.key(m) if act is not None else None, **sources._act_info(m, bam),
                 clamp_implicit=(list(E.step.clamp_implicit()) if hasattr(E.step, "clamp_implicit") else None),
-                tree_chol=jax_ffi._tree_chol_info(E, m),
-                tree_chol_mode=os.environ.get("DK_TREE_CHOL") or "0",
-                forest_tree_chol_mode=os.environ.get("DK_FOREST_TREE_CHOL") or "0",
-                con_words=jax_ffi.con_words(m, contact_forces), contact_forces=jax_ffi.contact_info(m, cspec),
+                tree_chol=sources._tree_chol_info(E, m),
+                tree_chol_mode=config.env.get("DK_TREE_CHOL") or "0",
+                forest_tree_chol_mode=config.env.get("DK_FOREST_TREE_CHOL") or "0",
+                con_words=sources.con_words(m, contact_forces), contact_forces=sources.contact_info(m, cspec),
                 contact_surrogate=bool(contact_surrogate), contact_grad=bool(contact_grad), noslip_pairs=list(nsp) if nsp is not None else None,
                 capacity_diag=bool(capacity_diag), info_words=6 if capacity_diag else 4,
                 consts_sha256=hashlib.sha256(consts.tobytes()).hexdigest(), rec_words=rec,
@@ -283,7 +286,7 @@ def build(arch, model_dir=None, model=None, foot_pairs=None, set_current=True, t
                 foot_pairs=[int(p) for p in fp], arch_flags=plan["arch_flags"],
                 forward_defines=plan["forward_defines"], built=built,
                 forward="fused" if "-DDK_SPLIT=0" in plan["forward_defines"] else "split",
-                forest_fused_mode=(os.environ.get("DK_FOREST_FUSED") or "0").strip(),
+                forest_fused_mode=(config.env.get("DK_FOREST_FUSED") or "0").strip(),
                 default_model=model_dir is None and model is None)
     js = stem.with_suffix(".json")
     js.write_text(json.dumps(meta, indent=1) + "\n")
@@ -293,8 +296,14 @@ def build(arch, model_dir=None, model=None, foot_pairs=None, set_current=True, t
     return js
 
 
+@functools.wraps(_build)
+def build(*args, **kwargs):
+    with config.frozen():  # one DK_* snapshot for the whole build (recorded as info['config'])
+        return _build(*args, **kwargs)
+
+
 def _artifact_path(arch, artifact):
-    a = artifact or os.environ.get("DK_TORCH_ARTIFACT")
+    a = artifact or config.env.get("DK_TORCH_ARTIFACT")
     if a:
         return Path(a)
     ptr = cache_dir() / f"torch_{arch}_current.json"
@@ -313,17 +322,17 @@ def _stale(js, arch):
         return "its library or constants file is missing"
     if meta.get("default_model") and meta["sources_sha256"] != sources_sha256():
         return "built from other package sources (the package changed since): rebuild it"
-    want = "g1" if (os.environ.get("DK_ENGINE") or "").strip().lower() in ("tree", "g1") else "forest"
+    want = "g1" if (config.env.get("DK_ENGINE") or "").strip().lower() in ("tree", "g1") else "forest"
     if meta.get("default_model") and meta.get("engine", want) != want:
         return f"built for the {meta['engine']} engine, $DK_ENGINE selects the {want} engine"
-    if meta.get("tree_chol_mode", "0") != (os.environ.get("DK_TREE_CHOL") or "0"):
+    if meta.get("tree_chol_mode", "0") != (config.env.get("DK_TREE_CHOL") or "0"):
         return f"built with DK_TREE_CHOL={meta.get('tree_chol_mode', '0')}, the environment has another value"
-    fused = (os.environ.get("DK_FOREST_FUSED") or "0").strip()
+    fused = (config.env.get("DK_FOREST_FUSED") or "0").strip()
     if fused not in ("0", "1"):
         raise _err(f"$DK_FOREST_FUSED={fused!r}: 0 or 1")
     if meta.get("forest_fused_mode", "0") != fused:
         return f"built with DK_FOREST_FUSED={meta.get('forest_fused_mode', '0')}, the environment has another value"
-    if meta.get("forest_tree_chol_mode", "0") != (os.environ.get("DK_FOREST_TREE_CHOL") or "0"):
+    if meta.get("forest_tree_chol_mode", "0") != (config.env.get("DK_FOREST_TREE_CHOL") or "0"):
         return (f"built with DK_FOREST_TREE_CHOL={meta.get('forest_tree_chol_mode', '0')}, the environment has another "
                 "value")
     return None
@@ -380,7 +389,7 @@ def _load(torch, dev, artifact, model_dir, model, foot_pairs, terrain=None, com_
           contact_surrogate=False, foot_wrench=None, contact_frame=False, contact_grad=False, noslip_pairs=None,
           foot_normal=False, capacity_diag=False):
     cc = torch.cuda.get_device_capability(dev)
-    arch = os.environ.get("DK_ARCH") or f"sm_{cc[0]}{cc[1]}"
+    arch = config.env.get("DK_ARCH") or f"sm_{cc[0]}{cc[1]}"
     if (model_dir is not None or model is not None or terrain is not None or params or max_contacts is not None
             or max_rows is not None or motor_limits is not None or actuator is not None or contact_forces
             or contact_surrogate or foot_wrench not in (None, False) or contact_frame or contact_grad
@@ -439,6 +448,7 @@ def set_terrain(terrain, device=None, cell=1.0):
         raise _err("set_terrain needs a terrain build: init(terrain=TerrainConfig(...))", RuntimeError)
     packed = terrain.pack(cell)
     from nablaengine import jax_ffi
+    from nablaengine import compiler, sources
     jax_ffi._terrain_material_check(packed, _STATE["info"])
     packed["material"] = terrain.material_upload(_STATE["info"].get("terrain"))
     _STATE["terrain_sand"] = packed["sand"]
@@ -455,39 +465,6 @@ def set_terrain(terrain, device=None, cell=1.0):
     _TERRAIN[dev] = tens
 
 
-
-
-def grid_pattern(size=(1.0, 1.0), resolution=0.1, direction=(0.0, 0.0, -1.0), device=None):
-    """(offsets (N, 3), directions (N, 3)) of a grid of parallel rays in the frame, as mjlab's
-    GridPatternCfg(size, resolution, direction).generate_rays."""
-    import torch
-    x = torch.arange(-size[0] / 2, size[0] / 2 + resolution * 0.5, resolution, device=device, dtype=torch.float32)
-    y = torch.arange(-size[1] / 2, size[1] / 2 + resolution * 0.5, resolution, device=device, dtype=torch.float32)
-    gx, gy = torch.meshgrid(x, y, indexing="xy")
-    off = torch.zeros((gx.numel(), 3), device=device, dtype=torch.float32)
-    off[:, 0], off[:, 1] = gx.flatten(), gy.flatten()
-    d = torch.tensor(direction, device=device, dtype=torch.float32)
-    return off, (d / d.norm()).unsqueeze(0).expand(gx.numel(), 3).clone()
-
-
-def _yaw_rotation(rot):
-    import torch
-    x = rot[:, :, 0].clone()
-    x[:, 2] = 0
-    xn = x.norm(dim=1)
-    sing = xn < 0.1
-    if sing.any():
-        y = rot[:, :, 1].clone()
-        y[:, 2] = 0
-        y = y / y.norm(dim=1).clamp(min=1e-6).unsqueeze(-1)
-        xy = torch.zeros_like(y)
-        xy[:, 0], xy[:, 1] = y[:, 1], -y[:, 0]
-        x[sing] = xy[sing]
-        xn[sing] = 1.0
-    x = x / xn.clamp(min=1e-6).unsqueeze(-1)
-    out = torch.zeros((rot.shape[0], 3, 3), device=rot.device, dtype=rot.dtype)
-    out[:, 0, 0], out[:, 1, 0], out[:, 0, 1], out[:, 1, 1], out[:, 2, 2] = x[:, 0], x[:, 1], -x[:, 1], x[:, 0], 1
-    return out
 
 
 def raycast(pos, rot, offsets, directions, alignment="base", max_distance=10.0):

@@ -1,7 +1,6 @@
 """nvcc and target architecture for the hand-written CUDA kernels."""
 
 import functools
-import os
 import re
 import shutil
 import subprocess
@@ -9,6 +8,7 @@ import sys
 import tempfile
 import warnings
 from pathlib import Path
+from nablaengine import config
 
 FRONTEND_VAR = "DK_SM120_FRONTEND"
 LEGACY_FRONTEND_VAR = "DK_SM120_FORWARD_FRONTEND"
@@ -46,9 +46,9 @@ MAXNREG_NVCC = (12, 4)
 def nvcc():
     """The nvcc to build with: $NVCC, nvcc on PATH, $CUDA_HOME/bin/nvcc, a pip nvidia.cuda_nvcc package's nvcc, then
     /usr/local/cuda/bin/nvcc (the first that exists); FileNotFoundError if none does."""
-    cands = [os.environ.get("NVCC"), shutil.which("nvcc")]
-    if os.environ.get("CUDA_HOME"):
-        cands.append(str(Path(os.environ["CUDA_HOME"]) / "bin" / "nvcc"))
+    cands = [config.env.get("NVCC"), shutil.which("nvcc")]
+    if config.env.get("CUDA_HOME"):
+        cands.append(str(Path(config.env["CUDA_HOME"]) / "bin" / "nvcc"))
     try:
         import nvidia.cuda_nvcc
         cands.append(str(Path(list(nvidia.cuda_nvcc.__path__)[0]) / "bin" / "nvcc"))
@@ -68,7 +68,7 @@ def visible_gpu():
     """The first visible GPU as nvidia-smi names it (index or UUID): the first entry of $CUDA_VISIBLE_DEVICES, else
     None (nvidia-smi's GPU 0). nvidia-smi itself ignores CUDA_VISIBLE_DEVICES and numbers the GPUs in PCI order, CUDA
     fastest first unless CUDA_DEVICE_ORDER=PCI_BUS_ID: the same GPU on a machine with one GPU type."""
-    v = os.environ.get("CUDA_VISIBLE_DEVICES", "").split(",")[0].strip()
+    v = config.env.get("CUDA_VISIBLE_DEVICES", "").split(",")[0].strip()
     return v if v and not v.startswith("-") else None
 
 
@@ -94,8 +94,8 @@ def arch():
     from its SASS within the same major version, else from the driver's compilation of its PTX, so the results are not
     bitwise those of a build for the GPU; code built for a newer target does not load. No warning without a GPU (a
     build for another machine)."""
-    if os.environ.get("DK_ARCH"):
-        a = os.environ["DK_ARCH"]
+    if config.env.get("DK_ARCH"):
+        a = config.env["DK_ARCH"]
         dev = device_arch()
         if dev is not None and dev != a:
             warnings.warn(f"DK_ARCH={a} but the GPU is {dev}: the CUDA code is built for {a} (unset DK_ARCH to build "
@@ -111,8 +111,8 @@ def arch():
 def frontend():
     """$DK_SM120_FRONTEND: 'n7' (the default), 'split' or 'native'. The deprecated $DK_SM120_FORWARD_FRONTEND (n7 / native)
     is read where $DK_SM120_FRONTEND is unset, with a DeprecationWarning (n7 -> n7, native -> native)."""
-    v = (os.environ.get(FRONTEND_VAR) or "").strip().lower()
-    old = (os.environ.get(LEGACY_FRONTEND_VAR) or "").strip().lower()
+    v = (config.env.get(FRONTEND_VAR) or "").strip().lower()
+    old = (config.env.get(LEGACY_FRONTEND_VAR) or "").strip().lower()
     if old:
         _warn_legacy(old, bool(v))
         if not v:
@@ -127,7 +127,7 @@ def frontend():
 
 def sm103_frontend():
     """$DK_SM103_FRONTEND: 'adjoint' (the default), 'n7' or 'native' (module docstring)."""
-    v = (os.environ.get(SM103_FRONTEND_VAR) or "adjoint").strip().lower()
+    v = (config.env.get(SM103_FRONTEND_VAR) or "adjoint").strip().lower()
     if v not in SM103_FRONTENDS:
         raise ValueError(f"${SM103_FRONTEND_VAR}={v!r}: must be one of {', '.join(SM103_FRONTENDS)}")
     return v
@@ -194,7 +194,7 @@ def virtual_arch(unit=None, target=None, nvcc_path=None):
     target = target or arch()
     fwd = unit == "forward"
     for var, applies in ((TEST_FORWARD_VAR, fwd), (TEST_VAR, True)):
-        test = (os.environ.get(var) or "").strip()
+        test = (config.env.get(var) or "").strip()
         if test and applies:
             _warn_test(var, test)
             return test
@@ -220,12 +220,6 @@ def arch_flags(unit=None, target=None, nvcc_path=None):
     return [f"-arch={virt}", f"-code={target}"] if virt else [f"-arch={target}"]
 
 
-def forward_tag(target=None, nvcc_path=None):
-    """'' where the forward unit has the native flags, else 'fwd-<virtual architecture>' (names forward references:
-    the forward's bits depend only on the forward unit's flags, so sm_120's n7 and split share 'fwd-compute_90')."""
-    virt = forward_virtual_arch(target, nvcc_path)
-    return f"fwd-{virt}" if virt else ""
-
 
 def reg_caps(target=None):
     """The register-cap switch of the build target (REG_CAPS: $DK_SM90_REG_CAPS on sm_90 / sm_90a, $DK_SM120_PRE_CAP on
@@ -234,7 +228,7 @@ def reg_caps(target=None):
     if target not in REG_CAPS:
         return None
     var = REG_CAPS[target][0]
-    v = (os.environ.get(var) or "1").strip()
+    v = (config.env.get(var) or "1").strip()
     if v not in ("0", "1"):
         raise ValueError(f"${var}={v!r}: must be 1 or 0")
     return v == "1"
@@ -281,7 +275,7 @@ def forest_post_cap(target=None):
     """$DK_FOREST_POST_CAP: True for 1 (the forest engine keeps k_post's __maxnreg__ cap), False for 0; unset: the
     target's default, False on sm_90 / sm_90a (ptxas's lane rematerialization, module docstring), True elsewhere
     (sm_103: bitwise the uncapped forward, and a faster k_post)."""
-    v = (os.environ.get(FOREST_POST_VAR) or "").strip()
+    v = (config.env.get(FOREST_POST_VAR) or "").strip()
     if v not in ("", "0", "1"):
         raise ValueError(f"${FOREST_POST_VAR}={v!r}: must be 0 or 1")
     if v == "":
@@ -330,27 +324,27 @@ def forest_hold_defines(target=None, text="", options=()):
         return []
     out = []
     own = lambda name: any(o == f"-D{name}" or o.startswith(f"-D{name}=") for o in options)
-    if "DK_HESS_UNROLLED" in text and not (os.environ.get(FOREST_HESS_VAR) or "").strip() \
+    if "DK_HESS_UNROLLED" in text and not (config.env.get(FOREST_HESS_VAR) or "").strip() \
             and not own("DK_FOREST_HESS_UNROLL"):
         out.append("-DDK_FOREST_HESS_UNROLL=0")
-    v = (os.environ.get(FOREST_CHOL_VAR) or "0").strip()
+    v = (config.env.get(FOREST_CHOL_VAR) or "0").strip()
     if v not in ("0", "1"):
         raise ValueError(f"${FOREST_CHOL_VAR}={v!r}: must be 0 or 1")
     if "DK_FOREST_SM90_SMALL" in text and v == "0" and not own("DK_FOREST_SM90_SMALL") and not own("CHOL_SMALL"):
         out.append("-DDK_FOREST_SM90_SMALL=1")
-    w = (os.environ.get(FOREST_WIDE_VAR) or "0").strip()
+    w = (config.env.get(FOREST_WIDE_VAR) or "0").strip()
     if w not in ("0", "1"):
         raise ValueError(f"${FOREST_WIDE_VAR}={w!r}: must be 0 or 1")
     nv = re.search(r"^#define NV (\d+)", text, re.M)
     if "chol_solve_bcast_wide" in text and w == "0" and not own("CHOL_BCAST_WIDE") and nv \
             and 36 <= int(nv.group(1)) <= 48:
         out.append("-DCHOL_BCAST_WIDE=0")
-    c = (os.environ.get(FOREST_CCD_COOP_VAR) or "0").strip()
+    c = (config.env.get(FOREST_CCD_COOP_VAR) or "0").strip()
     if c not in ("0", "1"):
         raise ValueError(f"${FOREST_CCD_COOP_VAR}={c!r}: must be 0 or 1")
     if "DK_CCD_COOP" in text and c == "0" and not own("DK_CCD_COOP"):
         out.append("-DDK_CCD_COOP=0")
-    g = (os.environ.get(FOREST_FREE_GYRO_VAR) or "0").strip()
+    g = (config.env.get(FOREST_FREE_GYRO_VAR) or "0").strip()
     if g not in ("0", "1"):
         raise ValueError(f"${FOREST_FREE_GYRO_VAR}={g!r}: must be 0 or 1")
     if "DK_FREE_GYRO" in text and g == "0" and not own("DK_FREE_GYRO"):
@@ -368,7 +362,7 @@ def capbox_coop_defines(target=None, text="", options=(), forest=False):
     target = target or arch()
     if target not in CAPBOX_COOP_OFF or "DK_CAPBOX_COOP" not in text or (forest and "cbter_dir_vjp(" not in text):
         return []
-    v = (os.environ.get(CAPBOX_COOP_VAR) or "0").strip()
+    v = (config.env.get(CAPBOX_COOP_VAR) or "0").strip()
     if v not in ("0", "1"):
         raise ValueError(f"${CAPBOX_COOP_VAR}={v!r}: must be 0 or 1")
     if v == "1" or any(o == "-DDK_CAPBOX_COOP" or o.startswith("-DDK_CAPBOX_COOP=") for o in options):
@@ -379,7 +373,7 @@ def capbox_coop_defines(target=None, text="", options=(), forest=False):
 def tree_adj_cap():
     """$DK_SM90_ADJ_CAP: None for 1 (the default: TREE_ADJ_CAPS on terrain builds), 0 for no cap, N for ADJ_MAXNREG=N on
     every tree-engine unit that launches k_adjoint (64..255; experiments, e.g. a bitwise check of other models)."""
-    v = (os.environ.get(TREE_ADJ_VAR) or "1").strip()
+    v = (config.env.get(TREE_ADJ_VAR) or "1").strip()
     if v == "1":
         return None
     if v == "0":
@@ -401,7 +395,7 @@ def tree_adj_cap_defines(target=None, options=(), nvcc_path=None, forest=False, 
     if target not in TREE_ADJ_CAPS or (forest and not terrain):
         return []
     if forest:
-        v = (os.environ.get(FOREST_TER_CAP_VAR) or "0").strip()
+        v = (config.env.get(FOREST_TER_CAP_VAR) or "0").strip()
         if v not in ("0", "1"):
             raise ValueError(f"${FOREST_TER_CAP_VAR}={v!r}: must be 0 or 1")
         if v == "0":
@@ -419,7 +413,7 @@ def forest_adj_cap():
     """$DK_SM103_FOREST_ADJ_CAP: None for 1 (the default: FOREST_ADJ_CAPS' value where forest_adj_light), 0 for no
     cap, N for a register cap of N on every forest model (64..255; e.g. for a timing sweep). Read only where FOREST_ADJ_CAPS has the build target and its register-cap
     switch is 1."""
-    v = (os.environ.get(FOREST_ADJ_VAR) or "1").strip()
+    v = (config.env.get(FOREST_ADJ_VAR) or "1").strip()
     if v == "1":
         return None
     if v == "0":

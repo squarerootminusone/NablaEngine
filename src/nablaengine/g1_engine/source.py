@@ -1,9 +1,10 @@
 """CUDA source of the G1-specific physics engine (block per world), generated from the MuJoCo model."""
 
-import os
 
 import mujoco
 import numpy as np
+from nablaengine._shared import children_of, max_depth  # noqa: F401 (also this module's API)
+from nablaengine import config
 
 CONST_LAYOUT = (
     ("c_parent", "i", "nb", 1), ("c_depth", "i", "nb", 1), ("c_qadr", "i", "nb", 1), ("c_dadr", "i", "nb", 1),
@@ -17,14 +18,6 @@ CONST_LAYOUT = (
 
 MAX_CHILDREN = 8
 MIN_NV = 7
-
-
-def children_of(m):
-    """[[child body ids] per body]."""
-    children = [[] for _ in range(m.nbody)]
-    for b in range(1, m.nbody):
-        children[m.body_parentid[b]].append(b)
-    return children
 
 
 def child_width(m):
@@ -45,14 +38,6 @@ def const_layout(m):
 
 
 COM_BODY = "torso_link"
-
-
-def max_depth(m):
-    """The kinematic tree's maximum depth (constants' second result)."""
-    depth = [0] * m.nbody
-    for b in range(1, m.nbody):
-        depth[b] = depth[m.body_parentid[b]] + 1
-    return max(depth)
 
 
 def constants(m, com_body=None):
@@ -1064,66 +1049,9 @@ def tree_chol_emit():
     """$DK_TREE_CHOL_EMIT at source generation: straight (default; tree_chol_device_straight), tables (the
     table-interpreted form, tree_chol_device's TREE_CHOL_DEVICE; bitwise straight's results) or recip (straight with
     reciprocals in place of the divisions: rounding changes). Only with DK_TREE_CHOL."""
-    raw = os.environ.get("DK_TREE_CHOL_EMIT", "") or "straight"
+    raw = config.env.get("DK_TREE_CHOL_EMIT", "") or "straight"
     if raw not in ("straight", "tables", "recip"):
         raise ValueError(f"DK_TREE_CHOL_EMIT={raw!r}: straight, tables or recip")
     return raw
 
 
-def tree_tables_check(m, n=64, seed=0):
-    """Self-test of tree_tables: the factor and the solve in float64 with the device code's schedule, on random SPD
-    matrices with model m's tree pattern; returns (max relative residual of R' R - A and of A x - b, steps, levels)."""
-    t = tree_tables(m)
-    nv = m.nv
-    rng = np.random.default_rng(seed)
-    d = np.zeros((nv, nv), bool)
-    for i in range(nv):
-        d[i, i] = True
-        j = m.dof_parentid[i]
-        while j >= 0:
-            d[i, j] = d[j, i] = True
-            j = m.dof_parentid[j]
-    worst = 0.0
-    for _ in range(n):
-        B = rng.normal(size=(nv, nv)) * d
-        A = B @ B.T * d + nv * np.eye(nv)
-        A = (A + A.T) / 2
-        try:
-            np.linalg.cholesky(A)
-        except np.linalg.LinAlgError:
-            continue
-        L = np.array([A[i, j] for i in range(nv) for j in range(i + 1)])
-        L[t["zero"]] = 0.0
-        for st in range(t["steps"]):
-            for q in range(t["pa_off"][st], t["pa_off"][st + 1]):
-                k, i = t["pa"][q] >> 8, t["pa"][q] & 255
-                L[tri(k, i)] /= np.sqrt(L[tri(k, k)])
-            for q in range(t["pd_off"][st], t["pd_off"][st + 1]):
-                k = t["pd"][q]
-                L[tri(k, k)] = np.sqrt(L[tri(k, k)])
-            for q in range(t["pb_off"][st], t["pb_off"][st + 1]):
-                for c in range(t["pb_coff"][q], t["pb_coff"][q + 1]):
-                    L[t["pb_tgt"][q]] -= L[t["pb_c"][c] >> 16] * L[t["pb_c"][c] & 65535]
-        R = np.zeros((nv, nv))
-        for i in range(nv):
-            for j in range(i + 1):
-                R[i, j] = L[tri(i, j)]
-        worst = max(worst, np.abs(R.T @ R - A).max() / np.abs(A).max())
-        b = rng.normal(size=nv)
-        x = b.copy()
-        for st in range(t["steps"]):
-            for q in range(t["sa_off"][st], t["sa_off"][st + 1]):
-                k = t["sa"][q]
-                x[k] /= L[tri(k, k)]
-            for q in range(t["sb_off"][st], t["sb_off"][st + 1]):
-                for c in range(t["sb_coff"][q], t["sb_coff"][q + 1]):
-                    x[t["sb_tgt"][q]] -= L[t["sb_c"][c] & 65535] * x[t["sb_c"][c] >> 16]
-        for dd in range(t["levels"]):
-            for q in range(t["lv_off"][dd], t["lv_off"][dd + 1]):
-                i = t["lv"][q]
-                x[i] /= L[tri(i, i)]
-            for q in range(t["ds_off"][dd], t["ds_off"][dd + 1]):
-                ji = t["ds"][2 * q]
-                x[ji >> 8] -= L[t["ds"][2 * q + 1]] * x[ji & 255]
-        worst = max(worst, np.abs(A @ x - b).max() / np.abs(b).max())
-    return worst, t["steps"], t["levels"]

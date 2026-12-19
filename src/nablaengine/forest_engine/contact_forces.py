@@ -3,6 +3,7 @@
 contact_frame (the frame's first tangent t1). The Spec, the output layout (width), decode and pair_geoms are the tree
 engine's (g1_engine.contact_forces), so init() / contact_table() are the same on both engines."""
 from nablaengine.g1_engine import contact_forces as _g1
+from nablaengine import _patch
 
 Spec, width, decode, pair_geoms, as_spec = _g1.Spec, _g1.width, _g1.decode, _g1.pair_geoms, _g1.as_spec
 
@@ -98,7 +99,7 @@ def check(m, spec):
 def engine(src, spec):
     """The forest engine text (adjoint.cuda_source's unit) with the contact forces of spec: the defines, the pointers,
     the solver tail."""
-    _sub = _g1._sub
+    _sub = _patch.sub
     defs = [f"#define CON_WORDS {spec.con_words}  // the contact table per contact, with the forces "
             "(forest_engine.contact_forces)",
             f"#define CF_SUB {int(spec.mode == 'substeps')}  // a table per substep",
@@ -132,7 +133,7 @@ def engine(src, spec):
 
 def host(src, spec):
     """The forest host kernels' text (host.KERNEL) with the contact table of spec."""
-    _sub = _g1._sub
+    _sub = _patch.sub
     src = _sub(src, _g1._HOST_HEAD, _g1._HOST_FUNCS + _g1._HOST_HEAD, 1, "forest host functions")
     src = _sub(src, _KSUB_LOOP, _KSUB_LOOP_NEW, 1, "forest k_substep's loop")
     src = _sub(src, _KSUB_WRITE, _KSUB_WRITE_NEW, 1, "forest k_substep's table")

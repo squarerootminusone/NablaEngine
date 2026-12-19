@@ -371,7 +371,8 @@ def preprocess(text, defines, target):
                    *[d for d in defines if d.startswith(("-D", "-U"))], *extra, path]
             r = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, universal_newlines=True)
             if r.returncode:
-                out[pas] = "cpp-error: " + (r.stderr.strip().splitlines() or ["?"])[0][:200]
+                msg = (r.stderr.strip().splitlines() or ["?"])[0].replace(path, "<unit>")
+                out[pas] = "cpp-error: " + msg[:200]
             else:
                 out[pas] = sha(" ".join(r.stdout.split()))
     finally:

@@ -215,7 +215,7 @@ def _build(m, com_body, params, ffi, arch, include, prefix, pw_off=3):
     units, consts, defines = library_sources(m, com_body, params, ffi, pw_off)
     flags = cuda.arch_flags(None, arch)
     unit_arch = {n: flags for n in units} if flags != [f"-arch={arch}"] else None
-    path, built, key = jax_ffi._build(units, defines, arch, include, consts, unit_arch, prefix=prefix)
+    path, built, key = compiler._build(units, defines, arch, include, consts, unit_arch, prefix=prefix)
     return dict(path=str(path), built=built, key=key, consts=consts)
 
 
@@ -295,6 +295,7 @@ def init(model=None, foot_pairs=None, com_body=None, params=None, pw_off=3, com_
     build's com rows as they are; pw_offset). Returns a dict (path, key, com_words, ...). One query library per process
     (a second init with another model or layout raises)."""
     from nablaengine import jax_ffi
+    from nablaengine import compiler
     jax_ffi.ensure_jax_ffi()
     import jax
     with _LOCK:

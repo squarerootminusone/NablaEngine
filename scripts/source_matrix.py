@@ -236,17 +236,19 @@ class _Out:
 def capture_key(jax_ffi, units, defines, arch, consts, unit_arch, prefix):
     """jax_ffi._build's cache-key inputs (kd) and library name, stopping before the compile: the source transforms
     (float64, DK_FP32_DEFINES, DK_CONTACT_ROLL, per-world step, anchors, ...) all happen before the key."""
-    real_cache = jax_ffi.cache_dir
-    real_nvcc = jax_ffi.cuda.nvcc
-    real_run = jax_ffi.subprocess.run
+    import subprocess
+    from nablaengine import cuda
+    real_cache = jax_ffi.cache_dir  # (assigning jax_ffi.cache_dir reaches compiler.cache_dir after the split)
+    real_nvcc = cuda.nvcc
+    real_run = subprocess.run
 
     class R:
         stdout = "nvcc: stub"
         returncode = 0
 
     jax_ffi.cache_dir = lambda: _Out()
-    jax_ffi.cuda.nvcc = lambda: "/stub/nvcc"
-    jax_ffi.subprocess.run = lambda *a, **k: R()
+    cuda.nvcc = lambda: "/stub/nvcc"
+    subprocess.run = lambda *a, **k: R()
     try:
         jax_ffi._build(units, defines, arch, None, consts, unit_arch, prefix=prefix)
     except Captured as e:
@@ -258,8 +260,8 @@ def capture_key(jax_ffi, units, defines, arch, consts, unit_arch, prefix):
         return frame.f_locals["kd"], str(e.args[0])
     finally:
         jax_ffi.cache_dir = real_cache
-        jax_ffi.cuda.nvcc = real_nvcc
-        jax_ffi.subprocess.run = real_run
+        cuda.nvcc = real_nvcc
+        subprocess.run = real_run
     raise RuntimeError("_build returned without reaching the cache key")
 
 

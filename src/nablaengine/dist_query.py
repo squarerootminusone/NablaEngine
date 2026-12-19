@@ -238,7 +238,7 @@ def engine_text(m, foot_pairs, com_body, max_contacts=None, max_rows=None, terra
     consts, lays, sizes = adjoint.engine_constants(m, foot_pairs, com_body, **({"terrain": ter} if ter else {}))
     load = host.loader(lays, sizes)
     load = re.sub(r"cudaMemcpyToSymbol\(([^;]*)\);", r"cudaMemcpyToSymbolAsync(\1, 0, cudaMemcpyHostToDevice, st);", load)
-    mc_in, mr_in, mc, _ = jax_ffi.capacity(m, terrain, max_contacts, max_rows)
+    mc_in, mr_in, mc, _ = sources.capacity(m, terrain, max_contacts, max_rows)
     engine = adjoint.cuda_source(m, mc_in, ter, **({"max_rows": mr_in} if mr_in is not None else {}),
                                  **({"params": params} if params else {}))
     engine = engine.replace("#include <cuda_runtime.h>\n", "")
@@ -314,7 +314,7 @@ def _build(m, foot_pairs, com_body, pairs, max_contacts, max_rows, ffi, arch, in
         defines[n] = list(defines[n]) + cuda.forest_hold_defines(arch, units[n], defines[n])
     flags = cuda.arch_flags(None, arch)
     unit_arch = {n: flags for n in units} if flags != [f"-arch={arch}"] else None
-    path, built, key = jax_ffi._build(units, defines, arch, include, consts, unit_arch, prefix=prefix)
+    path, built, key = compiler._build(units, defines, arch, include, consts, unit_arch, prefix=prefix)
     return dict(path=str(path), built=built, key=key, slots=slots, labels=labels, geoms=geoms, consts=consts,
                 nslot=len(slots))
 
@@ -339,6 +339,7 @@ def jax_terrain_hooks(lib, prefixes, who="nablaengine.dist_query"):
     uploaded."""
     import jax
     from nablaengine import jax_ffi
+    from nablaengine import compiler, sources
     fns = []
     for t in prefixes:
         f = getattr(lib, f"{t}_set_terrain")
@@ -387,6 +388,7 @@ def init(model, pairs, max_distance=1.0, *, foot_pairs=(), com_body=None, max_co
     info). One query library per process."""
     import jax
     from nablaengine import jax_ffi
+    from nablaengine import compiler, sources
     check_terrain_params(terrain, params)
     with _LOCK:
         if _J:

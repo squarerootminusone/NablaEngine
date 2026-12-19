@@ -4,7 +4,9 @@ form to_metal.py translates: the forward unit's engine text (device code, the ho
 followed by its constants loader as the check program writes it."""
 import re
 
-from nablaengine import engines, jax_ffi
+from nablaengine import engines
+
+from nablaengine import sources
 
 LOADER_HEAD = ("\n// (the unit's constants loader, as the check program has it)\n"
                "static void dk_load_consts() {\n  std::vector<float> cf = readf(path, 0);\n  const float* p = cf.data();\n")
@@ -19,9 +21,9 @@ def _define(text, name):
 def metal_source(m, foot_pairs=None, com_body=None, **options):
     """options: library_sources' (max_contacts, max_rows, params, motor, contact_forces, bam, surrogate, contact_grad,
     noslip_pairs, capacity_diag, terrain)."""
-    units, consts, defines = jax_ffi.library_sources(m, foot_pairs, forward_unit=False, target="sm_86",
+    units, consts, defines = sources.library_sources(m, foot_pairs, forward_unit=False, target="sm_86",
                                                      com_body=com_body, **options)
-    name = f"{jax_ffi._tag(jax_ffi.FWD_VARIANT)}.cu"
+    name = f"{sources._tag(sources.FWD_VARIANT)}.cu"
     u = units[name]
     a = u.index("namespace {") + len("namespace {")
     b = u.index("// per device: k_adjoint's dynamic shared memory")
@@ -49,9 +51,9 @@ def metal_source(m, foot_pairs=None, com_body=None, **options):
     E = engines.modules(m)
     meta = dict(nq=m.nq, nv=m.nv, nu=m.nu, nbody=m.nbody, maxcon=_define(engine, "MAXCON"), nefc=_define(engine, "NEFC"),
                 rec_words=_define(engine, "REC_WORDS"),
-                com_words=sum(w for _, w in jax_ffi.com_layout(m, options.get("terrain"), options.get("params")).values()),
+                com_words=sum(w for _, w in sources.com_layout(m, options.get("terrain"), options.get("params")).values()),
                 terrain=options.get("terrain") is not None,
-                con_words=jax_ffi.con_words(m, options.get("contact_forces", False)), bam=False,
+                con_words=sources.con_words(m, options.get("contact_forces", False)), bam=False,
                 nconst=len(consts), timestep=float(m.opt.timestep), engine=E.name,
                 kinematics="k_kin(" in engine)
     return src, consts, defs, meta

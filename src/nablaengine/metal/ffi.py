@@ -191,6 +191,7 @@ def init(device=None, artifact=None, model_dir=None, model=None, foot_pairs=None
         raise RuntimeError(f"torch_ffi (Metal): the Metal backend needs macOS on Apple silicon, this is {sys.platform}; "
                            "unset DK_BACKEND or set DK_BACKEND=cuda")
     from nablaengine import actuators, engines, jax_ffi
+    from nablaengine import sources
     from nablaengine.params import as_params
     if artifact is not None:
         raise ValueError("torch_ffi (Metal).init: no artifacts (the build is made from the model)")
@@ -208,9 +209,9 @@ def init(device=None, artifact=None, model_dir=None, model=None, foot_pairs=None
     motor = act.motor if act is not None else None
     bam = act.bam if act is not None else None
     engines.require(m, fp, com, "torch_ffi (Metal).init")
-    mc_in, mr_in, _, _ = jax_ffi.capacity(m, terrain, max_contacts, max_rows)
-    cspec = jax_ffi.contact_spec(m, contact_forces, foot_wrench, contact_frame, terrain, foot_normal)
-    nsp = jax_ffi._noslip_pairs(m, fp, noslip_pairs)
+    mc_in, mr_in, _, _ = sources.capacity(m, terrain, max_contacts, max_rows)
+    cspec = sources.contact_spec(m, contact_forces, foot_wrench, contact_frame, terrain, foot_normal)
+    nsp = sources._noslip_pairs(m, fp, noslip_pairs)
     opts = {k: v for k, v in (("params", params or None), ("max_contacts", mc_in), ("max_rows", mr_in), ("motor", motor),
                               ("contact_forces", cspec), ("noslip_pairs", nsp), ("bam", bam), ("terrain", terrain))
             if v is not None}
@@ -230,7 +231,7 @@ def init(device=None, artifact=None, model_dir=None, model=None, foot_pairs=None
                 act_words=2 * m.nv + 2 if bam is not None else 0, bam=bam is not None, nv=m.nv, nu=m.nu,
                 contact_forces=cspec is not None, kinematics=bool(meta.get("kinematics")), split=bool(meta.get("split")),
                 terrain=terrain is not None,
-                com_layout={k: list(v) for k, v in jax_ffi.com_layout(m, terrain, params or None).items()},
+                com_layout={k: list(v) for k, v in sources.com_layout(m, terrain, params or None).items()},
                 adj_clamp_kv=int(clamp_kv), adj_normal=int(normal))
     _STATE["info"] = info
     return info

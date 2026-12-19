@@ -186,6 +186,7 @@ def build(arch, model_dir=None, model=None, foot_pairs=None, set_current=True, t
     capacity_diag: the forward info's capacity counts, info (B, 6) (as jax_ffi.init; never made current)."""
     import nablaengine
     from nablaengine import jax_ffi
+    from nablaengine import compiler, sources
     from nablaengine import actuators
     from nablaengine.params import as_params
     params, act = as_params(params), actuators.resolve(actuator, motor_limits, "torch_ffi.build")
@@ -202,10 +203,10 @@ def build(arch, model_dir=None, model=None, foot_pairs=None, set_current=True, t
     bam = act.bam if act is not None else None
     g1_kin, g1_step, g1_tape = E.kinematics, E.step, E.tape
     engines.require(m, fp, com, "torch_ffi.build")
-    mc_in, mr_in, mc, nefc = jax_ffi.capacity(m, terrain, max_contacts, max_rows)
+    mc_in, mr_in, mc, nefc = sources.capacity(m, terrain, max_contacts, max_rows)
     if mc_in is not None or mr_in is not None:
         set_current = False
-    cspec = jax_ffi.contact_spec(m, contact_forces, foot_wrench, contact_frame, terrain, foot_normal)
+    cspec = sources.contact_spec(m, contact_forces, foot_wrench, contact_frame, terrain, foot_normal)
     if cspec is None and contact_grad:
         from nablaengine.g1_engine import contact_forces as _cf
         cspec = _cf.as_spec("last", None, False, terrain is not None, m)
@@ -214,10 +215,10 @@ def build(arch, model_dir=None, model=None, foot_pairs=None, set_current=True, t
         set_current = False
     if contact_surrogate or contact_grad or capacity_diag:
         set_current = False
-    nsp = jax_ffi._noslip_pairs(m, fp, noslip_pairs)
+    nsp = sources._noslip_pairs(m, fp, noslip_pairs)
     if nsp is not None:
         set_current = False
-    plan = jax_ffi.build_plan(m, fp, arch, terrain, com, params, mc_in, mr_in, motor, contact_forces,
+    plan = sources.build_plan(m, fp, arch, terrain, com, params, mc_in, mr_in, motor, contact_forces,
                               **({"bam": bam} if bam is not None else {}),
                               **({"surrogate": True} if contact_surrogate else {}),
                               **({"contact_grad": True} if contact_grad else {}),
@@ -232,8 +233,8 @@ def build(arch, model_dir=None, model=None, foot_pairs=None, set_current=True, t
     unit_arch = {k: v for k, v in (plan["unit_arch"] or {}).items() if k in units}
     rec = g1_tape.rec_words(m, mc, g1_tape.kind(terrain), mr_in, **({"motor": True} if motor is not None else {}))
     if bam is not None:
-        rec += jax_ffi._bam_tape_words(m)
-    rec += jax_ffi._gain_tape_words(m, params) + jax_ffi._iw_tape_words(m, params)
+        rec += sources._bam_tape_words(m)
+    rec += sources._gain_tape_words(m, params) + sources._iw_tape_words(m, params)
     units["dk_torch.cu"], defines["dk_torch.cu"] = _torch_unit(m, rec), []
     if capacity_diag:
         from nablaengine._optional import FOREST, load as _load
@@ -249,7 +250,7 @@ def build(arch, model_dir=None, model=None, foot_pairs=None, set_current=True, t
         if adj:
             unit_arch["dk_torch.cu"] = adj
     consts = np.ascontiguousarray(plan["consts"], np.float32)
-    path, built, key = jax_ffi._build(units, defines, arch, None, consts, unit_arch or None, prefix="libdk_g1_torch")
+    path, built, key = compiler._build(units, defines, arch, None, consts, unit_arch or None, prefix="libdk_g1_torch")
     try:
         g1_kin.check_model(m)
         kin_error = None
@@ -257,8 +258,8 @@ def build(arch, model_dir=None, model=None, foot_pairs=None, set_current=True, t
         kin_error = f"the model does not meet the kinematics outputs' assumptions ({e!r})"
     stem = path.with_suffix("")
     np.save(stem.with_suffix(".npy"), consts)
-    meta = dict(artifact_version=ARTIFACT_VERSION, engine=E.name, adj_stage=jax_ffi.adj_stage(E, m),
-                com_layout=jax_ffi.com_layout(m, terrain, params), com_body=com, library=path.name, consts=stem.with_suffix(".npy").name, key=key,
+    meta = dict(artifact_version=ARTIFACT_VERSION, engine=E.name, adj_stage=sources.adj_stage(E, m),
+                com_layout=sources.com_layout(m, terrain, params), com_body=com, library=path.name, consts=stem.with_suffix(".npy").name, key=key,
                 arch=arch, version=nablaengine.__version__, sources_sha256=sources_sha256(),
                 terrain=terrain.key() if terrain is not None else None,
                 terrain_geoms=tgeoms if terrain is not None else None,
@@ -268,12 +269,12 @@ def build(arch, model_dir=None, model=None, foot_pairs=None, set_current=True, t
                 obj_vel_words=terrain.velocity_words() if terrain is not None else 0,
                 obj_mat_words=terrain.material_words() if terrain is not None else 0,
                 motor_limits=motor.key(m) if motor is not None else None,
-                actuator=act.key(m) if act is not None else None, **jax_ffi._act_info(m, bam),
+                actuator=act.key(m) if act is not None else None, **sources._act_info(m, bam),
                 clamp_implicit=(list(E.step.clamp_implicit()) if hasattr(E.step, "clamp_implicit") else None),
-                tree_chol=jax_ffi._tree_chol_info(E, m),
+                tree_chol=sources._tree_chol_info(E, m),
                 tree_chol_mode=os.environ.get("DK_TREE_CHOL") or "0",
                 forest_tree_chol_mode=os.environ.get("DK_FOREST_TREE_CHOL") or "0",
-                con_words=jax_ffi.con_words(m, contact_forces), contact_forces=jax_ffi.contact_info(m, cspec),
+                con_words=sources.con_words(m, contact_forces), contact_forces=sources.contact_info(m, cspec),
                 contact_surrogate=bool(contact_surrogate), contact_grad=bool(contact_grad), noslip_pairs=list(nsp) if nsp is not None else None,
                 capacity_diag=bool(capacity_diag), info_words=6 if capacity_diag else 4,
                 consts_sha256=hashlib.sha256(consts.tobytes()).hexdigest(), rec_words=rec,
@@ -440,6 +441,7 @@ def set_terrain(terrain, device=None, cell=1.0):
         raise _err("set_terrain needs a terrain build: init(terrain=TerrainConfig(...))", RuntimeError)
     packed = terrain.pack(cell)
     from nablaengine import jax_ffi
+    from nablaengine import compiler, sources
     jax_ffi._terrain_material_check(packed, _STATE["info"])
     packed["material"] = terrain.material_upload(_STATE["info"].get("terrain"))
     _STATE["terrain_sand"] = packed["sand"]

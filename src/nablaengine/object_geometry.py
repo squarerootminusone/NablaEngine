@@ -6,7 +6,6 @@ import numpy as np
 
 FACE_WORDS = 16
 CLASS_TOP, CLASS_SIDE, CLASS_BOTTOM = 0, 1, 2
-CLASS_NAMES = ("top", "side", "bottom")
 COS_CLASS = math.cos(math.radians(45.0))
 SRC_TERRAIN = -2
 KIND_BODY, KIND_STATIC, KIND_SLOT = 0, 1, 2

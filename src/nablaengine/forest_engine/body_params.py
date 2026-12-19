@@ -2,6 +2,7 @@
 body_inertial and sole_thickness, PhysicsParams(invweight0="per_world")) in the forest engine's text. A build without
 them is unchanged (every function here returns its text as is)."""
 import numpy as np
+from nablaengine import _patch
 
 INERTIAL, SOLE = "body_inertial", "sole_thickness"
 
@@ -273,14 +274,13 @@ _W2_SYNCS = ("  if (DK_PRE2W) __syncthreads(); else __syncwarp();\n",
 
 
 def _sub(src, a, b, n=1, what=""):
+    """_patch.sub, also where a two-warp build spells the leading __syncwarp() as one of _W2_SYNCS."""
     if src.count(a) == 0 and a.startswith("  __syncwarp();\n") and b.count("  __syncwarp();\n") == 1:
         for w in _W2_SYNCS:
             a2, b2 = w + a[len("  __syncwarp();\n"):], b.replace("  __syncwarp();\n", w)
             if src.count(a2) == n:
                 return src.replace(a2, b2)
-    if src.count(a) != n:
-        raise RuntimeError(f"body_params: {what or a[:70]!r} found {src.count(a)} times, expected {n}")
-    return src.replace(a, b)
+    return _patch.sub(src, a, b, n, what)
 
 
 def inertial(src, part):
@@ -341,8 +341,6 @@ SOLE_ADJ_OUT = ("  __syncwarp();\n  for (int i = lane; i <= NPARAM; i += 32) gct
                 "  }\n"
                 "  __syncwarp();\n"
                 "  for (int i = lane; i <= NPARAM; i += 32) gctrl[(size_t)w * (NU + NPARAM + 1) + NU + i] = s.gpw[i];\n")
-ADJ_CONTACTS = "template <bool DBG>\n__device__ __noinline__ void adj_contacts("
-
 
 def sole(src):
     """The sole_thickness edits of the final engine text."""

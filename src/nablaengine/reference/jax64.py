@@ -255,10 +255,6 @@ def inverse_dynamics(mdl, qpos, qvel, qacc, com=None):
     return jnp.stack([out[i] for i in range(mdl.nv)])
 
 
-def bias_force(mdl, qpos, qvel, com=None):
-    """qfrc_bias = ID(q, v, 0)."""
-    return inverse_dynamics(mdl, qpos, qvel, jnp.zeros(mdl.nv), com)
-
 
 def body_inertia(mdl, b, Q, X, O, ipos):
     """Spatial inertia of body b about the point O, packed as J (xx yy zz xy xz yz), h = m c (3), m; c = com - O."""
@@ -292,39 +288,6 @@ def dof_motion(mdl, k, t, Q, X, O):
         return qrot(Q, e), jnp.zeros(3)
     w = qrot(Q, mdl.axis[k])
     return w, cross(w, O - X)
-
-
-def mass_matrix(mdl, qpos, com=None):
-    """Joint-space mass matrix by the composite-rigid-body algorithm about the root origin, with the armature (dense
-    NV x NV, the engine's packed lower triangle mirrored)."""
-    com = jnp.zeros(3) if com is None else com
-    K = kinematics(mdl, qpos)
-    O = K["X"][1]
-    J = [None] + [body_inertia(mdl, b, K["Q"][b], K["X"][b], O, body_ipos(mdl, b, com)) for b in range(1, mdl.nb)]
-    for b in range(mdl.nb - 1, 1, -1):
-        J[mdl.parent[b]] = J[mdl.parent[b]] + J[b]
-    ent = {}
-    for b in range(2, mdl.nb):
-        j = int(mdl.dadr[b])
-        sw, sv = dof_motion(mdl, b, 0, K["Q"][b], K["X"][b], O)
-        n, f = apply_inertia(J[b], sw, sv)
-        ent[j, j] = jnp.dot(sw, n) + jnp.dot(sv, f) + mdl.armature[j]
-        for k in mdl.anc[b]:
-            kw, kv = dof_motion(mdl, k, 0, K["Q"][k], K["X"][k], O)
-            ent[j, int(mdl.dadr[k])] = jnp.dot(kw, n) + jnp.dot(kv, f)
-        for t in range(6):
-            kw, kv = dof_motion(mdl, 1, t, K["Q"][1], K["X"][1], O)
-            ent[j, t] = jnp.dot(kw, n) + jnp.dot(kv, f)
-    for j in range(6):
-        sw, sv = dof_motion(mdl, 1, j, K["Q"][1], K["X"][1], O)
-        n, f = apply_inertia(J[1], sw, sv)
-        for i in range(j + 1):
-            kw, kv = dof_motion(mdl, 1, i, K["Q"][1], K["X"][1], O)
-            ent[j, i] = jnp.dot(kw, n) + jnp.dot(kv, f) + (mdl.armature[j] if i == j else 0.0)
-    rows, cols = np.array([k[0] for k in ent]), np.array([k[1] for k in ent])
-    vals = jnp.stack(list(ent.values()))
-    M = jnp.zeros((mdl.nv, mdl.nv)).at[rows, cols].set(vals)
-    return M.at[cols, rows].set(vals)
 
 
 
@@ -544,11 +507,6 @@ def collide(mdl, gx, gq, pair, slot=0, mode=NORMAL_EXACT, eps=1e-3):
                          mdl.gsize[g2], slot, mode, eps)
 
 
-def contact_axis_distance(mdl, pair, dist):
-    """nu = dist + r1 + r2, the centre / axis distance of a sphere or capsule contact before the radii."""
-    return dist + mdl.gsize[mdl.pg1[pair], 0] + mdl.gsize[mdl.pg2[pair], 0]
-
-
 
 def support(mdl, pair):
     """(dofs, signs) of a contact's Jacobian support: the dofs on exactly one of the two bodies' chains, +1 on body 2's."""
@@ -622,16 +580,6 @@ def contact_rows(mdl, Q, X, qvel, dist, pos, frame, dim, solref, solimp, mu, inv
     return J, jnp.broadcast_to(D, (J.shape[0],)), aref, (k, b, imp)
 
 
-def contact_psi(mdl, dist, frame, dim, solref, solimp, mu, invweight, Vv, Va, Vl, active):
-    """Psi_c = sum over the contact's active rows of D x_e (u_e . V_lam), x_e = u_e . V_a + k imp(d) d + b u_e . V_v
-    (V_* the 3-vectors J_p v, J_p a*, J_p lam of the contact point, u_e the row direction in world coordinates;
-    active: (nrow,) the rows in the quadratic zone)."""
-    U = edges(dim, mu) @ frame
-    k, b, imp = kbimp(solref, solimp, dist, mdl.timestep)
-    D = efc_D(invweight, imp)
-    x = U @ Va + k * imp * dist + b * (U @ Vv)
-    return jnp.sum(jnp.where(jnp.asarray(active, bool), D * x * (U @ Vl), 0.0))
-
 
 def limit_rows(mdl, qpos, qvel, active=None):
     """Joint-limit rows of all hinge dofs (the active ones by the forward's test, or `active`): dict with dof, sign
@@ -645,14 +593,6 @@ def limit_rows(mdl, qpos, qvel, active=None):
     k, b, imp = kbimp(mdl.jsolref, mdl.jsolimp, pos, mdl.timestep)
     D = efc_D(mdl.dinvw[i], imp)
     return dict(dof=i, sign=sign, pos=pos, active=act, D=D, aref=-k * imp * pos - b * (sign * qvel[i]), imp=imp)
-
-
-def limit_psi(mdl, qpos, qvel, qacc, lam, active):
-    """sum over the active limit rows of Psi_e = D(pos) x_e (J_e lam), x_e = J_e a + k imp pos + b J_e v."""
-    r = limit_rows(mdl, qpos, qvel, active)
-    J = r["sign"]
-    x = J * qacc[r["dof"]] - r["aref"]
-    return jnp.sum(jnp.where(active, r["D"] * x * J * lam[r["dof"]], 0.0))
 
 
 
@@ -670,11 +610,6 @@ def quat_integrate(q, w, h):
     u = qmul(q / jnp.sqrt(jnp.dot(q, q)), rho)
     return u / jnp.sqrt(jnp.dot(u, u))
 
-
-def integrate_pos(mdl, qpos, qvel, h=None):
-    """q' = q (+) h v: root translation, root quaternion, hinge angles (implicitfast passes the new velocity)."""
-    h = mdl.timestep if h is None else h
-    return jnp.concatenate([qpos[:3] + h * qvel[:3], quat_integrate(qpos[3:7], qvel[3:6], h), qpos[7:] + h * qvel[6:]])
 
 
 def dof_to_qpos(g, qpos):

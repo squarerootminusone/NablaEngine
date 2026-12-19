@@ -1092,9 +1092,6 @@ def library_sources(m, foot_pairs, forward_unit=False, target=None, terrain=None
             raise ValueError("TerrainConfig.object_velocity: the forest engine only (this model goes to the G1 engine; "
                              "engines.prefer_forest or DK_ENGINE=forest)")
         ter = (terrain, _terrain.robot_terrain_geoms(m, foot_pairs, terrain.geoms))
-        if False and terrain.mode == "native":  # (NablaMimic 0013: native heightfields take boxes)
-            raise ValueError("box robot geoms against the terrain: the analytic heightfield mode only (TerrainConfig("
-                             "mode='analytic'); the native mode's prisms collide spheres and capsules)")
     consts, lays, sizes = (adjoint.engine_constants(m, foot_pairs, com_body, **({"terrain": ter} if ter else {}))
                            if E.forest else adjoint.engine_constants(m, foot_pairs, ter, com_body))
     load = host.loader(lays, sizes)

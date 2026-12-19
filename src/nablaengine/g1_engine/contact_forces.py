@@ -3,6 +3,7 @@ and the outputs derived from them (per-substep tables, per-foot wrenches, the co
 element). Applied to the generated text only when asked for, so the default build is unchanged
 (scripts/identity_gate.py); the state, the tape and the gradients are bitwise those of the build without the options."""
 from dataclasses import dataclass
+from nablaengine._patch import sub
 
 CON_WORDS = 12
 MODES = ("last", "substeps")
@@ -276,26 +277,20 @@ _POST_WRITE_NEW = _POST_WRITE + """  __syncwarp();
 """
 
 
-def _sub(src, old, new, count, what):
-    n = src.count(old)
-    assert n == count, f"contact_forces: {what}: {n} anchors, expected {count}"
-    return src.replace(old, new)
-
-
 def engine(src, spec=None):
     """The engine text (adjoint.cuda_source) with the contact forces: the defines, the pointers, the solver tail."""
     spec = spec or Spec()
     if spec.foot_split:
         raise ValueError("foot_normal (the foot_split words): the forest engine only (this model goes to the tree "
                          "engine; engines.prefer_forest or DK_ENGINE=forest)")
-    src = _sub(src, _STRUCT_SIM, _STRUCT_SIM + "  float* ocf;  // contact_forces: the world's contact table of the "
-               "substep, else null\n", 1, "struct Sim")
-    src = _sub(src, _STRUCT_SIMN, _STRUCT_SIMN + "\n  float* ocf;  // contact_forces (Hand::ocf)\n ", 1, "struct SimNT")
+    src = sub(src, _STRUCT_SIM, _STRUCT_SIM + "  float* ocf;  // contact_forces: the world's contact table of the "
+               "substep, else null\n", 1, what="struct Sim")
+    src = sub(src, _STRUCT_SIMN, _STRUCT_SIMN + "\n  float* ocf;  // contact_forces (Hand::ocf)\n ", 1, what="struct SimNT")
     hand = "  float* ocf;  // contact_forces: k_pre's table pointer for k_post (null: not wanted)\n"
     if spec.feet:
         hand += "  float cf_x[3 * CF_NFOOT];  // contact_forces: the feet's body origins of the substep (k_pre)\n"
-    src = _sub(src, _HAND_BIG, hand + _HAND_BIG, 1, "Hand")
-    src = _sub(src, _SOLVER, _SOLVER + _FORCES, 1, "the solver's tail")
+    src = sub(src, _HAND_BIG, hand + _HAND_BIG, 1, what="Hand")
+    src = sub(src, _SOLVER, _SOLVER + _FORCES, 1, what="the solver's tail")
     defs = [f"#define CON_WORDS {spec.con_words}  // the contact table per contact, with the forces (contact_forces.py)",
             f"#define CF_SUB {int(spec.mode == 'substeps')}  // a table per substep",
             f"#define CF_NFOOT {len(spec.feet)}  // feet with wrenches",
@@ -313,13 +308,13 @@ def engine(src, spec=None):
 
 def host(src, spec=None):
     """The host kernels' text (host.KERNEL) with the contact table's forces and the options of spec."""
-    src = _sub(src, _HOST_HEAD, _HOST_FUNCS + _HOST_HEAD, 1, "the host functions")
-    src = _sub(src, _KSUB_LOOP, _KSUB_LOOP_NEW, 1, "k_substep's loop")
-    src = _sub(src, _KSUB_WRITE, _KSUB_WRITE_NEW, 1, "k_substep's table")
-    src = _sub(src, _PRE_PTR, _PRE_PTR_NEW, 1, "pre_world's pointer")
-    src = _sub(src, _PRE_WRITE, _PRE_WRITE_NEW, 1, "pre_world's table")
-    src = _sub(src, _POST_PTR, _POST_PTR_NEW, 1, "post_world_on's pointer")
-    src = _sub(src, _POST_WRITE, _POST_WRITE_NEW, 1, "post_world_on's forces")
+    src = sub(src, _HOST_HEAD, _HOST_FUNCS + _HOST_HEAD, 1, what="the host functions")
+    src = sub(src, _KSUB_LOOP, _KSUB_LOOP_NEW, 1, what="k_substep's loop")
+    src = sub(src, _KSUB_WRITE, _KSUB_WRITE_NEW, 1, what="k_substep's table")
+    src = sub(src, _PRE_PTR, _PRE_PTR_NEW, 1, what="pre_world's pointer")
+    src = sub(src, _PRE_WRITE, _PRE_WRITE_NEW, 1, what="pre_world's table")
+    src = sub(src, _POST_PTR, _POST_PTR_NEW, 1, what="post_world_on's pointer")
+    src = sub(src, _POST_WRITE, _POST_WRITE_NEW, 1, what="post_world_on's forces")
     return src
 
 
@@ -334,7 +329,7 @@ def ffi(src, spec):
     old = 'if (!dims_are(*con, {B, MAXCON * 8})) return bad("contact output must be (B, MAXCON * 8) float32");'
     new = (f'if (!dims_are(*con, {{B, {w}}})) return bad("contact output must be (B, contact_forces width) float32 '
            f'(g1_engine.contact_forces.width)");')
-    return _sub(src, old, new, 1, "the FFI's contact output")
+    return sub(src, old, new, 1, what="the FFI's contact output")
 
 
 def substeps_of(info, ncol):

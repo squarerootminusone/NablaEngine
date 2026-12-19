@@ -36,8 +36,6 @@ bptt/tools/anchorslip.py, anchortwist.py."""
 import os
 import re
 
-ANC_NONE = 0.0
-
 
 def stiffness():
     """$DK_ANCHOR as a float (> 0: anchors on), else 0."""

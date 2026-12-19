@@ -6,7 +6,6 @@ import numpy as np
 GROUPS = ("all", "G0_normal", "G1_axis_lt_5mm", "G1_axis_lt_1mm", "G2_contact_flip", "G3_kink", "G4_clamped",
           "G4_near_clamp", "G5_limits", "G6_self_contact", "G7_basis_switch", "G8_near_parallel", "G9_nonconv")
 OUTSIDE_G0 = ("G1_axis_lt_5mm", "G2_contact_flip", "G3_kink", "G7_basis_switch", "G9_nonconv")
-SUBGROUPS = ("G4_clamped&G0", "G5_limits&G0", "G6_self_contact&G0", "G0_normal&~G4_clamped")
 PLANE, SPHERE, CAPSULE = 0, 2, 3
 LIMIT_JOINT = 3
 
@@ -195,23 +194,6 @@ def qpos_tangent(g, q):
     return np.concatenate([g[:, :3], 0.5 * v / np.sum(xi * xi, 1, keepdims=True), g[:, 7:]], 1)
 
 
-def world_errors(g, ref):
-    """Per world: relative error |g - ref| / max(|ref|, 1e-9) and cosine (both along axis 1)."""
-    g, ref = np.asarray(g, np.float64), np.asarray(ref, np.float64)
-    nr = np.linalg.norm(ref, axis=1)
-    e = np.linalg.norm(g - ref, axis=1) / np.maximum(nr, 1e-9)
-    cos = np.sum(g * ref, axis=1) / np.maximum(np.linalg.norm(g, axis=1) * nr, 1e-30)
-    return e, cos
-
-
-def group_mask(lab, name):
-    """The states of a group (lab[name]) or of a subgroup 'A&B' (A and B) / 'A&~B' (A and not B), where G0 stands for
-    G0_normal."""
-    if "&" not in name:
-        return lab[name]
-    a, b = name.split("&")
-    full = lambda g: "G0_normal" if g == "G0" else g
-    return lab[full(a)] & (~lab[full(b[1:])] if b.startswith("~") else lab[full(b)])
 
 
 def stats(e, cos=None):

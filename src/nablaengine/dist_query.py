@@ -6,7 +6,6 @@ import threading
 
 import numpy as np
 
-QUERY_TYPES = ("plane", "sphere", "capsule", "box", "mesh", "cylinder", "ellipsoid")
 MAX_SLOTS = 128
 TERRAIN = "@terrain"
 TERRAIN_GEOM = -1

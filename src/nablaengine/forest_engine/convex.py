@@ -4,10 +4,9 @@ contact from the witness points; collision_primitive.py: plane_convex), written 
 order of operations, so that the contacts agree with MuJoCo Warp's up to float rounding (pairs ordered as MuJoCo's
 collision table: plane, sphere, capsule, box before mesh; margin and gap 0)."""
 import mujoco
-import numpy as np
 
 MESH = 4
-from nablaengine.g1_engine.mesh_tables import MESH_LAYOUT, constants, layout, mesh_tables
+from nablaengine.g1_engine.mesh_tables import MESH_LAYOUT, mesh_tables
 
 
 def header(m, geoms):

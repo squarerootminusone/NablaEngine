@@ -53,26 +53,6 @@ def hess_columns_wide(kdof, lo, passes=3):
     return sets
 
 
-def check_sets(sets, kdof):
-    """Every pair (a, b), b <= a < kdof, on exactly one (set, pass, lane); HSET_LO nondecreasing; rows of a set within
-    [lo, hi); per set and lane one column."""
-    seen = {}
-    los = [lo for lo, _, _ in sets]
-    assert los == sorted(los)
-    for k, (lo, hi, tab) in enumerate(sets):
-        for lane in range(32):
-            bs = {tab[t][lane][1] for t in range(len(tab)) if tab[t][lane][2] != 255}
-            assert len(bs) <= 1
-            for t in range(len(tab)):
-                a, b, thr = tab[t][lane]
-                if thr == 255:
-                    continue
-                assert thr == a and lo <= a < hi and b <= a
-                assert (a, b) not in seen, (a, b)
-                seen[(a, b)] = (k, t, lane)
-    assert set(seen) == {(a, b) for a in range(kdof) for b in range(a + 1)}
-    return True
-
 
 ENGINE = (
     ('  static_assert(KDOF <= 32, "hess_columns fits 32 lanes");\n',

@@ -7,6 +7,7 @@ import re
 import numpy as np
 
 from nablaengine.forest_engine import margin as _margin
+from nablaengine._patch import sub
 
 
 def _pairs(m):
@@ -104,13 +105,6 @@ def decl(m):
             "#define CVM_SZ(sz) ((int)((sz) - c_gsize) / 3)  // a collision geom's row from its size pointer\n")
 
 
-def _sub(src, a, b, what, n=1):
-    k = src.count(a)
-    if k != n:
-        raise RuntimeError(f"forest_engine.margin_convex: {what}: anchor found {k} times (expected {n}): {a[:90]!r}")
-    return src.replace(a, b)
-
-
 _SHRINK_OLD = ("  real fm1 = 0.f, fm2 = 0.f;\n"
                "  if (g1.type == 1 || g1.type == 2) { fm1 = g1.size.x; g1.size.x = 0.f; }\n"
                "  if (g2.type == 1 || g2.type == 2) { fm2 = g2.size.x; g2.size.x = 0.f; }\n")
@@ -171,10 +165,9 @@ _MC_END_NEW = """  if (nc < 1) { mb.cset = mb.cset == 2 ? 2 : 0; return 1; }
 
 
 def _cylccd_instance(seg):
-    seg = _sub(seg, "  int mesh;   // type 6: the packed tables' mesh (g1_engine.cylccd)\n};",
-               "  int mesh;   // type 6: the packed tables' mesh (g1_engine.cylccd)\n"
+    seg = sub(seg, "  int mesh;   // type 6: the packed tables' mesh (g1_engine.cylccd)\n};", "  int mesh;   // type 6: the packed tables' mesh (g1_engine.cylccd)\n"
                "  real margin;  // the pair's margin (forest_engine.margin_convex)\n"
-               "  int gid;      // the collision geom\n};", "CGeom")
+               "  int gid;      // the collision geom\n};", what="CGeom")
     mt = _SUPPORT_HEAD.search(seg)
     if mt is None or len(_SUPPORT_HEAD.findall(seg)) != 1:
         raise RuntimeError("forest_engine.margin_convex: cv_support's head")
@@ -182,35 +175,24 @@ def _cylccd_instance(seg):
     j = seg.index("\n}\n", i) + 3
     seg = seg[:i] + seg[i:j].replace("SupportPoint cv_support(", "SupportPoint cv_support0(", 1) + _SUPPORT_WRAP + seg[j:]
     disc = "{ return (t1 == 3 || t1 == 6) && (t2 == 3 || t2 == 6); }  // (box, the engine's mesh)\n"
-    seg = _sub(seg, disc, disc + "__device__ __forceinline__ bool cy_disc(const CGeom& a, const CGeom& b) {  // (margins 0: "
+    seg = sub(seg, disc, disc + "__device__ __forceinline__ bool cy_disc(const CGeom& a, const CGeom& b) {  // (margins 0: "
                "forest_engine.margin_convex)\n  return is_discrete(a.type, b.type) && a.margin == 0.f && b.margin == 0.f;\n"
-               "}\n", "is_discrete")
-    seg = _sub(seg, "is_discrete(g1.type, g2.type)", "cy_disc(g1, g2)", "is_discrete calls", 4)
-    seg = _sub(seg, _SHRINK_OLD, _SHRINK_NEW, "gjk_phase's shrink")
-    seg = _sub(seg, "if (rec && !use && r.dist != CV_FLOAT_MAX) cy_record_gjk(",
-               "if (rec && !use && r.dist != CV_FLOAT_MAX && g1.margin == 0.f && g2.margin == 0.f) cy_record_gjk(",
-               "kind 2's record")
-    seg = _sub(seg, "g1.size = s1; g2.size = s2;", "g1.size = s1; g2.size = s2; g1.margin = om1; g2.margin = om2;",
-               "gjk_phase's restore", 2)
-    seg = _sub(seg, "  o.n = 0; o.unsupported = 0;\n  if (rec && !use) rec->kind = 0;\n",
-               "  o.n = 0; o.unsupported = 0;\n  if (rec && !use) rec->kind = 0;\n"
-               "  g1.margin = g2.margin = real(cvm_margin(g1.gid, g2.gid));  // (forest_engine.margin_convex)\n",
-               "cy_pair's head")
-    seg = _sub(seg, "  if (!(dist < 0.f)) return;\n  const bool f1 = ",
-               "  if (!(dist < 0.f)) return;\n  dist = dist + g1.margin;  // (forest_engine.margin_convex: the true "
-               "distance)\n  const bool f1 = ", "cy_pair's distance")
-    seg = _sub(seg, "else if (!needs_epa && r.dim > 0) {", "else if (!needs_epa && dist < g1.margin && r.dim > 0) {",
-               "cy_pair's simplex face")
-    seg = _sub(seg, "    const real di = nc > 1 || mb.cset == 1 ? dists[i] : dist;\n    if (di < 0.f) sink_put(",
-               "    const real di = nc > 1 || mb.cset == 1 ? dists[i] + g1.margin : dist;\n    if (di < g1.margin) sink_put(",
-               "cy_pair's contacts")
-    seg = _sub(seg, "  int cset;\n};", "  int cset;\n  real marg;  // the clip's margin (forest_engine.margin_convex)\n};",
-               "CyBuf")
-    seg = _sub(seg, "    if (dt3(poly[i] - face1[0], n) <= 0.f) {", "    if (dt3(poly[i] - face1[0], n) <= mb.marg) {",
-               "polygon_clip's pruning")
-    seg = _sub(seg, _RIM_OLD, _RIM_NEW, "cylinder_edge_normals")
-    seg = _sub(seg, _MC_OLD, _MC_NEW, "multicontact's margins")
-    seg = _sub(seg, _MC_END_OLD, _MC_END_NEW, "multicontact's witnesses")
+               "}\n", what="is_discrete")
+    seg = sub(seg, "is_discrete(g1.type, g2.type)", "cy_disc(g1, g2)", 4, what="is_discrete calls")
+    seg = sub(seg, _SHRINK_OLD, _SHRINK_NEW, what="gjk_phase's shrink")
+    seg = sub(seg, "if (rec && !use && r.dist != CV_FLOAT_MAX) cy_record_gjk(", "if (rec && !use && r.dist != CV_FLOAT_MAX && g1.margin == 0.f && g2.margin == 0.f) cy_record_gjk(", what="kind 2's record")
+    seg = sub(seg, "g1.size = s1; g2.size = s2;", "g1.size = s1; g2.size = s2; g1.margin = om1; g2.margin = om2;", 2, what="gjk_phase's restore")
+    seg = sub(seg, "  o.n = 0; o.unsupported = 0;\n  if (rec && !use) rec->kind = 0;\n", "  o.n = 0; o.unsupported = 0;\n  if (rec && !use) rec->kind = 0;\n"
+               "  g1.margin = g2.margin = real(cvm_margin(g1.gid, g2.gid));  // (forest_engine.margin_convex)\n", what="cy_pair's head")
+    seg = sub(seg, "  if (!(dist < 0.f)) return;\n  const bool f1 = ", "  if (!(dist < 0.f)) return;\n  dist = dist + g1.margin;  // (forest_engine.margin_convex: the true "
+               "distance)\n  const bool f1 = ", what="cy_pair's distance")
+    seg = sub(seg, "else if (!needs_epa && r.dim > 0) {", "else if (!needs_epa && dist < g1.margin && r.dim > 0) {", what="cy_pair's simplex face")
+    seg = sub(seg, "    const real di = nc > 1 || mb.cset == 1 ? dists[i] : dist;\n    if (di < 0.f) sink_put(", "    const real di = nc > 1 || mb.cset == 1 ? dists[i] + g1.margin : dist;\n    if (di < g1.margin) sink_put(", what="cy_pair's contacts")
+    seg = sub(seg, "  int cset;\n};", "  int cset;\n  real marg;  // the clip's margin (forest_engine.margin_convex)\n};", what="CyBuf")
+    seg = sub(seg, "    if (dt3(poly[i] - face1[0], n) <= 0.f) {", "    if (dt3(poly[i] - face1[0], n) <= mb.marg) {", what="polygon_clip's pruning")
+    seg = sub(seg, _RIM_OLD, _RIM_NEW, what="cylinder_edge_normals")
+    seg = sub(seg, _MC_OLD, _MC_NEW, what="multicontact's margins")
+    seg = sub(seg, _MC_END_OLD, _MC_END_NEW, what="multicontact's witnesses")
     return seg
 
 
@@ -279,7 +261,7 @@ def engine(src, m):
     them."""
     if not active(m):
         return src
-    src = _sub(src, _margin.DECL, _margin.DECL + decl(m), "declarations")
+    src = sub(src, _margin.DECL, _margin.DECL + decl(m), what="declarations")
     ccd = _has(m, ("CAPSULE", "CYLINDER"), ("CYLINDER", "CYLINDER"), ("CYLINDER", "BOX"), ("SPHERE", "ELLIPSOID"),
                ("CAPSULE", "ELLIPSOID"), ("ELLIPSOID", "ELLIPSOID"), ("ELLIPSOID", "CYLINDER"), ("ELLIPSOID", "BOX"),
                *[(t, "MESH") for t in ("SPHERE", "CAPSULE", "ELLIPSOID", "CYLINDER", "BOX", "MESH")]) \
@@ -288,29 +270,29 @@ def engine(src, m):
         src, n = _cylccd(src)
         if n < 2:
             raise RuntimeError(f"forest_engine.margin_convex: {n} instances of g1_engine.cylccd's text")
-        src = _sub(src, _CGEOM, "  c.type = t;\n  c.index = -1;\n  c.gid = gi;\n  c.margin = R(0.f);  // (cy_pair sets the pair's: "
-                   "forest_engine.margin_convex)\n  return c;\n}", "cyc_cgeom")
+        src = sub(src, _CGEOM, "  c.type = t;\n  c.index = -1;\n  c.gid = gi;\n  c.margin = R(0.f);  // (cy_pair sets the pair's: "
+                   "forest_engine.margin_convex)\n  return c;\n}", what="cyc_cgeom")
     elif ccd:
         raise RuntimeError("forest_engine.margin_convex: native CCD pairs with margins but no g1_engine.cylccd text")
     if "__device__ bool obb_separated(" in src:
-        src = _sub(src, _OBB, _OBB_NEW, "obb_separated", src.count(_OBB) or 1)
+        src = sub(src, _OBB, _OBB_NEW, src.count(_OBB) or 1, what="obb_separated")
     if src.count(_CB):
-        src = _sub(src, _CB, _CB_NEW, "cb_contacts", 1)
+        src = sub(src, _CB, _CB_NEW, 1, what="cb_contacts")
     elif _has(m, ("SPHERE", "BOX"), ("CAPSULE", "BOX")):
         raise RuntimeError("forest_engine.margin_convex: sphere-box / capsule-box margins without cb_contacts")
     if "bb_box_box_t<RF>(P1, Q1, s1, P2, Q2, s2, 0.f, cd, cp, cn);" in src:
         for a, b in _BB_FWD:
-            src = _sub(src, a, b, "box_box's primitive")
+            src = sub(src, a, b, what="box_box's primitive")
         for a, b in _BB_SLOT:
-            src = _sub(src, a, b, "bb_slot_t", src.count(a) or 1)
+            src = sub(src, a, b, src.count(a) or 1, what="bb_slot_t")
     elif _has(m, ("BOX", "BOX")) and _nativeccd_off(m):
         raise RuntimeError("forest_engine.margin_convex: box-box primitive margins without bb_box_box_t")
     if _PM_HEAD in src:
-        src = _sub(src, _PM_EARLY, _PM_EARLY_NEW, "plane_convex's early out", src.count(_PM_EARLY) or 1)
-        src = _sub(src, _PM_HEAD, _PM_HEAD_NEW, "plane_mesh_mj")
-        src = _sub(src, _PM_FWD, _PM_FWD_NEW, "plane_mesh_mj's contacts")
-        src = _sub(src, _PM_ADJ, _PM_ADJ_NEW, "adj_mesh_geom's plane-mesh contacts")
-        src = _sub(src, _PM_CALL, _PM_CALL.replace("o);", "o, g1);"), "collide_pair's plane-mesh")
+        src = sub(src, _PM_EARLY, _PM_EARLY_NEW, src.count(_PM_EARLY) or 1, what="plane_convex's early out")
+        src = sub(src, _PM_HEAD, _PM_HEAD_NEW, what="plane_mesh_mj")
+        src = sub(src, _PM_FWD, _PM_FWD_NEW, what="plane_mesh_mj's contacts")
+        src = sub(src, _PM_ADJ, _PM_ADJ_NEW, what="adj_mesh_geom's plane-mesh contacts")
+        src = sub(src, _PM_CALL, _PM_CALL.replace("o);", "o, g1);"), what="collide_pair's plane-mesh")
     elif _has(m, ("PLANE", "MESH")):
         raise RuntimeError("forest_engine.margin_convex: plane-mesh margins without plane_mesh_mj")
     return src
@@ -321,6 +303,6 @@ def host(text, m):
     plane-mesh call with the plane's geom; unchanged without convex-pair margins."""
     if not active(m):
         return text
-    text = _sub(text, _HOST_DIST, "    g.con_dist[c] = RSUB(o.dist[j], PMARGIN(pair));  // (forest_engine.margin_convex: "
-                "d - includemargin)\n", "k_ccd's distance")
-    return _sub(text, _PM_CALL_HOST, _PM_CALL_HOST.replace("o);", "o, g1);"), "k_ccd's plane-mesh")
+    text = sub(text, _HOST_DIST, "    g.con_dist[c] = RSUB(o.dist[j], PMARGIN(pair));  // (forest_engine.margin_convex: "
+                "d - includemargin)\n", what="k_ccd's distance")
+    return sub(text, _PM_CALL_HOST, _PM_CALL_HOST.replace("o);", "o, g1);"), what="k_ccd's plane-mesh")

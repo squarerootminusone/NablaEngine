@@ -1,10 +1,10 @@
 """Terrain builds on the forest engine (nablaengine.terrain; the tree engine's g1_engine.step.TERRAIN_DEVICE text)."""
-import re
 
 import mujoco
 import numpy as np
 
 from nablaengine.forest_engine import step
+from nablaengine._patch import sub
 
 TERRAIN_GTYPE = 6
 
@@ -37,8 +37,6 @@ def check(m, terrain):
     for g, _, _ in tg:
         if int(m.geom_type[g]) not in ok:
             raise ValueError(f"terrain geom {m.geom(g).name}: spheres, capsules and boxes collide with the terrain")
-    if False and has_box_geoms(m, terrain) and cfg.mode == "native":  # (NablaMimic 0013: native takes boxes)
-        raise ValueError("box robot geoms against the terrain: the analytic heightfield mode only")
 
 
 def has_box_geoms(m, terrain):
@@ -111,34 +109,23 @@ def defines(m, terrain):
                if cfg.object_velocity else ""))
 
 
-def _sub1(text, a, b, what):
-    if text.count(a) != 1:
-        raise RuntimeError(f"forest terrain {what}: anchor found {text.count(a)} times: {a[:70]!r}")
-    return text.replace(a, b)
-
-
 def header(text, m, terrain):
     """step.step_header(m, ...)'s text for a terrain build: NGEOMC + 1, c_pword with the virtual pairs, the geom
     arrays with the pseudo geom's row, COM_WORDS with the object slots; the terrain's #defines first."""
     p, g, ntg = m.npair, len(step.collision_geoms(m)), len(terrain[1])
-    text = _sub1(text, f"#define NGEOMC {g}\n", f"#define NGEOMC {g + 1}  // (the terrain's pseudo geom last)\n",
-                 "header")
-    text = _sub1(text, f"DKC unsigned int c_pword[{max(p, 1)}];",
-                 f"DKC unsigned int c_pword[{p + ntg}];  // (terrain: NTG virtual pairs from NPAIR on)\n//", "header")
-    text = _sub1(text, f"DKC int c_gbody[{max(g, 1)}], c_gtype[{max(g, 1)}];",
-                 "DKC int c_gbody[NGEOMC], c_gtype[NGEOMC];", "header")
-    text = _sub1(text, f"DKC float c_gsize[{max(g, 1) * 3}], c_gpos[{max(g, 1) * 3}], c_gquat[{max(g, 1) * 4}], "
-                       f"c_grbound[{max(g, 1)}],\n    c_gaabb[{max(g, 1) * 6}];",
-                 "DKC float c_gsize[NGEOMC * 3], c_gpos[NGEOMC * 3], c_gquat[NGEOMC * 4], c_grbound[NGEOMC],\n"
-                 "    c_gaabb[NGEOMC * 6];", "header")
+    text = sub(text, f"#define NGEOMC {g}\n", f"#define NGEOMC {g + 1}  // (the terrain's pseudo geom last)\n", what="header")
+    text = sub(text, f"DKC unsigned int c_pword[{max(p, 1)}];", f"DKC unsigned int c_pword[{p + ntg}];  // (terrain: NTG virtual pairs from NPAIR on)\n//", what="header")
+    text = sub(text, f"DKC int c_gbody[{max(g, 1)}], c_gtype[{max(g, 1)}];", "DKC int c_gbody[NGEOMC], c_gtype[NGEOMC];", what="header")
+    text = sub(text, f"DKC float c_gsize[{max(g, 1) * 3}], c_gpos[{max(g, 1) * 3}], c_gquat[{max(g, 1) * 4}], "
+                       f"c_grbound[{max(g, 1)}],\n    c_gaabb[{max(g, 1) * 6}];", "DKC float c_gsize[NGEOMC * 3], c_gpos[NGEOMC * 3], c_gquat[NGEOMC * 4], c_grbound[NGEOMC],\n"
+                 "    c_gaabb[NGEOMC * 6];", what="header")
     if step.fixture_groups(m):
         a = f"__device__ const int c_fixg[{g}] = {{"
         i = text.index(a)
         j = text.index("};", i)
-        text = _sub1(text, text[i:j + 2], f"__device__ const int c_fixg[{g + 1}] = {{" + text[i + len(a):j] + ", -1};",
-                     "header (fixtures)")
-    text = _sub1(text, f"#define COM_WORDS {step.com_words(m)}\n",f"#define COM_WORDS {com_words(m, terrain)}  "
-                 "// (the COM offset, then the terrain's object slots)\n", "header")
+        text = sub(text, text[i:j + 2], f"__device__ const int c_fixg[{g + 1}] = {{" + text[i + len(a):j] + ", -1};", what="header (fixtures)")
+    text = sub(text, f"#define COM_WORDS {step.com_words(m)}\n", f"#define COM_WORDS {com_words(m, terrain)}  "
+                 "// (the COM offset, then the terrain's object slots)\n", what="header")
     return defines(m, terrain) + text
 
 
@@ -666,55 +653,51 @@ def material_engine(src, m, terrain):
     decl = MAT_DECL.replace("@OBJ@", str(int(objm))).replace("@TER@", str(int(term or sand)))
     if sand:
         from nablaengine.forest_engine import foot_offset as _fo
-        decl = _sub1(decl, "#define TER_MW 8\n", f"#define TER_MW {_fo.sand_words(cfg)}  // (with the sand fields: "
-                     "TerrainConfig.terrain_sand)\n", "TER_MW (terrain_sand)")
-    src = _sub1(src, _MAT_DECL_AT, decl + _MAT_DECL_AT, "forward (contact material)")
+        decl = sub(decl, "#define TER_MW 8\n", f"#define TER_MW {_fo.sand_words(cfg)}  // (with the sand fields: "
+                     "TerrainConfig.terrain_sand)\n", what="TER_MW (terrain_sand)")
+    src = sub(src, _MAT_DECL_AT, decl + _MAT_DECL_AT, what="forward (contact material)")
     if not (objm or term):
         return src
     if src.count(_MAT_MU) != 2:
         raise RuntimeError(f"forest terrain (contact material): contact friction sites {src.count(_MAT_MU)}, expected 2")
     src = src.replace(_MAT_MU, _MAT_MU_NEW)
-    src = _sub1(src, decl, decl.replace(_EL_MU_AT, _EL_MU), "forward (contact material: el_mu)")
-    src = _sub1(src, _MAT_KB, _MAT_KB_NEW + _MAT_KB, "forward (contact material impedance)")
+    src = sub(src, decl, decl.replace(_EL_MU_AT, _EL_MU), what="forward (contact material: el_mu)")
+    src = sub(src, _MAT_KB, _MAT_KB_NEW + _MAT_KB, what="forward (contact material impedance)")
     if G.DIRECT_SOLREF[0][0] in src:
-        src = _sub1(src, G.DIRECT_SOLREF[0][0], G.DIRECT_SOLREF[0][1], "kbimp (contact material)")
-    src = _sub1(src, _MAT_ADJ_MU, _MAT_ADJ_MU_NEW, "adjoint (contact material mu)")
+        src = sub(src, G.DIRECT_SOLREF[0][0], G.DIRECT_SOLREF[0][1], what="kbimp (contact material)")
+    src = sub(src, _MAT_ADJ_MU, _MAT_ADJ_MU_NEW, what="adjoint (contact material mu)")
     if _MAT_ADJ_IMP_P in src:
-        src = _sub1(src, _MAT_ADJ_IMP_P, _MAT_ADJ_SEL + _MAT_ADJ_IMP_P, "adjoint (contact material impedance)")
+        src = sub(src, _MAT_ADJ_IMP_P, _MAT_ADJ_SEL + _MAT_ADJ_IMP_P, what="adjoint (contact material impedance)")
     else:
-        src = _sub1(src, _MAT_ADJ_IMP, "  const float *sref = PSOLREF(pair), *simp = PSOLIMP(pair);\n" + _MAT_ADJ_SEL
-                    + _MAT_ADJ_IMP_P, "adjoint (contact material impedance)")
+        src = sub(src, _MAT_ADJ_IMP, "  const float *sref = PSOLREF(pair), *simp = PSOLIMP(pair);\n" + _MAT_ADJ_SEL
+                    + _MAT_ADJ_IMP_P, what="adjoint (contact material impedance)")
     pf = "  if (PFOOT(pair) && zone) {  // the foot pair's parameters (world_params)\n"
     if pf in src:
-        src = _sub1(src, pf, pf.replace("zone) {", "zone && em_md != 2) {"), "adjoint (contact material, foot "
+        src = sub(src, pf, pf.replace("zone) {", "zone && em_md != 2) {"), what="adjoint (contact material, foot "
                     "parameters)")
-        src = _sub1(src, _MAT_PB, "  if (PFOOT(pair) && zone && em_mu) pp[6] = 0.f;  // (OBJ_MAT / TER_MAT)\n" + _MAT_PB,
-                    "adjoint (contact material, foot friction)")
+        src = sub(src, _MAT_PB, "  if (PFOOT(pair) && zone && em_mu) pp[6] = 0.f;  // (OBJ_MAT / TER_MAT)\n" + _MAT_PB, what="adjoint (contact material, foot friction)")
     if not objm:
         return src
     head = "__device__ __forceinline__ float adj_contact_one(Adj& s, int c, int pair, int slot, unsigned zone,"
     if "void contact_param_vjp(" not in src:
-        src = _sub1(src, head, G.PARTIALS_DEVICE.lstrip("\n") + head, "adjoint (object material partials)")
+        src = sub(src, head, G.PARTIALS_DEVICE.lstrip("\n") + head, what="adjoint (object material partials)")
     sig = "                                                 float* dbg"
     i = src.index(head)
     j = src.index(sig, i)
     if j - i > 400:
         raise RuntimeError("forest terrain (object material): adj_contact_one's dbg parameter")
     src = src[:j] + sig + ", float* mg" + src[j + len(sig):]
-    src = _sub1(src, "adj_contact_one(s, c, pair, slot, zone, cw, dbg", "adj_contact_one(s, c, pair, slot, zone, cw, dbg, mg",
-                "adjoint (object material call)")
-    src = _sub1(src, _MAT_PB, _MAT_PARTIALS + _MAT_PB, "adjoint (object material partials)")
+    src = sub(src, "adj_contact_one(s, c, pair, slot, zone, cw, dbg", "adj_contact_one(s, c, pair, slot, zone, cw, dbg, mg", what="adjoint (object material call)")
+    src = sub(src, _MAT_PB, _MAT_PARTIALS + _MAT_PB, what="adjoint (object material partials)")
     cw = "    float cw[CS_N];  // the lane's contact (adj_contact_one), read by the body lanes by shuffles\n"
-    src = _sub1(src, cw, cw + "    float mg[7] = {0.f, 0.f, 0.f, 0.f, 0.f, 0.f, 0.f};  // (OBJ_MAT) its slot material's "
-                "partials\n", "adjoint (object material words)")
-    src = _sub1(src, "    APROF(APROF_CONTACT_ROWS);\n", "    APROF(APROF_CONTACT_ROWS);\n" + _MAT_REDUCE,
-                "adjoint (object material reduction)")
+    src = sub(src, cw, cw + "    float mg[7] = {0.f, 0.f, 0.f, 0.f, 0.f, 0.f, 0.f};  // (OBJ_MAT) its slot material's "
+                "partials\n", what="adjoint (object material words)")
+    src = sub(src, "    APROF(APROF_CONTACT_ROWS);\n", "    APROF(APROF_CONTACT_ROWS);\n" + _MAT_REDUCE, what="adjoint (object material reduction)")
     ub = "  float qbar[NQ], vbar[NV], ubar[NU];  // cotangents of the substep's output, then of its input; ctrl (summed)\n"
-    src = _sub1(src, ub, ub + "  float omg[OBJ_MW * TERRAIN_NOBJ];  // (forest_engine.terrain, OBJ_MAT) the slots' material "
-                "cotangents (summed)\n", "adjoint (object material state)")
+    src = sub(src, ub, ub + "  float omg[OBJ_MW * TERRAIN_NOBJ];  // (forest_engine.terrain, OBJ_MAT) the slots' material "
+                "cotangents (summed)\n", what="adjoint (object material state)")
     z = "  for (int i = lane; i < NU; i += 32) s.ubar[i] = 0.f;\n"
-    src = _sub1(src, z, z + "  for (int i = lane; i < OBJ_MW * TERRAIN_NOBJ; i += 32) s.omg[i] = 0.f;  // (OBJ_MAT)\n",
-                "adjoint (object material zero)")
+    src = sub(src, z, z + "  for (int i = lane; i < OBJ_MW * TERRAIN_NOBJ; i += 32) s.omg[i] = 0.f;  // (OBJ_MAT)\n", what="adjoint (object material zero)")
     return material_grad_out(src, terrain)
 
 
@@ -731,9 +714,8 @@ def material_grad_out(src, terrain):
         raise RuntimeError(f"forest terrain (object material): k_adjoint's gctrl rows not found ({old!r})")
     src = src.replace(old, new)
     a = "  if (lane == 0) info[w] = s.flags;\n"
-    return _sub1(src, a, "  __syncwarp();\n  for (int i = lane; i < OBJ_MW * TERRAIN_NOBJ; i += 32) "
-                 f"gctrl[(size_t)w * ({x} + OBJ_MW * TERRAIN_NOBJ) + {x} + i] = s.omg[i];  // (OBJ_MAT)\n" + a,
-                 "adjoint (object material cotangents)")
+    return sub(src, a, "  __syncwarp();\n  for (int i = lane; i < OBJ_MW * TERRAIN_NOBJ; i += 32) "
+                 f"gctrl[(size_t)w * ({x} + OBJ_MW * TERRAIN_NOBJ) + {x} + i] = s.omg[i];  // (OBJ_MAT)\n" + a, what="adjoint (object material cotangents)")
 
 
 def velocity_grad_out(src, terrain):
@@ -743,23 +725,21 @@ def velocity_grad_out(src, terrain):
         return src
     a = "  for (int i = lane; i < NU; i += 32) gctrl[(size_t)w * NU + i] = s.ubar[i];\n"
     if a in src:
-        return _sub1(src, a, "  for (int i = lane; i < NU; i += 32) gctrl[(size_t)w * (NU + OBJ_VW * TERRAIN_NOBJ) + i] = "
+        return sub(src, a, "  for (int i = lane; i < NU; i += 32) gctrl[(size_t)w * (NU + OBJ_VW * TERRAIN_NOBJ) + i] = "
                      "s.ubar[i];\n  __syncwarp();\n  for (int i = lane; i < OBJ_VW * TERRAIN_NOBJ; i += 32) "
-                     "gctrl[(size_t)w * (NU + OBJ_VW * TERRAIN_NOBJ) + NU + i] = s.ovbar[i];  // (OBJ_VEL)\n",
-                     "adjoint (object velocity cotangents)")
+                     "gctrl[(size_t)w * (NU + OBJ_VW * TERRAIN_NOBJ) + NU + i] = s.ovbar[i];  // (OBJ_VEL)\n", what="adjoint (object velocity cotangents)")
     p = "gctrl[(size_t)w * (NU + NPARAM + 1) + "
     if src.count(p) != 2:
         raise RuntimeError(f"forest terrain: k_adjoint's gctrl rows not found ({src.count(p)} parameter writes)")
     src = src.replace(p, "gctrl[(size_t)w * (NU + NPARAM + 1 + OBJ_VW * TERRAIN_NOBJ) + ")
     a = "NU + i] = s.gpw[i];\n"
-    return _sub1(src, a, a + "  __syncwarp();\n  for (int i = lane; i < OBJ_VW * TERRAIN_NOBJ; i += 32) gctrl[(size_t)w * "
-                 "(NU + NPARAM + 1 + OBJ_VW * TERRAIN_NOBJ) + NU + NPARAM + 1 + i] = s.ovbar[i];  // (OBJ_VEL)\n",
-                 "adjoint (object velocity cotangents)")
+    return sub(src, a, a + "  __syncwarp();\n  for (int i = lane; i < OBJ_VW * TERRAIN_NOBJ; i += 32) gctrl[(size_t)w * "
+                 "(NU + NPARAM + 1 + OBJ_VW * TERRAIN_NOBJ) + NU + NPARAM + 1 + i] = s.ovbar[i];  // (OBJ_VEL)\n", what="adjoint (object velocity cotangents)")
 
 
 def _apply(src, hooks, what):
     for a, b in hooks:
-        src = _sub1(src, a, b, what)
+        src = sub(src, a, b, what=what)
     return src
 
 

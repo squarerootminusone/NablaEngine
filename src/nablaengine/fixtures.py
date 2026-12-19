@@ -229,15 +229,3 @@ def self_contact_axis_distance(m, qpos):
     return out
 
 
-def free_flight_states(m, qpos, lift=0.0, joint_margin=0.0):
-    """Corpus states moved away from the floor and the joint limits (a test without contact and limit rows): the root
-    raised by `lift` metres and every limited hinge angle clipped to at least `joint_margin` rad inside its range
-    (joint_margin <= 0: unchanged). float64 arithmetic, returned as float32 (the input of both engines)."""
-    q = np.array(qpos, np.float64)
-    q[:, 2] += lift
-    if joint_margin > 0:
-        for j in range(m.njnt):
-            if m.jnt_type[j] == mujoco.mjtJoint.mjJNT_HINGE and m.jnt_limited[j]:
-                a = m.jnt_qposadr[j]
-                q[:, a] = np.clip(q[:, a], m.jnt_range[j, 0] + joint_margin, m.jnt_range[j, 1] - joint_margin)
-    return q.astype(np.float32)

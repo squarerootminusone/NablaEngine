@@ -220,12 +220,6 @@ def arch_flags(unit=None, target=None, nvcc_path=None):
     return [f"-arch={virt}", f"-code={target}"] if virt else [f"-arch={target}"]
 
 
-def forward_tag(target=None, nvcc_path=None):
-    """'' where the forward unit has the native flags, else 'fwd-<virtual architecture>' (names forward references:
-    the forward's bits depend only on the forward unit's flags, so sm_120's n7 and split share 'fwd-compute_90')."""
-    virt = forward_virtual_arch(target, nvcc_path)
-    return f"fwd-{virt}" if virt else ""
-
 
 def reg_caps(target=None):
     """The register-cap switch of the build target (REG_CAPS: $DK_SM90_REG_CAPS on sm_90 / sm_90a, $DK_SM120_PRE_CAP on

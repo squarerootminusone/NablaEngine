@@ -419,8 +419,6 @@ def jacobian(qpos, bodies, points):
     return _jac_fn()(*_jac_args(qpos, bodies, points))
 
 
-KIN_OUTPUTS = ("qpos_n", "xpos", "xquat", "cvel", "subtree_com")
-
 
 def _kin_structs(B):
     import jax

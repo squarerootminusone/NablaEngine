@@ -54,16 +54,49 @@ def enabled():
     return stiffness() > 0
 
 
-TW = 5  # table words per entry: key, s (3), theta
+def spin():
+    """$DK_ANCHOR_SPIN = "kappa[,f0]": a soft fingertip's load-dependent twist (with DK_ANCHOR). kappa > 0 (m/rad): a
+    condim-4 contact's spin spring is kappa x its normal force at the last substep, in place of k K I (a Hertz contact
+    of an incompressible gel twists with stiffness 16/3 G a^3 = R f_n, R the relative radius: kappa = R). f0 > 0 (N):
+    its torsional friction is the pair's x cbrt(f_n / f0), f_n again the last substep's (the patch radius grows as
+    f_n^(1/3), and the spin slip torque, 3 pi/16 mu a f_n, with it), clamped to [1/4, 4] x; 0 for a contact new this
+    substep is the pair's. Both are constants of the substep (the solve stays convex; the adjoint takes them as given).
+    (0, 0): off."""
+    v = (os.environ.get("DK_ANCHOR_SPIN") or "").strip()
+    if not v:
+        return 0.0, 0.0
+    parts = [float(x) for x in v.split(",")]
+    kappa, f0 = parts[0], (parts[1] if len(parts) > 1 else 0.0)
+    if kappa < 0 or f0 < 0 or len(parts) > 2:
+        raise ValueError(f"$DK_ANCHOR_SPIN={v!r}: kappa[,f0], both >= 0")
+    return kappa, f0
+
+
+def spin_on():
+    k, f = spin()
+    return k > 0 or f > 0
+
+
+TW = 5  # table words per entry: key, s (3), theta (+ the last normal force with DK_ANCHOR_SPIN)
+
+
+def tw():
+    return TW + (1 if spin_on() else 0)
+
+
+def tape_words():
+    """Tape words per contact: the offsets along t1, t2 and the spin (+ the torsional friction's scale with
+    DK_ANCHOR_SPIN)."""
+    return 3 + (1 if spin_on() else 0)
 
 
 def words(maxcon):
     """The anchor table's words per world."""
-    return TW * int(maxcon)
+    return tw() * int(maxcon)
 
 
-SIM_MEMBER = "  float anc_tab[MAXCON][5], con_anc[MAXCON][13];  // (anchor) the world's table; the contacts' s, kKI, f_n, key, t1, t2, theta\n"
-PTR_MEMBER = "  float (*anc_tab)[5], (*con_anc)[13];  // (anchor) in Hand\n"
+SIM_MEMBER = "  float anc_tab[MAXCON][ANC_TW], con_anc[MAXCON][15];  // (anchor) the world's table; the contacts' s, kKI, f_n, key, t1, t2, theta, spin scale, spin spring\n"
+PTR_MEMBER = "  float (*anc_tab)[ANC_TW], (*con_anc)[15];  // (anchor) in Hand\n"
 
 ROWS_LOOKUP = r"""#if DK_ANCHOR
         float ast[4] = {0.f, 0.f, 0.f, 0.f};  // (anchor) the contact's offset along its frame rows (3: spin)
@@ -73,11 +106,27 @@ ROWS_LOOKUP = r"""#if DK_ANCHOR
           int hit = s.anc_tab[c][0] == key ? c : -1;  // the slot the contact had last substep (keys are unique)
           for (int e = 0; hit < 0 && e < MAXCON; e++)
             if (s.anc_tab[e][0] == key) hit = e;
+          float fnp = 0.f;  // (spin) the contact's normal force at the last substep
           if (hit >= 0) {
             sw[0] = s.anc_tab[hit][1]; sw[1] = s.anc_tab[hit][2]; sw[2] = s.anc_tab[hit][3]; th = s.anc_tab[hit][4];
+#if ANC_SPIN
+            fnp = s.anc_tab[hit][5];
+#endif
           }
           if (s.con_dim[c] != 4) th = 0.f;
           ast[3] = th;
+          float ang = 1.f, aks = 0.f;  // (spin) the torsional friction's scale, the spin spring per rad
+#if ANC_SPIN && HAS_CONDIM4
+          if (s.con_dim[c] == 4) {
+            if (ANC_F0 > 0.f && fnp > 0.f) ang = fminf(fmaxf(cbrtf(fnp / ANC_F0), 0.25f), 4.f);
+            if (ANC_KAPPA > 0.f) {  // the row's position term ks theta / Dr (its force ~ D_r x that = ks theta)
+              const float f3g = PMUS(s.con_pair[c]) * ang;
+              const float Drr = D / RMUL(RMUL(ELL_ISQ, ELL_ISQ), RMUL(mu, mu) / RMUL(f3g, f3g));
+              aks = ANC_KAPPA * fnp;
+              ast[3] = Drr > 0.f ? th * aks / (Drr * ANC_K * k * imp) : 0.f;
+            }
+          }
+#endif
           const float* fr = s.con_frame[c];
           const float sn = sw[0] * fr[0] + sw[1] * fr[1] + sw[2] * fr[2];
           sw[0] -= sn * fr[0]; sw[1] -= sn * fr[1]; sw[2] -= sn * fr[2];  // into the current tangent plane
@@ -86,13 +135,16 @@ ROWS_LOOKUP = r"""#if DK_ANCHOR
           float* ca = s.con_anc[c];
           ca[0] = sw[0]; ca[1] = sw[1]; ca[2] = sw[2]; ca[3] = ANC_K * k * imp; ca[4] = 0.f; ca[5] = key;
           for (int j = 0; j < 6; j++) ca[6 + j] = fr[3 + j];
-          ca[12] = th;
+          ca[12] = th; ca[13] = ang; ca[14] = aks;
         } else {
-          s.con_anc[c][5] = 0.f;
+          s.con_anc[c][5] = 0.f; s.con_anc[c][13] = 1.f; s.con_anc[c][14] = 0.f;
         }
         if (rec) {
-          __stcs(rec + OFF_ANC + 3 * c, ast[1]); __stcs(rec + OFF_ANC + 3 * c + 1, ast[2]);
-          __stcs(rec + OFF_ANC + 3 * c + 2, ast[3]);
+          __stcs(rec + OFF_ANC + ANC_TP * c, ast[1]); __stcs(rec + OFF_ANC + ANC_TP * c + 1, ast[2]);
+          __stcs(rec + OFF_ANC + ANC_TP * c + 2, ast[3]);
+#if ANC_SPIN
+          __stcs(rec + OFF_ANC + ANC_TP * c + 3, tri ? s.con_anc[c][13] : 1.f);
+#endif
         }
 #endif
 """
@@ -133,8 +185,13 @@ POST_UPDATE = r"""#if DK_ANCHOR
 #if HAS_CONDIM4
       if (s.con_dim[c] == 4 && s.con_nrow[c] == 4) {  // the spin offset, and one cap on the springs' friction vector
         th = ca[12] + h * s.con_dot[c][3];
-        const float Dr = s.efc_D[s.con_row[c] + 3], mu = s.con_mu[c], mus = PMUS(s.con_pair[c]), fn = fmaxf(ca[4], 0.f);
-        const float ft = kki * Dt, fs = kki * Dr * th;
+        const float Dr = s.efc_D[s.con_row[c] + 3], mu = s.con_mu[c], mus = PMUS(s.con_pair[c]) * ca[13], fn = fmaxf(ca[4], 0.f);
+        const float ft = kki * Dt;
+#if ANC_SPIN
+        const float fs = ANC_KAPPA > 0.f ? ca[14] * th : kki * Dr * th;
+#else
+        const float fs = kki * Dr * th;
+#endif
         const float q = (mu > 0.f ? ft * ft * n2 / (mu * mu) : 0.f) + (mus > 0.f ? fs * fs / (mus * mus) : 0.f);
         if (q > fn * fn) {
           const float f = q > 0.f ? fn * rsqrtf(q) : 0.f;
@@ -151,13 +208,16 @@ POST_UPDATE = r"""#if DK_ANCHOR
       }
     }
     tab[0] = on ? s.con_anc[c][5] : 0.f; tab[1] = sw[0]; tab[2] = sw[1]; tab[3] = sw[2]; tab[4] = th;
+#if ANC_SPIN
+    tab[5] = on ? fmaxf(s.con_anc[c][4], 0.f) : 0.f;
+#endif
   }
   __syncwarp();
 #endif
 """
 SPLIT_LOAD = r"""#if DK_ANCHOR
   cudaMemcpy2DAsync(reinterpret_cast<char*>(hand) + offsetof(Hand, anc_tab), sizeof(Hand), warm + NV,
-                    NWARM * sizeof(float), 5 * MAXCON * sizeof(float), nw, cudaMemcpyDeviceToDevice, st);  // (anchor)
+                    NWARM * sizeof(float), ANC_TW * MAXCON * sizeof(float), nw, cudaMemcpyDeviceToDevice, st);  // (anchor)
 #endif
 """
 
@@ -178,7 +238,8 @@ ADJ_DB_BOTTOM_NEW = """    db = lf[0] * (dD * x[0] + D * gd) + dDt * (lf[1] * x[
 """
 ADJ_CALL4 = ("  contact_psi_vjp_ell4(Vv, Va, Vl, fr, mu, dim, zone, d, D, dD, k, b, imp, dimp, Wv, Wa, Wl, cot, cot + 4,"
              " Ov, Oa, Ol, dim == 4 ? PMUS(pair) : 0.f, AWv, AWa, AWl);\n")
-ADJ_CALL4_NEW = ("#if DK_ANCHOR\n" + ADJ_CALL4[:-3] + ",\n                       ANC_K * s.anc[c][0], ANC_K * s.anc[c][1],"
+ADJ_CALL4_NEW = ("#if DK_ANCHOR\n" + ADJ_CALL4[:-3].replace("dim == 4 ? PMUS(pair) : 0.f", "dim == 4 ? PMUS(pair) * ANC_GT(c) : 0.f")
+                 + ",\n                       ANC_K * s.anc[c][0], ANC_K * s.anc[c][1],"
                  " ANC_K * s.anc[c][2]);  // (anchor)\n#else\n" + ADJ_CALL4 + "#endif\n")
 ADJ_SIG4 = "float* AWl) {\n  float vf[4], af[4], lf[4];\n"
 ADJ_SIG4_NEW = ("float* AWl\n#if DK_ANCHOR\n                                                     , float as1, float as2, float as3"
@@ -188,7 +249,12 @@ ADJ_X4 = "  const float x[4] = {af[0] + g + b * vf[0], af[1] + b * vf[1], af[2] 
 ADJ_X4_NEW = """#if DK_ANCHOR  // (anchor) the friction rows' position terms k K I s_t, the torsional row's k K I theta
   const float x[4] = {af[0] + g + b * vf[0], af[1] + b * vf[1] + k * imp * as1, af[2] + b * vf[2] + k * imp * as2,
                       af[3] + b * vf[3] + k * imp * as3};
-  const float ga1 = k * dimp * as1, ga2 = k * dimp * as2, ga3 = k * dimp * as3;  // their derivatives in the distance
+  const float ga1 = k * dimp * as1, ga2 = k * dimp * as2;  // their derivatives in the distance
+#if ANC_SPIN  // the spin spring kappa f_n theta enters as k K I as3 = kappa f_n theta / D_r, D_r ~ I / (1 - I)
+  const float ga3 = ANC_KAPPA > 0.f ? -k * dimp * as3 / fmaxf(1.f - imp, 1e-6f) : k * dimp * as3;
+#else
+  const float ga3 = k * dimp * as3;
+#endif
 #else
 """ + ADJ_X4 + "#endif\n"
 ADJ_DB_TOR4 = "      db += dDr * lf[3] * x[3];\n"
@@ -221,16 +287,16 @@ EDITS = (  # (name, old, new): new may use {old}
      "{old}    s.anc_tab = const_cast<Hand&>(g).anc_tab; s.con_anc = const_cast<Hand&>(g).con_anc;  // (anchor)\n"),
     ("ks_load", "  for (int i = lane; i < NV; i += 32) { s.qvel[i] = qvel[(size_t)w * NV + i]; s.qacc[i] = warm[(size_t)w * NV + i]; }\n",
      "  for (int i = lane; i < NV; i += 32) { s.qvel[i] = qvel[(size_t)w * NV + i]; s.qacc[i] = warm[(size_t)w * NWARM + i]; }\n"
-     "  for (int i = lane; i < 5 * MAXCON; i += 32) (&s.anc_tab[0][0])[i] = warm[(size_t)w * NWARM + NV + i];  // (anchor)\n"),
+     "  for (int i = lane; i < ANC_TW * MAXCON; i += 32) (&s.anc_tab[0][0])[i] = warm[(size_t)w * NWARM + NV + i];  // (anchor)\n"),
     ("ks_store", "  for (int i = lane; i < NV; i += 32) { oqvel[(size_t)w * NV + i] = s.qvel[i]; owarm[(size_t)w * NV + i] = s.qacc[i]; }\n",
      "  for (int i = lane; i < NV; i += 32) { oqvel[(size_t)w * NV + i] = s.qvel[i]; owarm[(size_t)w * NWARM + i] = s.qacc[i]; }\n"
-     "  for (int i = lane; i < 5 * MAXCON; i += 32) owarm[(size_t)w * NWARM + NV + i] = (&s.anc_tab[0][0])[i];  // (anchor)\n"),
+     "  for (int i = lane; i < ANC_TW * MAXCON; i += 32) owarm[(size_t)w * NWARM + NV + i] = (&s.anc_tab[0][0])[i];  // (anchor)\n"),
     ("pw_load", "  for (int i = lane; i < NV; i += 32) s.qacc[i] = warm[(size_t)w * NV + i];\n",
      "  for (int i = lane; i < NV; i += 32) s.qacc[i] = warm[(size_t)w * NWARM + i];\n"),
     ("pw_store", "  for (int i = lane; i < NV; i += 32) owarm[(size_t)w * NV + i] = s.qacc[i];\n",
      "  for (int i = lane; i < NV; i += 32) owarm[(size_t)w * NWARM + i] = s.qacc[i];\n"
      "  if (k == nsub - 1)  // (anchor) the table after the call\n"
-     "    for (int i = lane; i < 5 * MAXCON; i += 32) owarm[(size_t)w * NWARM + NV + i] = (&s.anc_tab[0][0])[i];\n"),
+     "    for (int i = lane; i < ANC_TW * MAXCON; i += 32) owarm[(size_t)w * NWARM + NV + i] = (&s.anc_tab[0][0])[i];\n"),
     ("split_loop", "  for (int k = 0; k < nsub; k++) {\n#if CV_DEFER\n    if (dk_split_only != 2) {\n", SPLIT_LOAD + "{old}"),
     ("rows_dt", "        const float Dt = D / RMUL(ELL_ISQ, ELL_ISQ);  // friction rows: invweight / impratio (MuJoCo Warp's elliptic D)\n",
      "{old}" + ROWS_LOOKUP),
@@ -240,15 +306,23 @@ EDITS = (  # (name, old, new): new may use {old}
      POST_FORCE + "{old}"),
     ("post_end", "  PROF(11);\n}\n", POST_UPDATE + "{old}"),
     ("adj_member", "  unsigned con[MAXCON];  // the record's contact table: pair | slot << 16\n",
-     "{old}  float anc[MAXCON][3];  // (anchor) the record's anchor offsets along t1, t2 and the spin\n"),
+     "{old}  float anc[MAXCON][ANC_TP];  // (anchor) the record's anchor offsets along t1, t2 and the spin (+ spin scale)\n"),
     ("adj_load", "  for (int i = lane; i < MAXCON; i += 32) s.con[i] = __float_as_uint(__ldcs(rec + OFF_CON + i));\n",
-     "{old}  for (int i = lane; i < 3 * MAXCON; i += 32) (&s.anc[0][0])[i] = __ldcs(rec + OFF_ANC + i);  // (anchor)\n"),
+     "{old}  for (int i = lane; i < ANC_TP * MAXCON; i += 32) (&s.anc[0][0])[i] = __ldcs(rec + OFF_ANC + i);  // (anchor)\n"),
     ("adj_call", ADJ_CALL, ADJ_CALL_NEW),
     ("adj_sig", "                                                    float* Wl, float* dbar, float* frbar) {\n  float vf[3], af[3], lf[3];\n",
      ADJ_SIG_NEW),
     ("adj_x", "  const float x[3] = {af[0] + g + b * vf[0], af[1] + b * vf[1], af[2] + b * vf[2]};\n", ADJ_X_NEW),
     ("adj_db_bottom", "    db = lf[0] * (dD * x[0] + D * gd) + dDt * (lf[1] * x[1] + lf[2] * x[2]);\n", ADJ_DB_BOTTOM_NEW),
     ("adj_db_cone", "      db = ca[0] * gd + psi * dD / D;  // (Psi_c is proportional to D through dm)\n", ADJ_DB_CONE_NEW),
+)
+SPIN_EDITS = (  # the elliptic solver and rows read the contact's scaled torsional friction (DK_ANCHOR_SPIN)
+    ("ell_fj", "      const float fj = j == 3 ? PMUS(s.con_pair[c]) : f;",
+     "      const float fj = j == 3 ? PMUS(s.con_pair[c]) * s.con_anc[c][13] : f;"),
+    ("ell_f3", "  const float f3 = nr > 3 ? PMUS(s.con_pair[c]) : 0.f,",
+     "  const float f3 = nr > 3 ? PMUS(s.con_pair[c]) * s.con_anc[c][13] : 0.f,"),
+    ("ell_e3", "  e.f3 = PMUS(s.con_pair[c]);\n", "  e.f3 = PMUS(s.con_pair[c]) * s.con_anc[c][13];\n"),
+    ("rows_f3", "        const float f3 = PMUS(s.con_pair[c]);\n", "        const float f3 = PMUS(s.con_pair[c]) * s.con_anc[c][13];\n"),
 )
 EDITS4 = tuple(e for e in EDITS if e[0] not in ("adj_sig", "adj_x", "adj_db_cone")) + (  # a unit with condim-4 contacts
     ("adj_call4", ADJ_CALL4, ADJ_CALL4_NEW),
@@ -284,6 +358,10 @@ def apply(units):
             raise RuntimeError(f"anchor: {n} is not an elliptic-cone build (the anchors need cone=elliptic)")
         c4 = "void contact_psi_vjp_ell4(" in t  # (the adjoint's condim-4 contact VJP in place of the condim-3 one)
         edits, groups = (EDITS4, GROUPS4) if c4 else (EDITS, GROUPS)
+        if spin_on():
+            if not c4:
+                raise RuntimeError(f"anchor: DK_ANCHOR_SPIN needs condim-4 contacts ({n} has none)")
+            edits = edits + SPIN_EDITS
         m = re.search(r"#define MAXCON (\d+)", t)
         if m:
             mc = int(m.group(1))
@@ -305,7 +383,11 @@ def apply(units):
             seen[g] += bool(hit)
         if got.get("sim") and not got.get("rows_dt"):
             raise RuntimeError(f"anchor: {n} has the structs but not the elliptic rows")
-        out[n] = f"#define DK_ANCHOR 1\n#define ANC_K {k!r}f\n#define NWARM (NV + 5 * MAXCON)\n" + t
+        kap, f0 = spin()
+        sp = (f"#define ANC_SPIN 1\n#define ANC_KAPPA {kap!r}f\n#define ANC_F0 {f0!r}f\n#define ANC_GT(c) (s.anc[c][3])\n"
+              if spin_on() else "#define ANC_SPIN 0\n#define ANC_GT(c) 1.f\n")
+        out[n] = (f"#define DK_ANCHOR 1\n#define ANC_K {k!r}f\n#define ANC_TW {tw()}\n#define ANC_TP {tape_words()}\n" + sp
+                  + "#define NWARM (NV + ANC_TW * MAXCON)\n" + t)
     if maxcon is None:
         raise RuntimeError("anchor: no unit defines MAXCON")
     if not seen["host"] or not seen["device"] or not seen["adjoint"]:

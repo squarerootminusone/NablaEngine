@@ -33,6 +33,24 @@ jobs:
           python-version: "3.12"
       - name: Every knob registered and documented
         run: python scripts/check_knobs.py
+      - name: No undefined names; every module imports
+        run: |
+          python -m pip install pyflakes mujoco==3.17.0 numpy==2.5.4
+          if python -m pyflakes src | grep "undefined name"; then exit 1; fi
+          PYTHONPATH=src PYTHONHASHSEED=0 python - <<'PY'
+          import importlib, pkgutil, nablaengine
+          bad = []
+          for m in pkgutil.walk_packages(nablaengine.__path__, "nablaengine."):
+              try:
+                  importlib.import_module(m.name)
+              except ImportError as e:  # optional dependencies (jax, torch, optix) are not installed here
+                  if not any(x in str(e) for x in ("jax", "torch", "mlx", "optix", "warp", "Metal")):
+                      bad.append(f"{m.name}: {e!r}")
+              except Exception as e:
+                  bad.append(f"{m.name}: {e!r}")
+          print("\n".join(bad) or "every module imports")
+          raise SystemExit(1 if bad else 0)
+          PY
 
   run:
     runs-on: ubuntu-latest

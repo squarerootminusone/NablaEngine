@@ -1,8 +1,6 @@
 """Batched, differentiable task environments on the engine (nablaengine.envs): Task wraps a task definition (envs.dmc,
 envs.brax) around the engine's step (jax_ffi or torch_ffi) and the original model's kinematics (envs.kin)."""
 import math
-import os as _os
-_REUSE_FRAMES = config.env.get("DK_ENVS_REUSE_FRAMES", "1") != "0"
 from typing import NamedTuple
 
 import mujoco
@@ -10,6 +8,8 @@ import numpy as np
 
 from nablaengine.envs import convert, kin, ops as ops_mod
 from nablaengine import config
+
+_REUSE_FRAMES = config.env.get("DK_ENVS_REUSE_FRAMES", "1") != "0"
 
 
 MAX_SUBSTEPS = 32

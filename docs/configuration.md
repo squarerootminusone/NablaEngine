@@ -58,6 +58,7 @@ knobs. There are two kinds of `DK_*` knobs:
 | `DK_CCD_DOUBLE_TOL` | `1` | with `DK_CCD_DOUBLE=1` in a float64 build: the double routine's tolerances; `0` keeps the float32 ones | rounding |
 | `DK_CCD_FLOAT` | `0` | `1`: the float forward experiment for the convex routine (no contact margins) | yes |
 | `DK_ANCHOR` | unset | stiffness k > 0: friction anchors (a position term on tangential and torsional rows, `forest_engine.anchor`); needs an elliptic-cone float32 build | yes |
+| `DK_ANCHOR_SPIN` | unset | `kappa[,f0]` with `DK_ANCHOR`: a soft fingertip's load-dependent twist; kappa (m/rad): the spin spring is kappa x the normal force; f0 (N): torsional friction x cbrt(f_n / f0), clamped to [1/4, 4] x | yes |
 | `DK_HSCALE` | unset | `1`: a step length per world (`forest_engine.hscale`; the friction input's last word scales the step) | yes (per world) |
 | `DK_FOREST_CONTACT_COOP` | `1` | cooperative VJP passes for box-box and cylinder contacts in the forest adjoint; `0`: the text unchanged | no |
 | `DK_CY_POOL` | `0` | `1`: cylinder pairs' dual passes pooled over worlds and substeps before `k_adjoint` | no |

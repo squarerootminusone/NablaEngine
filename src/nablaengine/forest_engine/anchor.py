@@ -60,7 +60,7 @@ def spin():
     f_n^(1/3), and the spin slip torque, 3 pi/16 mu a f_n, with it), clamped to [1/4, 4] x; 0 for a contact new this
     substep is the pair's. Both are constants of the substep (the solve stays convex; the adjoint takes them as given).
     (0, 0): off."""
-    v = (os.environ.get("DK_ANCHOR_SPIN") or "").strip()
+    v = (config.env.get("DK_ANCHOR_SPIN") or "").strip()
     if not v:
         return 0.0, 0.0
     parts = [float(x) for x in v.split(",")]

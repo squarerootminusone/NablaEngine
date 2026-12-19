@@ -16,6 +16,7 @@ KNOBS = frozenset((
     "DK_ADJ_STAGE",
     "DK_ALLOW_UNSUPPORTED",
     "DK_ANCHOR",
+    "DK_ANCHOR_SPIN",
     "DK_ARCH",
     "DK_BACKEND",
     "DK_BENCH_DATA",

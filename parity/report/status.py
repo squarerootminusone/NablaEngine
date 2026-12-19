@@ -131,7 +131,9 @@ OPEN = [
      "velocity gains and saturate often (72 of 128 directions pass on the arm, 23 floating; without kv or without the "
      "force limits 128/128). Exact mode (clamp_kv 1) passes 128/128 in every Sharpa scene and the L-peg socket "
      "(s_lpeg05, 64/64). Not an engine bug: the default is documented (docs/api.md)", "open",
-     "Play2Perfect: task.adj_clamp_kv=1 (play2perfect-repro 32c9bf0, off by default) against the default in training"),
+     "trained 60 min on the clean P2P default, 2 seeds each (18 Dec): 21.1 goals per episode in exact mode against 20.4, "
+     "inside the default's own seed spread (18.8 / 22.0), the same share with a goal; task.adj_clamp_kv=1 is correct and "
+     "no worse, the switch is the user's"),
     ("Stiffer contacts in float32", "hand32", "hand scenes off in f32, fine in f64", "open",
      "stiff contacts in f64 inside the f32 step, or a softer adjoint"),
     ("Long-rollout gradients", "4e8", "median grad error at 150 steps (0.1 at 10)", "open",
@@ -152,13 +154,14 @@ OPEN = [
      "(docs/notes/contact-caching.md)"),
     ("Forward solve latency (k_post)", "9%", "achieved occupancy of k_post with P2P at 1,024 worlds (one warp per "
      "world, 168 registers; 35 ms per update, as much as k_adjoint with capsule tools)", "open",
-     "more than one warp per world in the Newton solve, or fewer registers; Newton factor reuse is already on "
+     "two warps per world (feat/post-2warp) were slower (+6% to +29%) and dropped; a lower Newton cap was rejected "
+     "(2-8x larger hand-on-object errors). Left: fewer registers, more worlds per launch. Newton factor reuse is already on "
      "(DK_FOREST_CHOL_WIDE=1). DK_FOREST_POST_CAP=1 (128 registers) is bitwise equal on the P2P tool scene but no "
      "faster at 2,048 worlds (0.254 against 0.254 s per update, 18 Dec)"),
     ("Backward instruction cache (k_adjoint)", "71%", "of k_adjoint's stall samples wait for instructions (P2P capsule "
      "tools, 2,048 worlds, m17, GH200): 403 KB of SASS, 139 KB hot, above the ~128 KB instruction cache; 4.1 ms per "
      "launch, 94 of ~250 ms per update. k_pre 34% (242 KB), k_post 12%", "open",
-     "merged as m18 (opt-in), DK_CONTACT_ROLL=1: the box-box and capsule-box loops of the adjoint's dual copies "
+     "merged as m18 (opt-in) and on in P2P's default (env-m18.sh, bitwise equal to m17 there), DK_CONTACT_ROLL=1: the box-box and capsule-box loops of the adjoint's dual copies "
      "rolled, the box clip out of line (they were ~20% of executed instructions, ~30% of the fetch stalls): k_adjoint "
      "403 → 357 KB, bitwise equal on the P2P tool scene, 1.8% faster per update at 1,024 worlds, parity verdicts "
      "unchanged (validate and gradcheck, w16; 18 Dec). Rolling every copy (=2) gives 3.6% but moves FMA fusion in the "

@@ -11,7 +11,7 @@ change on `main` is checked against MuJoCo C first. Results per scene, speed and
 
 <p align="center"><img src="docs/assets/readme/scenes.webp" alt="Nine scenes: a Sharpa hand on a KUKA arm with a marker, a hammer, a screw and a peg; two hands at a cabinet; a hand dragging a cabinet; the G1 carrying boxes over bumps and rubble; a hand lifting a mug off pebbles" width="880"></p>
 
-- **Trained through the engine's gradients** (Play2Perfect's Sharpa hand on a KUKA arm): a marker through chained
+- **Trained through the engine's gradients** ([Play2Perfect](https://arxiv.org/abs/2606.26428)'s Sharpa hand on a KUKA arm): a marker through chained
   goals, picking up a hammer, screwing a leg into a box, a peg into a socket with 0.5 mm clearance.
 - **Checked against MuJoCo C** (NablaEngine in green, inside MuJoCo C's orange and blue): two hands at a cabinet of
   drawers on a bumpy table, dragging a cabinet by its drawer over bumps, the G1 carrying a box over bumps among loose
@@ -21,8 +21,8 @@ change on `main` is checked against MuJoCo C first. Results per scene, speed and
 
 <p align="center"><img src="docs/assets/readme/speed_vs_isaac.svg" alt="Seconds per million training steps: NablaEngine 5.0 s at 1,024 envs with gradients; Isaac Lab + SAPG 3.9 s (play, 24,576 envs) and 7.5 s (finetune, 12,288 envs)" width="880"></p>
 
-Play2Perfect's tool task on one GH200: the Sharpa hand on a KUKA arm with 1,200 tools. Each bar is the whole training
-loop for one million steps, split by Nsight Systems.
+[Play2Perfect](https://arxiv.org/abs/2606.26428)'s tool task on one GH200: the Sharpa hand on a KUKA arm with 1,200 tools. Each bar is the whole training
+loop for one million steps, benchmarked with Nsight Systems.
 
 - **NablaEngine** (engine m17): Play2Perfect's default with chained goals, a [1024,1024,512,512] actor and critic and
   3 × 6.67 ms substeps. Every step is differentiated; the 4,096 forward-only collector envs are not counted.

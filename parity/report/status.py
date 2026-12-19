@@ -107,6 +107,12 @@ CHANGES = [
                 "whole table for each contact",
          now="Faster (perf patch, same results): normal rows only, last substep's slot first; P2P stress ball with "
              "anchors 1.4% faster"),
+    dict(tag="m23", name="Load-dependent fingertip twist", applies="opt-in (DK_ANCHOR_SPIN, with DK_ANCHOR)",
+         before="A twisting contact had one torsional friction and an anchor spring set by the contact's normal "
+                "stiffness, whatever the load",
+         now="New: spin spring kappa x the normal force and torsional friction x cbrt(f_n / f0), from the last "
+             "substep (a Hertz gel fingertip); Sharpa reference twist within 2.6% at 1.5 to 3 N; off: bitwise as "
+             "before; MuJoCo C parity unchanged (138 / 130 of 147, every 4th scene)"),
 ]
 
 # Open upgrade directions: (direction, metric key, metric label, status, next step). Metrics come from tracker.json.
@@ -622,7 +628,8 @@ AIM = {"m1": ("per-world step and friction anchor", "cases"), "m2": ("plane agai
        "m19": ("up to 16 child bodies per body", "cases"),
        "m20": ("per-world parameters on the elliptic cone", "cases"),
        "m21": ("friction anchors on condim-4 contacts", "cases"),
-       "m22": ("cheaper anchor bookkeeping", "speed")}
+       "m22": ("cheaper anchor bookkeeping", "speed"),
+       "m23": ("load-dependent fingertip twist", "cases")}
 
 
 def svg_lines(xs, series, ymin, ymax, h=210):

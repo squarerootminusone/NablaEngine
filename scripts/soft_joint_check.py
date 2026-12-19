@@ -69,6 +69,8 @@ def run_mujoco(xml, U):
         for i in range(U.shape[0]):
             q, v, h = d.qpos[qad].copy(), d.qvel[dof].copy(), m.opt.timestep
             dp = q + h * v                                   # the engine's spring: backward Euler at d + h v
+            lim = m.jnt_limited[sj].astype(bool)               # (held inside a limited joint's range)
+            dp = np.where(lim, np.clip(dp, m.jnt_range[sj, 0], m.jnt_range[sj, 1]), dp)
             kt = k + 3 * k3 * dp ** 2
             d.qfrc_applied[dof] = -(k * dp + k3 * dp ** 3) + k * q + h * kt * v   # (MuJoCo's own -k q, -h kt v undone)
             m.dof_frictionloss[dof] = f0 + eta * np.abs(k * q + k3 * q ** 3)

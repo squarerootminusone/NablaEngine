@@ -22,6 +22,18 @@ env:
   SHARDS: "6"
 
 jobs:
+  knobs:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - name: Every knob registered and documented
+        run: python scripts/check_knobs.py
+
   run:
     runs-on: ubuntu-latest
     timeout-minutes: 120

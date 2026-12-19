@@ -1,13 +1,13 @@
 """Contact margins on the forest engine's convex pairs (forest_engine.margin's second part, MuJoCo Warp 3.17's margin
 path; mujoco_warp/_src/collision_gjk.py, collision_convex.py, collision_primitive.py, Copyright 2025 The Newton
 Developers, Apache License 2.0)."""
-import os
 import re
 
 import numpy as np
 
 from nablaengine.forest_engine import margin as _margin
 from nablaengine import _patch
+from nablaengine import config
 
 
 def _pairs(m):
@@ -35,7 +35,7 @@ def problems(m):
     if not active(m):
         return []
     out = []
-    if os.environ.get("DK_CCD_FLOAT", "0") not in ("", "0"):
+    if config.env.get("DK_CCD_FLOAT", "0") not in ("", "0"):
         out.append(("*", "DK_CCD_FLOAT (the float forward experiment) has no margins"))
     G = mujoco.mjtGeom
     from nablaengine.forest_engine import model_hooks

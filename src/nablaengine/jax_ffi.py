@@ -4,7 +4,6 @@ mjx.kinematics + com_pos + com_vel with their VJP, for differentiable rollouts (
 import ctypes
 import functools
 import hashlib
-import os
 import sys
 import threading
 import types
@@ -27,10 +26,11 @@ from nablaengine.sources import (DIAG, FFI_SURROGATE, FFI_TERRAIN, FFI_UNIT, FOR
     contact_spec, fused_check, fused_mode, latency_mode, library_sources, surrogate_units)  # noqa: F401 (re-exported)
 from nablaengine.compiler import (BUILD_JOB_GB, STATS, _build, _host_mem_available_gb, build_jobs, cache_dir,
     common_flags, real_dtype, unit_command)  # noqa: F401 (re-exported)
+from nablaengine import config
 
 ITERATIONS, SUBSTEPS, CLAMP_KV, NORMAL = 10, 4, 0, 3
 CLAMP_SOFT, GRAD_DECAY = 0.2, 1.0
-_OVERFLOW_WARN = [os.environ.get("DK_OVERFLOW_WARN", "0") not in ("", "0")]
+_OVERFLOW_WARN = [config.env.get("DK_OVERFLOW_WARN", "0") not in ("", "0")]
 
 
 TAPE_NAME, OUT_NAME = "dk_tape", "dk_out"
@@ -104,12 +104,12 @@ def _device_arch():
 
 
 def _arch():
-    if os.environ.get("DK_ARCH"):
+    if config.env.get("DK_ARCH"):
         return cuda.arch()
     return _device_arch() or cuda.arch()
 
 
-def init(model_dir=None, model=None, foot_pairs=None, terrain=None, com_body=None, params=None, max_contacts=None,
+def _init(model_dir=None, model=None, foot_pairs=None, terrain=None, com_body=None, params=None, max_contacts=None,
          max_rows=None, motor_limits=None, contact_forces=False, actuator=None, contact_surrogate=False,
          foot_wrench=None, contact_frame=False, contact_grad=False, noslip_pairs=None, foot_normal=False,
          capacity_diag=False):
@@ -292,7 +292,7 @@ def init(model_dir=None, model=None, foot_pairs=None, terrain=None, com_body=Non
         except AssertionError as e:
             kin_error = f"the model does not meet the kinematics outputs' assumptions ({e!r})"
         commit, dirty = provenance.source_commit()
-        info = dict(path=str(path), key=key, arch=arch, built=built, version=nablaengine.__version__, commit=commit,
+        info = dict(config=config.snapshot(), path=str(path), key=key, arch=arch, built=built, version=nablaengine.__version__, commit=commit,
                     dirty=dirty, engine=E.name, adj_stage=adj_stage(E, m), com_body=com,
                     com_layout=com_layout(m, terrain, params), rec_words=rec, nq=m.nq, nv=m.nv, nu=m.nu,
                     nbody=m.nbody, kinematics_error=kin_error, maxcon=mc, nefc=nefc, anchor_words=_anchor_words(mc),
@@ -326,6 +326,12 @@ def init(model_dir=None, model=None, foot_pairs=None, terrain=None, com_body=Non
         import atexit
         atexit.register(_exit_report)
         return info
+
+
+@functools.wraps(_init)
+def init(*args, **kwargs):
+    with config.frozen():  # one DK_* snapshot for the whole build (recorded as info['config'])
+        return _init(*args, **kwargs)
 
 
 _TERRAIN = {}

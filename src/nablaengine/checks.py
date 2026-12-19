@@ -14,6 +14,7 @@ from nablaengine import cuda, provenance
 from nablaengine.cuda import compile_cuda
 from nablaengine.g1_engine import adjoint, step, tape
 from nablaengine.g1_engine.host import KERNEL, loader
+from nablaengine import config
 
 CHECKOUT = Path(__file__).resolve().parents[2]
 DIGESTS = CHECKOUT / "fixtures" / "mjlab" / "engine_digests.json"
@@ -313,8 +314,8 @@ def forward_key(corpus, inputs, model_file, run, extra=()):
 def digest_files():
     """The manifests read by digest_check: DIGESTS, then $DK_DIGESTS when set."""
     out = [DIGESTS]
-    if os.environ.get(DIGESTS_ENV):
-        out.append(Path(os.environ[DIGESTS_ENV]))
+    if config.env.get(DIGESTS_ENV):
+        out.append(Path(config.env[DIGESTS_ENV]))
     return out
 
 

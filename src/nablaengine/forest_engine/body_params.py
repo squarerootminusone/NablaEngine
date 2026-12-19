@@ -3,6 +3,7 @@ body_inertial and sole_thickness, PhysicsParams(invweight0="per_world")) in the 
 them is unchanged (every function here returns its text as is)."""
 import numpy as np
 from nablaengine import _patch
+from nablaengine import config
 
 INERTIAL, SOLE = "body_inertial", "sole_thickness"
 
@@ -1036,7 +1037,7 @@ HOIST_VAR = "DK_IW_HOIST"
 
 def hoist_enabled():
     import os
-    v = (os.environ.get(HOIST_VAR) or "0").strip()
+    v = (config.env.get(HOIST_VAR) or "0").strip()
     if v not in ("0", "1"):
         raise ValueError(f"${HOIST_VAR}={v!r}: 0 or 1")
     return v == "1"

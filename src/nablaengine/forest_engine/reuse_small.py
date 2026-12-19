@@ -1,14 +1,14 @@
 """Opt-in: Newton factor re-use for chol_solve_small (forest engine, NV <= 32) with a bitwise re-solve
 ($DK_FOREST_REUSE_SMALL=1; default 0: the text unchanged). Experimental."""
-import os
 import warnings
 from nablaengine import _patch
+from nablaengine import config
 
 VAR = "DK_FOREST_REUSE_SMALL"
 
 
 def on():
-    v = (os.environ.get(VAR) or "0").strip()
+    v = (config.env.get(VAR) or "0").strip()
     if v not in ("0", "1"):
         raise ValueError(f"${VAR}={v!r}: 0 or 1")
     return v == "1"

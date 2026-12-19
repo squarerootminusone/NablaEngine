@@ -2,6 +2,7 @@
 baseline, at most 64 bodies)."""
 import re
 from nablaengine import _patch
+from nablaengine import config
 
 NOTE = "  // (nv128: NV > 64)"
 
@@ -101,10 +102,10 @@ def dchol(nv):
     65k, 113 87k / 81k / 84k, 128 106k / 100k / 110k; in the engine (k_post, forward call) S1 107 / 97 ms (W 8 / 12),
     S3 19.1 / 21.2 ms (W 8 / 16)."""
     import os
-    raw = os.environ.get("DK_NV128_DCHOL", "") or "blk"
+    raw = config.env.get("DK_NV128_DCHOL", "") or "blk"
     if raw not in ("blk", "crout"):
         raise ValueError(f"DK_NV128_DCHOL={raw!r}: blk or crout")
-    w = int(os.environ.get("DK_NV128_DCHOL_W", "") or (8 if nv <= 72 else 12))
+    w = int(config.env.get("DK_NV128_DCHOL_W", "") or (8 if nv <= 72 else 12))
     if not 1 <= w <= 32:
         raise ValueError(f"DK_NV128_DCHOL_W={w}: 1 .. 32")
     return raw, w
@@ -443,7 +444,7 @@ def wpsm():
     import os
     out = []
     for k in ("PRE", "POST"):
-        v = int(os.environ.get(f"DK_NV128_{k}_WPSM", "") or 0)
+        v = int(config.env.get(f"DK_NV128_{k}_WPSM", "") or 0)
         if v < 0:
             raise ValueError(f"DK_NV128_{k}_WPSM={v}: >= 0")
         out.append(v)
@@ -709,7 +710,7 @@ def mchol():
     (the tree factor): the straight-line code is the fastest alone
     but its size (~100 KB of SASS per copy at nv 65) slows the rest of k_post."""
     import os
-    raw = os.environ.get("DK_NV128_MCHOL", "") or "loop"
+    raw = config.env.get("DK_NV128_MCHOL", "") or "loop"
     if raw not in ("straight", "loop", "dense"):
         raise ValueError(f"DK_NV128_MCHOL={raw!r}: straight, loop or dense")
     return raw
@@ -1037,7 +1038,7 @@ def hchol():
     forced forms in the same code); every world on P_H (s3noself: S3 without its off-pattern
     pairs) auto 40.5-41.2 / 94.5-95.5 against dense 45.4-48.4 / 102.5-103.0."""
     import os
-    raw = os.environ.get("DK_NV128_HCHOL", "") or "auto"
+    raw = config.env.get("DK_NV128_HCHOL", "") or "auto"
     if raw not in ("auto", "sparse", "dense"):
         raise ValueError(f"DK_NV128_HCHOL={raw!r}: auto, sparse or dense")
     return raw
@@ -1553,7 +1554,7 @@ def hreuse():
     zone in the last step (NEWTON_REUSE's analog: chol_resolve_hp / chol_resolve_dense; not after the low-rank
     correction), 0 (default) refactors."""
     import os
-    raw = os.environ.get("DK_NV128_REUSE", "") or "0"
+    raw = config.env.get("DK_NV128_REUSE", "") or "0"
     if raw not in ("0", "1"):
         raise ValueError(f"DK_NV128_REUSE={raw!r}: 0 or 1")
     return int(raw)
@@ -1562,7 +1563,7 @@ def hreuse():
 def hw_cols():
     """hp_lowrank's column capacity: HW_COLS, or $DK_NV128_HWCOLS (a multiple of CD; diagnosis)."""
     import os
-    return int(os.environ.get("DK_NV128_HWCOLS", "") or HW_COLS)
+    return int(config.env.get("DK_NV128_HWCOLS", "") or HW_COLS)
 
 
 HFORCE = {"": 0, "dense": 1, "sparse_all": 2, "dense_all": 3, "lowrank_all": 4, "hp_only": 5}
@@ -1575,7 +1576,7 @@ def hforce():
     (every world through hp_lowrank), hp_only (H_P's direction without the correction: inexact); unset: hp_mode's
     choice."""
     import os
-    return HFORCE[os.environ.get("DK_NV128_HFORCE", "")]
+    return HFORCE[config.env.get("DK_NV128_HFORCE", "")]
 
 
 def pdyn_table(pdyn, npair):

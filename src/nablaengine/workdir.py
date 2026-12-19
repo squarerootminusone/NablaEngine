@@ -6,18 +6,19 @@ import shutil
 import sys
 import tempfile
 from pathlib import Path
+from nablaengine import config
 
 ENV = "DK_KEEP_WORK"
 
 
 def keep_requested():
     """$DK_KEEP_WORK set to anything but '' or '0'."""
-    return os.environ.get(ENV, "") not in ("", "0")
+    return config.env.get(ENV, "") not in ("", "0")
 
 
 def work_dir(prefix, dir=None):
     """A new directory (tempfile.mkdtemp(prefix=prefix, dir=dir or $TMPDIR)), removed at exit unless keep_requested()."""
-    d = Path(tempfile.mkdtemp(prefix=prefix, dir=dir or os.environ.get("TMPDIR")))
+    d = Path(tempfile.mkdtemp(prefix=prefix, dir=dir or config.env.get("TMPDIR")))
     if keep_requested():
         print(f"work directory kept ({ENV}): {d}", file=sys.stderr, flush=True)
     else:

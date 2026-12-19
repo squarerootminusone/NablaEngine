@@ -3,6 +3,7 @@ re-anchored onto the forest's actuator code, its split forward and its adjoint. 
 unchanged)."""
 from nablaengine.g1_engine import bam_hooks as T
 from nablaengine import _patch
+from nablaengine import config
 
 ACT_OLD = "        act = c_kp[i] * u - c_kq[i] * s.qpos[DQADR(i)] - c_kv[i] * s.qvel[i];\n"
 ACT_NEW = ("        act = BAM_SCALE(c_kp[i]) * u - BAM_SCALE(c_kq[i]) * s.qpos[DQADR(i)] - c_kv[i] * s.qvel[i];  "
@@ -173,7 +174,7 @@ C2_VAR = "DK_FOREST_BAM_C2"
 def c2_on():
     """$DK_FOREST_BAM_C2: 0 (default: the pass above, adj_poses and the full sweeps with a zero lambda seed) or 1."""
     import os
-    v = (os.environ.get(C2_VAR) or "0").strip()
+    v = (config.env.get(C2_VAR) or "0").strip()
     if v not in ("0", "1"):
         raise ValueError(f"${C2_VAR}={v!r}: 0 or 1")
     return v == "1"

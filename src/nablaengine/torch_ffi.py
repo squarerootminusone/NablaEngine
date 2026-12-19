@@ -1,15 +1,16 @@
 """PyTorch interface of the engine: the same CUDA library and semantics as nablaengine.jax_ffi, on torch's current CUDA
 stream."""
 import ctypes
+import functools
 import hashlib
 import json
 import math
-import os
 import threading
 from pathlib import Path
 
 import numpy as np
 from nablaengine._shared import _yaw_rotation, grid_pattern  # noqa: F401 (also this module's API)
+from nablaengine import config
 
 ITERATIONS, SUBSTEPS, CLAMP_KV, NORMAL = 10, 4, 0, 3
 CLAMP_SOFT, GRAD_DECAY = 0.2, 1.0
@@ -18,7 +19,7 @@ DIAG = ("fwd_calls", "fwd_worlds", "fwd_unsupported_worlds", "fwd_iteration_limi
         "nonfinite_qpos_rows", "nonfinite_qvel_rows", "nonfinite_ctrl_rows", "nonfinite_cotangent_rows",
         "replay_mismatch_worlds", "fwd_contact_overflow_worlds", "fwd_row_overflow_worlds", "noslip_dependent_worlds")
 OVERFLOW_CONTACTS, OVERFLOW_ROWS = 4, 16
-_OVERFLOW_WARN = [os.environ.get("DK_OVERFLOW_WARN", "0") not in ("", "0")]
+_OVERFLOW_WARN = [config.env.get("DK_OVERFLOW_WARN", "0") not in ("", "0")]
 
 
 def _ns_dep():
@@ -145,7 +146,7 @@ def _torch_unit(m, rec_words=None):
 
 def cache_dir():
     """$DK_CACHE_DIR, else $XDG_CACHE_HOME/nablaengine, else ~/.cache/nablaengine (as jax_ffi.cache_dir)."""
-    d = Path(os.environ.get("DK_CACHE_DIR") or Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache")
+    d = Path(config.env.get("DK_CACHE_DIR") or Path(config.env.get("XDG_CACHE_HOME") or Path.home() / ".cache")
              / "nablaengine")
     d.mkdir(parents=True, exist_ok=True)
     return d
@@ -158,7 +159,7 @@ def sources_sha256():
     from nablaengine import _paths
     root = Path(__file__).resolve().parent
     files = sorted({f for pat in SOURCES for f in root.glob(pat)})
-    fix = Path(os.environ.get("DK_FIXTURES") or _paths.default_fixtures())
+    fix = Path(config.env.get("DK_FIXTURES") or _paths.default_fixtures())
     files += [f for f in (fix / "g1_train.mjb", fix / "g1_meta.json") if f.exists()]
     h = hashlib.sha256()
     for f in files:
@@ -166,7 +167,7 @@ def sources_sha256():
     return h.hexdigest()
 
 
-def build(arch, model_dir=None, model=None, foot_pairs=None, set_current=True, terrain=None, com_body=None,
+def _build(arch, model_dir=None, model=None, foot_pairs=None, set_current=True, terrain=None, com_body=None,
           params=None, max_contacts=None, max_rows=None, motor_limits=None, contact_forces=False, actuator=None,
           contact_surrogate=False, foot_wrench=None, contact_frame=False, contact_grad=False, noslip_pairs=None,
           foot_normal=False, capacity_diag=False):
@@ -258,7 +259,7 @@ def build(arch, model_dir=None, model=None, foot_pairs=None, set_current=True, t
         kin_error = f"the model does not meet the kinematics outputs' assumptions ({e!r})"
     stem = path.with_suffix("")
     np.save(stem.with_suffix(".npy"), consts)
-    meta = dict(artifact_version=ARTIFACT_VERSION, engine=E.name, adj_stage=sources.adj_stage(E, m),
+    meta = dict(config=config.snapshot(), artifact_version=ARTIFACT_VERSION, engine=E.name, adj_stage=sources.adj_stage(E, m),
                 com_layout=sources.com_layout(m, terrain, params), com_body=com, library=path.name, consts=stem.with_suffix(".npy").name, key=key,
                 arch=arch, version=nablaengine.__version__, sources_sha256=sources_sha256(),
                 terrain=terrain.key() if terrain is not None else None,
@@ -272,8 +273,8 @@ def build(arch, model_dir=None, model=None, foot_pairs=None, set_current=True, t
                 actuator=act.key(m) if act is not None else None, **sources._act_info(m, bam),
                 clamp_implicit=(list(E.step.clamp_implicit()) if hasattr(E.step, "clamp_implicit") else None),
                 tree_chol=sources._tree_chol_info(E, m),
-                tree_chol_mode=os.environ.get("DK_TREE_CHOL") or "0",
-                forest_tree_chol_mode=os.environ.get("DK_FOREST_TREE_CHOL") or "0",
+                tree_chol_mode=config.env.get("DK_TREE_CHOL") or "0",
+                forest_tree_chol_mode=config.env.get("DK_FOREST_TREE_CHOL") or "0",
                 con_words=sources.con_words(m, contact_forces), contact_forces=sources.contact_info(m, cspec),
                 contact_surrogate=bool(contact_surrogate), contact_grad=bool(contact_grad), noslip_pairs=list(nsp) if nsp is not None else None,
                 capacity_diag=bool(capacity_diag), info_words=6 if capacity_diag else 4,
@@ -285,7 +286,7 @@ def build(arch, model_dir=None, model=None, foot_pairs=None, set_current=True, t
                 foot_pairs=[int(p) for p in fp], arch_flags=plan["arch_flags"],
                 forward_defines=plan["forward_defines"], built=built,
                 forward="fused" if "-DDK_SPLIT=0" in plan["forward_defines"] else "split",
-                forest_fused_mode=(os.environ.get("DK_FOREST_FUSED") or "0").strip(),
+                forest_fused_mode=(config.env.get("DK_FOREST_FUSED") or "0").strip(),
                 default_model=model_dir is None and model is None)
     js = stem.with_suffix(".json")
     js.write_text(json.dumps(meta, indent=1) + "\n")
@@ -295,8 +296,14 @@ def build(arch, model_dir=None, model=None, foot_pairs=None, set_current=True, t
     return js
 
 
+@functools.wraps(_build)
+def build(*args, **kwargs):
+    with config.frozen():  # one DK_* snapshot for the whole build (recorded as info['config'])
+        return _build(*args, **kwargs)
+
+
 def _artifact_path(arch, artifact):
-    a = artifact or os.environ.get("DK_TORCH_ARTIFACT")
+    a = artifact or config.env.get("DK_TORCH_ARTIFACT")
     if a:
         return Path(a)
     ptr = cache_dir() / f"torch_{arch}_current.json"
@@ -315,17 +322,17 @@ def _stale(js, arch):
         return "its library or constants file is missing"
     if meta.get("default_model") and meta["sources_sha256"] != sources_sha256():
         return "built from other package sources (the package changed since): rebuild it"
-    want = "g1" if (os.environ.get("DK_ENGINE") or "").strip().lower() in ("tree", "g1") else "forest"
+    want = "g1" if (config.env.get("DK_ENGINE") or "").strip().lower() in ("tree", "g1") else "forest"
     if meta.get("default_model") and meta.get("engine", want) != want:
         return f"built for the {meta['engine']} engine, $DK_ENGINE selects the {want} engine"
-    if meta.get("tree_chol_mode", "0") != (os.environ.get("DK_TREE_CHOL") or "0"):
+    if meta.get("tree_chol_mode", "0") != (config.env.get("DK_TREE_CHOL") or "0"):
         return f"built with DK_TREE_CHOL={meta.get('tree_chol_mode', '0')}, the environment has another value"
-    fused = (os.environ.get("DK_FOREST_FUSED") or "0").strip()
+    fused = (config.env.get("DK_FOREST_FUSED") or "0").strip()
     if fused not in ("0", "1"):
         raise _err(f"$DK_FOREST_FUSED={fused!r}: 0 or 1")
     if meta.get("forest_fused_mode", "0") != fused:
         return f"built with DK_FOREST_FUSED={meta.get('forest_fused_mode', '0')}, the environment has another value"
-    if meta.get("forest_tree_chol_mode", "0") != (os.environ.get("DK_FOREST_TREE_CHOL") or "0"):
+    if meta.get("forest_tree_chol_mode", "0") != (config.env.get("DK_FOREST_TREE_CHOL") or "0"):
         return (f"built with DK_FOREST_TREE_CHOL={meta.get('forest_tree_chol_mode', '0')}, the environment has another "
                 "value")
     return None
@@ -382,7 +389,7 @@ def _load(torch, dev, artifact, model_dir, model, foot_pairs, terrain=None, com_
           contact_surrogate=False, foot_wrench=None, contact_frame=False, contact_grad=False, noslip_pairs=None,
           foot_normal=False, capacity_diag=False):
     cc = torch.cuda.get_device_capability(dev)
-    arch = os.environ.get("DK_ARCH") or f"sm_{cc[0]}{cc[1]}"
+    arch = config.env.get("DK_ARCH") or f"sm_{cc[0]}{cc[1]}"
     if (model_dir is not None or model is not None or terrain is not None or params or max_contacts is not None
             or max_rows is not None or motor_limits is not None or actuator is not None or contact_forces
             or contact_surrogate or foot_wrench not in (None, False) or contact_frame or contact_grad

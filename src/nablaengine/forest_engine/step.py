@@ -10,7 +10,6 @@
 """CUDA source of one G1 physics substep (block per world): collision, constraints, Newton solver, implicitfast update."""
 
 import math
-import os
 import warnings
 
 import mujoco
@@ -20,6 +19,7 @@ from nablaengine.forest_engine import convex
 from nablaengine import engines as _engines
 from nablaengine.model import invweight as _invw
 from nablaengine._shared import dof_body_root6  # noqa: F401 (also this module's API)
+from nablaengine import config
 
 NEFC = 192
 
@@ -108,10 +108,10 @@ def maxcon(m):
     let objects sink, up to 7 cm). $DK_MAXCON overrides it (experiments); it changes every
     build, the FFI library included, so it warns."""
     default = 32 if m.npair <= 64 else 64 if m.npair <= 4096 else 255
-    if os.environ.get("DK_MAXCON"):
-        warnings.warn(f"DK_MAXCON={os.environ['DK_MAXCON']} overrides the contact capacity (default {default}) of the "
+    if config.env.get("DK_MAXCON"):
+        warnings.warn(f"DK_MAXCON={config.env['DK_MAXCON']} overrides the contact capacity (default {default}) of the "
                       "engine builds and the FFI library (an experiment switch)", RuntimeWarning, stacklevel=2)
-        return int(os.environ["DK_MAXCON"])
+        return int(config.env["DK_MAXCON"])
     return default
 
 
@@ -372,7 +372,7 @@ def defer_boxes():
     """$DK_DEFER_BOX (default 0): 1 also the box-box and capsule-box pairs in the split forward's k_ccd (V100: 9-13%
     faster at 16384 worlds; RTX PRO 6000: 5-12% slower on the box scenes: the extra launches and the recomputed smooth
     phase); 0 only the mesh pairs."""
-    return os.environ.get("DK_DEFER_BOX", "0") not in ("", "0")
+    return config.env.get("DK_DEFER_BOX", "0") not in ("", "0")
 
 
 def has_defer(m):
@@ -3097,7 +3097,7 @@ struct SimP {  // substep_pre: smooth dynamics, qacc_smooth, collision, contact 
 };
 """
 
-_v = (os.environ.get("DK_FOREST_HESS_UNROLL") or "").strip()
+_v = (config.env.get("DK_FOREST_HESS_UNROLL") or "").strip()
 if _v not in ("", "0", "1"):
     raise ValueError(f"$DK_FOREST_HESS_UNROLL={_v!r}: must be 0 or 1 (or unset)")
 if _v:

@@ -1,16 +1,16 @@
 """Opt-in: the tree engine's tree-sparse Cholesky (g1_engine.source.tree_chol_device: chol_tree_factor,
 chol_tree_solve, A = R' R on M's tree pattern, no fill) in the forest engine ($DK_FOREST_TREE_CHOL; default 0: the
 text unchanged). Experimental."""
-import os
 import warnings
 from nablaengine import _patch
+from nablaengine import config
 
 VAR = "DK_FOREST_TREE_CHOL"
 
 
 def mode():
     """$DK_FOREST_TREE_CHOL: 0 (default), mass or 1."""
-    v = (os.environ.get(VAR) or "0").strip()
+    v = (config.env.get(VAR) or "0").strip()
     if v not in ("0", "mass", "1"):
         raise ValueError(f"${VAR}={v!r}: 0, mass or 1")
     return v

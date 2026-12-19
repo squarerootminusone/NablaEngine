@@ -7,6 +7,7 @@ import re
 
 import mujoco
 import numpy as np
+from nablaengine import config
 
 TYPES = ((2, 5), (5, 5), (5, 3), (1, 6), (2, 6), (5, 6), (3, 6), (6, 6))
 COND = "((t1 == 2 && t2 == 5) || (t1 == 5 && (t2 == 5 || t2 == 3)) || (t2 == 6 && t1 != 0))"
@@ -1288,7 +1289,7 @@ def device():
 def ccd_nt():
     """$DK_CCD_NT (default 4): the CCD replay's tangents per pass (CY_NT, NT_HEAD)."""
     import os
-    v = (os.environ.get("DK_CCD_NT") or "4").strip()
+    v = (config.env.get("DK_CCD_NT") or "4").strip()
     if v not in ("1", "2", "3", "4", "6", "12"):
         raise ValueError(f"DK_CCD_NT={v!r}: one of 1, 2, 3, 4, 6, 12")
     return int(v)

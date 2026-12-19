@@ -1,10 +1,10 @@
 """CUDA source of the G1-specific physics engine (block per world), generated from the MuJoCo model."""
 
-import os
 
 import mujoco
 import numpy as np
 from nablaengine._shared import children_of, max_depth  # noqa: F401 (also this module's API)
+from nablaengine import config
 
 CONST_LAYOUT = (
     ("c_parent", "i", "nb", 1), ("c_depth", "i", "nb", 1), ("c_qadr", "i", "nb", 1), ("c_dadr", "i", "nb", 1),
@@ -1049,7 +1049,7 @@ def tree_chol_emit():
     """$DK_TREE_CHOL_EMIT at source generation: straight (default; tree_chol_device_straight), tables (the
     table-interpreted form, tree_chol_device's TREE_CHOL_DEVICE; bitwise straight's results) or recip (straight with
     reciprocals in place of the divisions: rounding changes). Only with DK_TREE_CHOL."""
-    raw = os.environ.get("DK_TREE_CHOL_EMIT", "") or "straight"
+    raw = config.env.get("DK_TREE_CHOL_EMIT", "") or "straight"
     if raw not in ("straight", "tables", "recip"):
         raise ValueError(f"DK_TREE_CHOL_EMIT={raw!r}: straight, tables or recip")
     return raw

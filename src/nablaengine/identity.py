@@ -4,7 +4,6 @@
 import functools
 import hashlib
 import json
-import os
 import re
 import shlex
 import shutil
@@ -13,6 +12,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 import numpy as np
+from nablaengine import config
 
 SCHEMA = "dk-identity/1"
 LEVELS = (0, 1, 2)
@@ -111,15 +111,15 @@ def find_tool(name, env_var=None):
     cache (cuda-<name>-12*: $CONDA_PKGS_DIRS, $CONDA_EXE's installation, ~/miniconda3, ~/miniforge3, ~/anaconda3);
     None if none exists."""
     from nablaengine import cuda
-    cands = [os.environ.get(env_var or name.upper())]
+    cands = [config.env.get(env_var or name.upper())]
     try:
         cands.append(str(Path(cuda.nvcc()).parent / name))
     except FileNotFoundError:
         pass
     cands.append(shutil.which(name))
-    pkgs = [Path(p) for p in os.environ.get("CONDA_PKGS_DIRS", "").split(",") if p]
-    if os.environ.get("CONDA_EXE"):
-        pkgs.append(Path(os.environ["CONDA_EXE"]).resolve().parents[1] / "pkgs")
+    pkgs = [Path(p) for p in config.env.get("CONDA_PKGS_DIRS", "").split(",") if p]
+    if config.env.get("CONDA_EXE"):
+        pkgs.append(Path(config.env["CONDA_EXE"]).resolve().parents[1] / "pkgs")
     pkgs += [Path.home() / d / "pkgs" for d in ("miniconda3", "miniforge3", "anaconda3")]
     cands += [str(p) for d in pkgs for p in sorted(d.glob(f"cuda-{name}-12*/bin/{name}"))]
     return next((c for c in cands if c and Path(c).is_file()), None)
@@ -167,7 +167,7 @@ def ptxas_supports(ptxas_path, arch):
 def find_ptxas(arch, nvcc_path):
     """A ptxas that assembles for arch: $PTXAS, the pip package nvidia.cuda_nvcc's (the JAX stack's ptxas), next to
     nvcc; None if none does."""
-    cands = [os.environ.get("PTXAS")]
+    cands = [config.env.get("PTXAS")]
     try:
         import nvidia.cuda_nvcc
         cands.append(str(Path(list(nvidia.cuda_nvcc.__path__)[0]) / "bin" / "ptxas"))

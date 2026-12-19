@@ -21,8 +21,8 @@ the scratch allocator and stay unmarked (XLA runs them as ordinary thunks). Kern
 the default build's: results are bitwise the same. Part of the build (the FFI unit's text), so it keys the library
 cache."""
 
-import os
 from nablaengine import _patch
+from nablaengine import config
 
 VAR = "DK_FFI_CMDBUF"
 TRAITS = ", {ffi::Traits::kCmdBufferCompatible}"
@@ -30,7 +30,7 @@ MARKED = ("DkStepBwd", "DkStepBwdSoft", "DkKin", "DkKinBwd", "DkDiag", "DkLast")
 
 
 def enabled():
-    v = (os.environ.get(VAR) or "0").strip()
+    v = (config.env.get(VAR) or "0").strip()
     if v not in ("0", "1"):
         raise ValueError(f"${VAR}={v!r}: 0 or 1")
     return v == "1"

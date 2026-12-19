@@ -12,9 +12,10 @@ from pathlib import Path
 
 import numpy as np
 from nablaengine._shared import _yaw_rotation, grid_pattern  # noqa: F401 (also this module's API)
+from nablaengine import config
 
 HERE = Path(__file__).resolve().parent
-SLOTS = int(os.environ.get("DK_METAL_FFI_SLOTS", "40"))
+SLOTS = int(config.env.get("DK_METAL_FFI_SLOTS", "40"))
 _STATE = {}
 
 
@@ -22,7 +23,7 @@ _TOOLS = {}
 
 
 def _metal_compiler():
-    if os.environ.get("DK_METAL_RUNTIME", "0") == "1":
+    if config.env.get("DK_METAL_RUNTIME", "0") == "1":
         return False
     if "metal" not in _TOOLS:
         try:
@@ -60,7 +61,7 @@ def host_library():
     sha = hashlib.sha256(HOST_SRC.read_bytes()).hexdigest()
     out = _cache() / f"host_{sha[:16]}" / "libnabla_metal.dylib"
     err = None
-    if not out.exists() and os.environ.get("DK_METAL_PREBUILT_HOST", "0") != "1":
+    if not out.exists() and config.env.get("DK_METAL_PREBUILT_HOST", "0") != "1":
         out.parent.mkdir(parents=True, exist_ok=True)
         tmp = out.with_suffix(f".{os.getpid()}.tmp")
         try:
@@ -71,7 +72,7 @@ def host_library():
             err = "swiftc not found"
         except RuntimeError as e:
             err = f"swiftc failed ({e})"
-    if not out.exists() or os.environ.get("DK_METAL_PREBUILT_HOST", "0") == "1":
+    if not out.exists() or config.env.get("DK_METAL_PREBUILT_HOST", "0") == "1":
         meta = PREBUILT.with_suffix(".json")
         if not (PREBUILT.exists() and meta.exists() and json.loads(meta.read_text()).get("engine_swift_sha256") == sha):
             raise RuntimeError(
@@ -92,13 +93,13 @@ def library(d):
     """The library a cache entry's engines load: its offline metallib, or its Metal source (compiled at run time) where
     there is no metallib or DK_METAL_RUNTIME=1."""
     d = Path(d)
-    if os.environ.get("DK_METAL_RUNTIME", "0") != "1" and (d / "engine.metallib").exists():
+    if config.env.get("DK_METAL_RUNTIME", "0") != "1" and (d / "engine.metallib").exists():
         return d / "engine.metallib"
     return d / "engine.metal"
 
 
 def _cache():
-    return Path(os.environ.get("DK_METAL_CACHE", Path.home() / ".cache" / "nablaengine_metal"))
+    return Path(config.env.get("DK_METAL_CACHE", Path.home() / ".cache" / "nablaengine_metal"))
 
 
 def _run(cmd, **kw):
@@ -151,7 +152,7 @@ def build(m, foot_pairs=None, com_body=None, clamp_kv=0, normal=3, **options):
         warnings.filterwarnings("ignore", message=r"\$DK_FOREST_REUSE_SMALL=1: no effect")
         src, consts, defs, meta = metal_source(m, foot_pairs if foot_pairs is not None else [], com_body, **options)
     defines = " ".join([f"DK_ADJ_CLAMP_KV={int(clamp_kv)}", f"DK_ADJ_NORMAL={int(normal)}"] + [d[2:] for d in defs]
-                       + os.environ.get("DK_METAL_FFI_DEFINES", "").split())
+                       + config.env.get("DK_METAL_FFI_DEFINES", "").split())
     key = hashlib.sha256((src + defines + (HERE / "to_metal.py").read_text() + (HERE / "prelude.metal").read_text()
                           + (HERE / "engine.swift").read_text() + (HERE / "ffi_source.py").read_text()
                           + Path(__file__).read_text()).encode() + consts.tobytes()).hexdigest()[:16]

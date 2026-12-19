@@ -5,12 +5,12 @@ the qpos / qvel layouts are the same, so these quantities refer to the original 
 from dataclasses import dataclass
 from functools import cached_property
 
-import os
 
 import mujoco
 import numpy as np
+from nablaengine import config
 
-_FK = os.environ.get("DK_ENVS_FK", "auto")
+_FK = config.env.get("DK_ENVS_FK", "auto")
 assert _FK in ("auto", "batched", "bodies"), f"DK_ENVS_FK={_FK!r}: use auto, batched or bodies"
 
 J = mujoco.mjtJoint

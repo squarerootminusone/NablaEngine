@@ -3,14 +3,14 @@ nablaengine.metal.ffi, the same interface on CPU tensors). The default is metal 
 $DK_BACKEND=cuda|metal overrides it. Standard library only."""
 import importlib.abc
 import importlib.util
-import os
 import platform
 import sys
+from nablaengine import config
 
 
 def name():
     """"cuda" or "metal"."""
-    v = os.environ.get("DK_BACKEND", "").strip().lower()
+    v = config.env.get("DK_BACKEND", "").strip().lower()
     if v:
         if v not in ("cuda", "metal"):
             raise ValueError(f"$DK_BACKEND={v!r}: cuda or metal")

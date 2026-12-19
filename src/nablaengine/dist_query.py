@@ -1,10 +1,10 @@
 """Distance queries of the forest engine: signed distances, closest points and normals between chosen geom or body
 pairs, batched over worlds on the GPU, with the VJP with respect to qpos, from JAX and PyTorch."""
 import ctypes
-import os
 import threading
 
 import numpy as np
+from nablaengine import config
 
 MAX_SLOTS = 128
 TERRAIN = "@terrain"
@@ -524,7 +524,7 @@ def torch_init(model, pairs, max_distance=1.0, *, device=None, foot_pairs=(), co
             raise ValueError("nablaengine.dist_query: not with an actuator model yet")
         dev = torch_ffi._device_index(device)
         cc = torch.cuda.get_device_capability(dev)
-        arch = os.environ.get("DK_ARCH") or f"sm_{cc[0]}{cc[1]}"
+        arch = config.env.get("DK_ARCH") or f"sm_{cc[0]}{cc[1]}"
         b = _build(model, einfo["foot_pairs"], einfo["com_body"], pairs, max_contacts, max_rows, False, arch, None,
                    "libdk_dist_torch", terrain, params)
         lib = ctypes.cdll.LoadLibrary(b["path"])

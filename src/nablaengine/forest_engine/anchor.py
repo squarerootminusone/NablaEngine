@@ -33,13 +33,13 @@ contact frame's rotation of s and through earlier substeps' slip is not differen
 Applies to the forest engine in float32 with the elliptic cone, condim-3 and condim-4 contacts. Prototype and design
 choices: play2perfect bptt/tools/anchorpyr.py (MuJoCo C, step split with mj_step1 / mj_step2); slip and twist onset:
 bptt/tools/anchorslip.py, anchortwist.py."""
-import os
 import re
+from nablaengine import config
 
 
 def stiffness():
     """$DK_ANCHOR as a float (> 0: anchors on), else 0."""
-    v = (os.environ.get("DK_ANCHOR") or "").strip()
+    v = (config.env.get("DK_ANCHOR") or "").strip()
     if not v:
         return 0.0
     k = float(v)

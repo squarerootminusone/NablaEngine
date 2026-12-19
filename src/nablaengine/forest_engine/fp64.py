@@ -9,8 +9,8 @@ buffers become F64, so the JAX side passes float64 arrays (jax_ffi.real_dtype();
 
 A validation tool, not a product: the build is slower and needs about twice the shared memory per world."""
 import contextlib
-import os
 import re
+from nablaengine import config
 
 PRELUDE = r"""
 // forest_engine.fp64 (DK_FP64=1): this unit was rewritten from float32 to double
@@ -91,7 +91,7 @@ def _rewrite(text):
 
 
 def enabled():
-    return os.environ.get("DK_FP64", "0").strip() not in ("", "0")  # off by default; DK_FP64=1: float64
+    return config.env.get("DK_FP64", "0").strip() not in ("", "0")  # off by default; DK_FP64=1: float64
 
 
 @contextlib.contextmanager
@@ -147,6 +147,6 @@ def transform(text, name=""):
         i += 1
     # DK_FP64_DEFINES="A=1 B": debug #defines ahead of the unit (e.g. DK_SPLIT_ORDER=0, DK_SPLIT_ALL_BIG)
     extra = "".join(f"#define {d.partition('=')[0]} {d.partition('=')[2]}\n"
-                    for d in os.environ.get("DK_FP64_DEFINES", "").split())
+                    for d in config.env.get("DK_FP64_DEFINES", "").split())
     out = "\n".join(lines[:i] + [extra + PRELUDE] + lines[i:])  # (extra first: it can preset PRELUDE's #ifndef defaults)
     return out

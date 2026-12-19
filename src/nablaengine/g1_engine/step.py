@@ -10,7 +10,6 @@
 """CUDA source of one G1 physics substep (block per world): collision, constraints, Newton solver, implicitfast update."""
 
 import math
-import os
 import warnings
 
 import mujoco
@@ -19,6 +18,7 @@ import numpy as np
 from nablaengine.model import invweight as _invw
 from nablaengine import _patch
 from nablaengine._shared import dof_body_root6  # noqa: F401 (also this module's API)
+from nablaengine import config
 
 NEFC = 192
 MAX_CONTACTS = 64
@@ -138,10 +138,10 @@ def maxcon(m):
     model (502 pairs; up to 28 foot contacts alone). $DK_MAXCON overrides it (experiments); it
     changes every build, the FFI library included, so it warns."""
     default = 32 if m.npair <= 64 else 64
-    if os.environ.get("DK_MAXCON"):
-        warnings.warn(f"DK_MAXCON={os.environ['DK_MAXCON']} overrides the contact capacity (default {default}) of the "
+    if config.env.get("DK_MAXCON"):
+        warnings.warn(f"DK_MAXCON={config.env['DK_MAXCON']} overrides the contact capacity (default {default}) of the "
                       "engine builds and the FFI library (an experiment switch)", RuntimeWarning, stacklevel=2)
-        return int(os.environ["DK_MAXCON"])
+        return int(config.env["DK_MAXCON"])
     return default
 
 
@@ -285,11 +285,11 @@ def clamp_implicit():
                    of the unclamped PD force (w = 1 at the limit: continuous; 1's limit deep in saturation); the tape
                    records w per dof and the adjoint differentiates it
     delta: $DK_CLAMP_IMPLICIT_DELTA (mode 2 only; default CLAMP_IMPLICIT_DELTA)."""
-    raw = os.environ.get("DK_CLAMP_IMPLICIT", "") or "0"
+    raw = config.env.get("DK_CLAMP_IMPLICIT", "") or "0"
     if raw not in ("0", "1", "2"):
         raise ValueError(f"DK_CLAMP_IMPLICIT={raw!r}: 0, 1 or 2")
     mode = int(raw)
-    draw = os.environ.get("DK_CLAMP_IMPLICIT_DELTA", "")
+    draw = config.env.get("DK_CLAMP_IMPLICIT_DELTA", "")
     if draw and mode != 2:
         raise ValueError("DK_CLAMP_IMPLICIT_DELTA is DK_CLAMP_IMPLICIT=2's width")
     delta = float(np.float32(draw)) if draw else CLAMP_IMPLICIT_DELTA
@@ -315,7 +315,7 @@ def tree_chol():
       1            those, and where tree_hessian(m) holds: the Newton factorization, its re-use
                    (NEWTON_REUSE: chol_resolve) and the adjoint's L_H solve too (the tape's L_H = R)
     Not bitwise against the dense path (rounding)."""
-    raw = os.environ.get("DK_TREE_CHOL", "") or "0"
+    raw = config.env.get("DK_TREE_CHOL", "") or "0"
     if raw not in ("0", "1", "mass"):
         raise ValueError(f"DK_TREE_CHOL={raw!r}: 0, 1 or mass")
     return raw

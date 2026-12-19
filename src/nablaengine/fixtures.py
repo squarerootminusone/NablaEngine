@@ -1,13 +1,13 @@
 """The G1 model and the reference corpora of the checks."""
 
 import json
-import os
 from pathlib import Path
 
 import mujoco
 import numpy as np
 
 from nablaengine import _paths
+from nablaengine import config
 
 CHECKOUT = _paths.CHECKOUT
 ROOT = CHECKOUT / "fixtures"
@@ -21,12 +21,12 @@ NCOT = 3
 
 def fixtures_dir():
     """The fixtures directory: $DK_FIXTURES (relative to the current directory) when set and not empty, else DEFAULT."""
-    return Path(os.environ.get("DK_FIXTURES") or DEFAULT)
+    return Path(config.env.get("DK_FIXTURES") or DEFAULT)
 
 
 def bench_dir():
     """The benchmark corpora's directory: $DK_BENCH_DATA when set and not empty, else BENCH_DATA."""
-    return Path(os.environ.get("DK_BENCH_DATA") or BENCH_DATA)
+    return Path(config.env.get("DK_BENCH_DATA") or BENCH_DATA)
 
 
 def bench_path(name):

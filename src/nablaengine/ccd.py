@@ -2,7 +2,7 @@
 clipping), translated to CUDA for one thread per pair (mujoco_warp/_src/collision_gjk.py and collision_convex.py,
 Copyright 2025 The Newton Developers, Apache License 2.0; their order of operations, so that the contacts agree with
 MuJoCo Warp's up to float rounding). Used by the G1 engine for models with box-box pairs (g1_engine.model_hooks)."""
-import os
+from nablaengine import config
 
 
 def gjk_mj4():
@@ -10,7 +10,7 @@ def gjk_mj4():
     4.0's (collision_gjk.gjk): the termination tests read the search direction as tuned for discrete geoms (x_dir,
     not x_k, whose own direction can be off by more than the gap in float32), and after the first iteration the
     stall test does not compare with the initial guess's norm (no simplex point)."""
-    raw = os.environ.get("DK_GJK_MJ4", "") or "0"
+    raw = config.env.get("DK_GJK_MJ4", "") or "0"
     if raw not in ("0", "1"):
         raise ValueError(f"DK_GJK_MJ4={raw!r}: 0 or 1")
     return raw == "1"

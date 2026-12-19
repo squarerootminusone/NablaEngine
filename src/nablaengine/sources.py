@@ -1,7 +1,6 @@
 """The step library's generated source, without JAX: the translation units (library_sources, build_plan), their
 variants, the XLA FFI unit's text and the build options that shape them. jax_ffi re-exports every name here."""
 
-import os
 import re
 
 import mujoco
@@ -9,6 +8,7 @@ import mujoco
 from nablaengine import cuda
 from nablaengine import engines
 from nablaengine.g1_engine import adjoint, kinematics as g1_kin
+from nablaengine import config
 
 __all__ = ("VARIANTS", "FWD_VARIANT", "FWD_UNIT", "NONFINITE_QPOS", "NONFINITE_QVEL", "NONFINITE_CTRL",
            "NONFINITE_COT", "NONFINITE_SHIFT", "DIAG", "OVERFLOW_CONTACTS", "OVERFLOW_ROWS", "_ns_dep", "LAST",
@@ -778,7 +778,7 @@ def adj_stage(E, m=None):
     (adj_stage_default; docs/configuration.md). auto: on the forest engine 2 where model m has no contact pair between
     two moving bodies (this part then differentiates every contact: bitwise the tree factor's gradients), else 3; the G1
     engine's default."""
-    v = (os.environ.get("DK_ADJ_STAGE") or "").strip()
+    v = (config.env.get("DK_ADJ_STAGE") or "").strip()
     if v == "auto":
         if E.forest and m is not None:
             from nablaengine._optional import FOREST, load
@@ -886,7 +886,7 @@ def latency_mode():
     """$DK_FOREST_LATENCY: "1" builds the forest engine's latency mode (small batches: k_pre with two warps per world,
     warp 0 the smooth dynamics, warp 1 the collision; the same bits; forest_engine.host DK_PRE2W), "0" or unset not.
     Part of the build (the forward unit's -D options), so it keys the library cache."""
-    v = (os.environ.get(LATENCY_VAR) or "0").strip()
+    v = (config.env.get(LATENCY_VAR) or "0").strip()
     if v not in ("0", "1"):
         raise ValueError(f"${LATENCY_VAR}={v!r}: 0 or 1")
     return v == "1"
@@ -901,7 +901,7 @@ def fused_mode():
     place of the split forward (k_pre / k_post per substep, dk_forward_split), for small batches; "0" or unset the
     split forward. Not bitwise the split forward's results (float32 rounding). Part of the build (the forward unit's -D
     options), so it keys the library cache; fused_check() lists what it refuses."""
-    v = (os.environ.get(FUSED_VAR) or "0").strip()
+    v = (config.env.get(FUSED_VAR) or "0").strip()
     if v not in ("0", "1"):
         raise ValueError(f"${FUSED_VAR}={v!r}: 0 or 1")
     return v == "1"
@@ -1163,7 +1163,7 @@ def library_sources(m, foot_pairs, forward_unit=False, target=None, terrain=None
                     f'  return (int)cudaGetLastError();\n}}\n')
         units[f"{pfx}.cu"] = src
         defines[f"{pfx}.cu"] = [f"-DDK_ADJ_CLAMP_KV={v[0]}", f"-DDK_ADJ_NORMAL={v[1]}"]
-        if os.environ.get("DK_ADJ_STAGE") and (E.forest or adj_stage(E, m) != adj_stage_default(E)):
+        if config.env.get("DK_ADJ_STAGE") and (E.forest or adj_stage(E, m) != adj_stage_default(E)):
             defines[f"{pfx}.cu"].append(f"-DDK_ADJ_STAGE={adj_stage(E, m)}")
 
     for v in VARIANTS:

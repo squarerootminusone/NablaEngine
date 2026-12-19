@@ -14,6 +14,7 @@ from pathlib import Path
 import numpy as np
 
 from nablaengine import cuda
+from nablaengine import config
 
 __all__ = ("STATS", "common_flags", "unit_command", "BUILD_JOB_GB", "_host_mem_available_gb", "build_jobs",
            "cache_dir", "real_dtype", "_build")  # (re-exported by jax_ffi)
@@ -23,7 +24,7 @@ STATS = dict(builds=0, build_seconds=0.0, loads=0)
 
 def common_flags(arch):
     """The nvcc flags of every library unit that has no architecture flags of its own (build_plan's unit_arch)."""
-    return ["-O3", f"-arch={arch}", "-std=c++17", "-Xcompiler", "-fPIC", *os.environ.get("DK_NVCC_EXTRA", "").split()]
+    return ["-O3", f"-arch={arch}", "-std=c++17", "-Xcompiler", "-fPIC", *config.env.get("DK_NVCC_EXTRA", "").split()]
 
 
 def unit_command(name, arch, defines, unit_arch=None, include=None):
@@ -62,7 +63,7 @@ def _host_mem_available_gb():
 
 
 def build_jobs():
-    env = os.environ.get("DK_BUILD_JOBS")
+    env = config.env.get("DK_BUILD_JOBS")
     if env:
         return max(1, int(env))
     try:
@@ -74,7 +75,7 @@ def build_jobs():
 
 
 def cache_dir():
-    d = Path(os.environ.get("DK_CACHE_DIR") or Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache")
+    d = Path(config.env.get("DK_CACHE_DIR") or Path(config.env.get("XDG_CACHE_HOME") or Path.home() / ".cache")
              / "nablaengine")
     d.mkdir(parents=True, exist_ok=True)
     return d
@@ -95,17 +96,17 @@ def _build(units, defines, arch, include, consts, unit_arch=None, prefix="libdk_
     else:  # DK_FP32_DEFINES="A=1 B": #defines ahead of every float32 unit. Default CV_EPA_C=1 (MuJoCo C's GJK end and
         # EPA, as the double build); DK_FP32_DEFINES=" " gives MuJoCo Warp's version as before
         ex = "".join(f"#define {d.partition('=')[0]} {d.partition('=')[2]}\n"
-                     for d in os.environ.get("DK_FP32_DEFINES", "CV_EPA_C=1").split())
+                     for d in config.env.get("DK_FP32_DEFINES", "CV_EPA_C=1").split())
         if ex:
             units = {n: ex + t for n, t in units.items()}
-    roll = (os.environ.get("DK_CONTACT_ROLL") or "0").strip()  # the contact routines' loops rolled, the box clip out
+    roll = (config.env.get("DK_CONTACT_ROLL") or "0").strip()  # the contact routines' loops rolled, the box clip out
     # of line (boxbox.ROLL_DEVICE): 1 the adjoint's D1 copies only, 2 every scalar type; less machine code (k_adjoint's
     # instruction cache)
     if roll not in ("0", "1", "2"):
         raise ValueError(f"$DK_CONTACT_ROLL={roll!r}: must be 0, 1 or 2")
     if roll != "0":
         units = {n: f"#define DK_CONTACT_ROLL {roll}\n" + t for n, t in units.items()}
-    if os.environ.get("DK_HSCALE") == "1":  # per-world step length (forest_engine.hscale): fric[w] scales the step
+    if config.env.get("DK_HSCALE") == "1":  # per-world step length (forest_engine.hscale): fric[w] scales the step
         from nablaengine.forest_engine import hscale as _hscale
         units = _hscale.apply(units)
         prefix += "_hs"
@@ -135,7 +136,7 @@ def _build(units, defines, arch, include, consts, unit_arch=None, prefix="libdk_
         kd[f"{arch}_frontend"] = cuda.frontend_of(arch)
     if arch in cuda.REG_CAPS:
         kd["reg_caps"] = cuda.reg_caps(arch)
-    if arch in cuda.FOREST_ADJ_CAPS and os.environ.get(cuda.FOREST_ADJ_VAR):
+    if arch in cuda.FOREST_ADJ_CAPS and config.env.get(cuda.FOREST_ADJ_VAR):
         kd["forest_adj_cap"] = cuda.forest_adj_cap()
     key = hashlib.sha256(json.dumps(kd, sort_keys=True).encode()).hexdigest()[:20]
     out = cache_dir() / f"{prefix}_{arch}_{key}.so"

@@ -1,7 +1,7 @@
 """Opt-in: the register-blocked dense factor of forest_engine.nv128 (dense_blk) for forest-engine models with
 44 <= nv <= 64 ($DK_FOREST_CHOL_BLK=1; default 0: the text unchanged)."""
-import os
 from nablaengine import _patch
+from nablaengine import config
 
 VAR = "DK_FOREST_CHOL_BLK"
 W = 8
@@ -10,7 +10,7 @@ NV_MIN, NV_MAX = 44, 64
 
 def on():
     """$DK_FOREST_CHOL_BLK: 0 (default) or 1."""
-    v = (os.environ.get(VAR) or "0").strip()
+    v = (config.env.get(VAR) or "0").strip()
     if v not in ("0", "1"):
         raise ValueError(f"${VAR}={v!r}: must be 0 or 1")
     return v == "1"

@@ -792,8 +792,9 @@ def apply(src, m, part="engine", damped=False):
         hooks += ENGINE_EULER if integrator(m) == "euler" or damped else ENGINE_EXPLICIT
     if part == "engine" and has_spring(m):
         hooks += ENGINE_SPRING
-        if soft_joint(m):
-            hooks += ENGINE_SOFT
+        if soft_joint(m):   # (the frictionloss rows' edits only with such rows: eta needs them, k3 alone does not)
+            hooks += ENGINE_SOFT if has_floss(m) else tuple(h for h in ENGINE_SOFT if "row_floss" not in h[0]
+                                                             and "s.zone[r >> 5]" not in h[0])
     if box_pairs(m)[0] and part == "engine":
         hooks += ENGINE_PLANE_BOX
     mesh = has_mesh(m)

@@ -15,7 +15,7 @@ published by `tools/publish_status.sh`.
 | convex pairs follow MuJoCo C | face tilt threshold, single-point depth, ties on flat faces, EPA face order | always on |
 | double precision | whole engine in float64, or float64 convex routine only | `DK_FP64`, `DK_CCD_DOUBLE` (off by default) |
 | per-world step length | a step size per world | `DK_HSCALE` |
-| friction anchor | anchored tangential contact | `DK_ANCHOR` (off by default) |
+| friction anchor | anchored tangential and torsional (condim 4) contact | `DK_ANCHOR` (off by default) |
 | objects per world | different object geoms, inertias and inverse weights in one batch | per model |
 | plane-box as MuJoCo C | up to four bottom corners, `mjc_PlaneBox` | always on |
 | heightfields | contacts and adjoints against sphere, capsule, box, mesh, cylinder and ellipsoid; float64 terrain | per model |

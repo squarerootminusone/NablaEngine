@@ -1,0 +1,103 @@
+# The generated CUDA of every build case (scripts/source_matrix.py), on the CPU, no GPU or nvcc:
+#   - every text patch applies in every case that is not refused;
+#   - on a branch, every case the branch and its merge base with main both build is byte-identical, unless the
+#     commit message or branch says the source is meant to change ("[source-change]"), in which case the diff is
+#     printed for review but does not fail.
+name: Source matrix
+
+on:
+  push:
+    branches: ["**"]
+    paths: ["src/**", "scripts/source_matrix.py", "scripts/eq/**", "scripts/forest/models/**",
+            "scripts/collision/models/**", "scripts/noslip/models/**", "fixtures/**", "docs/configuration.md",
+            ".github/workflows/source-matrix.yml"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  PYTHONHASHSEED: "0"
+  SHARDS: "6"
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        side: [head, base]
+        shard: [0, 1, 2, 3, 4, 5]
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - name: Install
+        run: python -m pip install mujoco==3.17.0 numpy==2.5.4
+      - name: Base tree
+        if: matrix.side == 'base'
+        run: |
+          base=$(git merge-base HEAD origin/main)
+          if [ "$base" = "$(git rev-parse HEAD)" ]; then base=$(git rev-parse HEAD~1); fi
+          echo "base $base"
+          git worktree add ../base "$base"
+          # the base tree's own docs/configuration.md gives its knob values; the scenes come from the base tree
+      - name: Run
+        run: |
+          if [ "${{ matrix.side }}" = head ]; then SRC=src; else SRC=../base/src; fi
+          python scripts/source_matrix.py run --src "$SRC" --shard ${{ matrix.shard }}/$SHARDS \
+            --out out/${{ matrix.side }}_${{ matrix.shard }}.json --coverage
+          if [ ${{ matrix.shard }} = 0 ]; then
+            for kv in DK_FOREST_HESS_UNROLL=0 DK_FOREST_HESS_UNROLL=1; do
+              python scripts/source_matrix.py run --src "$SRC" --env $kv --models g1_forest,robot_go1,scene_forest_s1 \
+                --out out/${{ matrix.side }}_imp_${kv}.json
+            done
+          fi
+      - uses: actions/upload-artifact@v7
+        with:
+          name: matrix-${{ matrix.side }}-${{ matrix.shard }}
+          path: out/
+
+  compare:
+    needs: run
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - uses: actions/download-artifact@v8
+        with:
+          path: out
+          merge-multiple: true
+      - name: Compare
+        env:
+          MSG: ${{ github.event.head_commit.message }}
+        run: |
+          python scripts/source_matrix.py merge --out base.json out/base_*.json
+          python scripts/source_matrix.py merge --out head.json out/head_*.json
+          set +e
+          python scripts/source_matrix.py compare base.json head.json --coverage | tee compare.txt
+          rc=${PIPESTATUS[0]}
+          set -e
+          if [ $rc -ne 0 ] && { echo "$MSG" | grep -q '\[source-change\]' || echo "$GITHUB_REF" | grep -q 'source-change'; }; then
+            if grep -q '^NEW PATCH ERROR' compare.txt; then exit 1; fi
+            echo "source changes declared ([source-change]): not failing"; exit 0
+          fi
+          exit $rc
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: matrix-compare
+          path: |
+            compare.txt
+            base.json
+            head.json

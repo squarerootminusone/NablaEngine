@@ -4,6 +4,7 @@ import os
 
 import mujoco
 import numpy as np
+from nablaengine._shared import children_of, max_depth  # noqa: F401 (also this module's API)
 
 CONST_LAYOUT = (
     ("c_parent", "i", "nb", 1), ("c_depth", "i", "nb", 1), ("c_qadr", "i", "nb", 1), ("c_dadr", "i", "nb", 1),
@@ -17,14 +18,6 @@ CONST_LAYOUT = (
 
 MAX_CHILDREN = 8
 MIN_NV = 7
-
-
-def children_of(m):
-    """[[child body ids] per body]."""
-    children = [[] for _ in range(m.nbody)]
-    for b in range(1, m.nbody):
-        children[m.body_parentid[b]].append(b)
-    return children
 
 
 def child_width(m):
@@ -45,14 +38,6 @@ def const_layout(m):
 
 
 COM_BODY = "torso_link"
-
-
-def max_depth(m):
-    """The kinematic tree's maximum depth (constants' second result)."""
-    depth = [0] * m.nbody
-    for b in range(1, m.nbody):
-        depth[b] = depth[m.body_parentid[b]] + 1
-    return max(depth)
 
 
 def constants(m, com_body=None):

@@ -3,6 +3,7 @@
 import numpy as np
 
 from nablaengine.g1_engine import step
+from nablaengine._shared import tri_unpack  # noqa: F401 (also this module's API)
 
 ALIGN = 32
 FLAG_UNSUPPORTED = 31
@@ -105,15 +106,6 @@ def header(m, max_contacts=None, terrain=False, max_rows=None, motor=False):
               f"#define TAPE_SINGULAR_NU {SINGULAR_NU}f",
               f"#define TAPE_CON_NONE {CON_NONE_WIDE if _wide(m, terrain) else CON_NONE}u"]
     return "\n" + "\n".join(lines) + "\n"
-
-
-def tri_unpack(packed, n):
-    """(..., n (n + 1) / 2) packed lower triangles TRI(i, j) -> (..., n, n) lower-triangular matrices."""
-    packed = np.asarray(packed)
-    i, j = np.tril_indices(n)
-    out = np.zeros(packed.shape[:-1] + (n, n), packed.dtype)
-    out[..., i, j] = packed[..., i * (i + 1) // 2 + j]
-    return out
 
 
 def factor_forms(m):

@@ -19,6 +19,7 @@ import numpy as np
 from nablaengine.forest_engine import convex
 from nablaengine import engines as _engines
 from nablaengine.model import invweight as _invw
+from nablaengine._shared import dof_body_root6  # noqa: F401 (also this module's API)
 
 NEFC = 192
 
@@ -398,13 +399,6 @@ def solimp_pow2(m):
         from nablaengine.forest_engine import equality
         pw += equality.solimp_powers(m)
     return all(float(x) == 2.0 for x in pw)
-
-
-def dof_body_root6(m):
-    """True when body 1 (the free root) has dofs 0-5 and every later dof i is the only dof of body i - 4 (bodies and
-    dofs in the same order): a contact's support mask is then a shift of its bodies' chain mask (support_mask)."""
-    d = np.asarray(m.dof_bodyid)
-    return m.nv >= 6 and bool((d[:6] == 1).all() and (d[6:] == np.arange(6, m.nv) - 4).all())
 
 
 def fixture_groups(m):

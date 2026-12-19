@@ -18,6 +18,7 @@ import numpy as np
 
 from nablaengine.model import invweight as _invw
 from nablaengine import _patch
+from nablaengine._shared import dof_body_root6  # noqa: F401 (also this module's API)
 
 NEFC = 192
 MAX_CONTACTS = 64
@@ -269,13 +270,6 @@ def solimp_pow2(m):
     """Whether every solimp power the rows use (contact pairs, joint limits, dof frictionloss) is 2."""
     pw = list(m.pair_solimp[:, 4]) + list(m.jnt_solimp[1:, 4]) + list(m.dof_solimp[m.dof_frictionloss > 0, 4])
     return all(float(x) == 2.0 for x in pw)
-
-
-def dof_body_root6(m):
-    """True when body 1 (the free root) has dofs 0-5 and every later dof i is the only dof of body i - 4 (bodies and
-    dofs in the same order): a contact's support mask is then a shift of its bodies' chain mask (support_mask)."""
-    d = np.asarray(m.dof_bodyid)
-    return m.nv >= 6 and bool((d[:6] == 1).all() and (d[6:] == np.arange(6, m.nv) - 4).all())
 
 
 CLAMP_IMPLICIT_DELTA = 0.2

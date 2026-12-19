@@ -11,6 +11,7 @@ import threading
 from pathlib import Path
 
 import numpy as np
+from nablaengine._shared import _yaw_rotation, grid_pattern  # noqa: F401 (also this module's API)
 
 HERE = Path(__file__).resolve().parent
 SLOTS = int(os.environ.get("DK_METAL_FFI_SLOTS", "40"))
@@ -305,38 +306,6 @@ def set_terrain(terrain, device=None, cell=1.0):
     with _STATE["lock"]:
         _STATE["dir"], _STATE["engines"] = d, {}
         _STATE.pop("last", None)
-
-
-def grid_pattern(size=(1.0, 1.0), resolution=0.1, direction=(0.0, 0.0, -1.0), device=None):
-    """torch_ffi.grid_pattern: (offsets (N, 3), directions (N, 3)) of a grid of parallel rays in the frame."""
-    import torch
-    x = torch.arange(-size[0] / 2, size[0] / 2 + resolution * 0.5, resolution, device=device, dtype=torch.float32)
-    y = torch.arange(-size[1] / 2, size[1] / 2 + resolution * 0.5, resolution, device=device, dtype=torch.float32)
-    gx, gy = torch.meshgrid(x, y, indexing="xy")
-    off = torch.zeros((gx.numel(), 3), device=device, dtype=torch.float32)
-    off[:, 0], off[:, 1] = gx.flatten(), gy.flatten()
-    d = torch.tensor(direction, device=device, dtype=torch.float32)
-    return off, (d / d.norm()).unsqueeze(0).expand(gx.numel(), 3).clone()
-
-
-def _yaw_rotation(rot):
-    import torch
-    x = rot[:, :, 0].clone()
-    x[:, 2] = 0
-    xn = x.norm(dim=1)
-    sing = xn < 0.1
-    if sing.any():
-        y = rot[:, :, 1].clone()
-        y[:, 2] = 0
-        y = y / y.norm(dim=1).clamp(min=1e-6).unsqueeze(-1)
-        xy = torch.zeros_like(y)
-        xy[:, 0], xy[:, 1] = y[:, 1], -y[:, 0]
-        x[sing] = xy[sing]
-        xn[sing] = 1.0
-    x = x / xn.clamp(min=1e-6).unsqueeze(-1)
-    out = torch.zeros((rot.shape[0], 3, 3), device=rot.device, dtype=rot.dtype)
-    out[:, 0, 0], out[:, 1, 0], out[:, 0, 1], out[:, 1, 1], out[:, 2, 2] = x[:, 0], x[:, 1], -x[:, 1], x[:, 0], 1
-    return out
 
 
 def raycast(pos, rot, offsets, directions, alignment="base", max_distance=10.0):

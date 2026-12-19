@@ -113,12 +113,6 @@ CHANGES = [
          now="New: spin spring kappa x the normal force and torsional friction x cbrt(f_n / f0), from the last "
              "substep (a Hertz gel fingertip); Sharpa reference twist within 2.6% at 1.5 to 3 N; off: bitwise as "
              "before; MuJoCo C parity unchanged (138 / 130 of 147, every 4th scene)"),
-    dict(tag="m24", name="Engine code reorganized", applies="always",
-         before="Optional features edited the kernel text through a dozen hand-copied helpers, the JAX interface also "
-                "built and cached the library, and settings were read from the environment all over the code",
-         now="Same results (refactor): one checked edit helper, the build split out of the JAX interface, settings "
-             "read in one place and recorded with each build; a CI check shows the generated code byte-identical "
-             "in 14,498 build cases"),
 ]
 
 # Open upgrade directions: (direction, metric key, metric label, status, next step). Metrics come from tracker.json.

@@ -113,10 +113,22 @@ CHANGES = [
          now="New: spin spring kappa x the normal force and torsional friction x cbrt(f_n / f0), from the last "
              "substep (a Hertz gel fingertip); Sharpa reference twist within 2.6% at 1.5 to 3 N; off: bitwise as "
              "before; MuJoCo C parity unchanged (138 / 130 of 147, every 4th scene)"),
+    dict(tag="m24", name="Engine code reorganized", applies="always",
+         before="Optional features edited the kernel text through a dozen hand-copied helpers, the JAX interface also "
+                "built and cached the library, and settings were read from the environment all over the code",
+         now="Same results (refactor): one checked edit helper, the build split out of the JAX interface, settings "
+             "read in one place and recorded with each build; a CI check shows the generated code byte-identical "
+             "in 14,498 build cases"),
 ]
 
 # Open upgrade directions: (direction, metric key, metric label, status, next step). Metrics come from tracker.json.
 OPEN = [
+    ("Per-world armature on big models", "4", "models over 32 bodies whose per-world armature build fails", "open",
+     "fix the edit the 33-64 body build misses"),
+    ("Contact margins", "4", "margin test scenes the engine refuses (contact tests left without the margin)", "open",
+     "check against feat/margin-planebox, then repair the margin edit"),
+    ("Contact surrogate coverage", "4", "scenes where the contact-gradient surrogate fails to build", "open",
+     "repair its edit for the mid-phase, large-body and noslip builds"),
     ("Sharpa hand gradients", "170%", "largest gradient error with P2P's Sharpa hand in the engine's default gradient mode", "open",
      "the exact mode fixes it and trained the same in a 1 h test; switching P2P to it is the user's call"),
     ("Stiffer contacts in float32", "hand32", "hand scenes that differ from MuJoCo C in float32 (fine in float64)", "open",

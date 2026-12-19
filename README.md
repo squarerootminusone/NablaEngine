@@ -124,6 +124,36 @@ g = jax.jit(jax.grad(loss))(ctrl)      # through the analytic adjoint
 
 PyTorch: [`docs/api_torch.md`](docs/api_torch.md). Upstream's full README: [`docs/upstream-README.md`](docs/upstream-README.md).
 
+## Repository layout
+
+```text
+NablaEngine/
+├── src/nablaengine/          the package
+│   ├── forest_engine/        code generator for general MuJoCo models (the default engine)
+│   ├── g1_engine/            code generator for one free tree: the G1 and other legged robots
+│   ├── jax_ffi.py            JAX interface (XLA FFI)
+│   ├── torch_ffi.py          PyTorch interface
+│   ├── mlx_ffi.py, metal/    Apple GPUs (experimental)
+│   ├── sources.py            CUDA source generation
+│   ├── compiler.py           build and cache of the CUDA library
+│   ├── config.py             every DK_* switch in one place
+│   ├── model/                what a MuJoCo model needs and which engine takes it
+│   ├── envs/                 DeepMind Control Suite and Brax tasks
+│   ├── sensors/              cameras, rays and height scan, with gradients
+│   └── actuators/            the BAM servo model
+├── parity/                   checks against MuJoCo C in float64
+│   ├── hoi/                  the ladder of scenes
+│   ├── clariden/             Slurm scripts: parity chain and speed bench
+│   ├── results/              one summary per engine commit
+│   └── report/               the status board (status.py)
+├── scripts/                  setup_env.sh, verify.sh and the checks it runs
+├── benchmarks/               accuracy and speed benchmarks
+├── examples/                 train_bptt.py
+├── fixtures/                 the G1 model and the other robots
+├── docs/                     documentation
+└── tools/                    build a pinned engine, publish the board, sync upstream and cluster mirrors
+```
+
 ## Documentation
 
 - [`docs/api.md`](docs/api.md), [`docs/api_torch.md`](docs/api_torch.md): the JAX and PyTorch interfaces.

@@ -90,6 +90,18 @@ CHANGES = [
     dict(tag="m18", name="Smaller backward kernel", applies="opt-in",
          before="The backward kernel's code was too big for the GPU's instruction cache",
          now="Faster (perf patch, same results): P2P training updates 1.8% faster"),
+    dict(tag="m19", name="Up to 16 child bodies per body", applies="large models",
+         before="At most 8 child bodies per body (P2P's soft stress ball has 12 segments on one core)",
+         now="New: up to 16"),
+    dict(tag="m20", name="Per-world parameters with the elliptic cone", applies="P2P (elliptic cone)",
+         before="Per-world object size, mass and inverse weights refused the elliptic cone, so P2P had to use the "
+                "pyramidal cone, which grips with about half the set friction",
+         now="New: they run with it (not yet the per-world foot contact fields); P2P steps at 1.05 M/s forward, "
+             "0.061 s backward at 2,048 worlds (pyramidal 1.35 M/s, 0.052 s)"),
+    dict(tag="m21", name="Friction anchors on twisting contacts", applies="opt-in (DK_ANCHOR)",
+         before="Anchors held condim-3 contacts only; torsional friction crept at any torque",
+         now="New: condim-4 contacts hold a twist without creep and let go at 1.01-1.04x the torsional limit, as "
+             "MuJoCo C with the same anchors; one-step gradient median error 4e-5 to 5e-4"),
 ]
 
 # Open upgrade directions: (direction, metric key, metric label, status, next step). Metrics come from tracker.json.
@@ -601,7 +613,10 @@ AIM = {"m1": ("per-world step and friction anchor", "cases"), "m2": ("plane agai
        "m15": ("k_post shared-memory capacity 64 / 256", "speed"),
        "m16": ("up to 511 contacts per world", "cases"),
        "m17": ("up to 4,095 constraint rows per world", "cases"),
-       "m18": ("smaller k_adjoint, DK_CONTACT_ROLL", "speed")}
+       "m18": ("smaller k_adjoint, DK_CONTACT_ROLL", "speed"),
+       "m19": ("up to 16 child bodies per body", "cases"),
+       "m20": ("per-world parameters on the elliptic cone", "cases"),
+       "m21": ("friction anchors on condim-4 contacts", "cases")}
 
 
 def svg_lines(xs, series, ymin, ymax, h=210):

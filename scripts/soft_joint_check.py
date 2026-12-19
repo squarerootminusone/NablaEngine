@@ -155,6 +155,9 @@ def main():
     a = ap.parse_args()
     if os.environ.get("DK_SOFT_JOINT") != "1":
         sys.exit("soft_joint_check: set DK_SOFT_JOINT=1")
+    if os.environ.get("DK_FP64") == "1":
+        import jax
+        jax.config.update("jax_enable_x64", True)
     xml = toy_xml()
     steps = int(3 * a.T / H)
     U = ctrl_table(steps, a.T)

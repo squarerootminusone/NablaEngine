@@ -5,6 +5,7 @@ import threading
 
 import numpy as np
 from nablaengine import config
+from nablaengine import compiler, sources
 
 MAX_SLOTS = 128
 TERRAIN = "@terrain"

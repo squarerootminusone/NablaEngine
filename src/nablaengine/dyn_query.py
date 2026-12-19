@@ -5,6 +5,8 @@ import threading
 
 import numpy as np
 
+from nablaengine import compiler
+
 UNIT = "dq.cu"
 
 FFI = r"""

@@ -18,7 +18,7 @@ import sys
 
 import numpy as np
 
-H = 0.002
+H = 0.002   # --h overrides (P2P's substep is 1/150 s)
 GATE_Q, GATE_LOOP, GATE_GRAD = 0.02, 0.05, 0.02     # share of the peak |q|, of the loop, median relative VJP error
 JOINTS = dict(hinge=dict(k=0.6, k3=40.0, eta=0.3, f0=0.002, amp=(0.05, 0.12, 0.2)),
               slide=dict(k=150.0, k3=2e6, eta=0.4, f0=0.05, amp=(2.0, 5.0, 9.0)))
@@ -30,6 +30,8 @@ def toy_xml(k3_scale=1.0):
     return f"""<mujoco><compiler angle="radian"/><size nuser_jnt="2"/>
 <option timestep="{H}" integrator="implicitfast" gravity="0 0 0"/>
 <worldbody>
+<body name="free" pos="0.5 0 0.3"><freejoint/><geom type="box" size="0.02 0.02 0.02" mass="0.05" contype="0"
+  conaffinity="0"/></body>
 <body name="h" pos="0 0 0.3"><joint name="hinge" type="hinge" axis="0 0 1" stiffness="{j['hinge']['k']}"
   frictionloss="{j['hinge']['f0']}" damping="0.001" {sol} user="{j['hinge']['k3']} {j['hinge']['eta']}"/>
   <geom type="box" size="0.03 0.005 0.005" mass="0.02" contype="0" conaffinity="0"/></body>
@@ -54,22 +56,26 @@ def ctrl_table(steps, T):
 def run_mujoco(xml, U):
     import mujoco
     m = mujoco.MjModel.from_xml_string(xml)
+    sj = [j for j in range(m.njnt) if m.jnt_type[j] in (2, 3)]          # the soft hinge and slide
+    dof = np.array([m.jnt_dofadr[j] for j in sj])
+    qad = np.array([m.jnt_qposadr[j] for j in sj])
+    k, k3, eta = m.jnt_stiffness[sj].copy(), m.jnt_user[sj, 0].copy(), m.jnt_user[sj, 1].copy()
+    f0, c0 = m.dof_frictionloss[dof].copy(), m.dof_damping[dof].copy()
     out = []
     for w in range(U.shape[1]):
         d = mujoco.MjData(m)
-        k, k3, eta = m.jnt_stiffness.copy(), m.jnt_user[:, 0].copy(), m.jnt_user[:, 1].copy()
-        f0 = m.dof_frictionloss.copy()
         qs = []
         for i in range(U.shape[0]):
-            q = d.qpos.copy()
-            d.qfrc_applied[:] = -k3 * q ** 3
-            m.dof_frictionloss[:] = f0 + eta * np.abs(k * q + k3 * q ** 3)
+            q = d.qpos[qad].copy()
+            d.qfrc_applied[dof] = -k3 * q ** 3
+            m.dof_frictionloss[dof] = f0 + eta * np.abs(k * q + k3 * q ** 3)
+            m.dof_damping[dof] = c0 + m.opt.timestep * (k + 3 * k3 * q ** 2)   # the implicit spring (engine)
             d.ctrl[:] = U[i, w]
             mujoco.mj_step(m, d)
-            qs.append(d.qpos.copy())
-        m.dof_frictionloss[:] = f0
+            qs.append(d.qpos[qad].copy())
+        m.dof_frictionloss[dof], m.dof_damping[dof] = f0, c0
         out.append(np.array(qs))
-    return np.stack(out, 1)   # (S, B, nq)
+    return np.stack(out, 1)   # (S, B, 2)
 
 
 def engine_setup(xml):
@@ -81,6 +87,9 @@ def engine_setup(xml):
     jax_ffi.init(model=m, foot_pairs=[])
     RD = jax_ffi.real_dtype()
     return m, jax_ffi, RD, jnp
+
+
+QAD = [7, 8]   # the hinge's and the slide's qpos (after the free body's 7)
 
 
 def run_engine(xml, U, iterations):
@@ -96,7 +105,7 @@ def run_engine(xml, U, iterations):
     qs = []
     for i in range(U.shape[0]):
         q, v, w = step(q, v, w, jnp.asarray(U[i], RD))
-        qs.append(np.asarray(q, np.float64))
+        qs.append(np.asarray(q, np.float64)[:, QAD])
     return np.array(qs), (m, jax_ffi, RD, jnp, fr, com, q, v, w)
 
 
@@ -117,7 +126,7 @@ def grad_check(xml, U, iterations, n_dir, eps, seed=0):
     v = jnp.zeros((B, m.nv), RD)
     w = jnp.zeros((B, jax_ffi.warm_words()), RD)
     step = jax.jit(lambda q, v, w, c: jax_ffi.step(q, v, w, c, fr, com, iterations=iterations, substeps=1))
-    i_pk = int(0.8 * U.shape[0] / 2)     # on the way up, before the peak: the joints are moving (rows saturated)
+    i_pk = int(0.8 * U.shape[0] / 3)     # on the way up, before the peak: the joints are moving (rows saturated)
     for i in range(i_pk):
         q, v, w = step(q, v, w, jnp.asarray(U[i], RD))
     c0 = jnp.asarray(U[i_pk], RD)
@@ -152,7 +161,10 @@ def main():
     ap.add_argument("--iterations", type=int, default=50)
     ap.add_argument("--grad", type=int, default=16, help="random directions of the VJP check (0: none)")
     ap.add_argument("--grad_eps", type=float, default=1e-3)
+    ap.add_argument("--h", type=float, default=0.002, help="the step, s")
     a = ap.parse_args()
+    global H
+    H = a.h
     if os.environ.get("DK_SOFT_JOINT") != "1":
         sys.exit("soft_joint_check: set DK_SOFT_JOINT=1")
     if os.environ.get("DK_FP64") == "1":

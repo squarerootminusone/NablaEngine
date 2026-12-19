@@ -102,6 +102,11 @@ CHANGES = [
          before="Anchors held condim-3 contacts only; torsional friction crept at any torque",
          now="New: condim-4 contacts hold a twist without creep and let go at 1.01-1.04x the torsional limit, as "
              "MuJoCo C with the same anchors; one-step gradient median error 4e-5 to 5e-4"),
+    dict(tag="m22", name="Cheaper friction anchors", applies="opt-in (DK_ANCHOR)",
+         before="After each substep the anchors re-evaluated every constraint row for the normal forces and scanned the "
+                "whole table for each contact",
+         now="Faster (perf patch, same results): normal rows only, last substep's slot first; P2P stress ball with "
+             "anchors 1.4% faster"),
 ]
 
 # Open upgrade directions: (direction, metric key, metric label, status, next step). Metrics come from tracker.json.
@@ -616,7 +621,8 @@ AIM = {"m1": ("per-world step and friction anchor", "cases"), "m2": ("plane agai
        "m18": ("smaller k_adjoint, DK_CONTACT_ROLL", "speed"),
        "m19": ("up to 16 child bodies per body", "cases"),
        "m20": ("per-world parameters on the elliptic cone", "cases"),
-       "m21": ("friction anchors on condim-4 contacts", "cases")}
+       "m21": ("friction anchors on condim-4 contacts", "cases"),
+       "m22": ("cheaper anchor bookkeeping", "speed")}
 
 
 def svg_lines(xs, series, ymin, ymax, h=210):

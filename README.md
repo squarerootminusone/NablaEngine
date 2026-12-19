@@ -5,8 +5,6 @@ physics and exact gradients), extended to hands, arms, tools, assembly, and huma
 change on `main` is checked against MuJoCo C first. Results per scene, speed and open problems are on the
 [status board](https://paulm.ist/NablaEngine/).
 
-## Scenes
-
 <table>
 <tr>
 <td width="33%"><img src="docs/assets/readme/tools_marker.jpg" alt="Sharpa hand on a KUKA arm holding a marker"><br><sub>A marker through chained goals</sub></td>

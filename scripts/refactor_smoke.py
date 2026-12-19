@@ -27,9 +27,13 @@ def run(out, worlds):
     import jax.numpy as jnp
     import nablaengine
     from nablaengine import fixtures, jax_ffi
+    import numpy as np
+    dt = jax_ffi.real_dtype()  # float64 in a DK_FP64=1 process (the parity environment's default)
+    if dt == np.float64:
+        jax.config.update("jax_enable_x64", True)
     info = jax_ffi.init()
     z = fixtures.load_corpus("mf_s0")
-    qpos, qvel, warm, ctrl, friction, com = (jnp.asarray(z[k][:worlds]) for k in
+    qpos, qvel, warm, ctrl, friction, com = (jnp.asarray(np.asarray(z[k][:worlds], dt)) for k in
                                              ("qpos", "qvel", "qacc_warmstart", "ctrl", "friction", "com"))
     q1, v1, w1 = jax_ffi.step(qpos, qvel, warm, ctrl, friction, com)
 

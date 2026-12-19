@@ -27,6 +27,7 @@ Dof sets are Python ints used as bitmasks (bit i = dof i), so nv is not limited.
     python -m nablaengine.forest_engine.sparse_pattern MODEL.xml     # report (JSON)
     python -m nablaengine.forest_engine.sparse_pattern --selftest    # symbolic / numeric self-tests
 """
+import itertools  # noqa: F401
 import json
 from dataclasses import dataclass, field
 

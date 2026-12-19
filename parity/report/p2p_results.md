@@ -28,7 +28,7 @@ Terminations and the table edge| tool falls off a 0.475 × 0.4 m table| tool fal
 Grip effort| none| finger effort cost 4, ramped in from 3 to 12 goals per episode (task.w_grip, task.grip_ramp)| Play2Perfect has none  
 **Observations and critic**| | |   
 Quaternion sign| simulator's quaternion, continuous| simulator's quaternion, continuous| none  
-Critic input| 18 terms, with palm and object velocity| the actor's 10 terms| no palm or object velocity, timers or trackers  
+Asymmetric actor-critic| 18 terms, clean: the actor's 10 plus palm and object velocity, timers and trackers; the actor's are noisy and late| the actor's 10 terms, clean: the true, current object pose| Open, not ported: our critic lacks upstream's 8 privileged signals: the palm's velocity; the object's velocity, linear and angular; the largest keypoint distance to the goal; the closest fingertip distance; the lifted flag; episode progress; successes so far; the last reward (the learner feeds actor and critic the same input). Both sides give the critic the actor's own input as well, the usual guard against the known bias of a critic that knows what the actor cannot (it cannot drift far from what the actor knows)  
 Memory and object velocity for the actor| LSTM over noisy, delayed inputs| one-frame MLP with its last 4 actions as input, no LSTM| no memory beyond the last 4 actions  
 Observation precision| 32-bit, 16-bit after normalising| 16-bit before normalising| arm angles above 1 rad are stored in 7.8 mrad steps  
 **Physics and contact**| | |   
@@ -77,6 +77,7 @@ Reward| the play reward with the lift terms off: keypoint progress, fingertip ap
 Success measure| all goals reached in the first episode of each world (the retract reported apart); starts that end within a few steps left out| all goals reached (inserted) and retracted, first episode of each world, 256 or 512 starts| no starts left out: ours all start clear  
 **Observations and realism**| | |   
 Policy inputs| the play inputs (object scale, keypoints, goal), LSTM| the play inputs and the last 4 actions, one-frame MLP| no LSTM  
+Asymmetric actor-critic| the critic gets clean values: the actor's inputs plus palm and object velocity, timers and trackers; the actor's are noisy and late| the critic gets the actor's inputs, clean (the true, current part pose)| Open, not ported: our critic lacks upstream's 8 privileged signals: the palm's velocity; the object's velocity, linear and angular; the largest keypoint distance to the goal; the closest fingertip distance; the lifted flag; episode progress; successes so far; the last reward (the learner feeds actor and critic the same input). Both give the critic the actor's own input as well, the usual guard against the known bias of a critic that knows what the actor cannot  
 Realism settings| as in play: delays of 0 to 2 steps, the part's pose up to 9 steps stale with 1 cm and 5° noise, pushes| as in play: delays of 0 to 2 steps, the part's pose up to 9 steps stale with 1 cm and 5° noise, pushes on the lifted part (16.7 N/kg, 1.67 N·m/kg)| up to 40 ms of delay against 33 ms, as in play  
 **Learner and results**| | |   
 Starting point| the play policy's weights: actor with its LSTM and action noise, observation normaliser, critic; a fresh optimiser| the play run's last full checkpoint: actor, its moving average, critic and critic normaliser; fresh optimiser and counters| no LSTM  
@@ -536,7 +537,7 @@ I tested it on the recordings. 32 to 41% of episodes cross the flip. For goals u
 
 **Status:** `task.quat_sign = "continuous"`. On top of absolute fingers: 44% success at 2 h against 13%, one seed each.
 
-### Critic input
+### Asymmetric actor-critic
 
 Play2Perfect's critic sees 18 terms. Beyond the actor's 10 it gets palm and object velocity, the time since the last goal, the success count, the best-distance trackers and the lifted flag. Ours got only the actor's input, so its value at the end of a window cannot depend on how fast the tool is moving.
 

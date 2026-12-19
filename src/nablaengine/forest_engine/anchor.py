@@ -249,7 +249,12 @@ ADJ_X4 = "  const float x[4] = {af[0] + g + b * vf[0], af[1] + b * vf[1], af[2] 
 ADJ_X4_NEW = """#if DK_ANCHOR  // (anchor) the friction rows' position terms k K I s_t, the torsional row's k K I theta
   const float x[4] = {af[0] + g + b * vf[0], af[1] + b * vf[1] + k * imp * as1, af[2] + b * vf[2] + k * imp * as2,
                       af[3] + b * vf[3] + k * imp * as3};
-  const float ga1 = k * dimp * as1, ga2 = k * dimp * as2, ga3 = k * dimp * as3;  // their derivatives in the distance
+  const float ga1 = k * dimp * as1, ga2 = k * dimp * as2;  // their derivatives in the distance
+#if ANC_SPIN  // the spin spring kappa f_n theta enters as k K I as3 = kappa f_n theta / D_r, D_r ~ I / (1 - I)
+  const float ga3 = ANC_KAPPA > 0.f ? -k * dimp * as3 / fmaxf(1.f - imp, 1e-6f) : k * dimp * as3;
+#else
+  const float ga3 = k * dimp * as3;
+#endif
 #else
 """ + ADJ_X4 + "#endif\n"
 ADJ_DB_TOR4 = "      db += dDr * lf[3] * x[3];\n"

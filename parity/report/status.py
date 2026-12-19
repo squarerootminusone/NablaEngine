@@ -220,7 +220,7 @@ HAZARDS = [
 
 
 # P2P settings: our Play2Perfect port against the original (play2perfect-timing, timing/oscillation/report: build.py
-# writes index.html and results.md), shown as a tab: a copy of that page, its ids prefixed with p2p- and its CSS scoped
+# writes index.html and results.md), shown as a tab of its two tables only (stage 1 and stage 2): a copy of that page, its ids prefixed with p2p- and its CSS scoped
 # to the tab. Its notes and training results are p2p_results.md, linked from the tab.
 AUDIT = Path(__file__).with_name("p2p_audit.html")
 
@@ -261,6 +261,12 @@ def p2p_audit(w):
     page = AUDIT.read_text()
     css = re.sub(r"/\*.*?\*/", "", page[page.index("<style>") + 7:page.index("</style>")], flags=re.S)
     body = page[page.index("<main>") + 6:page.index("</main>")]
+    # only the two tables, stage 1 (play) and stage 2 (assembly): never the rounds or notes, even from a full-page copy
+    end = "</table>\n</div>"
+    i = body.index('<h2 id="summary">')
+    j = body.index(end, body.index('<h2 id="stage2">')) if '<h2 id="stage2">' in body else body.index(end, i)
+    body = body[i:j + len(end)]
+    assert 'id="round' not in body, "P2P tab: rounds in the tables' range"
     ids = set(re.findall(r' id="([^"]+)"', body))
     body = re.sub(r' id="([^"]+)"', lambda m: f' id="p2p-{m.group(1)}"', body)
     body = re.sub(r'href="#([^"]+)"', lambda m: f'href="#p2p-{m.group(1)}"' if m.group(1) in ids else m.group(0), body)

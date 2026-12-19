@@ -2,7 +2,7 @@
 
 # Play2Perfect settings: notes and results
 
-## All points at a glance
+## Stage 1: play
 
 Point| Play2Perfect| Ours| Differences  
 ---|---|---|---  
@@ -29,7 +29,7 @@ Grip effort| none| finger effort cost 4 (task.w_grip)| Play2Perfect has none
 **Observations and critic**| | |   
 Quaternion sign| simulator's quaternion, continuous| simulator's quaternion, continuous| none  
 Critic input| 18 terms, with palm and object velocity| the actor's 10 terms| no palm or object velocity, timers or trackers  
-Memory and object velocity for the actor| LSTM over noisy, delayed inputs| one-frame MLP, no LSTM| no memory; with the noisy config the actor also sees its last 4 actions  
+Memory and object velocity for the actor| LSTM over noisy, delayed inputs| one-frame MLP with its last 4 actions as input, no LSTM| no memory beyond the last 4 actions  
 Observation precision| 32-bit, 16-bit after normalising| 16-bit before normalising| arm angles above 1 rad are stored in 7.8 mrad steps  
 **Physics and contact**| | |   
 Friction| fingertips 1.5, everything else 0.5| 1.0 at the fingertips, 0.5 elsewhere| none in effect: MuJoCo takes a contact's larger value where PhysX averages, so each contact gets theirs  
@@ -43,9 +43,9 @@ Solver| PhysX, 8 position iterations at 120 Hz| Newton, 10 iterations at 150 Hz|
 Objects| 1,200 tools, 7 to 539 g| 1,200 tools, 7 to 539 g| none  
 **Starts and randomisation**| | |   
 Start states| tool dropped at any orientation, hand open and high| tool at rest, fingers pre-bent above it| tool turned only about the vertical, within ±6 cm; arm varied by ±0.05 rad against ±0.2 to 0.3  
-Action and observation delay| 0 to 2 control steps each| none| none in the default; the noisy config has 0 to 2 steps  
-Stale and noisy object state| up to 9 steps old, 1 cm and 5° noise| exact and current| exact pose in the default; the noisy config has theirs. Their noise is the right size while the tool is in view; neither models fingers hiding it, and we won't  
-Pushes on a lifted tool| 20 N and 2 N·m per kg, at random| none| none in the default; the noisy config has theirs  
+Action and observation delay| 0 to 2 control steps each| 0 to 2 control steps each, drawn every step| up to 40 ms against 33 ms (our steps are 20 ms, theirs 16.7 ms)  
+Stale and noisy object state| up to 9 steps old, 1 cm and 5° noise| up to 9 steps old, 1 cm and 5° noise| up to 180 ms old against 150 ms. Their noise is the right size while the tool is in view; neither models fingers hiding it, and we won't  
+Pushes on a lifted tool| 20 N and 2 N·m per kg, at random| 16.7 N/kg and 1.67 N·m/kg for one 20 ms step, at a chance of 0.0012 to 0.12 per step| none in effect: the same impulse and rate per second as their 20 N/kg and 2 N·m/kg for 1/60 s  
 No randomised physics| friction, mass and gains fixed| friction, mass and gains fixed| none  
 **Learner**| | |   
 Exploration| action noise of 1.0 to 1.4 of the range| action noise of 0.1 of the range| 10 to 14 times less noise  
@@ -53,6 +53,39 @@ The critic's role| baseline on visited states| same value, its slope weighted by
 Step size| learning rate follows the policy change| fixed step, at its floor after update 4,000| fixed step; round 3 tested a rate that follows the policy change  
 Gradient clipping| global norm 1| per-sample clip at 3 times the batch median, which removes most of the norm| clip per sample in place of one on the total  
 Population and data| 6 blocks of 4,096 environments, 6.4 billion steps in 10 h| one policy, 1,024 environments| one policy, no population  
+  
+## Stage 2: precise assembly
+
+Finetuning the play policy on assembly tasks. Not rated for realism.
+
+Point| Play2Perfect| Ours| Differences  
+---|---|---|---  
+**Tasks and scene**| | |   
+Tasks| tight insertion (L-peg, 0.5 mm per side), beam assembly steps 1 and 2 (Fabrica's beam at 3x scale), screwing a table leg (FurnitureBench), a USB-C plug (0.5 mm per side), a YCB fork (1 mm per side)| tight insertion, beam assembly steps 1 and 2, screwing, the USB-C plug| no fork  
+Collision shapes of part and fixture| SDF meshes for the inserted feature and the hole, convex hulls and boxes for the rest; the plug and its socket are boxes| boxes, cylinders and convex hulls of at most 48 vertices: the SDF meshes cut into hulls (CoACD), a piece that is nearly a box made that box; the L-peg, its socket, the plug and its socket exact boxes| hulls in place of SDF meshes in the beams. Their joints touch exactly when seated in the CAD; ours have 0.25 mm per side, so the part can go in under soft contacts (without it a dropped beam caught on the rim)  
+Screw thread| modelled (SDF meshes of leg and hole), pitch 9.4 mm| none: the leg's thread is a cylinder at the thread's crest, the hole a 16-sided bore 0.5 mm wider| nothing couples turning and sinking, so the leg can drop in without turning; the goals still turn it 2 full turns in quarter turns  
+Fixture| kinematic, fixed where it was placed| a body on two horizontal slides with damping 1e6 N·s/m and armature 10 kg| it can move: at most 4 µm in 1 s of random actions  
+Fixture place| hole x within ±0.1875 m and y within ±0.1 m of the table centre, no yaw| the same, in our frame (turned by 90° about the vertical)| none  
+Part at the start| dropped from 25 cm above the table, x and y within ±0.1 m| resting flat at any yaw, x and y within ±0.1 m, at least 1 cm clear of the fixture| no drop: the part starts on one resting side  
+Hand at the start| Play2Perfect's arm pose, palm 17.7 cm above the table| palm 22 cm above the table (35 cm for beam step 2, whose fixture is 20.5 cm tall)| 4.3 cm higher: at the play start height the thumb began inside the socket in 10% of starts  
+**Goals, reward and success**| | |   
+Goal chain| a pre-insert pose above the seated one (5 cm; 3.75 cm for the beams, 2.5 cm for screwing), then the seated pose; screwing has a lead-in and 8 quarter turns down the thread, 10 goals; the goals follow the fixture| the same goals from upstream's problem definitions| none  
+Goal test| keypoints within 1 cm x 1.5 for 10 steps (5 mm for screwing), no curriculum| keypoints within 1 cm x 1.5 for 10 steps (5 mm for screwing), no curriculum| none  
+Goal seen by the policy| off by up to ±2 mm in x and y, drawn per episode| off by up to ±2 mm in x and y, drawn per episode| none  
+Retract phase| after the last goal: done once the part stays within 7.5 mm of it with the fingertips 10 cm from it on average; reward 1 per metre of fingertip distance per step while it stays, bonus 5,000| the same test; 0.3 per metre per step and a bonus of 1,500| reward scaled by 0.3, as our near payment of 30 is their 100  
+Reward| the play reward with the lift terms off: keypoint progress, fingertip approach, goal bonuses, joint-speed penalty| our play reward with lift off: reach, goal and near levels at every step, joint-speed penalty, finger effort cost 4; no far slope or bonus| levels at every step in place of progress records and bonuses; the finger effort cost  
+Success measure| all goals reached in the first episode of each world (the retract reported apart); starts that end within a few steps left out| all goals reached (inserted) and retracted, first episode of each world, 256 or 512 starts| no starts left out: ours all start clear  
+**Observations and realism**| | |   
+Policy inputs| the play inputs (object scale, keypoints, goal), LSTM| the play inputs and the last 4 actions, one-frame MLP| no LSTM  
+Realism settings| as in play: delays of 0 to 2 steps, the part's pose up to 9 steps stale with 1 cm and 5° noise, pushes| as in play: delays of 0 to 2 steps, the part's pose up to 9 steps stale with 1 cm and 5° noise, pushes on the lifted part (16.7 N/kg, 1.67 N·m/kg)| up to 40 ms of delay against 33 ms, as in play  
+**Learner and results**| | |   
+Starting point| the play policy's weights: actor with its LSTM and action noise, observation normaliser, critic; a fresh optimiser| the play run's last full checkpoint: actor, its moving average, critic and critic normaliser; fresh optimiser and counters| no LSTM  
+Training run| PPO with a population (SAPG), 12,288 environments, 1 day on one RTX A6000| gradients through the simulator, 2,048 environments, 1 h on one GH200| 24 times shorter, 6 times fewer environments, another learner  
+Step size| learning rate 1e-4 with the KL-adaptive schedule (KL 0.016), as in play| 0.3 x the play run's rates (actor 6e-5, regression 1.8e-4, target step 0.009), cosine to 0.1 x by update 4,000| a fixed schedule at lower rates: the play rates swung between 74 and 99% over the last 30 min of a 1 h finetune, these held 97 to 100%  
+Curriculum| none| none (a clearance curriculum from 8 to 0.5 mm was tried and gained nothing)| none  
+Gradient through contacts| not used (PPO)| exact through the part's contacts with the fixture (float64 check against finite differences, median error 6e-8); a hand servo at its force limit takes the engine's surrogate by default (the exact mode trained the same)| PPO needs no gradient  
+Results, tight insertion| after a day: 95% at 4 mm, 92% at 1 mm, 80% at 0.2 mm (success = all goals)| after 1 h, four runs at update 10,000: inserted 73 to 98% at 0.2 mm, 78 to 99% at 0.5 mm, 83 to 98% at 1 mm, 78 to 98% at 4 mm; with the 0.3 x step sizes 97 to 100% at 0.5 mm over the last 30 min| an hour instead of a day; at 4 mm our parts often lean after the release, so the retract counts less often  
+Results, the other four tasks| solved within about 2 to 5 h each (curves only, no numbers in the text)| scenes built 19 December; 1 h runs pending| not yet trained  
   
 ## Why this audit
 
@@ -227,9 +260,9 @@ With the curve the policy gets twice as close to each goal, as intended, and is 
 
 The likely cause is the size of the payment. A goal pays up to 800 with the curve, half of it for the approach, against 300 in the default. Averaged over the steps with the tool in the air, the near terms pay 16 to 17 per step against 6, and all other terms together about 4 in both. In training the curve's policies already lost the tool three times as often from 4,500 updates on. A curve scaled down to 300 per goal would test this. I have not run it.
 
-**30** points where our default differs from Play2Perfect
+**31** points where our default differs from Play2Perfect
 
-**11** points where it is the same
+**10** points where it is the same
 
 **15** points about our code or training, not the robot
 
@@ -237,10 +270,10 @@ The likely cause is the size of the payment. A goal pays up to 800 with the curv
 
 The colours say only whether a setting is realistic for the KUKA arm, the Sharpa hand and the way they are used. The row has the colour of Play2Perfect's setting and the Ours column the colour of ours. That Play2Perfect's policy ran on a robot does not make a single setting realistic, so I no longer count it.
 
-Realistic| The hardware has this value or could run with it, or it describes how the robot is used. 17 points for Play2Perfect, 14 for us.  
+Realistic| The hardware has this value or could run with it, or it describes how the robot is used. 17 points for Play2Perfect, 17 for us.  
 ---|---  
-Partly realistic| Simplified, or true for only part of the robot. 7 points for Play2Perfect, 9 for us.  
-Not realistic| The real robot does not behave this way. 2 points for Play2Perfect, 3 for us.  
+Partly realistic| Simplified, or true for only part of the robot. 7 points for Play2Perfect, 8 for us.  
+Not realistic| The real robot does not behave this way. 2 points for Play2Perfect, 1 for us.  
 Not a realism question| It concerns our code or how the policy is trained. 15 points.  
   
 None of this was measured on a robot by me. The real-robot verdicts come from the paper, the released robot code of the predecessor project, manufacturer figures and published measurements. Where a verdict rests on inference, the point says so.
@@ -667,37 +700,37 @@ Our start is much easier, and the bench page does not list this.
 
 Each step, Play2Perfect applies an action drawn from the last three and shows the policy an observation drawn from the last three. Ours acts on the exact current state every 20 ms, which lets a policy rely on fast corrections of a marginal hold.
 
-**Realism:** Play2Perfect: Realistic; ours: Not realistic
+**Realism:** Play2Perfect: Realistic; ours: Realistic
 
 **How it was checked:** Agent read the code and the run config.
 
 **Against the real robot:** The paper says the delays and noise were set to match measured levels. This is the best-justified block of their setup. No latency measurement of the real system is published.
 
-**Status:** `task.delay_act = 2`, `task.delay_obs = 2`, off by default and on in `configs/p2p_tools_noisy.toml`. Our steps are 20 ms and theirs 16.7 ms, so the same counts are 20% longer in time. On 18 December, 1 h on Clariden, seed 0, delays up to 60 ms cost a third of the goals (training eval 13.9 against 20.8); every goal took 35% longer and stalls doubled. Giving the actor its last 4 actions (`task.act_hist = 4`, now in the noisy config) helps a little at most: over two seeds, 10.7 and 10.1 goals in the first 20 s against 8.8 and 10.2, stalls 2.2% of attempts against 3.0%. In the training eval seed 1 even reverses (13.4 with the history against 14.3 without). On the default without noise it changes nothing (16.7 and 16.4 against 16.7 and 17.1). It stays in the noisy config since it costs no speed. The delays themselves as inputs (`task.obs_lag`) added nothing on top.
+**Status:** `task.delay_act = 2`, `task.delay_obs = 2`, on by default since 19 December (before only in `configs/p2p_tools_noisy.toml`; off in `configs/p2p_tools_clean.toml`). Our steps are 20 ms and theirs 16.7 ms, so the same counts are 20% longer in time. On 18 December, 1 h on Clariden, seed 0, delays up to 60 ms cost a third of the goals (training eval 13.9 against 20.8); every goal took 35% longer and stalls doubled. Giving the actor its last 4 actions (`task.act_hist = 4`, now in the noisy config) helps a little at most: over two seeds, 10.7 and 10.1 goals in the first 20 s against 8.8 and 10.2, stalls 2.2% of attempts against 3.0%. In the training eval seed 1 even reverses (13.4 with the history against 14.3 without). On the default without noise it changes nothing (16.7 and 16.4 against 16.7 and 17.1). It stays in the noisy config since it costs no speed. The delays themselves as inputs (`task.obs_lag`) added nothing on top.
 
 ### Stale and noisy object state
 
 Play2Perfect shows the policy an object pose drawn from the last 10 steps, up to 150 ms old, with 1 cm of position noise and up to 5° of rotation noise.
 
-**Realism:** Play2Perfect: Realistic; ours: Not realistic
+**Realism:** Play2Perfect: Realistic; ours: Realistic
 
 **How it was checked:** Agent read the code.
 
 **Against the real robot:** The robot tracks the tool with one camera at 30 Hz and reuses the latest pose at 60 Hz. Tracking loss caused 44% of the failures in the predecessor's 120 real rollouts. Of everything our simulation leaves out, the exact and current object state is the most likely to break transfer. Published measurements of this tracker against motion capture put its error at 0.4 to 0.9 cm and 3 to 8° while the tool is in view, so 1 cm and 5° is the right size. With fingers hiding the tool the error grows to about 2 cm and 34°, and the tracker sometimes loses it. Play2Perfect's fresh noise at every step does not cover that, and we won't model occlusion either.
 
-**Status:** `task.delay_obj = 9`, `task.noise_obj_pos = 0.01`, `task.noise_obj_rot = 5`, off by default and on in the noisy config. Only the policy sees the late, noisy pose. The critic and the reward see the true one. On 18 December, 1 h on Clariden, seed 0, it cost about 8% of the goals (19.1 against 20.8).
+**Status:** `task.delay_obj = 9`, `task.noise_obj_pos = 0.01`, `task.noise_obj_rot = 5`, on by default since 19 December (off in `configs/p2p_tools_clean.toml`). Only the policy sees the late, noisy pose. The critic and the reward see the true one. On 18 December, 1 h on Clariden, seed 0, it cost about 8% of the goals (19.1 against 20.8).
 
 ### Pushes on a lifted tool
 
 Play2Perfect kicks a lifted tool for one step with a force of about twice its weight, as often as six times a second in some environments. A hold that survives only without disturbance is selected against.
 
-**Realism:** Play2Perfect: Realistic; ours: Partly realistic
+**Realism:** Play2Perfect: Realistic; ours: Realistic
 
 **How it was checked:** Agent read the code. The paper says 20 N. The code applies 20 N per kg.
 
 **Against the real robot:** Drops caused 35% of the predecessor's real failures, mostly with heavy tools.
 
-**Status:** `task.push_force = 16.7`, `task.push_torque = 1.67` (N and N·m per kg for one 20 ms step: Play2Perfect's impulse at 60 Hz), a chance of 0.12 to 12% per step drawn per world, once the tool has been 15 cm up, as Play2Perfect's latch. Off by default, on in the noisy config. Scaling the torque by mass rather than inertia spins a thin tool in free flight at about 70 rad/s after one push. On 18 December, 1 h on Clariden, seed 0, pushes cost about 8% of the goals (18.9 against 20.8).
+**Status:** `task.push_force = 16.7`, `task.push_torque = 1.67` (N and N·m per kg for one 20 ms step: Play2Perfect's impulse at 60 Hz), a chance of 0.12 to 12% per step drawn per world, once the tool has been 15 cm up, as Play2Perfect's latch. On by default since 19 December (before only in the noisy config). Scaling the torque by mass rather than inertia spins a thin tool in free flight at about 70 rad/s after one push. On 18 December, 1 h on Clariden, seed 0, pushes cost about 8% of the goals (18.9 against 20.8).
 
 ### No randomised physics
 

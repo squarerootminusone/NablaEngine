@@ -67,10 +67,12 @@ def run_mujoco(xml, U):
         d = mujoco.MjData(m)
         qs = []
         for i in range(U.shape[0]):
-            q = d.qpos[qad].copy()
-            d.qfrc_applied[dof] = -k3 * q ** 3
+            q, v, h = d.qpos[qad].copy(), d.qvel[dof].copy(), m.opt.timestep
+            dp = q + h * v                                   # the engine's spring: backward Euler at d + h v
+            kt = k + 3 * k3 * dp ** 2
+            d.qfrc_applied[dof] = -(k * dp + k3 * dp ** 3) + k * q + h * kt * v   # (MuJoCo's own -k q, -h kt v undone)
             m.dof_frictionloss[dof] = f0 + eta * np.abs(k * q + k3 * q ** 3)
-            m.dof_damping[dof] = c0 + m.opt.timestep * (k + 3 * k3 * q ** 2)   # the implicit spring (engine)
+            m.dof_damping[dof] = c0 + h * kt                 # h^2 kt in M + h D
             d.ctrl[:] = U[i, w]
             mujoco.mj_step(m, d)
             qs.append(d.qpos[qad].copy())

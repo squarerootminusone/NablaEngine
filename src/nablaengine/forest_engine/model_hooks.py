@@ -645,10 +645,10 @@ ENGINE_SPRING = (
 # force k d + k3 d^3 (d = q - springref), and dry friction proportional to it, the frictionloss row's bound
 # frictionloss + eta |k d + k3 d^3| at the substep's position (a constant of the solve, like the anchors' memory). The
 # adjoint: the spring's position derivative k + 3 k3 d^2, and on a frictionloss row's linear pieces (f = -F sign(x),
-# x = a + b v) the bound's, sign(x) eta sign(g) (k + 3 k3 d^2) lam. The soft dofs' spring is implicit (linearized
-# backward Euler): damping h k_t(q), k_t = k + 3 k3 d^2, in the force and in Q = M + h D (MuJoCo C reproduces it with
-# dof_damping = damping + h k_t(q) set before each step); its adjoint terms: Pv, Pq of the force, Q's share of a* bar
-# and Q's position derivative -y h^2 6 k3 d a_adv.
+# x = a + b v) the bound's, sign(x) eta sign(g) (k + 3 k3 d^2) lam. The soft dofs' spring is backward Euler linearized at
+# the predicted position d_p = d + h v: (M + h D + h^2 k_t(d_p)) a = ... - F(d_p), k_t = k + 3 k3 d^2 (MuJoCo C
+# reproduces it with dof_damping = damping + h k_t(d_p) and qfrc_applied = -F(d_p) + k d + h k_t(d_p) v before each
+# step); its adjoint terms: the force's Pq = k_t, Pv = h k_t, Q's share of a* bar, Q's q and v derivatives.
 ENGINE_SOFT = (
     ("DKC float c_stiff[NV], c_sref[NV];  // joint stiffness, spring reference (model_hooks)\n",
      "DKC float c_stiff[NV], c_sref[NV];  // joint stiffness, spring reference (model_hooks)\n"
@@ -658,31 +658,33 @@ ENGINE_SOFT = (
      "  return c_k3[i] != 0.f ? c_stiff[i] * d + c_k3[i] * d * d * d : c_stiff[i] * d;\n}\n"
      "__device__ __forceinline__ float soft_dspring(float d, int i) {\n"
      "  return c_k3[i] != 0.f ? c_stiff[i] + 3.f * c_k3[i] * d * d : c_stiff[i];\n}\n"
-     "// a soft dof's spring is implicit (linearized backward Euler): damping h k_t(q) in the force and in M + h D, so\n"
-     "// that the stiffening spring stays stable at any step (0 for the other dofs; they never read d)\n"
+     "// a soft dof's spring is backward Euler linearized at the predicted position d_p = d + h v: force -F(d_p), and\n"
+     "// h^2 k_t(d_p) in Q = M + h D, stable at any step and through impacts (the other dofs never read d)\n"
      "__device__ __forceinline__ bool soft_dof(int i) { return c_k3[i] != 0.f || c_eta[i] != 0.f; }\n"
-     "__device__ __forceinline__ float soft_hd(float d, int i) {\n"
-     "  return soft_dof(i) ? c_misc[0] * soft_dspring(d, i) : 0.f;\n}\n", 1),
+     "__device__ __forceinline__ float soft_pred(float d, float v) { return d + c_misc[0] * v; }\n", 1),
     ("c_stiff[i] * (s.qpos[c_dqadr[i]] - c_sref[i]) - s.qsm[i];",
-     "soft_spring(s.qpos[c_dqadr[i]] - c_sref[i], i)\n"
-     "                 - soft_hd(s.qpos[c_dqadr[i]] - c_sref[i], i) * s.qvel[i] - s.qsm[i];", 1),
+     "(soft_dof(i) ? soft_spring(soft_pred(s.qpos[c_dqadr[i]] - c_sref[i], s.qvel[i]), i)\n"
+     "                                : c_stiff[i] * (s.qpos[c_dqadr[i]] - c_sref[i])) - s.qsm[i];", 1),
     ("    s.tmp[i] = s.Ma[i];\n",
-     "    s.L[TRI(i, i)] += h * soft_hd(s.qpos[DQADR(i)] - c_sref[i], i);  // (model_hooks: DK_SOFT_JOINT)\n"
+     "    if (soft_dof(i))  // (model_hooks: DK_SOFT_JOINT)\n"
+     "      s.L[TRI(i, i)] += h * h * soft_dspring(soft_pred(s.qpos[DQADR(i)] - c_sref[i], s.qvel[i]), i);\n"
      "    s.tmp[i] = s.Ma[i];\n", 1),
     ("    s.abar[i] -= h * (kv + c_damp[i]) * s.y[i];\n",
      "    s.abar[i] -= h * (kv + c_damp[i]) * s.y[i];\n"
-     "    if (soft_dof(i)) {  // Q's h^2 k_t(q): its share of abar, and its position derivative (model_hooks: DK_SOFT_JOINT)\n"
-     "      const float d = s.q[DQADR(i)] - c_sref[i];\n"
-     "      s.abar[i] -= h * soft_hd(d, i) * s.y[i];\n"
-     "      s.qbar[DQADR(i)] -= s.y[i] * h * h * 6.f * c_k3[i] * d * (s.a[i] - s.at[i]);\n"
+     "    if (soft_dof(i)) {  // Q's h^2 k_t(d_p): its share of abar, its q and v derivatives (model_hooks: DK_SOFT_JOINT)\n"
+     "      const float dp = soft_pred(s.q[DQADR(i)] - c_sref[i], s.v[i]);\n"
+     "      s.abar[i] -= h * h * soft_dspring(dp, i) * s.y[i];\n"
+     "      const float g = s.y[i] * h * h * 6.f * c_k3[i] * dp * (s.a[i] - s.at[i]);\n"
+     "      s.qbar[DQADR(i)] -= g;\n"
+     "      s.vbar[i] -= h * g;\n"
      "    }\n", 1),
     ("    s.Pq[i] += c_stiff[i] * s.lam[i];  // joint spring (model_hooks)\n",
-     "    s.Pq[i] += (c_k3[i] != 0.f ? soft_dspring(s.q[DQADR(i)] - c_sref[i], i) : c_stiff[i]) * s.lam[i];"
-     "  // joint spring (model_hooks: DK_SOFT_JOINT)\n"
-     "    if (soft_dof(i)) {  // the implicit damping -h k_t(q) v\n"
-     "      const float d = s.q[DQADR(i)] - c_sref[i];\n"
-     "      s.Pv[i] += soft_hd(d, i) * s.lam[i];\n"
-     "      s.Pq[i] += c_misc[0] * 6.f * c_k3[i] * d * s.v[i] * s.lam[i];\n"
+     "    if (soft_dof(i)) {  // joint spring at d_p = d + h v (model_hooks: DK_SOFT_JOINT)\n"
+     "      const float kt = soft_dspring(soft_pred(s.q[DQADR(i)] - c_sref[i], s.v[i]), i);\n"
+     "      s.Pq[i] += kt * s.lam[i];\n"
+     "      s.Pv[i] += c_misc[0] * kt * s.lam[i];\n"
+     "    } else {\n"
+     "      s.Pq[i] += c_stiff[i] * s.lam[i];  // joint spring (model_hooks)\n"
      "    }\n",
      1),
     ("__device__ __forceinline__ float row_floss(const S& s, int r) {  // frictionloss bound of row r (0 for the others)\n",

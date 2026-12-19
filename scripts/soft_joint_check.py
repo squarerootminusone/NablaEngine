@@ -24,8 +24,8 @@ JOINTS = dict(hinge=dict(k=0.6, k3=40.0, eta=0.3, f0=0.002, amp=(0.05, 0.12, 0.2
               slide=dict(k=150.0, k3=2e6, eta=0.4, f0=0.05, amp=(2.0, 5.0, 9.0)))
 
 
-def toy_xml(k3_scale=1.0):
-    j = {n: dict(v, k3=v["k3"] * k3_scale) for n, v in JOINTS.items()}
+def toy_xml(k3_scale=1.0, eta_scale=1.0):
+    j = {n: dict(v, k3=v["k3"] * k3_scale, eta=v["eta"] * eta_scale) for n, v in JOINTS.items()}
     sol = 'solreffriction="0.02 1" solimpfriction="0.9999 0.9999 0.001"'
     return f"""<mujoco><compiler angle="radian"/><size nuser_jnt="2"/>
 <option timestep="{H}" integrator="implicitfast" gravity="0 0 0"/>
@@ -114,7 +114,7 @@ def loop_area(q, u):
     return float(np.sum(0.5 * (u[1:] + u[:-1]) * np.diff(q)))
 
 
-def grad_check(xml, U, iterations, n_dir, eps, seed=0):
+def grad_check(xml, U, iterations, n_dir, eps, point, seed=0):
     """At the load's peak (frictionloss rows saturated while the spring winds up), one step's VJP of r . (q', v') over
     (qpos, qvel, ctrl) against central differences of the same step, per world."""
     import jax
@@ -126,7 +126,7 @@ def grad_check(xml, U, iterations, n_dir, eps, seed=0):
     v = jnp.zeros((B, m.nv), RD)
     w = jnp.zeros((B, jax_ffi.warm_words()), RD)
     step = jax.jit(lambda q, v, w, c: jax_ffi.step(q, v, w, c, fr, com, iterations=iterations, substeps=1))
-    i_pk = int(0.8 * U.shape[0] / 3)     # on the way up, before the peak: the joints are moving (rows saturated)
+    i_pk = int(point * U.shape[0])     # (0.267: on the way up, before the peak, rows saturated; 0.4: unloading)
     for i in range(i_pk):
         q, v, w = step(q, v, w, jnp.asarray(U[i], RD))
     c0 = jnp.asarray(U[i_pk], RD)
@@ -143,15 +143,27 @@ def grad_check(xml, U, iterations, n_dir, eps, seed=0):
     qa, va = np.abs(np.asarray(q)) + 1e-3, np.abs(np.asarray(v)) + 1e-2
     ca = np.abs(np.asarray(c0)) + 1e-3
     errs = [[] for _ in range(B)]
+    blk = {k: [[] for _ in range(B)] for k in ("q", "v", "u")}
+    J = lambda s: jnp.asarray(s, RD)
+    G = dict(q=np.asarray(gq), v=np.asarray(gv), u=np.asarray(gc))
     for _ in range(n_dir):
         dq, dv, dc = (rng.standard_normal(x.shape) * x for x in (qa, va, ca))
-        an = (np.sum(np.asarray(gq) * dq, 1) + np.sum(np.asarray(gv) * dv, 1) + np.sum(np.asarray(gc) * dc, 1))
-        J = lambda s: jnp.asarray(s, RD)
+        an = (np.sum(G["q"] * dq, 1) + np.sum(G["v"] * dv, 1) + np.sum(G["u"] * dc, 1))
         fd = (np.asarray(lf(q + eps * J(dq), v + eps * J(dv), c0 + eps * J(dc)))
               - np.asarray(lf(q - eps * J(dq), v - eps * J(dv), c0 - eps * J(dc)))) / (2 * eps)
         for b in range(B):
             errs[b].append(float(abs(an[b] - fd[b]) / max(abs(fd[b]), abs(an[b]), 1e-12)))
-    return [dict(median=round(float(np.median(e)), 6), max=round(float(np.max(e)), 6)) for e in errs], str(RD)
+        for k, dd in (("q", dq), ("v", dv), ("u", dc)):   # one block at a time
+            z = [np.zeros_like(dq), np.zeros_like(dv), np.zeros_like(dc)]
+            z[("q", "v", "u").index(k)] = dd
+            a1 = np.sum(G[k] * dd, 1)
+            f1 = (np.asarray(lf(q + eps * J(z[0]), v + eps * J(z[1]), c0 + eps * J(z[2])))
+                  - np.asarray(lf(q - eps * J(z[0]), v - eps * J(z[1]), c0 - eps * J(z[2])))) / (2 * eps)
+            for b in range(B):
+                blk[k][b].append(float(abs(a1[b] - f1[b]) / max(abs(f1[b]), abs(a1[b]), 1e-12)))
+    out = [dict(median=round(float(np.median(e)), 6), max=round(float(np.max(e)), 6),
+                **{f"{k}_median": round(float(np.median(blk[k][b])), 6) for k in blk}) for b, e in enumerate(errs)]
+    return out, str(RD)
 
 
 def main():
@@ -162,6 +174,9 @@ def main():
     ap.add_argument("--grad", type=int, default=16, help="random directions of the VJP check (0: none)")
     ap.add_argument("--grad_eps", type=float, default=1e-3)
     ap.add_argument("--h", type=float, default=0.002, help="the step, s")
+    ap.add_argument("--k3_scale", type=float, default=1.0)
+    ap.add_argument("--eta_scale", type=float, default=1.0)
+    ap.add_argument("--point", type=float, default=0.4, help="the gradient check's state, a share of the run")
     a = ap.parse_args()
     global H
     H = a.h
@@ -170,7 +185,7 @@ def main():
     if os.environ.get("DK_FP64") == "1":
         import jax
         jax.config.update("jax_enable_x64", True)
-    xml = toy_xml()
+    xml = toy_xml(a.k3_scale, a.eta_scale)
     steps = int(3 * a.T / H)
     U = ctrl_table(steps, a.T)
     qm = run_mujoco(xml, U)
@@ -189,7 +204,7 @@ def main():
                              loop_err=round(dl, 5), status="pass" if good else "FAIL"))
     res = dict(rows=rows, gates=dict(q=GATE_Q, loop=GATE_LOOP, grad=GATE_GRAD))
     if a.grad:
-        g, rd = grad_check(xml, U, a.iterations, a.grad, a.grad_eps)
+        g, rd = grad_check(xml, U, a.iterations, a.grad, a.grad_eps, a.point)
         res["grad"], res["real_dtype"] = g, rd
         for b, e in enumerate(g):
             e["status"] = "pass" if e["median"] <= GATE_GRAD else "FAIL"

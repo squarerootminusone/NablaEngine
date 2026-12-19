@@ -45,6 +45,27 @@ _CC_HEAD = ("float* dbg CC_REC_PARAM) {", "float* dbg) {", "float* dbg, float* p
 _CC_CALL = ("cw, dbg CC_REC_ARG)", "cw, dbg)", "cw, dbg, pp)", "cw, dbg, pp CC_REC_ARG)")
 
 
+ELLIPTIC_SKIPPED = []   # the edits an elliptic build left out (their anchors are the pyramidal contact adjoint's)
+
+
+def _cone_hooks(m, src, hooks):
+    """hooks, less (with the elliptic cone) those whose anchor the elliptic contact adjoint replaced: the foot pairs'
+    impedance and the contact-parameter partials, which only the foot fields (refused with the elliptic cone) use."""
+    import mujoco
+    if int(m.opt.cone) != int(mujoco.mjtCone.mjCONE_ELLIPTIC):
+        return hooks
+    keep = []
+    for h in hooks:
+        if src.count(h[0]) == 0:
+            ELLIPTIC_SKIPPED.append(h[0][:70])
+        else:
+            keep.append(h)
+    # the contact-parameter partials' call names sref / simp, which the foot edit declares at the adjoint's impedance
+    # line; the elliptic adjoint rewrote that line, and with no foot pairs (refused) they are the pair's own
+    keep = [(h[0], h[1].replace(", sref, simp, pp", ", PSOLREF(pair), PSOLIMP(pair), pp"), *h[2:]) for h in keep]
+    return tuple(keep)
+
+
 def _coop_safe(src, fn):
     if _CC_HEAD[0] not in src:
         return fn(src)
@@ -106,7 +127,11 @@ def check(m, params, foot_pairs, com_body):
     if bad:
         raise ValueError(f"PhysicsParams {bad}: not on the forest engine (it has {FOREST_FIELDS})")
     if int(m.opt.cone) == int(mujoco.mjtCone.mjCONE_ELLIPTIC):
-        raise ValueError("per-world physics parameters with the elliptic friction cone: not supported yet")
+        # (feat/elliptic-world-params, experimental) the elliptic cone takes the parameters whose edits do not touch
+        # the contact rows' impedance: not the foot pairs' solref / solimp / torsional friction
+        foot = [f for f in params.fields if f in ("foot_solref", "foot_solimp", "foot_torsional")]
+        if foot:
+            raise ValueError(f"per-world physics parameters {foot} with the elliptic friction cone: not supported yet")
     if "foot_torsional" in params.fields:
         if not list(foot_pairs):
             raise ValueError("PhysicsParams foot_torsional on the forest engine: init(foot_pairs=) must name the "
@@ -225,7 +250,8 @@ def apply_params(src, m, params, part, pw_off):
            + (f"#define PW_OSIZE {lay['object_size'][0]}  // the object's size (forest_engine.object_size)\n"
               f"#define OSZ_W {lay['object_size'][1]}  // its words (forest_engine.object_size)\n"
               if "object_size" in lay else "")
-           + _coop_safe(src, lambda t: G._apply(t, G.STATE + (G.ADJ[0], ADJ_COMPOSE, ADJ_GCTRL) + G.FOOT + PARTIALS)))
+           + _coop_safe(src, lambda t: G._apply(t, _cone_hooks(m, t, G.STATE + (G.ADJ[0], ADJ_COMPOSE, ADJ_GCTRL)
+                                                                 + G.FOOT + PARTIALS))))
     if tors:
         src = G._apply(src, TORS_STATE + (TORS_SUM,))
         for a in ("s.con_pair[a]", "s.con_pair[c]"):

@@ -3,7 +3,7 @@ import re
 
 import mujoco
 import numpy as np
-from nablaengine._patch import sub
+from nablaengine import _patch
 
 G = mujoco.mjtGeom
 SUPPORTED = {tuple(sorted((int(a), int(b)))) for a, b in (
@@ -124,22 +124,22 @@ def engine(src, m):
     """The final engine text (adjoint.cuda_source, last) with the margins; unchanged without them."""
     if not active(m):
         return src
-    src = sub(src, _DECL_AT, DECL + _DECL_AT, what="declaration")
+    src = _patch.sub(src, _DECL_AT, DECL + _DECL_AT, what="declaration")
     i = src.index(_ADD_HEAD) if src.count(_ADD_HEAD) == 1 else -1
     if i < 0:
         raise RuntimeError("forest_engine.margin: add_contact's head")
     j = src.index("\n}\n", i)
-    body = sub(src[i:j], _ADD_OLD, _ADD_NEW, what="add_contact's distance")
+    body = _patch.sub(src[i:j], _ADD_OLD, _ADD_NEW, what="add_contact's distance")
     src = src[:i] + body + src[j:]
     for a, b in _BOUND:
-        src = sub(src, a, b, what="pair_bound")
+        src = _patch.sub(src, a, b, what="pair_bound")
     i = src.index(_CP_HEAD) if src.count(_CP_HEAD) == 1 else -1
     if i < 0:
         raise RuntimeError("forest_engine.margin: collide_pair's head")
     j = src.index("\n}\n", i)
     fn = src[i:j]
     for a, b in _CP_EDITS:
-        fn = sub(fn, a, b, what="collide_pair's culls")
+        fn = _patch.sub(fn, a, b, what="collide_pair's culls")
     n = len(_THRESH.findall(fn))
     if n < 1:
         raise RuntimeError("forest_engine.margin: collide_pair's contact tests")

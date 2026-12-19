@@ -1,6 +1,7 @@
 """More than 64 dofs in the forest engine (capability H4: at most 128; the dense factor: a dense correctness
 baseline, at most 64 bodies)."""
 import re
+from nablaengine import _patch
 
 NOTE = "  // (nv128: NV > 64)"
 
@@ -454,21 +455,13 @@ def host(src, m):
     Hand; the launches' dynamic shared memory through nv128_smem, wpsm); unchanged for at most 64."""
     if not needed(m):
         return src
-    src = _apply(src, HOST + (WPSM_SPLIT + (1,),))
+    src = _patch.apply(src, HOST + (WPSM_SPLIT + (1,),))
     pre, post = wpsm()
     dev = (f"#define NV128_PRE_WPSM {pre}\n#define NV128_POST_WPSM {post}\n" if pre or post else "") + WPSM_DEV
     a = "static inline cudaError_t dk_forward_split("
     if src.count(a) != 1:
         raise RuntimeError("nv128: dk_forward_split not found once")
     return src.replace(a, dev + a)
-
-
-def _apply(src, hooks):
-    for a, b, n in hooks:
-        if src.count(a) != n:
-            raise RuntimeError(f"nv128 hook anchor found {src.count(a)} times, expected {n}: {a[:70]!r}")
-        src = src.replace(a, b)
-    return src
 
 
 def apply(src, m):
@@ -483,7 +476,7 @@ def apply(src, m):
         f"__device__ __forceinline__ DofMask support_mask({mt.group(1)}) {{{NOTE}\n"
         "  DofMask m = {};\n  for (int i = 0; i < NV; i++)\n"
         "    if ((x >> c_dofbody[i]) & 1u) m.w[i >> 5] |= 1u << (i & 31);\n  return m;\n}\n"), src)
-    src = _apply(src, FORWARD)
+    src = _patch.apply(src, FORWARD)
     src = _dense_swap(src, m.nv)
     a = "  for (int t = 0; t < 2; t++)\n    if (lane + 32 * t < NV) "
     want = 2 if "eq_jtf(s, f, lane + 32 * t, acc[t])" in src else 1
@@ -496,13 +489,13 @@ def apply(src, m):
         i = src.index(TRI_START)
         j = src.index(TRI_END, i) + len(TRI_END)
         src = src[:i] + tri_solve((m.nv + 31) // 32) + src[j:]
-        src = _apply(src, ADJOINT)
+        src = _patch.apply(src, ADJOINT)
         n = len(NLIM_RE.findall(src))
         if n < 2:
             raise RuntimeError(f"nv128: the adjoint's reads of the header's nlim found {n} times, expected >= 2")
         src = NLIM_RE.sub("s.nlimw", src)
         if "adj_sur_hessian(" in src:
-            src = _apply(src, SURROGATE)
+            src = _patch.apply(src, SURROGATE)
     if re.search(r"\bunsigned long long con_mask\b|\bglo\b.*\bghi\b|acc\[2\]|mv\[k\]", src):
         raise RuntimeError("nv128: a two-dofs-per-lane site left in the text")
     if not sparse(m):
@@ -766,19 +759,19 @@ def apply_sparse(src, m, st=None):
         dev += tree_chol_loop(par, "chol_solve_tree_m", lidx=st["tl"]["idx"], pfx="nvm")
         if st["lh"]:
             dev += tree_chol_loop(par, "chol_solve_tree_c", aidx=st["cl"]["idx"], lidx=st["cl"]["idx"], pfx="nvc")
-    src = _apply(src, ((M_SOLVE, dev + "#define CHOL_M_SOLVE(A, L, b, lane, cb) chol_solve_tree(A, L, b, "
+    src = _patch.apply(src, ((M_SOLVE, dev + "#define CHOL_M_SOLVE(A, L, b, lane, cb) chol_solve_tree(A, L, b, "
                                  "lane)  // (nv128 stage 3: M on its tree pattern)\n", 1),
                        ("                    | (nu < TAPE_SINGULAR_NU ? TAPE_SINGULAR : 0u);\n",
                         "                    | (nu < TAPE_SINGULAR_NU ? TAPE_SINGULAR : 0u)\n"
                         f"                    | {FLAG_LQ_TREE}u;  // (nv128 stage 3: L_Q in tree form, Q = R' R)\n", 1)))
     if "__global__ void k_adjoint(" in src:
         from nablaengine.forest_engine.tape import FLAG_H_DENSE, FLAG_H_LOWRANK, FLAG_LH_SPARSE
-        src = _apply(src, (("    s.flags |= (int)__float_as_uint(__ldcs(rec + OFF_FLAGS));\n",
+        src = _patch.apply(src, (("    s.flags |= (int)__float_as_uint(__ldcs(rec + OFF_FLAGS));\n",
                             f"    s.flags |= (int)(__float_as_uint(__ldcs(rec + OFF_FLAGS)) & ~{FLAG_LQ_TREE | FLAG_LH_SPARSE | FLAG_H_LOWRANK | FLAG_H_DENSE}u);"
                             "  // (nv128: not the factor forms)\n", 1),))
         anchor = "__device__ __noinline__ void adj_solves(Adj& s, const float* rec, int lane) {\n"
         solve = tree_solve_t(par) + tri_mul_rtr_t(par) if st["lq"] else tree_solve(par) + TRI_MUL_RTR
-        src = _apply(src, ((anchor, solve + anchor, 1),
+        src = _patch.apply(src, ((anchor, solve + anchor, 1),
                            ("  tri_solve_packed(s.L, s.y, lane);\n",
                             "  tree_solve_packed(s.L, s.y, lane);  // (nv128 stage 3: L_Q = R, Q = R' R)\n", 1),
                            ("    tri_mul_llt(s.L, s.a, s.tmp, s.did, lane);\n",
@@ -813,9 +806,9 @@ def apply_lq(src, m, st):
     if src.count("struct Sim {\n") != 1:
         raise RuntimeError("nv128: struct Sim not found once")
     src = src.replace("struct Sim {\n", s5_header(m, st) + "struct Sim {\n")
-    src = _apply(src, S5_LQ)
+    src = _patch.apply(src, S5_LQ)
     if "__global__ void k_adjoint(" in src:
-        src = _apply(src, S5_LQ_ADJ)
+        src = _patch.apply(src, S5_LQ_ADJ)
         if src.count(S5_LH_LOAD) < 1:
             raise RuntimeError("nv128: the adjoint's L_H load not found")
         src = src.replace(S5_LH_LOAD, "  for (int e = lane; e < NNZ_LH; e += 32) s.L[e] = __ldcs(rec + OFF_LH + e);"
@@ -1621,7 +1614,7 @@ def apply_hsparse(src, m, info, st=None):
                  "    if (zsame && !refact) {  // (nv128 stage 4) no row changed its zone: the same H, its factor in s.L\n"
                  "      for (int i = lane; i < NV; i += 32) s.p[i] = -s.grad[i];\n      __syncwarp();\n"
                  f"      chol_resolve_hp(s.L{v}, s.p, lane);\n    }} else\n#endif\n")
-        src = _apply(src, ((anchor, dev + anchor, 1), (H_REUSE, reuse, 1),
+        src = _patch.apply(src, ((anchor, dev + anchor, 1), (H_REUSE, reuse, 1),
                            ("      CHOL_H_SOLVE(s.L, s.L, s.p, lane, s.cbuf);\n",
                             f"      chol_solve_hp(s.L{v}, s.L{v}, s.p, lane);  // (nv128 stage 4: H = R' R on P_H's elimination tree)\n",
                             1),
@@ -1629,14 +1622,14 @@ def apply_hsparse(src, m, info, st=None):
                             "in tree form)\n", 1)))
         if "__global__ void k_adjoint(" in src:
             anchor = "__device__ __noinline__ void adj_solves(Adj& s, const float* rec, int lane) {\n"
-            src = _apply(src, ((anchor, perm_solve_loop(kpar, perm, "hp_solve_packed", cl=cl) + anchor, 1),
+            src = _patch.apply(src, ((anchor, perm_solve_loop(kpar, perm, "hp_solve_packed", cl=cl) + anchor, 1),
                                ("  tri_solve_packed(s.L, s.lam, lane);\n}\n",
                                 "  hp_solve_packed(s.L, s.lam, lane);  // (nv128 stage 4: L_H = R, H = R' R)\n}\n", 1)))
         if cl:
-            src = _apply(src, S5_LH)
+            src = _patch.apply(src, S5_LH)
             ten = "__device__ __forceinline__ void ten_outer(float* A, "
             if ten in src:
-                src = _apply(src, ((ten, "template <class LA>  // (nv128 stage 5: float* or HL&)\n"
+                src = _patch.apply(src, ((ten, "template <class LA>  // (nv128 stage 5: float* or HL&)\n"
                                          "__device__ __forceinline__ void ten_outer(LA&& A, ", 1),))
         return src
     dev = (pdyn_table(info["pdyn"], int(m.npair)) + perm_chol_loop(kpar, perm)
@@ -1644,7 +1637,7 @@ def apply_hsparse(src, m, info, st=None):
            + WOODBURY)
     hanchor = "// the Newton Hessian into s.L (see below); world, grp:"
     flag = f"                    | {FLAG_LQ_TREE}u;  // (nv128 stage 3: L_Q in tree form, Q = R' R)\n"
-    src = _apply(src, ((hanchor, dev + hanchor, 1), (H_SIG, H_SIG_NEW, 1), (H_ON, H_ON_NEW, 1),
+    src = _patch.apply(src, ((hanchor, dev + hanchor, 1), (H_SIG, H_SIG_NEW, 1), (H_ON, H_ON_NEW, 1),
                        (H_CALL, H_CALL_NEW, 1),
                        (H_REUSE, H_REUSE_NEW, 1), (H_LOOP, H_LOOP_NEW, 1), (H_REFACT, H_REFACT_NEW, 1),
                        (flag, f"                    | {FLAG_LQ_TREE}u  // (nv128 stage 3: L_Q in tree form, Q = R' R)\n"
@@ -1654,7 +1647,7 @@ def apply_hsparse(src, m, info, st=None):
     if "__global__ void k_adjoint(" in src:
         anchor = "__device__ __noinline__ void adj_solves(Adj& s, const float* rec, int lane) {\n"
         call = "  tri_solve_packed(s.L, s.lam, lane);\n}\n"
-        src = _apply(src, ((anchor, perm_solve_loop(kpar, perm, "hp_solve_packed") + anchor, 1),
+        src = _patch.apply(src, ((anchor, perm_solve_loop(kpar, perm, "hp_solve_packed") + anchor, 1),
                            (call, f"  if (__any_sync(0xffffffffu, (__float_as_uint(__ldcs(rec + OFF_FLAGS)) & {FLAG_LH_SPARSE}u) "
                             "!= 0u))  // (nv128 stage 4: the record's form of L_H)\n"
                             "    hp_solve_packed(s.L, s.lam, lane);\n  else\n    tri_solve_packed(s.L, s.lam, lane);\n}\n",

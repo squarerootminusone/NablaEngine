@@ -364,11 +364,7 @@ KERNEL_INIT = ("  if (lane == 0) s.fric = fric ? fric[w] : 0.f;\n",
 
 
 import re
-
-
-def _rep(src, a, b, n=1):
-    assert src.count(a) == n, f"surrogate anchor found {src.count(a)} times (want {n}): {a[:80]!r}"
-    return src.replace(a, b)
+from nablaengine import _patch
 
 
 PARAM_EDITS3 = (
@@ -426,10 +422,10 @@ def _param_device(src):
         if dev not in src:
             continue
         for a, b in edits:
-            dev = _rep(dev, a, b)
+            dev = _patch.sub(dev, a, b)
         for ind in ("    ", "      ")[:n]:
-            dev = _rep(dev, *_param_row(ind))
-        dev = _rep(dev, *PARAM_MU)
+            dev = _patch.sub(dev, *_param_row(ind))
+        dev = _patch.sub(dev, *PARAM_MU)
         assert "zone >> e" not in dev.replace("((zone >> e) & 1u) ? 1.f : 0.f", ""), "surrogate: a zone test left"
         out += dev
     assert out, "surrogate: world_params' contact_param_vjp not found"
@@ -439,7 +435,7 @@ def _param_device(src):
 def _params(src, m, params):
     tors = "foot_torsional" in params.fields
     mus = "(PFOOT(pair) ? s.musw : PMUS(pair))" if tors else "PMUS(pair)"
-    src = _rep(src, PARAM_ANCHOR, _param_device(src) + PARAM_ANCHOR)
+    src = _patch.sub(src, PARAM_ANCHOR, _param_device(src) + PARAM_ANCHOR)
     i = src.index(PARAM_CALL_HEAD)
     j = src.index(PARAM_CALL_TAIL[0], i)
     body = src[i + len(PARAM_CALL_HEAD):j]
@@ -451,10 +447,9 @@ def _params(src, m, params):
 def _kap(call, params):
     if not params:
         return call
-    call = _rep(call, "  if (s.sur_on) {", "  float sur_kap = 1.f;  // the impulse clip's factor (the parameter partials)\n"
+    call = _patch.sub(call, "  if (s.sur_on) {", "  float sur_kap = 1.f;  // the impulse clip's factor (the parameter partials)\n"
                 "  if (s.sur_on) {")
-    return _rep(call, "      const float kap = s.sur_clip / imp_c;\n",
-                "      const float kap = s.sur_clip / imp_c;\n      sur_kap = kap;\n")
+    return _patch.sub(call, "      const float kap = s.sur_clip / imp_c;\n", "      const float kap = s.sur_clip / imp_c;\n      sur_kap = kap;\n")
 
 
 def apply(src, m, params=None):
@@ -465,16 +460,16 @@ def apply(src, m, params=None):
         raise ValueError("contact_surrogate: the pyramidal friction cone only (the model has opt.cone = elliptic)")
     tors = bool(params) and "foot_torsional" in params.fields
     mus = "(PFOOT(pair) ? s.musw : PMUS(pair))" if tors else "PMUS(pair)"
-    src = _rep(src, *ADJ_STRUCT)
-    src = _rep(src, DECL_ANCHOR, DEVICE + DECL + DECL_ANCHOR)
-    src = _rep(src, SOLVE, SOLVE_SUR)
+    src = _patch.sub(src, *ADJ_STRUCT)
+    src = _patch.sub(src, DECL_ANCHOR, DEVICE + DECL + DECL_ANCHOR)
+    src = _patch.sub(src, SOLVE, SOLVE_SUR)
     call4 = PSI_CALL4.replace("PMUS(pair)", mus)
     if src.count(call4):
-        src = _rep(src, call4, _kap(_sur_call(call4, True).replace(ARGS4, ARGS4.replace("PMUS(pair)", mus)), params))
-    src = _rep(src, PSI_CALL3, _kap(_sur_call(PSI_CALL3, False), params))
-    src = _rep(src, *PRIMITIVE)
+        src = _patch.sub(src, call4, _kap(_sur_call(call4, True).replace(ARGS4, ARGS4.replace("PMUS(pair)", mus)), params))
+    src = _patch.sub(src, PSI_CALL3, _kap(_sur_call(PSI_CALL3, False), params))
+    src = _patch.sub(src, *PRIMITIVE)
     cu = CONTACTS_USE if not params else tuple(x.replace("cw, dbg)", "cw, dbg, pp)") for x in CONTACTS_USE)
-    src = _rep(src, *cu)
+    src = _patch.sub(src, *cu)
     if params:
         src = _params(src, m, params)
     mt = re.search(r"  float d, p\[3\], fr\[9\], nu;\n((?:  [^\n]*;[^\n]*\n)*?)  const int br = adj_pair_geom\(pair, slot, "
@@ -484,15 +479,13 @@ def apply(src, m, params=None):
     hess = HESSIAN.replace("@MVID@", mt.group(2)).replace("@ROW0@", adjoint.contact_row_line(src))
     if params:
         from nablaengine.g1_engine import world_params as G
-        hess = _rep(hess, G.FOOT[2][0], G.FOOT[2][1])
+        hess = _patch.sub(hess, G.FOOT[2][0], G.FOOT[2][1])
         if tors:
-            hess = _rep(hess, "const float wv = dot3(fr, Ov), wa = dot3(fr, Oa), mus = PMUS(pair);",
-                        f"const float wv = dot3(fr, Ov), wa = dot3(fr, Oa), mus = {mus};")
-            hess = _rep(hess, "const float musj = dm == 4 ? PMUS(pj) : 0.f;",
-                        "const float musj = dm == 4 ? (PFOOT(pj) ? s.musw : PMUS(pj)) : 0.f;")
+            hess = _patch.sub(hess, "const float wv = dot3(fr, Ov), wa = dot3(fr, Oa), mus = PMUS(pair);", f"const float wv = dot3(fr, Ov), wa = dot3(fr, Oa), mus = {mus};")
+            hess = _patch.sub(hess, "const float musj = dm == 4 ? PMUS(pj) : 0.f;", "const float musj = dm == 4 ? (PFOOT(pj) ? s.musw : PMUS(pj)) : 0.f;")
     hess = hess.replace("  float d, p[3], fr[9], nu;\n  adj_pair_geom(", "  float d, p[3], fr[9], nu;\n" + mt.group(1)
                         + "  adj_pair_geom(")
-    src = _rep(src, HESSIAN_ANCHOR, hess + HESSIAN_ANCHOR)
-    src = _rep(src, *KERNEL_SIG)
-    src = _rep(src, *KERNEL_INIT)
+    src = _patch.sub(src, HESSIAN_ANCHOR, hess + HESSIAN_ANCHOR)
+    src = _patch.sub(src, *KERNEL_SIG)
+    src = _patch.sub(src, *KERNEL_INIT)
     return src

@@ -22,7 +22,7 @@ the default build's: results are bitwise the same. Part of the build (the FFI un
 cache."""
 
 import os
-from nablaengine._patch import sub
+from nablaengine import _patch
 
 VAR = "DK_FFI_CMDBUF"
 TRAITS = ", {ffi::Traits::kCmdBufferCompatible}"
@@ -124,10 +124,10 @@ def _mark(t, sym):
 
 def ffi_unit(t):
     """The FFI unit's text (jax_ffi.FFI_UNIT after the build's other edits) -> the command-buffer-safe one."""
-    t = sub(t, READY_OLD, READY_NEW)
-    t = sub(t, SIG_OLD, SIG_NEW)
-    t = sub(t, WORK_OLD, WORK_NEW)
-    t = sub(t, HANDLERS_OLD, HANDLERS_NEW)
+    t = _patch.sub(t, READY_OLD, READY_NEW)
+    t = _patch.sub(t, SIG_OLD, SIG_NEW)
+    t = _patch.sub(t, WORK_OLD, WORK_NEW)
+    t = _patch.sub(t, HANDLERS_OLD, HANDLERS_NEW)
     for s in MARKED:
         t = _mark(t, s)
     return t

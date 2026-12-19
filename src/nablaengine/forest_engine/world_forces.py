@@ -1,7 +1,7 @@
 """Per-world gravity and external wrenches (nablaengine.params fields gravity and xfrc) in the forest engine's text. A
 build without these fields is unchanged."""
 import numpy as np
-from nablaengine._patch import sub
+from nablaengine import _patch
 
 FIELDS = ("gravity", "xfrc")
 
@@ -131,7 +131,7 @@ def _gravcomp_gw(src, head, call_old, call_new):
     body = body[:k] + ", const float* gwld" + body[k:]
     body = body.replace("c_grav[", "gwld[")
     src = src[:i] + body + src[j:]
-    return sub(src, call_old, call_new)
+    return _patch.sub(src, call_old, call_new)
 
 
 def engine(src, m, params):
@@ -140,12 +140,12 @@ def engine(src, m, params):
         return src
     lay = params.layout(m.nv)
     if "xfrc" in lay:
-        src = sub(src, SUBSTEP_ANCHOR, XFRC_DEVICE + SUBSTEP_ANCHOR)
-        src = sub(src, FWD_CALL, FWD_XFRC)
+        src = _patch.sub(src, SUBSTEP_ANCHOR, XFRC_DEVICE + SUBSTEP_ANCHOR)
+        src = _patch.sub(src, FWD_CALL, FWD_XFRC)
     if "gravity" in lay:
-        src = sub(src, *FWD_GRAV)
-        src = sub(src, *ADJ_GRAV)
-        src = sub(src, *ROOT_GRAV)
+        src = _patch.sub(src, *FWD_GRAV)
+        src = _patch.sub(src, *ADJ_GRAV)
+        src = _patch.sub(src, *ROOT_GRAV)
         if np.any(np.asarray(m.body_gravcomp) != 0):
             gw = "s.pw + (PW_GRAV >= 0 ? PW_GRAV : 0)"
             src = _gravcomp_gw(src, "__device__ __forceinline__ void body_force(int b,", FWD_CALL,
@@ -156,6 +156,6 @@ def engine(src, m, params):
                 and not ("gc * c_grav[k]" in ln or "c_gcomp[b] * c_grav[k]" in ln)]
         if left:
             raise RuntimeError(f"world_forces: c_grav read left in the engine text: {left[:3]}")
-    src = sub(src, TREE_DOWN_END, ADJ_BLOCK + TREE_DOWN_END, what="adj_tree_down's end")
+    src = _patch.sub(src, TREE_DOWN_END, ADJ_BLOCK + TREE_DOWN_END, what="adj_tree_down's end")
     return defines(m, params) + src
 

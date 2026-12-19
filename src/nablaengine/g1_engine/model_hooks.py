@@ -1,6 +1,7 @@
 """Edits of the kernels' text for models outside the G1's structure (nv < 32, more than 3 children per body, more
 than 32 bodies, box pairs)."""
 from nablaengine.g1_engine import source
+from nablaengine import _patch
 
 ENGINE_CHILD = (
     ("DKC int c_parent[NB], c_depth[NB], c_qadr[NB], c_dadr[NB], c_nchild[NB], c_child[NB * 3], c_nanc[NB],",
@@ -844,14 +845,6 @@ def needed(m):
             or mesh.pairs(m)[0])
 
 
-def _apply(src, hooks):
-    for a, b, n in hooks:
-        if src.count(a) != n:
-            raise RuntimeError(f"model hook anchor found {src.count(a)} times, expected {n}: {a[:70]!r}")
-        src = src.replace(a, b)
-    return src
-
-
 def apply(src, m, part="engine"):
     """src with the hooks model m needs; part: "engine" (adjoint.cuda_source's text) or "kinematics"
     (kinematics.KIN_DEVICE). Unchanged for the G1."""
@@ -902,7 +895,7 @@ def apply(src, m, part="engine"):
         if not mesh_ok:
             raise ValueError("mesh contacts with planes, spheres, capsules, cylinders, boxes and meshes only")
         hooks += mesh.hooks(m)
-    src = _apply(src, hooks)
+    src = _patch.apply(src, hooks)
     if cyl_ccd and part == "engine":
         src = cylccd.apply_rec(src)
     if part == "engine":

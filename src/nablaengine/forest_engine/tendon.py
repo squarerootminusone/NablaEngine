@@ -4,7 +4,7 @@ import mujoco
 import numpy as np
 
 from nablaengine.forest_engine import equality as EQ
-from nablaengine._patch import sub
+from nablaengine import _patch
 
 TL_KIND, ET_KIND = 7, 8
 MAX_LIMITED = 16
@@ -670,19 +670,19 @@ def hooks(m):
         elif a.startswith("template <class T> struct dk_is_ptr"):
             b = b.replace("template <class T> struct dk_is_ptr", DEVICE + "template <class T> struct dk_is_ptr", 1)
         elif "eq_jtf(s, f, lane + 32 * t, acc[t]);" in b:
-            b = sub(b, "eq_jtf(s, f, lane + 32 * t, acc[t]);", "{ eq_jtf(s, f, lane + 32 * t, acc[t]); ten_jtf(s, f, lane + 32 * t, acc[t]); }")
+            b = _patch.sub(b, "eq_jtf(s, f, lane + 32 * t, acc[t]);", "{ eq_jtf(s, f, lane + 32 * t, acc[t]); ten_jtf(s, f, lane + 32 * t, acc[t]); }")
         elif "    eq_jtf(s, f, i, acc);\n" in b:
-            b = sub(b, "    eq_jtf(s, f, i, acc);\n", "    eq_jtf(s, f, i, acc);\n    ten_jtf(s, f, i, acc);\n")
+            b = _patch.sub(b, "    eq_jtf(s, f, i, acc);\n", "    eq_jtf(s, f, i, acc);\n    ten_jtf(s, f, i, acc);\n")
         elif "eq_hessian(s, lane);" in b:
-            b = sub(b, "  __syncwarp();\n  SUBPROF(28);\n", "  __syncwarp();\n  ten_hessian(s, lane);  // the tendon rows (forest_engine.tendon)\n"
+            b = _patch.sub(b, "  __syncwarp();\n  SUBPROF(28);\n", "  __syncwarp();\n  ten_hessian(s, lane);  // the tendon rows (forest_engine.tendon)\n"
                      "  SUBPROF(28);\n")
         elif "s.nefc_dof = ndof - NEQR;" in b:
-            b = sub(b, "s.nefc_dof = ndof - NEQR;", "s.nefc_dof = ndof - NEQR - ntl;")
+            b = _patch.sub(b, "s.nefc_dof = ndof - NEQR;", "s.nefc_dof = ndof - NEQR - ntl;")
         elif a == "    if (kind == 0) val = v[a];\n":
             b = ("    if (kind == 7) val = b * ten_jv(v, c_tlt[a]);  // tendon limit row (forest_engine.tendon)\n"
                  "    else if (kind == 8) val = et_jv(s.qpos, a, v);  // tendon equality row\n    else " + b.lstrip())
         elif a == EQ.ROWS_INSERT_AT:
-            b = sub(b, "    else { s.efc_kind[r] = 6; s.efc_a[r] = c; s.efc_b[r] = e - NEQJ - 3 * c; }\n", "    else if (e < NEQJ + 3 * NEQC) { s.efc_kind[r] = 6; s.efc_a[r] = c; s.efc_b[r] = e - NEQJ - 3 * c; }\n"
+            b = _patch.sub(b, "    else { s.efc_kind[r] = 6; s.efc_a[r] = c; s.efc_b[r] = e - NEQJ - 3 * c; }\n", "    else if (e < NEQJ + 3 * NEQC) { s.efc_kind[r] = 6; s.efc_a[r] = c; s.efc_b[r] = e - NEQJ - 3 * c; }\n"
                      "    else { s.efc_kind[r] = 8; s.efc_a[r] = e - NEQJ - 3 * NEQC; s.efc_b[r] = 0; }  // tendon\n")
             i = b.index(EQ.ROWS_INSERT_AT)
             b = b[:i] + TL_ROWS + b[i:]
@@ -690,7 +690,7 @@ def hooks(m):
             head = ("      const bool eqr = !con && j >= ndof - NEQR;  // an equality row (forest_engine.equality)\n"
                     "      float eqvel = 0.f, eqpos = 0.f, eqjd = 0.f;\n      if (eqr) {\n"
                     "        const int e = j - (ndof - NEQR);\n        if (e < NEQJ) {  // joint\n")
-            b = sub(b, head, JOB_TL)
+            b = _patch.sub(b, head, JOB_TL)
         out.append((a, b))
     from nablaengine.forest_engine import model_hooks
     implicit = model_hooks.integrator(m) == "implicitfast"
@@ -727,10 +727,10 @@ def adj_hooks(m, src):
     out = []
     for a, b in EQ.adj_hooks_connect(m, src):
         if a.startswith("template <bool DBG>\n__device__ __noinline__ void adj_limits("):
-            b = sub(b, "  adj_connect(s, lane, jtf);\n}\n", "  adj_connect(s, lane, jtf);\n  adj_tendon(s, lane, jtf);\n}\n")
+            b = _patch.sub(b, "  adj_connect(s, lane, jtf);\n}\n", "  adj_connect(s, lane, jtf);\n  adj_tendon(s, lane, jtf);\n}\n")
             b = ADJ_DEVICE + b
         elif "nlim + NEQR + c + " in b:
-            b = sub(b, "nlim + NEQR + c + ", "nlim + NEQR + tl_rows(s.q) + c + ")
+            b = _patch.sub(b, "nlim + NEQR + c + ", "nlim + NEQR + tl_rows(s.q) + c + ")
         out.append((a, b))
     from nablaengine.forest_engine import model_hooks
     implicit = model_hooks.integrator(m) == "implicitfast"

@@ -40,7 +40,7 @@ TARGETS_CASE = ("sm_86", "sm_90")  # option and environment cases (base cases: e
 NOT_SOURCE = {"DK_CACHE_DIR", "DK_BUILD_JOBS", "DK_KEEP_WORK", "DK_FIXTURES", "DK_BENCH_DATA", "DK_DIGESTS",
               "DK_BACKEND", "DK_METAL_CACHE", "DK_TORCH_ARTIFACT", "DK_OVERFLOW_WARN", "DK_ENVS_FK",
               "DK_ENVS_REUSE_FRAMES", "DK_TAPE_IN", "DK_ALLOW_UNSUPPORTED", "DK_ARCH"}
-PATCH_ERROR = re.compile(r"found \d+ times, expected \d+|PatchError")
+PATCH_ERROR = re.compile(r"found \d+ times|\d+ anchors, expected|PatchError")
 HEX = re.compile(r"0x[0-9a-fA-F]+")
 
 
@@ -88,7 +88,8 @@ def knob_values():
         default = cells[1].strip("` ") if len(cells) > 1 else ""
         cand = []
         for t in re.findall(r"`([^`\s]{1,12})`", " ".join(cells[1:])):
-            if t.startswith("DK_") or any(ch in t for ch in "=()[],/") or t == default or t in cand:
+            # values: numbers and short lowercase words (not kernel or module names: no underscores, no capitals)
+            if not re.fullmatch(r"-?[0-9.]+|[a-z]{1,9}", t) or t == default or t in cand:
                 continue
             cand.append(t)
         for n in names:
@@ -157,14 +158,32 @@ def option_cases(name):
             ("contact_grad", k(contact_grad=True)), ("surrogate", k(surrogate=True)),
             ("capacity_diag", k(capacity_diag=True)), ("max_contacts_300", k(max_contacts=300)),
             ("max_rows_2000", k(max_rows=2000)), ("motor_g1", k(motor="unitree_g1")),
-            ("noslip_all", lambda m, fp: {"noslip_pairs": _noslip(m, fp, "all")}),
             ("terrain_analytic", k(terrain=T.TerrainConfig())),
             ("terrain_native", k(terrain=T.TerrainConfig(mode="native"))),
             ("terrain_body", k(terrain=T.TerrainConfig(geoms="body")))]
     for f in P.WIDTHS:
-        out.append((f"param_{f}", (lambda f: lambda m, fp: {"params": P.PhysicsParams(fields=(f,))})(f)))
-    out.append(("param_invweight0_world", lambda m, fp: {"params": P.PhysicsParams(invweight0="per_world")}))
+        out.append((f"param_{f}", (lambda f: lambda m, fp: {"params": _params(m, (f,))})(f)))
+    out.append(("param_invweight0_world",
+                lambda m, fp: {"params": P.PhysicsParams(fields=("gravity",), invweight0="per_world")}))
+    out.append(("param_gravity_kp_kv", lambda m, fp: {"params": _params(m, ("gravity", "actuator_kp", "actuator_kv"))}))
+    out.append(("bam", lambda m, fp: {"bam": "bam"}))
+    out += [("lib_dyn", k(__lib="dyn")), ("lib_dist", k(__lib="dist")), ("lib_metal", k(__lib="metal"))]
+    out.append(("noslip_objects", lambda m, fp: {"noslip_pairs": _noslip(m, fp, "objects")}))
     return out
+
+
+def _params(m, fields):
+    """PhysicsParams with the extras its fields need (actuator count, a moving body for the body fields)."""
+    from nablaengine import params as P
+    body = next((b for b in range(1, m.nbody) if m.body_parentid[b] != b and m.body_dofnum[b] > 0), 1)
+    kw = {}
+    if {"actuator_kp", "actuator_kv"} & set(fields):
+        kw["nu"] = int(m.nu)
+    if "body_inertial" in fields:
+        kw["inertial_bodies"] = (int(body),)
+    if "xfrc" in fields:
+        kw["xfrc_bodies"] = (int(body),)
+    return P.PhysicsParams(fields=tuple(fields), **kw)
 
 
 def _cspec(m, cf, **kw):
@@ -177,7 +196,33 @@ def _noslip(m, fp, spec):
     return jax_ffi._noslip_pairs(m, fp, spec)
 
 
-# --- one case --------------------------------------------------------------------------------------------------------
+# --- one case ---
+
+class _Done(Exception):
+    pass
+
+
+def _other_library(kind, m, fp, com):
+    """The query libraries' and the Metal port's generated source (no build target)."""
+    import numpy as np
+
+    def rec(units, consts, defines, extra=None):
+        return dict(status="ok", units={n: sha(t) for n, t in sorted(units.items())},
+                    key=sha(json.dumps(dict(consts=sha(np.ascontiguousarray(consts).tobytes()), defines=defines,
+                                            extra=extra), sort_keys=True, default=str)))
+    if kind == "dyn":
+        from nablaengine import dyn_query
+        return rec(*dyn_query.library_sources(m, com))
+    if kind == "dist":
+        from nablaengine import dist_query
+        geoms = [g for g in range(m.ngeom) if m.geom_contype[g] or m.geom_conaffinity[g]][:2]
+        slots, _ = dist_query.resolve(m, [tuple(geoms)])
+        units, consts, defines, qg = dist_query.library_sources(m, fp, com, slots)
+        return rec(units, consts, defines, qg)
+    from nablaengine.metal.ffi_source import metal_source
+    src, consts, defs, meta = metal_source(m, fp, com)
+    return rec({"metal": src}, consts, defs, meta)
+
 
 class Captured(Exception):
     pass
@@ -230,6 +275,16 @@ def run_case(loader, opt_builder, env, target):
     try:
         m, fp, com = loader()
         kw = opt_builder(m, fp)
+        if kw.get("bam") == "bam":
+            from nablaengine import actuators, engines
+            forest = engines.is_forest(m)
+            spec = actuators.resolve(actuators.Bam(), None, "source_matrix")
+            m = actuators.prepare_model(spec, m)
+            (engines.prefer_forest if forest else engines.prefer_tree)(m)
+            kw["bam"] = spec.bam
+        if "__lib" in kw:
+            r = _other_library(kw["__lib"], m, fp, com)
+            raise _Done(r)
         plan = jax_ffi.build_plan(m, fp, target, kw.get("terrain"), com, kw.get("params"), kw.get("max_contacts"),
                                   kw.get("max_rows"), kw.get("motor"), kw.get("contact_forces", False),
                                   **{x: kw[x] for x in ("bam", "surrogate", "contact_grad", "noslip_pairs",
@@ -247,6 +302,8 @@ def run_case(loader, opt_builder, env, target):
                  plan=sha(json.dumps(dict(arch_flags=plan["arch_flags"], split=plan["split"],
                                           forward_unit=plan["forward_unit"],
                                           forward_defines=plan["forward_defines"]), sort_keys=True)))
+    except _Done as d:
+        r = d.args[0]
     except Exception as e:  # a refusal is part of the result: it must not change either
         msg = HEX.sub("0x", str(e).splitlines()[0] if str(e) else "")[:300]
         status = "patch" if PATCH_ERROR.search(str(e)) or type(e).__name__ == "PatchError" else (
@@ -343,7 +400,7 @@ def cmd_run(a):
         opts = option_cases(name)
         phase1 = {}
         for oname, ob in opts:
-            targets = TARGETS_ALL if oname == "base" else TARGETS_CASE
+            targets = TARGETS_ALL if oname == "base" else ("lib",) if oname.startswith("lib_") else TARGETS_CASE
             for t in targets:
                 cid = f"{name}|{oname}|{tag or '-'}|{t}"
                 r = run_case(loader, ob, base_env, t)
@@ -390,7 +447,9 @@ def cmd_merge(a):
 
 
 def comparable(r):
-    return {k: v for k, v in r.items() if k not in ("seconds", "trace", "read")}
+    """What must not change: status, unit and key hashes, a refusal's message (a patch error's wording may)."""
+    drop = ("seconds", "trace", "read") + (("error",) if r.get("status") == "patch" else ())
+    return {k: v for k, v in r.items() if k not in drop}
 
 
 def cmd_compare(a):

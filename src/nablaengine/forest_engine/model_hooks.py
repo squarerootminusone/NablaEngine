@@ -103,6 +103,7 @@ ENGINE_FLOSS = (
 
 
 from nablaengine.dual import DUAL_DEVICE
+from nablaengine import _patch
 
 
 def has_sphere_box(m):
@@ -659,14 +660,6 @@ def needed(m):
     return True
 
 
-def _apply(src, hooks):
-    for a, b, n in hooks:
-        if src.count(a) != n:
-            raise RuntimeError(f"model hook anchor found {src.count(a)} times, expected {n}: {a[:70]!r}")
-        src = src.replace(a, b)
-    return src
-
-
 def apply(src, m, part="engine", damped=False):
     """src with the hooks model m needs (the forest engine: NCH and joint damping are in its text; the contact pairs
     beyond the mjlab primitives get their forward and adjoint hooks here: plane-box, box-box, sphere-box, capsule-box,
@@ -736,7 +729,7 @@ def apply(src, m, part="engine", damped=False):
     if part in ("engine", "forward"):
         hooks += convex_mj_hooks(m, part)
     from nablaengine import ccd
-    src = _apply(src, hooks)
+    src = _patch.apply(src, hooks)
     if part == "engine" and (any(ccd_pairs(m)) or cylinder.ccd_pairs(m) or ellipsoid.ccd_pairs(m)):
         from nablaengine.g1_engine import cylccd
         src = cylccd.apply_rec(src)

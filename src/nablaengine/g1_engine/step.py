@@ -17,6 +17,7 @@ import mujoco
 import numpy as np
 
 from nablaengine.model import invweight as _invw
+from nablaengine import _patch
 
 NEFC = 192
 MAX_CONTACTS = 64
@@ -4230,24 +4231,15 @@ def capbox_segs_source(text=None):
     return src + "  segs[0] = bestseg;\n  if (!(second > -3.f)) return 1;\n  segs[1] = bestseg + second;\n  return 2;\n}\n"
 
 
-def apply_hooks(src, hooks):
-    """src with each (anchor, replacement) of hooks applied; every anchor must occur exactly once."""
-    for a, b in hooks:
-        if src.count(a) != 1:
-            raise RuntimeError(f"terrain hook anchor found {src.count(a)} times: {a[:60]!r}")
-        src = src.replace(a, b)
-    return src
-
-
 def terrain_source(src, terrain=None):
     """src (STEP_DEVICE + STEP_KERNEL, or text containing them) with the terrain hooks for a terrain build; unchanged
     when terrain is None."""
     if terrain is None:
         return src
     dev = capbox_segs_source() + "\n" + TERRAIN_DEVICE.lstrip("\n") + "\n"
-    src = apply_hooks(src, [(a, dev + a if b is None else b) for a, b in TERRAIN_HOOKS])
+    src = _patch.apply(src, [(a, dev + a if b is None else b) for a, b in TERRAIN_HOOKS])
     if terrain[0].mode == "native":
-        src = apply_hooks(src, TERRAIN_NATIVE_HOOKS)
+        src = _patch.apply(src, TERRAIN_NATIVE_HOOKS)
     return src
 
 

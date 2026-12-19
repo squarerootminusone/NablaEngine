@@ -1,6 +1,6 @@
 """Per-world capacity diagnostics of the forest engine's forward (init(capacity_diag=True); off: the text unchanged)."""
 
-from nablaengine._patch import sub
+from nablaengine import _patch
 
 
 _DECL = "  int cap_con, cap_rows, cap_xrows;  // (capacity_diag) contacts found, rows needed, dropped contacts' rows\n"
@@ -73,23 +73,23 @@ def cone(src):
 def engine(src):
     """The engine text (adjoint.cuda_source's, after every other edit) with the counters."""
     rows = _ROWS[cone(src)]
-    src = sub(src, SIM_DECL, _DECL + SIM_DECL, what="struct Sim's counts")
-    src = sub(src, SIMP_DECL, SIMP_DECL + _DECL, what="struct SimP's counts")
-    src = sub(src, HAND_DECL, HAND_DECL + _DECL, what="struct Hand's counts")
-    src = sub(src, ADD_CONTACT_HEAD, rows + "  // (capacity_diag)\n" + ADD_CONTACT_HEAD, what="add_contact")
-    src = sub(src, *ADD_CONTACT, what="add_contact's capacity check")
-    src = sub(src, *RESET, what="substep_pre's contact reset")
-    src = sub(src, *NEED, what="substep_pre's row count")
+    src = _patch.sub(src, SIM_DECL, _DECL + SIM_DECL, what="struct Sim's counts")
+    src = _patch.sub(src, SIMP_DECL, SIMP_DECL + _DECL, what="struct SimP's counts")
+    src = _patch.sub(src, HAND_DECL, HAND_DECL + _DECL, what="struct Hand's counts")
+    src = _patch.sub(src, ADD_CONTACT_HEAD, rows + "  // (capacity_diag)\n" + ADD_CONTACT_HEAD, what="add_contact")
+    src = _patch.sub(src, *ADD_CONTACT, what="add_contact's capacity check")
+    src = _patch.sub(src, *RESET, what="substep_pre's contact reset")
+    src = _patch.sub(src, *NEED, what="substep_pre's row count")
     return src
 
 
 def host(src):
     """The host kernels' text (forest_engine.host.KERNEL after the other host edits) with the counts in info."""
     for a, b in HOST:
-        src = sub(src, a, b)
+        src = _patch.sub(src, a, b)
     if "k_ccd" in src:
         for a, b in HOST_DEFER:
-            src = sub(src, a, b)
+            src = _patch.sub(src, a, b)
     return src
 
 
@@ -101,10 +101,10 @@ def ffi(src):
         raise RuntimeError("capacity_diag: the forward handlers' info check not found")
     src = src.replace("dims_are(*info, {B, 4})", "dims_are(*info, {B, 6})").replace("info (B, 4) int32",
                                                                                    "info (B, 6) int32")
-    return sub(src, "info[4 * w", "info[6 * w", 6, what="k_diag_fwd / k_last_fwd's info stride")
+    return _patch.sub(src, "info[4 * w", "info[6 * w", 6, what="k_diag_fwd / k_last_fwd's info stride")
 
 
 def torch_unit(src):
     """The torch library's own unit (torch_ffi TORCH_UNIT, dk_torch.cu) with info (B, 6): k_tdiag_fwd's stride."""
-    return sub(src, "info[4 * w", "info[6 * w", 4, what="k_tdiag_fwd's info stride")
+    return _patch.sub(src, "info[4 * w", "info[6 * w", 4, what="k_tdiag_fwd's info stride")
 

@@ -16,6 +16,7 @@ from nablaengine import checks, cuda, engines, fixtures, provenance, workdir
 from nablaengine.cuda import compile_cuda
 from nablaengine.g1_engine import source, step, tape
 from nablaengine.g1_engine.host import KERNEL, loader
+from nablaengine import _patch
 
 GATES = dict(supported_share=1.0, mjw_qvel_median=5e-6, mjw_qvel_p99=5e-5, mjw_qpos_median=5e-7, mjw_qpos_p99=5e-6,
              truth_qvel_median=5e-6, truth_qvel_p99=5e-5, truth_qpos_median=5e-7, truth_qpos_p99=5e-6,
@@ -554,7 +555,7 @@ def binary_source(m, foot_pairs, engine="tree", com_body=None):
     src = (source.header(m, maxd, 1) + step.EXTRA_HEADER + step.step_header(m) + tape.header(m) + source.DEVICE
            + step.STEP_DEVICE + step.STEP_KERNEL + KERNEL
            + HOST.replace("LOAD_CONSTS", loader(list(lay1) + lay2 + lay3, sizes)).replace("NCONST", str(len(consts))))
-    return step.apply_hooks(src, step.tree_chol_hooks(m)), consts
+    return _patch.apply(src, step.tree_chol_hooks(m)), consts
 
 
 def main():

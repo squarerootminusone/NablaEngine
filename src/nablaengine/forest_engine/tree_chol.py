@@ -3,6 +3,7 @@ chol_tree_solve, A = R' R on M's tree pattern, no fill) in the forest engine ($D
 text unchanged). Experimental."""
 import os
 import warnings
+from nablaengine import _patch
 
 VAR = "DK_FOREST_TREE_CHOL"
 
@@ -59,12 +60,6 @@ ADJ_LQ = "  tri_solve_packed(s.L, s.y, lane);\n"
 ADJ_LH = "  tri_solve_packed(s.L, s.lam, lane);\n"
 
 
-def _rep(src, a, b):
-    if src.count(a) != 1:
-        raise RuntimeError(f"forest_engine.tree_chol: anchor found {src.count(a)} times: {a[:60]!r}")
-    return src.replace(a, b)
-
-
 def apply(src, m):
     """adjoint.cuda_source's text with the tree-sparse factors where stages(m); else src (a warning when the switch is
     set but the model does not qualify)."""
@@ -80,13 +75,13 @@ def apply(src, m):
     dev = "// (DK_FOREST_TREE_CHOL: forest_engine.tree_chol)\n" + gsrc.tree_chol_device(m) + WRAP
     if st["newton"]:
         dev += WRAP_H
-    src = _rep(src, ANCHOR_M, ANCHOR_M + dev)
-    src = _rep(src, ADJ_LQ, "  chol_tree_solve(s.L, s.y, lane);  // (DK_FOREST_TREE_CHOL: L_Q is R)\n")
+    src = _patch.sub(src, ANCHOR_M, ANCHOR_M + dev)
+    src = _patch.sub(src, ADJ_LQ, "  chol_tree_solve(s.L, s.y, lane);  // (DK_FOREST_TREE_CHOL: L_Q is R)\n")
     src = src.replace("tri_mul_llt(s.L, ", "tri_mul_rtr(s.L, ")
     if st["newton"]:
-        src = _rep(src, ANCHOR_REUSE, ANCHOR_REUSE.replace(
+        src = _patch.sub(src, ANCHOR_REUSE, ANCHOR_REUSE.replace(
             "#if NEWTON_REUSE || NEWTON_REUSE_WIDE\n",
             "#ifndef NEWTON_REUSE_TC  // (DK_FOREST_TREE_CHOL)\n#define NEWTON_REUSE_TC 1\n#endif\n#if NEWTON_REUSE_TC\n").replace(
             "chol_resolve(s.L, s.p, lane, s.cbuf);", "chol_tree_solve(s.L, s.p, lane);"))
-        src = _rep(src, ADJ_LH, "  chol_tree_solve(s.L, s.lam, lane);  // (DK_FOREST_TREE_CHOL: L_H is R)\n")
+        src = _patch.sub(src, ADJ_LH, "  chol_tree_solve(s.L, s.lam, lane);  // (DK_FOREST_TREE_CHOL: L_H is R)\n")
     return src

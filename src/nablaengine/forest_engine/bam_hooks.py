@@ -2,6 +2,7 @@
 re-anchored onto the forest's actuator code, its split forward and its adjoint. Without BAM no edits are made (the text
 unchanged)."""
 from nablaengine.g1_engine import bam_hooks as T
+from nablaengine import _patch
 
 ACT_OLD = "        act = c_kp[i] * u - c_kq[i] * s.qpos[DQADR(i)] - c_kv[i] * s.qvel[i];\n"
 ACT_NEW = ("        act = BAM_SCALE(c_kp[i]) * u - BAM_SCALE(c_kq[i]) * s.qpos[DQADR(i)] - c_kv[i] * s.qvel[i];  "
@@ -311,7 +312,7 @@ def c2(src, m):
         warnings.warn(f"${C2_VAR}=1: no effect on this model (more than 32 bodies)", RuntimeWarning, stacklevel=2)
         return src
     a = "__device__ void adj_compose(Adj& s, int lane) {"
-    src = T._apply(src, ((a, ADJ_C2_FOREST + a, 1), (C2_OLD, C2_NEW, 1)), "forest BAM C2")
+    src = _patch.apply(src, ((a, ADJ_C2_FOREST + a, 1), (C2_OLD, C2_NEW, 1)), "forest BAM C2")
     return src
 
 
@@ -377,7 +378,7 @@ def engine(src, bam, nv):
     layout: OFF_BAM at the record's old length, actuators.bam.tape_words(nv) words more)."""
     import re
     from nablaengine.actuators import bam as B
-    src = T._apply(src, ENGINE, "forest engine")
+    src = _patch.apply(src, ENGINE, "forest engine")
     mt = re.search(r"^#define REC_WORDS (\d+)", src, re.M)
     if not mt or src.count("struct Sim {\n") != 1:
         raise RuntimeError("forest bam_hooks: REC_WORDS / struct Sim")
@@ -385,13 +386,13 @@ def engine(src, bam, nv):
     src = src.replace(mt.group(0), f"#define OFF_BAM {old}  // BAM (bam_hooks): scale, tau[NV], ext[NV], act[NV], cur[NV]\n"
                                    f"#define BAM_TAPE_WORDS {B.tape_words(nv)}\n"
                                    f"#define REC_WORDS {old + B.tape_words(nv)}", 1)
-    src = T._apply(src, _adjoint(), "forest adjoint")
+    src = _patch.apply(src, _adjoint(), "forest adjoint")
     return src.replace("struct Sim {\n", B.device_header(bam) + T.BUDGET_D + T.ADJ_GUARDS + KVI + "struct Sim {\n", 1)
 
 
 def host(text):
     """The forest's host.KERNEL with the BAM state rows read by the first substep and written by the last."""
-    return T._apply(text, _host(), "forest host")
+    return _patch.apply(text, _host(), "forest host")
 
 
 fwd_shim, adj_unit, ffi = T.fwd_shim, T.adj_unit, T.ffi

@@ -650,12 +650,16 @@ ENGINE_SOFT = (
     ("DKC float c_stiff[NV], c_sref[NV];  // joint stiffness, spring reference (model_hooks)\n",
      "DKC float c_stiff[NV], c_sref[NV];  // joint stiffness, spring reference (model_hooks)\n"
      "DKC float c_k3[NV], c_eta[NV];  // hardening spring, proportional frictionloss (model_hooks: DK_SOFT_JOINT)\n"
-     "__device__ __forceinline__ float soft_spring(float d, int i) { return c_stiff[i] * d + c_k3[i] * d * d * d; }\n"
-     "__device__ __forceinline__ float soft_dspring(float d, int i) { return c_stiff[i] + 3.f * c_k3[i] * d * d; }\n", 1),
+     "// (k3 = 0 dofs never read d: a free joint's dof has no scalar position, its d may be anything, 0 * inf = NaN)\n"
+     "__device__ __forceinline__ float soft_spring(float d, int i) {\n"
+     "  return c_k3[i] != 0.f ? c_stiff[i] * d + c_k3[i] * d * d * d : c_stiff[i] * d;\n}\n"
+     "__device__ __forceinline__ float soft_dspring(float d, int i) {\n"
+     "  return c_k3[i] != 0.f ? c_stiff[i] + 3.f * c_k3[i] * d * d : c_stiff[i];\n}\n", 1),
     ("c_stiff[i] * (s.qpos[c_dqadr[i]] - c_sref[i]) - s.qsm[i];",
      "soft_spring(s.qpos[c_dqadr[i]] - c_sref[i], i) - s.qsm[i];", 1),
     ("    s.Pq[i] += c_stiff[i] * s.lam[i];  // joint spring (model_hooks)\n",
-     "    s.Pq[i] += soft_dspring(s.q[DQADR(i)] - c_sref[i], i) * s.lam[i];  // joint spring (model_hooks: DK_SOFT_JOINT)\n",
+     "    s.Pq[i] += (c_k3[i] != 0.f ? soft_dspring(s.q[DQADR(i)] - c_sref[i], i) : c_stiff[i]) * s.lam[i];"
+     "  // joint spring (model_hooks: DK_SOFT_JOINT)\n",
      1),
     ("__device__ __forceinline__ float row_floss(const S& s, int r) {  // frictionloss bound of row r (0 for the others)\n",
      "__device__ __forceinline__ float row_floss(const S& s, int r) {  // frictionloss bound of row r (0 for the others)\n"

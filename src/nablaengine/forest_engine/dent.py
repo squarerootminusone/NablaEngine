@@ -19,6 +19,8 @@ bptt/deform: a harmonic finite-element reference of both objects):
   is the law's. (The law's own stiffness in the rows, D from the solimp, was too fast for P2P's 6.67 ms step: the
   rows' dynamics run at sqrt(k imp) ~ sqrt(law slope x R), about 1.5 / h there.) In the adjoint D(d) and its
   derivative replace the solimp's.
+  A flat partner's law may bend over (numeric "dent_bend:<geom>" = d1, qx): F = a x^p / (1 + (x / d1)^(p - qx)),
+  the power law turning to x^qx past d1, a shell flattening and turning in under a plate (pair_bend).
 Detection: a pair's margin (MuJoCo's, the sum of the geoms' margins) is the reach within which the narrow phase reports
 a contact the modes may close (forest_engine.margin's culls and tests); a dent pair's distance is d - u, not d - margin.
 
@@ -36,6 +38,7 @@ MODES = "dent_modes:"
 LAW = "dent_law:"
 LAW_END = "dent_law_end:"
 TUBE = "dent_tube:"
+BEND = "dent_bend:"
 CYLINDER = int(mujoco.mjtGeom.mjGEOM_CYLINDER)
 CAPSULE = int(mujoco.mjtGeom.mjGEOM_CAPSULE)
 KIND_MODES = {1: 6}
@@ -145,6 +148,26 @@ def pair_laws(m):
                 if len(laws[g]) % 3 or not len(laws[g]):
                     raise ValueError(f"forest_engine.dent: dent_law of geom {g}: radius, a, p triples")
                 out[p] = law_of(laws[g], _partner_radius(m, o))
+    return out
+
+
+def pair_bend(m):
+    """(npair, 2) float array: each pair's bend over of its flat-partner law (d1, qx; d1 = 0: none), from the law
+    geom's numeric dent_bend:<geom> = [d1, qx]: F = a x^p / (1 + (x / d1)^(p - qx)), the power law turning to x^qx past
+    d1 (a shell flattening and turning in under a plate). Only for a flat partner (box, plane, mesh) and the side law."""
+    bend = _numerics(m, BEND)
+    laws = _numerics(m, LAW)
+    out = np.zeros((max(m.npair, 1), 2))
+    for g, v in bend.items():
+        if g not in laws:
+            raise ValueError(f"forest_engine.dent: dent_bend on geom {g} without a dent_law")
+        if len(v) != 2 or not (v[0] > 0 and v[1] > 0):
+            raise ValueError(f"forest_engine.dent: dent_bend of geom {g}: d1 > 0, qx > 0")
+    for p in range(m.npair):
+        g1, g2 = int(m.pair_geom1[p]), int(m.pair_geom2[p])
+        for g, o in ((g1, g2), (g2, g1)):
+            if g in bend and _partner_radius(m, o) == 0.0:
+                out[p] = bend[g][0], bend[g][1]
     return out
 
 
@@ -266,10 +289,10 @@ def constants(m):
     for g, rin in tube_geoms(m).items():
         if g in gid:
             tube[gid[g]] = rin
-    arrs = [gdent, gdentn, bdent, dentk, dentg, law.ravel(), plawe.ravel(), tube]
+    arrs = [gdent, gdentn, bdent, dentk, dentg, law.ravel(), plawe.ravel(), tube, pair_bend(m).ravel()]
     lays = [("c_gdent", "i", ng, 1), ("c_gdentn", "i", ng, 1), ("c_bdent", "i", "nb", 1), ("c_dentk", "i", "nv", 1),
             ("c_dentg", "i", "nv", 1), ("c_plaw", "f", 2 * max(m.npair, 1), 1),
-            ("c_plawe", "f", 3 * max(m.npair, 1), 1), ("c_tube", "f", ng, 1)]
+            ("c_plawe", "f", 3 * max(m.npair, 1), 1), ("c_tube", "f", ng, 1), ("c_pbend", "f", 2 * max(m.npair, 1), 1)]
     return np.concatenate([np.asarray(a, np.float64).ravel() for a in arrs]).astype(np.float32), lays
 
 
@@ -281,6 +304,7 @@ DKC int c_dentk[NV], c_dentg[NV];  // dof: its mode (-1: none) and that mode's g
 DKC float c_plaw[2 * (NPAIR > 0 ? NPAIR : 1)];  // pair: a, p of F = a delta^p (a = 0: none)
 DKC float c_plawe[3 * (NPAIR > 0 ? NPAIR : 1)];  // pair: a, p of its end-face law (a = 0: none), the axis geom
 DKC float c_tube[NGEOMC > 0 ? NGEOMC : 1];  // geom: a tube's bore radius (-1: not a tube)
+DKC float c_pbend[2 * (NPAIR > 0 ? NPAIR : 1)];  // pair: d1, qx of its flat law's bend over (d1 = 0: none)
 #define DENT_LAW(pr) (c_plaw[2 * (pr)] > 0.f)
 #define DENT_TUBE(pr) (c_tube[PG2(pr)] >= 0.f && (c_gtype[PG1(pr)] == 1 || c_gtype[PG1(pr)] == 2))
 #define DENT_TUBE_BOX(pr) (c_tube[PG1(pr)] >= 0.f && c_gtype[PG2(pr)] == 3)  // a tube against a box
@@ -343,10 +367,20 @@ __device__ __forceinline__ float dent_D(float a, float p, float d, float kimp, i
 }
 // the law (a, p) of a contact of pair pr with normal n: the end-face law where the pair has one and n is within 45 deg
 // of the axis geom's z axis (ax: that axis, computed by the caller from the geom's pose), else the side law
-__device__ __forceinline__ void dent_ap(int pr, const float* n, const float* ax, float* a, float* p) {
+__device__ __forceinline__ bool dent_ap(int pr, const float* n, const float* ax, float* a, float* p) {
   const bool end = c_plawe[3 * pr] > 0.f && fabsf(dot3_rn(n, ax)) > 0.70710678f;
   *a = end ? c_plawe[3 * pr] : c_plaw[2 * pr];
   *p = end ? c_plawe[3 * pr + 1] : c_plaw[2 * pr + 1];
+  return end;
+}
+// the side law's bend over (dent_bend, a flat partner): g = 1 + r, r = (x / d1)^(p - qx), F = a x^p / g (g = 1, r = 0
+// without one); x = -d floored at DENT_XMIN
+__device__ __forceinline__ float dent_g(int pr, bool end, float p, float d, float* r) {
+  const float d1 = end ? 0.f : c_pbend[2 * pr];
+  *r = 0.f;
+  if (!(d1 > 0.f)) return 1.f;
+  *r = powf(fmaxf(-d, DENT_XMIN) / d1, RSUB(p, c_pbend[2 * pr + 1]));
+  return RADD(1.f, *r);
 }
 
 // The tube primitive: a cylinder geom 2 (radius R = sz2[0], half-height h = sz2[1]) with a bore of radius rin (0: solid)
@@ -737,8 +771,10 @@ _ROWS_NEW = _ROWS + ("        if (DENT_LAW(s.con_pair[c])) {  // (forest_engine.
                      "            float gq[4];\n"
                      "            qmul_rn(s.Q[c_gbody[ga]], c_gquat + 4 * ga, gq);\n"
                      "            zaxis_rn(gq, ax);\n          }\n"
-                     "          dent_ap(pr, s.con_frame[c], ax, &la, &lp);\n"
-                     "          D = dent_D(la, lp, pos, k * imp, tri ? (HAS_CONDIM4 && s.con_dim[c] == 4 ? 6 : 4) : 1);\n"
+                     "          const bool end = dent_ap(pr, s.con_frame[c], ax, &la, &lp);\n"
+                     "          float br;\n"
+                     "          D = dent_D(la, lp, pos, k * imp, tri ? (HAS_CONDIM4 && s.con_dim[c] == 4 ? 6 : 4) : 1)\n"
+                     "              / dent_g(pr, end, lp, pos, &br);\n"
                      "        }\n")
 
 _REPLAY_RE = re.compile(r"\n  const int br = adj_pair_geom\(pair, slot, s\.gx, s\.gq, &d, p, fr, &nu, nullptr, nullptr"
@@ -754,9 +790,12 @@ _IMP_NEW = ("\n  const float k = ri[0], b = ri[1], imp = ri[2], dimp = ri[3];\n 
             "    // dD/dd = D ((p - 1) / d - dimp / imp) (the first term 0 on the floor of x)\n"
             "    float ax[3] = {0.f, 0.f, 1.f}, la, lp;\n"
             "    if (c_plawe[3 * pair] > 0.f) zaxis_rn(s.gq[(int)c_plawe[3 * pair + 2]], ax);\n"
-            "    dent_ap(pair, fr, ax, &la, &lp);\n"
-            "    D = dent_D(la, lp, d, k * imp, dim >= 3 ? (dim == 4 ? 6 : 4) : 1);\n"
-            "    dD = D * ((-d > DENT_XMIN ? RSUB(lp, 1.f) / d : 0.f) - dimp / imp);\n  }\n")
+            "    const bool end = dent_ap(pair, fr, ax, &la, &lp);\n"
+            "    float br;\n"
+            "    const float g = dent_g(pair, end, lp, d, &br), qx = c_pbend[2 * pair + 1];\n"
+            "    D = dent_D(la, lp, d, k * imp, dim >= 3 ? (dim == 4 ? 6 : 4) : 1) / g;\n"
+            "    // with the bend: d ln D / dx = (p - 1) / x - (p - qx) r / (x g)\n"
+            "    dD = D * ((-d > DENT_XMIN ? (RSUB(lp, 1.f) - (lp - qx) * br / g) / d : 0.f) - dimp / imp);\n  }\n")
 
 _SLIDE = ("\n      const float vi = sg * s.v[d0], ai = sg * s.a[d0], li = sg * s.lam[d0], *z = s.z[bi];\n"
           "      for (int t = 0; t < 3; t++) { Vv[t] += vi * z[t]; Va[t] += ai * z[t]; Vl[t] += li * z[t]; }\n")

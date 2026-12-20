@@ -1085,6 +1085,7 @@ def library_sources(m, foot_pairs, forward_unit=False, target=None, terrain=None
         host_kernel = _load("nablaengine.forest_engine", FOREST, "nv128").host(host_kernel, m)
         host_kernel = _load("nablaengine.forest_engine", FOREST, "margin_convex").host(host_kernel, m)
         host_kernel = _load("nablaengine.forest_engine", FOREST, "defer_cyl").host(host_kernel, m)
+        host_kernel = _load("nablaengine.forest_engine", FOREST, "dent").host(host_kernel, m)
     if cspec is not None:
         from nablaengine.g1_engine import contact_forces as _cf
         if E.forest:

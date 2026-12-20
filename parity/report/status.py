@@ -142,8 +142,10 @@ OPEN = [
      "m25 fixed two margin edits (plane-box pattern, the convex path's is_discrete count); rerun the 4 scenes"),
     ("Contact surrogate coverage", "4", "scenes where the contact-gradient surrogate fails to build", "open",
      "repair its edit for the mid-phase, large-body and noslip builds"),
-    ("Sharpa hand gradients", "170%", "largest gradient error with P2P's Sharpa hand in the engine's default gradient mode", "open",
-     "the exact mode fixes it and trained the same in a 1 h test; switching P2P to it is the user's call"),
+    ("Sharpa hand gradients", "197%", "largest gradient error with P2P's Sharpa hands in the engine's default gradient "
+     "mode (170% with one hand on the arm, 197% with the G1's two hands squeezing a box or ball)", "open",
+     "the exact mode fixes both (G1: 64 of 64 directions against 4 of 64) and trained the same in a 1 h one-hand test; "
+     "switching P2P to it is the user's call"),
     ("Stiffer contacts in float32", "hand32", "hand scenes that differ from MuJoCo C in float32 (fine in float64)", "open",
      "compute the stiff contacts in double inside the float32 step"),
     ("Long-rollout gradients", "4e8", "median gradient error over 150 steps (0.1 over 10 steps)", "open",
@@ -176,6 +178,13 @@ OPEN = [
 # What makes training harder, in particular the gradients more ill-behaved: (what, why, seen, what helps). Kept as
 # measured in our runs or in the cited papers; extend when a run shows a new one.
 HAZARDS = [
+    ("Servos at their force limit", "the default gradient mode (MuJoCo Warp's surrogate, clamp_kv 0) keeps a servo's "
+     "damping term in the gradient of a force its forcerange clamps, where the true slope is zero",
+     "the G1 with two Sharpa hands squeezing a box or ball (play2perfect tools/g1envcheck.py, float64, 16 states x 4 "
+     "directions): a wrist servo at its 5 N m limit in 15 of 16 states, 4 of 64 directions within 1e-3 of central "
+     "differences (largest error 197%), the one unsaturated state exact; the forward step matches MuJoCo C to 4e-13 m",
+     "the exact mode (clamp_kv 1: 64 of 64, largest error 2e-7); servos with headroom (lighter objects, stronger "
+     "wrists)"),
     ("Large dry friction on light dofs", "a frictionloss row near its bound switches between stick and slip; the "
      "exact one-step gradient does not see the switches finite differences cross",
      "P2P soft roll, 8-step window: grasp-state median relative error 0.99 with frictionloss 0.5 N (solimpfriction "

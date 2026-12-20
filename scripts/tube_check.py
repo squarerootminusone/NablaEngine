@@ -244,7 +244,7 @@ def tube_xml(condim, h, mu, modes=False, damping=50.0, armature=0.65):
 <actuator>{''.join(acts)}</actuator></mujoco>"""
 
 
-def setup(xml):
+def setup(xml, contact_forces=False):
     import jax.numpy as jnp
     from nablaengine import engines, jax_ffi
     from nablaengine.envs import convert
@@ -252,7 +252,7 @@ def setup(xml):
     m = convert.to_engine(xml, {}).model
     dent.prepare(m)
     engines.prefer_forest(m)
-    jax_ffi.init(model=m, foot_pairs=[])
+    jax_ffi.init(model=m, foot_pairs=[], **({"contact_forces": True} if contact_forces else {}))
     return m, jax_ffi, jax_ffi.real_dtype(), jnp
 
 
@@ -268,13 +268,15 @@ def main():
     ap.add_argument("--grad", type=int, default=16)
     ap.add_argument("--grad_eps", type=float, default=1e-3)
     ap.add_argument("--modes", type=int, default=0, help="1: the roll's two ring modes (DK_SOFT_JOINT=1)")
+    ap.add_argument("--dump", type=int, default=0, help="1: the engine's contacts after settling, and with --modes the "
+                    "modes' load from them (numpy's phi at the engine's positions and normals) against K q")
     a = ap.parse_args()
     if a.modes and os.environ.get("DK_SOFT_JOINT") != "1":
         sys.exit("tube_check --modes: set DK_SOFT_JOINT=1 (the modes' implicit springs)")
     import jax
     if os.environ.get("DK_FP64") == "1":
         jax.config.update("jax_enable_x64", True)
-    m, jf, RD, jnp = setup(tube_xml(a.condim, a.h, a.mu, a.modes))
+    m, jf, RD, jnp = setup(tube_xml(a.condim, a.h, a.mu, a.modes), contact_forces=bool(a.dump))
     F = fingers()
     nf, B = len(F), len(DEPTH_MM)
     fq = np.array([m.jnt_qposadr[m.joint(f"f{i}").id] for i in range(nf)])
@@ -295,6 +297,31 @@ def main():
             print(f"step {i + 1}: finger forces w0 {np.round(KP * (U[0] - qq[0, fq]), 4).tolist()}  "
                   f"max |v| {float(np.abs(np.asarray(v)).max()):.1e}", flush=True)
     qn, vn = np.asarray(q, np.float64), np.asarray(v, np.float64)
+    if a.dump:
+        from nablaengine.forest_engine.step import pair_order
+        _, _, _, ct = jf.step(q, v, w, jnp.asarray(U, RD), fr, com, iterations=a.iterations, substeps=1, contacts=True)
+        ct = {k: np.asarray(x, np.float64) for k, x in jf.contact_table(ct).items()}
+        Rm = qmat(ROLL_QUAT)
+        pg = [tuple(pair_order(m, int(m.pair_geom1[i]), int(m.pair_geom2[i]))) for i in range(m.npair)]
+        roll = m.geom("roll").id
+        for b in range(B):
+            Q = np.zeros(2)
+            print(f"world {b}: q_engine mm {np.round(qn[b, mq] * 1e3, 5).tolist() if a.modes else None}", flush=True)
+            for j in np.where(ct["pair"][b] >= 0)[0]:
+                pr = int(ct["pair"][b][j])
+                g1, g2 = pg[pr] if pr < len(pg) else (-1, -1)
+                n = ct["normal"][b][j]
+                sgo = 1.0 if g1 == roll else -1.0
+                pos_l = Rm.T @ ct["pos"][b][j]            # the roll's frame (its origin at the world's)
+                n_l = Rm.T @ (sgo * n)
+                ph = phi(pos_l, n_l) if a.modes else np.zeros(2)
+                fn = float(ct["force_normal"][b][j]) if "force_normal" in ct else float(np.linalg.norm(ct["force"][b][j]))
+                Q += -fn * ph
+                print(f"  pair {pr} g {g1},{g2} d mm {ct['dist'][b][j] * 1e3:.4f} pos_l mm {np.round(pos_l * 1e3, 3).tolist()} "
+                      f"n_out_l {np.round(n_l, 4).tolist()} f {fn:.4f} phi {np.round(ph, 4).tolist()}", flush=True)
+            if a.modes:
+                print(f"  modes' load from these contacts {np.round(Q, 4).tolist()} N, K q {np.round(KMODE * qn[b, mq], 4).tolist()} N",
+                      flush=True)
     rows, ok = [], True
     for b in range(B):
         f_eng = KP * (U[b] - qn[b, fq])

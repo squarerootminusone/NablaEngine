@@ -106,10 +106,20 @@ struct RF {
   __device__ RF() {}
   __device__ RF(float x) : v(x) {}
 };
+// RF's division: __fdiv_rn inline, or with -DDK_RF_DIV_OOL=1 ($DK_RF_DIV_OOL) one out-of-line copy per unit (the same
+// correctly rounded quotient; less machine code where many divisions sit in hot divergent code: the contact routines)
+#ifndef DK_RF_DIV_OOL
+#define DK_RF_DIV_OOL 0
+#endif
+#if DK_RF_DIV_OOL
+__device__ __noinline__ float rf_div(float a, float b) { return __fdiv_rn(a, b); }
+#else
+__device__ __forceinline__ float rf_div(float a, float b) { return __fdiv_rn(a, b); }
+#endif
 __device__ __forceinline__ RF operator+(RF a, RF b) { return RF(__fadd_rn(a.v, b.v)); }
 __device__ __forceinline__ RF operator-(RF a, RF b) { return RF(__fsub_rn(a.v, b.v)); }
 __device__ __forceinline__ RF operator*(RF a, RF b) { return RF(__fmul_rn(a.v, b.v)); }
-__device__ __forceinline__ RF operator/(RF a, RF b) { return RF(__fdiv_rn(a.v, b.v)); }
+__device__ __forceinline__ RF operator/(RF a, RF b) { return RF(rf_div(a.v, b.v)); }
 __device__ __forceinline__ RF operator-(RF a) { return RF(-a.v); }
 __device__ __forceinline__ RF operator+(RF a, float b) { return RF(__fadd_rn(a.v, b)); }
 __device__ __forceinline__ RF operator+(float a, RF b) { return RF(__fadd_rn(a, b.v)); }
@@ -117,8 +127,8 @@ __device__ __forceinline__ RF operator-(RF a, float b) { return RF(__fsub_rn(a.v
 __device__ __forceinline__ RF operator-(float a, RF b) { return RF(__fsub_rn(a, b.v)); }
 __device__ __forceinline__ RF operator*(RF a, float b) { return RF(__fmul_rn(a.v, b)); }
 __device__ __forceinline__ RF operator*(float a, RF b) { return RF(__fmul_rn(a, b.v)); }
-__device__ __forceinline__ RF operator/(RF a, float b) { return RF(__fdiv_rn(a.v, b)); }
-__device__ __forceinline__ RF operator/(float a, RF b) { return RF(__fdiv_rn(a, b.v)); }
+__device__ __forceinline__ RF operator/(RF a, float b) { return RF(rf_div(a.v, b)); }
+__device__ __forceinline__ RF operator/(float a, RF b) { return RF(rf_div(a, b.v)); }
 __device__ __forceinline__ RF& operator+=(RF& a, RF b) { a = a + b; return a; }
 __device__ __forceinline__ RF& operator-=(RF& a, RF b) { a = a - b; return a; }
 __device__ __forceinline__ RF& operator*=(RF& a, RF b) { a = a * b; return a; }
@@ -147,6 +157,11 @@ __device__ __forceinline__ RF t_fmin(RF a, float b) { return b < a.v ? RF(b) : a
 __device__ __forceinline__ RF t_fmax(RF a, float b) { return b > a.v ? RF(b) : a; }
 __device__ __forceinline__ RF t_fmin(float a, RF b) { return t_fmin(b, a); }
 __device__ __forceinline__ RF t_fmax(float a, RF b) { return t_fmax(b, a); }
+#if defined(DK_ROLL_DEVICE) && !defined(DK_ROLL_RF)  // (boxbox.ROLL_DEVICE came first: RF's dk_roll here)
+#define DK_ROLL_RF
+template <>
+struct dk_roll<RF> { static const int n = DK_CONTACT_ROLL >= 2 ? 1 : 0; };
+#endif
 """
 
 

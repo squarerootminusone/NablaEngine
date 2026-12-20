@@ -87,6 +87,7 @@ KNOBS = frozenset((
     "DK_PRE2W",
     "DK_PRE2W_MINB",
     "DK_RAYS_FLAGS",
+    "DK_RF_DIV_OOL",
     "DK_SM103_FOREST_ADJ_CAP",
     "DK_SM103_FRONTEND",
     "DK_SM103_REG_CAPS",

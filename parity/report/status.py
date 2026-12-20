@@ -150,7 +150,10 @@ OPEN = [
     ("Forward solve speed", "9%", "GPU occupancy of the forward solve in P2P training", "open",
      "two warps per world and fewer solver iterations were tried and rejected; next, fewer registers"),
     ("Backward kernel size", "71%", "of the backward kernel's stalls wait for instructions", "open",
-     "m18 shrank it (1.8% faster); the rest cannot shrink without changing results"),
+     "m18 shrank it (1.8% faster); with contacts in a fixed order the rest shrinks too (4% faster)"),
+    ("Contact order", "12%", "faster P2P updates with the hand's box contacts batched across worlds", "open",
+     "today the order of contacts depends on the compiled code, so this changes P2P's numbers once; "
+     "sorting them makes it exact, switching P2P is the user's call"),
     ("Two robots in one world", "6.2×", "slower per world with two P2P arms than with one", "open",
      "skip contact checks between far-apart parts; solve each robot on its own"),
     ("Float32 with two robots", "4 of 21", "two-robot P2P scenes that differ in float32 (all match in float64)", "open",

@@ -118,7 +118,7 @@ def main():
     ap.add_argument("--out", required=True)
     ap.add_argument("--condim", type=int, default=1)
     ap.add_argument("--h", type=float, default=0.002)
-    ap.add_argument("--steps", type=int, default=1500)
+    ap.add_argument("--steps", type=int, default=3000)
     ap.add_argument("--damping", type=float, default=50.0, help="mode damping (fast settling)")
     ap.add_argument("--armature", type=float, default=2e-3)
     ap.add_argument("--mu", type=float, default=0.5)

@@ -5,7 +5,8 @@ bptt/deform: a harmonic finite-element reference of both objects):
 - Whole-body modes: the shape's outward normal displacement u(e) = sum_k q_k Y_k(e), e the unit direction of a
   surface point in the geom's frame; kind 1 (a sphere): Y_0 the breathing harmonic and the five real degree-2 ones,
   all orthonormal on the unit sphere (Y00, xy, yz, Y20, xz, x^2 - y^2). Each mode is a slide joint of the model with
-  its stiffness, damping, armature, frictionloss and DK_SOFT_JOINT's k3 / eta; the joints form a chain from the
+  its stiffness, damping, armature (at least 6 / (4 pi) x the object's mass: check()), frictionloss and DK_SOFT_JOINT's
+  k3 / eta; the joints form a chain from the
   object's free root (root -> m_0 -> ... -> m_{K-1}, one slide each, body_pos 0) and the object's collision geom sits
   on the last body. prepare(m) sets their axes to 0, so they move nothing: the kinematics, the mass matrix (armature
   only) and every other part of the engine see a rigid object, and the invweights are the root's.
@@ -199,6 +200,17 @@ def check(m, terrain=None, surrogate=False, noslip=False, midphase=False):
                   and (m.geom_contype[h] or m.geom_conaffinity[h] or h in set(m.pair_geom1) | set(m.pair_geom2))]
         if others or any(m.body_parentid[c] == b for c in range(m.nbody)):
             raise ValueError(f"forest_engine.dent: geom {g}: its mode bodies carry other collision geoms or children")
+        # the contact solve sees each mode's armature only, the step's implicit damping and spring come after it: modes
+        # lighter than the object (inverse mass along any normal sum_k Y_k^2 / armature = 6 / (4 pi armature)) take
+        # the contact's impulse, the step then holds them, and the object sinks into its supports and bounces off
+        # (P2P's squash ball at 1.9 g: 4 mm on the table at rest; 60 g and up: at rest at the law's depth)
+        mass = float(m.body_subtreemass[m.body_rootid[b]])
+        arm = m.dof_armature[[int(m.jnt_dofadr[j]) for j in js]]
+        if np.any(arm < 6 / (4 * np.pi) * mass):
+            raise ValueError(f"forest_engine.dent: geom {g}: mode armature {float(arm.min()):.3g} kg is below "
+                             f"6 / (4 pi) x the object's mass ({6 / (4 * np.pi) * mass:.3g} kg): the modes would take the "
+                             "contacts' impulse and the object bounce on its supports; use about 5x that (the modes' "
+                             "inertia c / armature times stay far below the step at any such value)")
     if mg:   # the modes' springs are stiff against their armature: implicit (DK_SOFT_JOINT's soft dofs) or they blow up
         from nablaengine.forest_engine import model_hooks
         js = [j for _, j_ in mg.values() for j in j_]

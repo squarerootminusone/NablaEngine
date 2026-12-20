@@ -120,7 +120,7 @@ def main():
     ap.add_argument("--h", type=float, default=0.002)
     ap.add_argument("--steps", type=int, default=3000)
     ap.add_argument("--damping", type=float, default=50.0, help="mode damping (fast settling)")
-    ap.add_argument("--armature", type=float, default=2e-3)
+    ap.add_argument("--armature", type=float, default=0.12)
     ap.add_argument("--mu", type=float, default=0.5)
     ap.add_argument("--every", type=int, default=1000, help="progress print interval (steps)")
     ap.add_argument("--iterations", type=int, default=50)

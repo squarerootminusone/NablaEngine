@@ -23,7 +23,8 @@ from nablaengine.sources import (DIAG, FFI_SURROGATE, FFI_TERRAIN, FFI_UNIT, FOR
     UPLOAD_ERR_FUSED_SMEM, UPLOAD_ERR_SMEM, VARIANTS, VARIANT_UNIT, _act_info, _anchor_words, _bam_tape_words,
     _gain_tape_words, _iw_hoist, _iw_tape_words, _muscle_build, _noslip_pairs, _ns_dep, _tag, _tree_chol_info,
     _warn_rows, adj_stage, adj_stage_default, build_plan, capacity, com_layout, con_width, con_words, contact_info,
-    contact_spec, fused_check, fused_mode, latency_mode, library_sources, surrogate_units)  # noqa: F401 (re-exported)
+    contact_spec, fused_check, fused_mode, latency_mode, library_sources, surrogate_units, PRE2W_VAR, PRE2W_MINB_VAR,
+    ADJ2W_VAR, pre2w_mode, pre2w_minb, adj2w_mode)  # noqa: F401 (re-exported)
 from nablaengine.compiler import (BUILD_JOB_GB, STATS, _build, _host_mem_available_gb, build_jobs, cache_dir,
     common_flags, real_dtype, unit_command)  # noqa: F401 (re-exported)
 from nablaengine import config

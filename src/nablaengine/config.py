@@ -13,6 +13,7 @@ import os
 from collections.abc import Mapping
 
 KNOBS = frozenset((
+    "DK_ADJ2W",
     "DK_ADJ_STAGE",
     "DK_ALLOW_UNSUPPORTED",
     "DK_ANCHOR",
@@ -83,6 +84,8 @@ KNOBS = frozenset((
     "DK_NV128_REUSE",
     "DK_NVCC_EXTRA",
     "DK_OVERFLOW_WARN",
+    "DK_PRE2W",
+    "DK_PRE2W_MINB",
     "DK_RAYS_FLAGS",
     "DK_SM103_FOREST_ADJ_CAP",
     "DK_SM103_FRONTEND",

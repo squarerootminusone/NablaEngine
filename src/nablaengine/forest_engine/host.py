@@ -126,7 +126,15 @@ __global__ void k_substep(int nw, const float* qpos, const float* qvel, const fl
 #define DK_PRE2W 0  // the latency mode's k_pre: two warps per world (step.py substep_pre)
 #endif
 #define PRE_THREADS (DK_PRE2W ? 64 : 32)
-#if DK_PRE2W  // (a few worlds per SM: no occupancy target, the registers the code wants)
+#ifndef SPLIT_PRE2W_MINB
+#define SPLIT_PRE2W_MINB 0  // the two-warp k_pre's minimum blocks per SM ($DK_PRE2W_MINB; 0: no occupancy target)
+#endif
+// DK_PRE2W with SPLIT_PRE2W_MINB n > 0: ptxas fits the two-warp k_pre to n worlds per SM (n x 64 threads), e.g. 8 on
+// sm_90 = 128 registers, the one-warp k_pre's own cap there (SPLIT_PRE_MINB 16), so that 1024 worlds on 132 SMs run in
+// one wave with the collision warp in the slots the one-warp k_pre leaves empty (jax_ffi.pre2w_minb)
+#if DK_PRE2W && SPLIT_PRE2W_MINB > 0
+#define SPLIT_PRE_BOUNDS __launch_bounds__(64, SPLIT_PRE2W_MINB)
+#elif DK_PRE2W  // (a few worlds per SM: no occupancy target, the registers the code wants)
 #define SPLIT_PRE_BOUNDS __launch_bounds__(64)
 #elif SPLIT_PRE_MINB > 0
 #define SPLIT_PRE_BOUNDS __launch_bounds__(32, SPLIT_PRE_MINB)

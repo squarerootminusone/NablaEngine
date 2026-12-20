@@ -15,7 +15,8 @@ __all__ = ("VARIANTS", "FWD_VARIANT", "FWD_UNIT", "NONFINITE_QPOS", "NONFINITE_Q
            "NSLOT", "MAX_DEVICES", "UPLOAD_ERR_SMEM", "FOREST_FWD_ATTR", "UPLOAD_ERR_FUSED_SMEM", "FUSED_FWD_ATTR",
            "FUSED_READY", "VARIANT_UNIT", "FWD_SHIM", "FFI_UNIT", "FFI_SURROGATE", "surrogate_units", "FFI_TERRAIN",
            "_tag", "_tree_chol_info", "adj_stage_default", "adj_stage", "com_layout", "con_words", "contact_spec",
-           "contact_info", "con_width", "LATENCY_VAR", "latency_mode", "FUSED_VAR", "fused_mode", "fused_check",
+           "contact_info", "con_width", "LATENCY_VAR", "latency_mode", "PRE2W_VAR", "PRE2W_MINB_VAR", "ADJ2W_VAR",
+           "pre2w_mode", "pre2w_minb", "adj2w_mode", "FUSED_VAR", "fused_mode", "fused_check",
            "capacity", "_warn_rows", "library_sources", "_muscle_build", "_act_info", "_gain_tape_words",
            "_iw_tape_words", "_iw_hoist", "_bam_tape_words", "_noslip_pairs", "build_plan", "_anchor_words")  # (re-exported by jax_ffi)
 
@@ -892,6 +893,44 @@ def latency_mode():
     return v == "1"
 
 
+PRE2W_VAR = "DK_PRE2W"
+PRE2W_MINB_VAR = "DK_PRE2W_MINB"
+ADJ2W_VAR = "DK_ADJ2W"
+
+
+def _switch01(var, v):
+    v = (v or "0").strip()
+    if v not in ("0", "1"):
+        raise ValueError(f"${var}={v!r}: 0 or 1")
+    return v == "1"
+
+
+def pre2w_mode():
+    """$DK_PRE2W: "1" builds only the forward half of the latency mode (k_pre with two warps per world: warp 0 the
+    kinematics and the smooth dynamics, warp 1 the collision, Jacobians and rows; the same bits), with the one-warp
+    k_adjoint; "0" or unset not. $DK_FOREST_LATENCY=1 implies it. Part of the build (the forward unit's -D options)."""
+    return _switch01(PRE2W_VAR, config.env.get(PRE2W_VAR))
+
+
+def pre2w_minb():
+    """$DK_PRE2W_MINB: n > 0 fits the two-warp k_pre ($DK_PRE2W or $DK_FOREST_LATENCY) to n worlds per SM
+    (__launch_bounds__(64, n), forest_engine.host SPLIT_PRE2W_MINB); 0 or unset: no occupancy target (the registers
+    the code wants). The worlds per SM a batch needs in one wave: ceil(worlds / SMs), e.g. 8 for 1024 worlds on a
+    132-SM H100 / GH200, where n = 8 gives the 128 registers of the one-warp k_pre's sm_90 cap (SPLIT_PRE_MINB 16).
+    Register caps do not change the results."""
+    v = (config.env.get(PRE2W_MINB_VAR) or "0").strip()
+    if not v.isdigit() or int(v) > 32:
+        raise ValueError(f"${PRE2W_MINB_VAR}={v!r}: 0 .. 32")
+    return int(v)
+
+
+def adj2w_mode():
+    """$DK_ADJ2W: "1" builds only the backward half of the latency mode (k_adjoint with two warps per world: warp 1
+    the poses while warp 0 runs the integrator VJP and the two solves; the same bits); $DK_FOREST_LATENCY=1 implies
+    it."""
+    return _switch01(ADJ2W_VAR, config.env.get(ADJ2W_VAR))
+
+
 FUSED_VAR = "DK_FOREST_FUSED"
 
 
@@ -914,8 +953,9 @@ def fused_check(E, m, noslip_pairs=None):
     if not E.forest:
         raise ValueError(f"{what}: the forest engine only (this model goes to the tree engine; route it with "
                          "nablaengine.engines.prefer_forest or DK_ENGINE=forest, or unset it)")
-    if latency_mode():
-        raise ValueError(f"{what}: not with ${LATENCY_VAR}=1 (the split forward's latency mode); set one of them")
+    if latency_mode() or pre2w_mode() or adj2w_mode():
+        raise ValueError(f"{what}: not with ${LATENCY_VAR}=1, ${PRE2W_VAR}=1 or ${ADJ2W_VAR}=1 (the split forward's "
+                         "latency mode or its halves); set one of them")
     if int(m.opt.noslip_iterations) > 0 or noslip_pairs is not None:
         raise ValueError(f"{what}: not with noslip (opt.noslip_iterations > 0: the fused forward does not run the "
                          "noslip pass); unset it")
@@ -1179,8 +1219,11 @@ def library_sources(m, foot_pairs, forward_unit=False, target=None, terrain=None
                                              forest=E.forest)
     if fused:
         defines[f"{fp}.cu"] += ["-DDK_SPLIT=0"]
-    if E.forest and latency_mode():
+    if E.forest and (latency_mode() or pre2w_mode()):
         defines[f"{fp}.cu"] += ["-DDK_PRE2W=1"] + (["-DCV_DEFER=0"] if E.step.has_defer(m) else [])
+        if pre2w_minb():
+            defines[f"{fp}.cu"] += [f"-DSPLIT_PRE2W_MINB={pre2w_minb()}"]
+    if E.forest and (latency_mode() or adj2w_mode()):
         for u in units:
             units[u] = units[u].replace("k_adjoint<<<nw, 32,", "k_adjoint<<<nw, 64,").replace(
                 "cudaOccupancyMaxActiveBlocksPerMultiprocessor(&n, k_adjoint, 32,",

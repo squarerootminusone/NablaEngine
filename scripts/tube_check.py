@@ -105,13 +105,13 @@ def contacts(kind, c, a):
     return out
 
 
-def box_sdf(P, sz):
+def box_sdf(P, sz, kf, sf):
+    """The engine's dent_box_sdf: outside exact; inside, the depth below face kf (sign sf)."""
     q = np.abs(P) - sz
     if np.all(q <= 0):
-        k = int(np.argmax(q))
         n = np.zeros(3)
-        n[k] = 1.0 if P[k] >= 0 else -1.0
-        return q[k], n
+        n[kf] = sf
+        return sf * P[kf] - sz[kf], n
     m = np.where(q > 0, np.sign(P) * np.maximum(q, 0), 0.0)
     L = np.linalg.norm(m)
     return L, m / L
@@ -130,7 +130,7 @@ def box_contacts(c, sz):
     pts += [np.array([0, 0, -H]) + soft, np.array([0, 0, H]) + soft, np.array([0, 0, zb]) + soft]
     out = []
     for P in pts:
-        sd, nl = box_sdf(P - c, sz)
+        sd, nl = box_sdf(P - c, sz, k, nf[k])
         out.append((sd, -nl))
     for k in range(8):
         v = np.array([(1 if k & 1 else -1) * sz[0], (1 if k & 2 else -1) * sz[1], (1 if k & 4 else -1) * sz[2]])

@@ -479,25 +479,27 @@ __device__ __forceinline__ bool dent_tube_fwd(int t1, int slot, const float* p1,
 // against the tube's distance field (a small box, a palm, pressed on the tube). The normal from geom 1 to 2, pos the overlap's midpoint. For the VJP: P (the point),
 // lp (a fixed point in the tube frame), nf (f's normal), the side's normal nl (local to the field's geom), its region
 #define DENT_SLAB_EPS 0.01f
-__device__ __forceinline__ float dent_box_sdf(const float* P, const float* sz, float* nl, int* np) {
+// the box's distance field at local point P, outside exact; inside, the depth below face kf (sign sf), the face the
+// tube's centre lies beyond: the nearest face would flip the normal once a point is past half a thin box's thickness
+// (a plate pressed 4 mm into the roll pushed it through)
+__device__ __forceinline__ float dent_box_sdf(const float* P, const float* sz, int kf, float sf, float* nl, int* np) {
   float q[3], m[3];
-  int kmax = 0, n = 0;
+  int n = 0;
   for (int k = 0; k < 3; k++) q[k] = RSUB(fabsf(P[k]), sz[k]);
-  for (int k = 1; k < 3; k++) if (q[k] > q[kmax]) kmax = k;
   for (int k = 0; k < 3; k++) {
     m[k] = q[k] > 0.f ? (P[k] >= 0.f ? q[k] : -q[k]) : 0.f;
     n += q[k] > 0.f;
   }
   *np = n;
   if (n == 0) {
-    for (int k = 0; k < 3; k++) nl[k] = k == kmax ? (P[k] >= 0.f ? 1.f : -1.f) : 0.f;
-    return q[kmax];
+    for (int k = 0; k < 3; k++) nl[k] = k == kf ? sf : 0.f;
+    return RSUB(RMUL(sf, P[kf]), sz[kf]);
   }
   const float L = sqrtf(dot3_rn(m, m));
   for (int k = 0; k < 3; k++) nl[k] = m[k] / L;
   return L;
 }
-struct DentTBox { float P[3], lp[3], nf[3], nl[3], nw[3], Pl[3]; int reg; };
+struct DentTBox { float P[3], lp[3], nf[3], nl[3], nw[3], Pl[3]; int reg, kf; };
 __device__ __forceinline__ void dent_tbox_fwd(int slot, const float* p1, const float* q1, const float* sz1, float rin,
                                               const float* p2, const float* q2, const float* sz2, float* dist, float* pos,
                                               float* fr, DentTBox& T) {
@@ -515,6 +517,7 @@ __device__ __forceinline__ void dent_tbox_fwd(int slot, const float* p1, const f
       if (r > best) { best = r; k = j; }
     }
     nfl[k] = dl[k] >= 0.f ? 1.f : -1.f;
+    T.kf = k;
     qrot_rn(q2, nfl, T.nf);
     const int e = slot / 5, j = slot < 10 ? slot % 5 : 4;
     zaxis_rn(q1, a);
@@ -535,7 +538,7 @@ __device__ __forceinline__ void dent_tbox_fwd(int slot, const float* p1, const f
     }
     for (int t = 0; t < 3; t++) dp[t] = RSUB(T.P[t], p2[t]);
     qrot_rn(qc, dp, T.Pl);
-    *dist = dent_box_sdf(T.Pl, sz2, T.nl, &T.reg);
+    *dist = dent_box_sdf(T.Pl, sz2, T.kf, nfl[T.kf], T.nl, &T.reg);
     qrot_rn(q2, T.nl, T.nw);  // the box's outward normal at P; the tube's points: normal -nw
     for (int t = 0; t < 3; t++) m[t] = -T.nw[t];
   } else {

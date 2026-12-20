@@ -13,10 +13,17 @@ ROLL_DEVICE = r"""
 // the contact routines' loops over a scalar type T (box-box, capsule-box): #pragma unroll (dk_roll<T>::n), and the box
 // clip out of line where n is 1. n 0: the pragma is ignored (the compiler's own unrolling, as before). DK_CONTACT_ROLL
 // ($DK_CONTACT_ROLL, jax_ffi) 1: n 1 for the adjoint's dual numbers D1 only (nablaengine.dual specialises dk_roll<D1>),
-// so the forward's code is unchanged; 2: n 1 for every type; 0: n 0 everywhere. The same arithmetic in less machine code
+// so the forward's code is unchanged; 3: n 1 for D1 and the forward's RF (explicit rounding: the same bits in any code
+// layout, nablaengine.dual's RF_DEVICE); 2: n 1 for every type, plain float too (FMA contraction may move); 0: n 0
+// everywhere. The same arithmetic in less machine code
 template <class T>
-struct dk_roll { static const int n = DK_CONTACT_ROLL >= 2 ? 1 : 0; };
+struct dk_roll { static const int n = DK_CONTACT_ROLL == 2 ? 1 : 0; };
 #define DK_ROLL _Pragma("unroll (dk_roll<T>::n)")
+#endif
+""" + r"""#if defined(DK_RF_DEVICE) && !defined(DK_ROLL_RF)  // (RF came first: its dk_roll here; else in RF_DEVICE)
+#define DK_ROLL_RF
+template <>
+struct dk_roll<RF> { static const int n = DK_CONTACT_ROLL >= 2 ? 1 : 0; };
 #endif
 """
 

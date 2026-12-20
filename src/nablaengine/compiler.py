@@ -100,12 +100,17 @@ def _build(units, defines, arch, include, consts, unit_arch=None, prefix="libdk_
         if ex:
             units = {n: ex + t for n, t in units.items()}
     roll = (config.env.get("DK_CONTACT_ROLL") or "0").strip()  # the contact routines' loops rolled, the box clip out
-    # of line (boxbox.ROLL_DEVICE): 1 the adjoint's D1 copies only, 2 every scalar type; less machine code (k_adjoint's
-    # instruction cache)
-    if roll not in ("0", "1", "2"):
-        raise ValueError(f"$DK_CONTACT_ROLL={roll!r}: must be 0, 1 or 2")
+    # of line (boxbox.ROLL_DEVICE): 1 the adjoint's D1 copies only, 3 D1 and the forward's RF (both round explicitly:
+    # bitwise), 2 every scalar type; less machine code (k_adjoint's and k_pre's instruction cache)
+    if roll not in ("0", "1", "2", "3"):
+        raise ValueError(f"$DK_CONTACT_ROLL={roll!r}: must be 0, 1, 2 or 3")
     if roll != "0":
         units = {n: f"#define DK_CONTACT_ROLL {roll}\n" + t for n, t in units.items()}
+    rfdiv = (config.env.get("DK_RF_DIV_OOL") or "0").strip()  # RF's division out of line (dual.RF_DEVICE): bitwise
+    if rfdiv not in ("0", "1"):
+        raise ValueError(f"$DK_RF_DIV_OOL={rfdiv!r}: must be 0 or 1")
+    if rfdiv == "1":
+        units = {n: "#define DK_RF_DIV_OOL 1\n" + t for n, t in units.items()}
     if config.env.get("DK_HSCALE") == "1":  # per-world step length (forest_engine.hscale): fric[w] scales the step
         from nablaengine.forest_engine import hscale as _hscale
         units = _hscale.apply(units)

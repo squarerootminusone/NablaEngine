@@ -69,6 +69,8 @@ class Task:
         conv = convert.to_engine(xml, assets, **spec.convert_options())
         m = conv.model
         spec.adjust_model(m)
+        from nablaengine.forest_engine import dent
+        dent.prepare(m)                   # (deformable objects' mode joints: zero axes; nothing without them)
         if integrator is not None:
             I = mujoco.mjtIntegrator
             m.opt.integrator = {"euler": I.mjINT_EULER, "implicitfast": I.mjINT_IMPLICITFAST}[integrator]

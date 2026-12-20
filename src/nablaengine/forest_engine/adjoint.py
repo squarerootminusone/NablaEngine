@@ -1610,6 +1610,8 @@ def cuda_source(m, max_contacts=None, terrain=None, max_rows=None, params=None, 
     _nefc = step.nefc(_mc, m, max_rows)
     rows4095.check(m, _mc, terrain, _ns.enabled(m), _nefc)
     margin.check(m, terrain, bool(surrogate), _ns.enabled(m), _mid.enabled(m))
+    from nablaengine.forest_engine import dent
+    dent.check(m, terrain, bool(surrogate), _ns.enabled(m), _mid.enabled(m))
     maxd = source.max_depth(m)
     from nablaengine.forest_engine import elliptic
     from nablaengine.model import invweight
@@ -1699,6 +1701,7 @@ def cuda_source(m, max_contacts=None, terrain=None, max_rows=None, params=None, 
     from nablaengine.forest_engine import free_gyro
     src = free_gyro.apply(src, m)
     src = margin.engine(src, m)
+    src = dent.engine(src, m)
     return rows4095.apply(src, _mc, _nefc) if rows4095.needed(_nefc) else con512.apply(src, _mc)
 
 
@@ -1752,4 +1755,9 @@ def engine_constants(m, foot_pairs, com_body=None, terrain=None):
     if mc is not None:
         consts = np.concatenate([consts, mc[0]])
         lays += mc[1]
+    from nablaengine.forest_engine import dent
+    dc = dent.constants(m)
+    if dc is not None:
+        consts = np.concatenate([consts, dc[0]])
+        lays += dc[1]
     return consts, lays, sizes

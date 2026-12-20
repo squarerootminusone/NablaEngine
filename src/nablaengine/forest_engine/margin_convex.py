@@ -178,7 +178,9 @@ def _cylccd_instance(seg):
     seg = _patch.sub(seg, disc, disc + "__device__ __forceinline__ bool cy_disc(const CGeom& a, const CGeom& b) {  // (margins 0: "
                "forest_engine.margin_convex)\n  return is_discrete(a.type, b.type) && a.margin == 0.f && b.margin == 0.f;\n"
                "}\n", what="is_discrete")
-    seg = _patch.sub(seg, "is_discrete(g1.type, g2.type)", "cy_disc(g1, g2)", 4, what="is_discrete calls")
+    # GJK's two calls, EPA's (one, or two when the instance keeps both #if CV_EPA_C branches) and kind 1's record
+    k = seg.count("is_discrete(g1.type, g2.type)")
+    seg = _patch.sub(seg, "is_discrete(g1.type, g2.type)", "cy_disc(g1, g2)", k if k in (4, 5) else 4, what="is_discrete calls")
     seg = _patch.sub(seg, _SHRINK_OLD, _SHRINK_NEW, what="gjk_phase's shrink")
     seg = _patch.sub(seg, "if (rec && !use && r.dist != CV_FLOAT_MAX) cy_record_gjk(", "if (rec && !use && r.dist != CV_FLOAT_MAX && g1.margin == 0.f && g2.margin == 0.f) cy_record_gjk(", what="kind 2's record")
     seg = _patch.sub(seg, "g1.size = s1; g2.size = s2;", "g1.size = s1; g2.size = s2; g1.margin = om1; g2.margin = om2;", 2, what="gjk_phase's restore")

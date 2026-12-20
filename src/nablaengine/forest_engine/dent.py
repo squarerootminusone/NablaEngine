@@ -24,6 +24,8 @@ The model: custom numeric "dent_modes:<geom>" = [kind] (1: sphere, 6 modes). Off
 without such numerics. Not with terrain, contact_surrogate, noslip, the mid-phase, elliptic cones on a law pair, or
 contact_vjp's contact_grad.
 """
+import re
+
 import mujoco
 import numpy as np
 from nablaengine import _patch
@@ -262,36 +264,37 @@ _MARGIN_ADD = "  s.con_dist[c] = RSUB(dist, PMARGIN(pair));  // (forest_engine.m
 _MARGIN_ADD_NEW = ("  s.con_dist[c] = DENT_PAIR(pair) ? dist : RSUB(dist, PMARGIN(pair));  // (forest_engine.margin, "
                    "dent: a dent pair's distance is d - u)\n")
 
-_JAC = "          for (int dd = 0; dd < 3; dd++) s.con_J[c][dd][k] = dot3(fr + 3 * dd, jp);\n"
+_JAC = "\n          for (int dd = 0; dd < 3; dd++) s.con_J[c][dd][k] = dot3(fr + 3 * dd, jp);\n"
 _JAC_NEW = _JAC + ("          if (c_dentk[i] >= 0) s.con_J[c][0][k] = -dent_phi(s.gx, s.gq, c_dentg[i], c_dentk[i], pos);"
                    "  // (forest_engine.dent)\n")
 
-_ROWS = "        s.con_row[c] = r0; s.con_nrow[c] = nr;\n"
+_ROWS = "\n        s.con_row[c] = r0; s.con_nrow[c] = nr;\n"
 _ROWS_NEW = _ROWS + ("        if (DENT_LAW(s.con_pair[c]))  // (forest_engine.dent: the contact's soft law)\n"
                      "          k = dent_k(s.con_pair[c], pos, D, imp, tri ? (HAS_CONDIM4 && s.con_dim[c] == 4 ? 6 : 4) : 1);\n")
 
-_REPLAY = ("  const int br = adj_pair_geom(pair, slot, s.gx, s.gq, &d, p, fr, &nu, nullptr, nullptr);\n")
-_REPLAY_MARGIN = "  d = RSUB(d, PMARGIN(pair));  // (forest_engine.margin: the forward's d - includemargin)\n"
+_REPLAY_RE = re.compile(r"\n  const int br = adj_pair_geom\(pair, slot, s\.gx, s\.gq, &d, p, fr, &nu, nullptr, nullptr"
+                        r"[^\n]*\);\n")
+_REPLAY_MARGIN = "\n  d = RSUB(d, PMARGIN(pair));  // (forest_engine.margin: the forward's d - includemargin)\n"
 _REPLAY_DENT = "  if (DENT_PAIR(pair)) d = RSUB(d, dent_offset(s.gx, s.gq, s.q, pair, p));  // (forest_engine.dent)\n"
-_REPLAY_BOTH = ("  d = DENT_PAIR(pair) ? RSUB(d, dent_offset(s.gx, s.gq, s.q, pair, p)) : RSUB(d, PMARGIN(pair));"
+_REPLAY_BOTH = ("\n  d = DENT_PAIR(pair) ? RSUB(d, dent_offset(s.gx, s.gq, s.q, pair, p)) : RSUB(d, PMARGIN(pair));"
                 "  // (forest_engine.margin, dent)\n")
 
-_IMP = "  const float k = ri[0], b = ri[1], imp = ri[2], dimp = ri[3], D = ri[4], dD = ri[5];\n"
-_IMP_NEW = ("  float k = ri[0], dimp = ri[3];\n  const float b = ri[1], imp = ri[2], D = ri[4], dD = ri[5];\n"
+_IMP = "\n  const float k = ri[0], b = ri[1], imp = ri[2], dimp = ri[3], D = ri[4], dD = ri[5];\n"
+_IMP_NEW = ("\n  float k = ri[0], dimp = ri[3];\n  const float b = ri[1], imp = ri[2], D = ri[4], dD = ri[5];\n"
             "  if (DENT_LAW(pair)) {  // (forest_engine.dent) the law's k(d); its derivative as an effective dimp:\n"
             "    // k imp d = -a |d|^p / (nr D), d/dd = k (imp + dimp' d), dimp' = imp (p - 1) / d - imp dD / D\n"
             "    const int nr = dim >= 3 ? (dim == 4 ? 6 : 4) : 1;\n"
             "    k = dent_k(pair, d, D, imp, nr);\n"
             "    dimp = imp * RSUB(c_plaw[2 * pair + 1], 1.f) / d - imp * dD / D;\n  }\n")
 
-_SLIDE = ("      const float vi = sg * s.v[d0], ai = sg * s.a[d0], li = sg * s.lam[d0], *z = s.z[bi];\n"
+_SLIDE = ("\n      const float vi = sg * s.v[d0], ai = sg * s.a[d0], li = sg * s.lam[d0], *z = s.z[bi];\n"
           "      for (int t = 0; t < 3; t++) { Vv[t] += vi * z[t]; Va[t] += ai * z[t]; Vl[t] += li * z[t]; }\n")
 _SLIDE_NEW = _SLIDE + ("      if (c_dentk[d0] >= 0) {  // (forest_engine.dent) a mode: column -sg Y_k(e) n (its normal row -Y_k)\n"
                        "        const float ph = -sg * dent_phi(s.gx, s.gq, c_dentg[d0], c_dentk[d0], p);\n"
                        "        for (int t = 0; t < 3; t++) { Vv[t] += vi * ph * fr[t]; Va[t] += ai * ph * fr[t]; "
                        "Vl[t] += li * ph * fr[t]; }\n      }\n")
 
-_PBAR = "  contact_pbar_motion(Wv, Wa, Wl, Ov, Oa, Ol, cot + 1);\n"
+_PBAR = "\n  contact_pbar_motion(Wv, Wa, Wl, Ov, Oa, Ol, cot + 1);\n"
 _PBAR_NEW = _PBAR + r"""  // (forest_engine.dent) the modes' terms: their columns -Y_k(e) n give n bar -(S_v W_v + S_a W_a + S_l W_l),
   // S_* = sum_k Y_k (v_k, a_k, lam_k); Y_k(e(p, x_g, R_g)) in the columns and in d - sum q_k Y_k gives the weights
   // w_k = -(q_k d bar + v_k n.W_v + a_k n.W_a + lam_k n.W_l) on grad Y_k: p bar += G, x_g bar -= G, t_g bar += G x u
@@ -320,23 +323,23 @@ _PBAR_NEW = _PBAR + r"""  // (forest_engine.dent) the modes' terms: their column
   }
 """
 
-_GB = "    adj_pair_geom(pair, slot, s.gx, s.gq, &d2, p2, fr2, &nu2, cot, gb);\n"
-_GB_NEW = _GB + ("    if (dent_side >= 0)  // (forest_engine.dent) the modes' pose terms on the dent geom\n"
+_GB_RE = re.compile(r"\n    adj_pair_geom\(pair, slot, s\.gx, s\.gq, &d2, p2, fr2, &nu2, cot, gb[^\n]*\);\n")
+_GB_ADD = ("    if (dent_side >= 0)  // (forest_engine.dent) the modes' pose terms on the dent geom\n"
                  "      for (int t = 0; t < 3; t++) { gb[6 * dent_side + t] += dent_xb[t]; "
                  "gb[6 * dent_side + 3 + t] += dent_tb[t]; }\n")
 
-_CS_OUT = "  for (int t = 0; t < 12; t++) cs[12 + t] = fg[t];\n"
+_CS_OUT = "\n  for (int t = 0; t < 12; t++) cs[12 + t] = fg[t];\n"
 _CS_OUT_NEW = _CS_OUT + ("  for (int t = 0; t < 3; t++) cs[CS_DENT + t] = fr[t];  // (forest_engine.dent)\n"
                          "  cs[CS_DENT + 3] = cot[0];\n")
 
 _CS_N = "#define CS_N (HAS_CONDIM4 ? 33 : 24)"
 _CS_N_NEW = "#define CS_N (HAS_CONDIM4 ? 37 : 28)  // (forest_engine.dent: + the normal and d bar)"
 
-_SHFL = ("      for (int k = 0; k < 12; k++) w[k] = __shfl_sync(0xffffffffu, cw[k], j);\n")
+_SHFL = ("\n      for (int k = 0; k < 12; k++) w[k] = __shfl_sync(0xffffffffu, cw[k], j);\n")
 _SHFL_NEW = _SHFL + ("      if (UNIFORM(c_bdent[c1] || c_bdent[c2]))  // (forest_engine.dent)\n"
                      "        for (int k = CS_DENT; k < CS_DENT + 4; k++) w[k] = __shfl_sync(0xffffffffu, cw[k], j);\n")
 
-_LANE_SLIDE = ("          if (jt == JSLIDE) {  // column z: P_v, and z rotates with the body\n"
+_LANE_SLIDE = ("\n          if (jt == JSLIDE) {  // column z: P_v, and z rotates with the body\n"
                "            pv[0] += sg * dot3(z, wv);\n")
 _LANE_SLIDE_NEW = _LANE_SLIDE + ("            if (c_dentk[di] >= 0) {  // (forest_engine.dent) a mode: P_v -Y_k n.W_v, "
                                  "P_q -Y_k d bar\n"
@@ -365,6 +368,14 @@ _CCD_CALL = ", 64, 0, st>>>(cvq, cvn, cvcap, hand, fric);"
 _CCD_CALL_NEW = ", 64, 0, st>>>(cvq, cvn, cvcap, hand, fric, k ? oqpos : qpos);"
 
 
+def _re_once(src, rx, add, what):
+    """src with add after rx's only match."""
+    hits = list(rx.finditer(src))
+    if len(hits) != 1:
+        raise RuntimeError(f"forest_engine.dent: {what}: found {len(hits)} times")
+    return src[:hits[0].end()] + add + src[hits[0].end():]
+
+
 def _sub_all(src, old, new, what, at_least=1):
     n = src.count(old)
     if n < at_least:
@@ -391,11 +402,11 @@ def engine(src, m):
         if _margin.active(m):
             src = _patch.sub(src, _REPLAY_MARGIN, _REPLAY_BOTH, what="adj_contact_one's margin replay")
         else:
-            src = _patch.sub(src, _REPLAY, _REPLAY + _REPLAY_DENT, what="adj_contact_one's replay")
+            src = _re_once(src, _REPLAY_RE, _REPLAY_DENT, "adj_contact_one's replay")
         src = _patch.sub(src, _IMP, _IMP_NEW, what="adj_contact_one's impedance")
         src = _patch.sub(src, _SLIDE, _SLIDE_NEW, what="adj_contact_one's slide columns")
         src = _patch.sub(src, _PBAR, _PBAR_NEW, what="adj_contact_one's p bar")
-        src = _patch.sub(src, _GB, _GB_NEW, what="adj_contact_one's geom cotangents")
+        src = _re_once(src, _GB_RE, _GB_ADD, "adj_contact_one's geom cotangents")
         src = _patch.sub(src, _CS_OUT, _CS_OUT_NEW, what="adj_contact_one's words")
         src = _patch.sub(src, _CS_N, _CS_N_NEW, what="CS_N")
         src = _patch.sub(src, _SHFL, _SHFL_NEW, what="the body lanes' shuffles")

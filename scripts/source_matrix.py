@@ -205,14 +205,19 @@ class _Done(Exception):
     pass
 
 
-def _other_library(kind, m, fp, com):
-    """The query libraries' and the Metal port's generated source (no build target)."""
+def _other_library(kind, m, fp, com, pp_units=None):
+    """The query libraries' and the Metal port's generated source (no build target; the Metal port's is CUDA text
+    before its translation). pp_units: also the preprocessed hashes of these units."""
     import numpy as np
 
     def rec(units, consts, defines, extra=None):
-        return dict(status="ok", units={n: sha(t) for n, t in sorted(units.items())},
-                    key=sha(json.dumps(dict(consts=sha(np.ascontiguousarray(consts).tobytes()), defines=defines,
-                                            extra=extra), sort_keys=True, default=str)))
+        r = dict(status="ok", units={n: sha(t) for n, t in sorted(units.items())},
+                 key=sha(json.dumps(dict(consts=sha(np.ascontiguousarray(consts).tobytes()), defines=defines,
+                                         extra=extra), sort_keys=True, default=str)))
+        if pp_units:
+            r["pp"] = {n: preprocess(units[n], list(defines.get(n, []) if isinstance(defines, dict) else defines or []),
+                                     "lib") for n in sorted(pp_units) if n in units}
+        return r
     if kind == "dyn":
         from nablaengine import dyn_query
         return rec(*dyn_query.library_sources(m, com))
@@ -288,7 +293,7 @@ def run_case(loader, opt_builder, env, target, pp_units=None):
             (engines.prefer_forest if forest else engines.prefer_tree)(m)
             kw["bam"] = spec.bam
         if "__lib" in kw:
-            r = _other_library(kw["__lib"], m, fp, com)
+            r = _other_library(kw["__lib"], m, fp, com, pp_units)
             raise _Done(r)
         plan = jax_ffi.build_plan(m, fp, target, kw.get("terrain"), com, kw.get("params"), kw.get("max_contacts"),
                                   kw.get("max_rows"), kw.get("motor"), kw.get("contact_forces", False),
@@ -515,7 +520,7 @@ def cmd_pp(a):
     out, t0 = {}, time.time()
     for cid, units in sorted(want.items()):
         model, oname, env, target = cid.split("|")
-        if model not in specs or target == "lib":
+        if model not in specs:
             out[cid] = dict(status="skipped")
             continue
         opts = dict(option_cases(model))
@@ -529,7 +534,7 @@ def cmd_pp(a):
 def cmd_compare_pp(a):
     A = json.loads(Path(a.base).read_text())
     B = json.loads(Path(a.head).read_text())
-    bad, same, skipped = [], 0, 0
+    bad, same, skipped, unread = [], 0, 0, []
     for cid in sorted(set(A) & set(B)):
         ra, rb = A[cid], B[cid]
         if ra["status"] == "skipped" or rb["status"] == "skipped":
@@ -539,12 +544,17 @@ def cmd_compare_pp(a):
             pa, pb = ra.get("pp", {}).get(n), rb.get("pp", {}).get(n)
             if pa != pb:
                 bad.append((cid, n, pa, pb))
+            elif any(isinstance(v, str) and v.startswith("cpp-error") for v in (pa or {}).values()) or not pa:
+                unread.append((cid, n, pa))  # the same error on both sides proves nothing
             else:
                 same += 1
-    print(f"preprocessed units: {same} identical, {len(bad)} differing, {skipped} cases skipped")
+    print(f"preprocessed units: {same} identical, {len(bad)} differing, {len(unread)} not readable by cpp, "
+          f"{skipped} cases skipped")
     for cid, n, pa, pb in bad[:200]:
         print("PP DIFF", cid, n, pa, "->", pb)
-    return 1 if bad else 0
+    for cid, n, pa in unread[:50]:
+        print("PP UNREAD", cid, n, pa)
+    return 1 if bad or unread or skipped else 0
 
 
 def cmd_merge(a):

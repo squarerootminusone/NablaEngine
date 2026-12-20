@@ -226,17 +226,21 @@ def tube_xml(condim, h, mu, modes=False, damping=50.0, armature=0.65):
     mg = f' margin="{MARGIN}"' if modes else ""
     geom = (f'<geom name="roll" type="cylinder" size="{R} {H}" mass="0.13" condim="{condim}" '
             f'friction="{mu} 0.005 0.0001"{mg}/>')
-    if modes:      # obj (fixed) -> rm0 -> rm1 (the geom): the ring modes' slides, implicit springs (DK_SOFT_JOINT)
+    body_q = f' quat="{q[0]} {q[1]} {q[2]} {q[3]}"'
+    if modes:      # world -> rm0 -> rm1 (the geom, tilted): the ring modes' slides at their parent's frame (a fixed body
+        # with the tilt would be fused into the world, its rotation onto rm0), implicit springs (DK_SOFT_JOINT)
         tiny = '<inertial pos="0 0 0" mass="1e-6" diaginertia="1e-12 1e-12 1e-12"/>'
         jnt = lambda n: (f'<joint name="{n}" type="slide" axis="0 0 1" stiffness="{KMODE}" damping="{damping}" '
                          f'armature="{armature}" user="1e-6 0"/>')
+        geom = geom.replace('<geom name="roll"', f'<geom name="roll"{body_q}')
         geom = f'<body name="rm0">{tiny}{jnt("m0")}<body name="rm1">{jnt("m1")}{geom}</body></body>'
+        body_q = ""
     num = f'<numeric name="dent_modes:roll" data="2 {BORE}"/>' if modes else ""
     return f"""<mujoco>{'<size nuser_jnt="2"/>' if modes else ""}
 <option timestep="{h}" integrator="implicitfast" gravity="0 0 0" cone="pyramidal"/>
 <custom><numeric name="dent_tube:roll" data="{RIN}"/><numeric name="dent_law:roll" data="{side}"/>
 <numeric name="dent_law_end:roll" data="{end}"/>{num}</custom>
-<worldbody><body name="obj" quat="{q[0]} {q[1]} {q[2]} {q[3]}">{geom}</body>{''.join(body)}</worldbody>
+<worldbody><body name="obj"{body_q}>{geom}</body>{''.join(body)}</worldbody>
 <actuator>{''.join(acts)}</actuator></mujoco>"""
 
 

@@ -34,7 +34,7 @@ def xml(h, laws, condim, mu, solref, box, modes=False, damping=1000.0, armature=
         tiny = '<inertial pos="0 0 0" mass="1e-6" diaginertia="1e-12 1e-12 1e-12"/>'
         jnt = lambda n: (f'<joint name="{n}" type="slide" axis="0 0 1" stiffness="{KMODE}" damping="{damping}" '
                          f'armature="{armature}" user="1e-6 0"/>')
-        geom = f'<body name="rm0">{tiny}{jnt("m0")}<body name="rm1">{jnt("m1")}{geom}</body></body>'
+        geom = f'<body name="rm0">{tiny}{jnt("m0")}<body name="rm1">{tiny}{jnt("m1")}{geom}</body></body>'
     izz, ixx = 0.5 * MASS * (R * R + RIN * RIN), MASS * (3 * (R * R + RIN * RIN) + 4 * H * H) / 12
     return f"""<mujoco>{'<size nuser_jnt="2"/>' if modes else ""}
 <option timestep="{h}" integrator="implicitfast" gravity="0 0 -9.81" cone="pyramidal" impratio="10"/>

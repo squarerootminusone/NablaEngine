@@ -77,6 +77,9 @@ class RecEnv(dict):
         return super().__contains__(k)
 
 
+VALUE_KNOBS = {"DK_FP32_DEFINES": [" ", "CV_EPA_C=1 SPLIT_NCON=32 SPLIT_NEFC=128"]}  # (#define lines: "1" is none)
+
+
 def knob_values():
     """{DK_X: [values]} from docs/configuration.md: 1 plus short backquoted values in the knob's row."""
     vals = {}
@@ -97,6 +100,8 @@ def knob_values():
             cand.append(t)
         for n in names:
             vals[n] = (["1"] + [c for c in cand if c != "1"])[:4]
+    # knobs whose value is not a switch: values a build can take
+    vals.update(VALUE_KNOBS)
     return vals
 
 

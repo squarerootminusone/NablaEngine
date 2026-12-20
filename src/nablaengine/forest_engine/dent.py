@@ -160,6 +160,14 @@ def check(m, terrain=None, surrogate=False, noslip=False, midphase=False):
                   and (m.geom_contype[h] or m.geom_conaffinity[h] or h in set(m.pair_geom1) | set(m.pair_geom2))]
         if others or any(m.body_parentid[c] == b for c in range(m.nbody)):
             raise ValueError(f"forest_engine.dent: geom {g}: its mode bodies carry other collision geoms or children")
+    if mg:   # the modes' springs are stiff against their armature: implicit (DK_SOFT_JOINT's soft dofs) or they blow up
+        from nablaengine.forest_engine import model_hooks
+        js = [j for _, j_ in mg.values() for j in j_]
+        k3, eta = model_hooks.soft_joint_constants(m)
+        dofs = [int(m.jnt_dofadr[j]) for j in js]
+        if not model_hooks.soft_joint(m) or any(k3[d] == 0 and eta[d] == 0 for d in dofs):
+            raise ValueError("forest_engine.dent: the mode joints need implicit springs: DK_SOFT_JOINT=1 and user words "
+                             "k3 or eta > 0 on each (k3 = 1e-6 is enough)")
     laws = pair_laws(m)
     if (laws[:, 0] > 0).any() and m.opt.cone != mujoco.mjtCone.mjCONE_PYRAMIDAL:
         raise ValueError("forest_engine.dent: contact laws need the pyramidal cone")

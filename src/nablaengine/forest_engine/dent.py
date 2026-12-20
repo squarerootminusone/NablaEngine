@@ -14,11 +14,11 @@ bptt/deform: a harmonic finite-element reference of both objects):
   closes the gap whichever side the geom is on), and the modes take -sum f Y_k(e) from the contact forces.
 - A soft law per contact, F = a delta^p with delta the depth (custom numeric "dent_law:<geom>": partner radius, a, p
   triples; radius 0 a flat partner; a pair's (a, p) by the partner geom's radius, interpolated in log radius): the
-  rows' stiffness k = a |d|^(p - 1) / (nrow D imp), so that the static normal force, nrow D k imp |d|, is the law's
-  (D, imp: the pair's solimp and invweight), and the damping b = 2 zeta sqrt(k imp) (zeta the pair's solref damping
-  ratio): the rows' reference dynamics critically damped, as MuJoCo's b = 2 dr sqrt(k), now with the law's k (a
-  pyramid contact is nearly hard, R = 1 / D far below its mobility, so it follows aref). In the adjoint k's derivative enters as an effective dimp
-  (contact_psi_vjp's only use of dimp is the position term's derivative), b's through contact_psi_vjp's bd.
+  rows keep the pair's solref reference dynamics (k, b, imp of its solref and solimp, refsafe timeconst >= 2 h, so
+  stable at the step) and take D = a |d|^(p - 1) / (nrow k imp), so that the static normal force, nrow D k imp |d|,
+  is the law's. (The law's own stiffness in the rows, D from the solimp, was too fast for P2P's 6.67 ms step: the
+  rows' dynamics run at sqrt(k imp) ~ sqrt(law slope x R), about 1.5 / h there.) In the adjoint D(d) and its
+  derivative replace the solimp's.
 Detection: a pair's margin (MuJoCo's, the sum of the geoms' margins) is the reach within which the narrow phase reports
 a contact the modes may close (forest_engine.margin's culls and tests); a dent pair's distance is d - u, not d - margin.
 
@@ -264,18 +264,13 @@ __device__ __forceinline__ float dent_offset(const float (*gx)[3], const float (
                                              const float* p) {
   return RADD(dent_offset_g(gx, gq, qpos, PG1(pair), p), dent_offset_g(gx, gq, qpos, PG2(pair), p));
 }
-// a law pair's row stiffness at distance d < 0: a |d|^(p - 1) / (nr D imp) (the static normal force a |d|^p)
-__device__ __forceinline__ float dent_k(int pr, float d, float D, float imp, int nr) {
-  const float a = c_plaw[2 * pr], p = c_plaw[2 * pr + 1], x = fmaxf(-d, 0.f);
-  return RMUL(a, powf(x, RSUB(p, 1.f))) / RMUL(RMUL((float)nr, D), imp);
-}
-// a law pair's row damping: critical (the pair's solref damping ratio zeta) for the rows' reference dynamics,
-// b = 2 zeta sqrt(k imp) = 2 zeta sqrt(a x^(p - 1) / (nr D)), x = max(|d|, 0.1 mm) (MuJoCo's b = 2 dr sqrt(k) with
-// the law's k). A pyramid contact is nearly hard (its R = 1 / D far below the contact's mobility), so it follows
-// aref = -k imp d - b v: a damping set against the physical mass instead rang (zeta ~ 0.1 at mu 0.5)
-__device__ __forceinline__ float dent_b(int pr, float d, float D, int nr) {
-  const float a = c_plaw[2 * pr], p = c_plaw[2 * pr + 1], x = fmaxf(-d, 1e-4f);
-  return RMUL(RMUL(2.f, PSOLREF(pr)[1]), sqrtf(RMUL(a, powf(x, RSUB(p, 1.f))) / RMUL((float)nr, D)));
+// a law pair's row D at distance d < 0: the rows keep the pair's solref reference dynamics (k imp, b; refsafe
+// timeconst >= 2 h: stable at the step), D sets their static compliance, so that the contact's force at rest is the
+// law's a x^p, x = -d (at rest R f = aref per row: nr rows of f = k imp x D); x floored at DENT_XMIN
+#define DENT_XMIN 1e-6f
+__device__ __forceinline__ float dent_D(int pr, float d, float kimp, int nr) {
+  const float a = c_plaw[2 * pr], p = c_plaw[2 * pr + 1], x = fmaxf(-d, DENT_XMIN);
+  return RMUL(a, powf(x, RSUB(p, 1.f))) / RMUL((float)nr, kimp);
 }
 """
 
@@ -295,10 +290,8 @@ _JAC_NEW = _JAC + ("          if (c_dentk[i] >= 0) s.con_J[c][0][k] = -dent_phi(
                    "  // (forest_engine.dent)\n")
 
 _ROWS = "\n        s.con_row[c] = r0; s.con_nrow[c] = nr;\n"
-_ROWS_NEW = _ROWS + ("        if (DENT_LAW(s.con_pair[c])) {  // (forest_engine.dent: the contact's soft law and its damping)\n"
-                     "          const int dnr = tri ? (HAS_CONDIM4 && s.con_dim[c] == 4 ? 6 : 4) : 1;\n"
-                     "          k = dent_k(s.con_pair[c], pos, D, imp, dnr);\n"
-                     "          bb = dent_b(s.con_pair[c], pos, D, dnr);\n        }\n")
+_ROWS_NEW = _ROWS + ("        if (DENT_LAW(s.con_pair[c]))  // (forest_engine.dent: the law's static compliance)\n"
+                     "          D = dent_D(s.con_pair[c], pos, k * imp, tri ? (HAS_CONDIM4 && s.con_dim[c] == 4 ? 6 : 4) : 1);\n")
 
 _REPLAY_RE = re.compile(r"\n  const int br = adj_pair_geom\(pair, slot, s\.gx, s\.gq, &d, p, fr, &nu, nullptr, nullptr"
                         r"[^\n]*\);\n")
@@ -308,16 +301,11 @@ _REPLAY_BOTH = ("\n  d = DENT_PAIR(pair) ? RSUB(d, dent_offset(s.gx, s.gq, s.q, 
                 "  // (forest_engine.margin, dent)\n")
 
 _IMP = "\n  const float k = ri[0], b = ri[1], imp = ri[2], dimp = ri[3], D = ri[4], dD = ri[5];\n"
-_IMP_NEW = ("\n  float k = ri[0], dimp = ri[3], b = ri[1], dent_bd = 0.f;\n  const float imp = ri[2], D = ri[4], dD = ri[5];\n"
-            "  if (DENT_LAW(pair)) {  // (forest_engine.dent) the law's k(d); its derivative as an effective dimp:\n"
-            "    // k imp d = -a |d|^p / (nr D), d/dd = k (imp + dimp' d), dimp' = imp (p - 1) / d - imp dD / D;\n"
-            "    // its damping b(d) (dent_b), db/dd = b ((p - 1) / d - dD / D) / 2 (the first term 0 on the floor of |d|)\n"
-            "    const int nr = dim >= 3 ? (dim == 4 ? 6 : 4) : 1;\n"
-            "    const float pm = RSUB(c_plaw[2 * pair + 1], 1.f);\n"
-            "    k = dent_k(pair, d, D, imp, nr);\n"
-            "    dimp = imp * pm / d - imp * dD / D;\n"
-            "    b = dent_b(pair, d, D, nr);\n"
-            "    dent_bd = 0.5f * b * ((-d > 1e-4f ? pm / d : 0.f) - dD / D);\n  }\n")
+_IMP_NEW = ("\n  const float k = ri[0], b = ri[1], imp = ri[2], dimp = ri[3];\n  float D = ri[4], dD = ri[5];\n"
+            "  if (DENT_LAW(pair)) {  // (forest_engine.dent) the law's D(d) = a x^(p - 1) / (nr k imp), x = -d:\n"
+            "    // dD/dd = D ((p - 1) / d - dimp / imp) (the first term 0 on the floor of x)\n"
+            "    D = dent_D(pair, d, k * imp, dim >= 3 ? (dim == 4 ? 6 : 4) : 1);\n"
+            "    dD = D * ((-d > DENT_XMIN ? RSUB(c_plaw[2 * pair + 1], 1.f) / d : 0.f) - dimp / imp);\n  }\n")
 
 _SLIDE = ("\n      const float vi = sg * s.v[d0], ai = sg * s.a[d0], li = sg * s.lam[d0], *z = s.z[bi];\n"
           "      for (int t = 0; t < 3; t++) { Vv[t] += vi * z[t]; Va[t] += ai * z[t]; Vl[t] += li * z[t]; }\n")
@@ -363,16 +351,6 @@ _GB_ADD = ("    if (dent_side >= 0)  // (forest_engine.dent) the modes' pose ter
 _CS_OUT = "\n  for (int t = 0; t < 12; t++) cs[12 + t] = fg[t];\n"
 _CS_OUT_NEW = _CS_OUT + ("  for (int t = 0; t < 3; t++) cs[CS_DENT + t] = fr[t];  // (forest_engine.dent)\n"
                          "  cs[CS_DENT + 3] = cot[0];\n")
-
-_PSI_SIG = "                                                ) {\n  float vf[3], af[3], lf[3];  // frame components\n"
-_PSI_SIG_NEW = ("                                                , float bd = 0.f) {  // bd: d b / dd (forest_engine.dent)\n"
-                "  float vf[3], af[3], lf[3];  // frame components\n")
-_PSI_DB = "db += ul * (dD * x + D * gd);"
-_PSI_DB_NEW = "db += ul * (dD * x + D * (gd + bd * uv));"
-_PSI_CALL4 = "dim == 4 ? PMUS(pair) : 0.f, AWv, AWa, AWl);\n"
-_PSI_CALL4_NEW = "dim == 4 ? PMUS(pair) : 0.f, AWv, AWa, AWl, dent_bd);\n"
-_PSI_CALL = "Wv, Wa, Wl, cot, cot + 4);\n#endif\n"
-_PSI_CALL_NEW = "Wv, Wa, Wl, cot, cot + 4, dent_bd);\n#endif\n"
 
 _CS_N = "#define CS_N (HAS_CONDIM4 ? 33 : 24)"
 _CS_N_NEW = "#define CS_N (HAS_CONDIM4 ? 37 : 28)  // (forest_engine.dent: + the normal and d bar)"
@@ -455,10 +433,6 @@ def engine(src, m):
         else:
             src = _re_once(src, _REPLAY_RE, _REPLAY_DENT, "adj_contact_one's replay")
         src = _patch.sub(src, _IMP, _IMP_NEW, what="adj_contact_one's impedance")
-        src = _patch.sub(src, _PSI_SIG, _PSI_SIG_NEW, what="contact_psi_vjp's signature")
-        src = _sub_all(src, _PSI_DB, _PSI_DB_NEW, "contact_psi_vjp's d bar", at_least=2)
-        src = _patch.sub(src, _PSI_CALL4, _PSI_CALL4_NEW, what="adj_contact_one's contact_psi_vjp call (condim 4)")
-        src = _patch.sub(src, _PSI_CALL, _PSI_CALL_NEW, what="adj_contact_one's contact_psi_vjp call")
         src = _patch.sub(src, _SLIDE, _SLIDE_NEW, what="adj_contact_one's slide columns")
         src = _patch.sub(src, _PBAR, _PBAR_NEW, what="adj_contact_one's p bar")
         src = _re_once(src, _GB_RE, _GB_ADD, "adj_contact_one's geom cotangents")

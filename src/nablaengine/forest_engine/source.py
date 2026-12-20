@@ -1346,7 +1346,8 @@ __device__ __noinline__ void chol_solve_trees(const float* A, float* L, float* b
 #define CHOL_SMALL (NV <= 32)
 #endif
 #endif
-// @slot chol_blk  (DK_FOREST_CHOL_BLK: chol_solve_blk, chol_resolve_blk for this NV)
+// (DK_FOREST_CHOL_BLK: chol_solve_blk, chol_resolve_blk for this NV, forest_engine.chol_blk)
+// @slot chol_blk
 #if CHOL_BCAST
 #define CHOL_SOLVE(A, L, b, lane, cb) chol_solve_bcast(A, L, b, lane, cb)
 #elif CHOL_BCAST_WIDE

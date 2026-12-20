@@ -6,9 +6,8 @@ bptt/deform: a harmonic finite-element reference of both objects):
   surface point in the geom's frame; kind 1 (a sphere): Y_0 the breathing harmonic and the five real degree-2 ones,
   all orthonormal on the unit sphere (Y00, xy, yz, Y20, xz, x^2 - y^2). Each mode is a slide joint of the model with
   its stiffness, damping, armature (at least 6 / (4 pi) x the object's mass: check()), frictionloss and DK_SOFT_JOINT's
-  k3 / eta; the joints form a chain from the
-  object's free root (root -> m_0 -> ... -> m_{K-1}, one slide each, body_pos 0) and the object's collision geom sits
-  on the last body. prepare(m) sets their axes to 0, so they move nothing: the kinematics, the mass matrix (armature
+  k3 / eta; the joints form a chain from the object's free root (root -> m_0 -> ... -> m_{K-1}, one slide each,
+  body_pos 0) and the object's collision geom sits on the last body. prepare(m) sets their axes to 0, so they move nothing: the kinematics, the mass matrix (armature
   only) and every other part of the engine see a rigid object, and the invweights are the root's.
 - This module adds the rest: a contact on the geom has the distance d - u(e) (e at the contact point; a contact the
   modes open, d - u >= 0, is dropped), its normal row the entry -Y_k(e) on mode k (the surface's outward motion

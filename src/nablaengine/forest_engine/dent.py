@@ -378,17 +378,25 @@ _PSI_CALL_NEW = "Wv, Wa, Wl, cot, cot + 4, dent_bd);\n#endif\n"
 _CS_N = "#define CS_N (HAS_CONDIM4 ? 33 : 24)"
 _CS_N_NEW = "#define CS_N (HAS_CONDIM4 ? 37 : 28)  // (forest_engine.dent: + the normal and d bar)"
 
-_SHFL = ("\n      for (int k = 0; k < 12; k++) w[k] = __shfl_sync(0xffffffffu, cw[k], j);\n")
-_SHFL_NEW = _SHFL + ("      if (UNIFORM(c_bdent[c1] || c_bdent[c2]))  // (forest_engine.dent)\n"
-                     "        for (int k = CS_DENT; k < CS_DENT + 4; k++) w[k] = __shfl_sync(0xffffffffu, cw[k], j);\n")
+_SHFL_RE = re.compile(r"\n( *)for \(int k = 0; k < 12; k\+\+\) w\[k\] = __shfl_sync\(0xffffffffu, cw\[k\], j\);\n")
+_SHFL_ADD = ("{i}if (UNIFORM(c_bdent[c1] || c_bdent[c2]))  // (forest_engine.dent)\n"
+             "{i}  for (int k = CS_DENT; k < CS_DENT + 4; k++) w[k] = __shfl_sync(0xffffffffu, cw[k], j);\n")
+_LANE_SLIDE_RE = re.compile(r"\n( *)if \(jt == JSLIDE\) \{  // column z: P_v, and z rotates with the body\n"
+                            r"( *)pv\[0\] \+= sg \* dot3\(z, wv\);\n")
+_LANE_SLIDE_ADD = ("{i}if (c_dentk[di] >= 0) {{  // (forest_engine.dent) a mode: P_v -Y_k n.W_v, P_q -Y_k d bar\n"
+                   "{i}  const float ph = dent_phi(s.gx, s.gq, c_dentg[di], c_dentk[di], w + 9);\n"
+                   "{i}  pv[0] -= ph * dot3(w + CS_DENT, wv);\n"
+                   "{i}  s.Pq[di] -= ph * w[CS_DENT + 3];\n{i}}}\n")
 
-_LANE_SLIDE = ("\n          if (jt == JSLIDE) {  // column z: P_v, and z rotates with the body\n"
-               "            pv[0] += sg * dot3(z, wv);\n")
-_LANE_SLIDE_NEW = _LANE_SLIDE + ("            if (c_dentk[di] >= 0) {  // (forest_engine.dent) a mode: P_v -Y_k n.W_v, "
-                                 "P_q -Y_k d bar\n"
-                                 "              const float ph = dent_phi(s.gx, s.gq, c_dentg[di], c_dentk[di], w + 9);\n"
-                                 "              pv[0] -= ph * dot3(w + CS_DENT, wv);\n"
-                                 "              s.Pq[di] -= ph * w[CS_DENT + 3];\n            }\n")
+
+def _re_indent(src, rx, add, what, group=1):
+    """src with add (formatted with the match's indentation of group, as {i}) after rx's only match."""
+    hits = list(rx.finditer(src))
+    if len(hits) != 1:
+        raise RuntimeError(f"forest_engine.dent: {what}: found {len(hits)} times")
+    h = hits[0]
+    return src[:h.end()] + add.format(i=h.group(group)) + src[h.end():]
+
 
 _CCD_SIG = "__global__ void k_ccd(const int2* cvq, const int* cvn, int cap, Hand* work, const float* fric) {\n"
 _CCD_SIG_NEW = ("__global__ void k_ccd(const int2* cvq, const int* cvn, int cap, Hand* work, const float* fric,\n"
@@ -457,8 +465,8 @@ def engine(src, m):
         src = _re_once(src, _GB_RE, _GB_ADD, "adj_contact_one's geom cotangents")
         src = _patch.sub(src, _CS_OUT, _CS_OUT_NEW, what="adj_contact_one's words")
         src = _patch.sub(src, _CS_N, _CS_N_NEW, what="CS_N")
-        src = _patch.sub(src, _SHFL, _SHFL_NEW, what="the body lanes' shuffles")
-        src = _patch.sub(src, _LANE_SLIDE, _LANE_SLIDE_NEW, what="the body lanes' slide")
+        src = _re_indent(src, _SHFL_RE, _SHFL_ADD, "the body lanes' shuffles")
+        src = _re_indent(src, _LANE_SLIDE_RE, _LANE_SLIDE_ADD, "the body lanes' slide", group=2)
     return src
 
 

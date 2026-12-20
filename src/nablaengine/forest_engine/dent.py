@@ -272,7 +272,7 @@ DKC float c_plawe[3 * (NPAIR > 0 ? NPAIR : 1)];  // pair: a, p of its end-face l
 DKC float c_tube[NGEOMC > 0 ? NGEOMC : 1];  // geom: a tube's bore radius (-1: not a tube)
 #define DENT_LAW(pr) (c_plaw[2 * (pr)] > 0.f)
 #define DENT_TUBE(pr) (c_tube[PG2(pr)] >= 0.f && (c_gtype[PG1(pr)] == 1 || c_gtype[PG1(pr)] == 2))
-#define DENT_TUBE_BOX(pr) (c_tube[PG1(pr)] >= 0.f && c_gtype[PG2(pr)] == 3 && c_gbody[PG2(pr)] == 0)  // a static box
+#define DENT_TUBE_BOX(pr) (c_tube[PG1(pr)] >= 0.f && c_gtype[PG2(pr)] == 3)  // a tube against a box
 #define DENT_PAIR(pr) (c_gdent[PG1(pr)] >= 0 || c_gdent[PG2(pr)] >= 0)
 #define CS_DENT (HAS_CONDIM4 ? 33 : 24)  // adj_contact_one's words: the normal (3) and d bar (1) for the mode dofs
 """
@@ -423,51 +423,91 @@ __device__ __forceinline__ bool dent_tube_fwd(int t1, int slot, const float* p1,
   make_frame(n, fr);
   return true;
 }
-// A tube (geom 1: R = sz1[0], half-height h = sz1[1], bore rin) on a static box (geom 2, half sizes sz2: a table): the
-// face the tube's centre lies beyond, as a plane (outward normal n). Ten slots, five per end face e (slot / 5; 0: -h):
-// four points fixed in the tube at azimuths 0, 90, 180, 270 deg and the annulus' mid radius, which carry it standing and
-// lift off once it tilts past ~0.1 deg, and the rim point nearest the plane, along n's part across the axis normalised
-// softly (n_perp / sqrt(|n_perp|^2 + eps^2)): the rim's lowest point once tilted or lying, the face's centre upright,
-// where MuJoCo's lowest-rim-point direction is undefined (its contact points spin with the tilt's direction). dist =
-// (P - face) . n, the normal from geom 1 to 2 = -n, pos = P - n dist / 2. P and the tube-frame point lp (fixed slots)
-// for the VJP
+// A tube (geom 1: R = sz1[0], half-height h = sz1[1], bore rin) against a box (geom 2, half sizes sz2): 19 slots.
+// Slots 0..9, the tube's points against the box's exact distance field, five per end face e (slot / 5; 0: -h): four
+// fixed in the tube at azimuths 0, 90, 180, 270 deg and the annulus' mid radius (they carry a tube standing on a face
+// and lift off once it tilts past ~0.1 deg) and the rim point nearest the box face f the tube's centre lies beyond,
+// along f's normal's part across the axis normalised softly (n_perp / sqrt(|n_perp|^2 + eps^2)): the rim's lowest point
+// once tilted or lying, the face's centre upright, where MuJoCo's lowest-rim-point direction is undefined (its points
+// spin with the tilt's direction). Slot 10, the side's point nearest f the same way at the height of the box's centre
+// along the axis, clamped to +-h / 2 (a face pressed on the side touches along a line). Slots 11..18, the box's corners
+// against the tube's distance field (a small box, a palm, pressed on the tube). The normal from geom 1 to 2, pos the overlap's midpoint. For the VJP: P (the point),
+// lp (a fixed point in the tube frame), nf (f's normal), the side's normal nl (local to the field's geom), its region
 #define DENT_SLAB_EPS 0.01f
-__device__ __forceinline__ void dent_slab_fwd(int slot, const float* p1, const float* q1, const float* sz1, float rin,
+__device__ __forceinline__ float dent_box_sdf(const float* P, const float* sz, float* nl, int* np) {
+  float q[3], m[3];
+  int kmax = 0, n = 0;
+  for (int k = 0; k < 3; k++) q[k] = RSUB(fabsf(P[k]), sz[k]);
+  for (int k = 1; k < 3; k++) if (q[k] > q[kmax]) kmax = k;
+  for (int k = 0; k < 3; k++) {
+    m[k] = q[k] > 0.f ? (P[k] >= 0.f ? q[k] : -q[k]) : 0.f;
+    n += q[k] > 0.f;
+  }
+  *np = n;
+  if (n == 0) {
+    for (int k = 0; k < 3; k++) nl[k] = k == kmax ? (P[k] >= 0.f ? 1.f : -1.f) : 0.f;
+    return q[kmax];
+  }
+  const float L = sqrtf(dot3_rn(m, m));
+  for (int k = 0; k < 3; k++) nl[k] = m[k] / L;
+  return L;
+}
+struct DentTBox { float P[3], lp[3], nf[3], nl[3], nw[3], Pl[3]; int reg; };
+__device__ __forceinline__ void dent_tbox_fwd(int slot, const float* p1, const float* q1, const float* sz1, float rin,
                                               const float* p2, const float* q2, const float* sz2, float* dist, float* pos,
-                                              float* fr, float* n, float* P, float* lp) {
-  const float qc[4] = {q2[0], -q2[1], -q2[2], -q2[3]};
-  const float d1[3] = {RSUB(p1[0], p2[0]), RSUB(p1[1], p2[1]), RSUB(p1[2], p2[2])};
-  float dl[3], nl[3] = {0.f, 0.f, 0.f}, a[3], f0[3], d[3];
-  qrot_rn(qc, d1, dl);
-  int k = 0;
-  float best = fabsf(dl[0]) / sz2[0];
-  for (int j = 1; j < 3; j++) {
-    const float r = fabsf(dl[j]) / sz2[j];
-    if (r > best) { best = r; k = j; }
-  }
-  nl[k] = dl[k] >= 0.f ? 1.f : -1.f;
-  qrot_rn(q2, nl, n);
-  for (int t = 0; t < 3; t++) f0[t] = RFMA(n[t], sz2[k], p2[t]);
-  const int e = slot / 5, j = slot % 5;
-  const float R = sz1[0], zz = e ? sz1[1] : -sz1[1];
-  zaxis_rn(q1, a);
-  if (j < 4) {
-    const float rf = RMUL(0.5f, RADD(R, rin)), c4[4] = {1.f, 0.f, -1.f, 0.f}, s4[4] = {0.f, 1.f, 0.f, -1.f};
-    float w[3];
-    lp[0] = RMUL(rf, c4[j]); lp[1] = RMUL(rf, s4[j]); lp[2] = zz;
-    qrot_rn(q1, lp, w);
-    for (int t = 0; t < 3; t++) P[t] = RADD(p1[t], w[t]);
+                                              float* fr, DentTBox& T) {
+  const float R = sz1[0];
+  float m[3];
+  if (slot < 11) {
+    const float qc[4] = {q2[0], -q2[1], -q2[2], -q2[3]};
+    const float d1[3] = {RSUB(p1[0], p2[0]), RSUB(p1[1], p2[1]), RSUB(p1[2], p2[2])};
+    float dl[3], nfl[3] = {0.f, 0.f, 0.f}, a[3], dp[3];
+    qrot_rn(qc, d1, dl);
+    int k = 0;
+    float best = fabsf(dl[0]) / sz2[0];
+    for (int j = 1; j < 3; j++) {
+      const float r = fabsf(dl[j]) / sz2[j];
+      if (r > best) { best = r; k = j; }
+    }
+    nfl[k] = dl[k] >= 0.f ? 1.f : -1.f;
+    qrot_rn(q2, nfl, T.nf);
+    const int e = slot / 5, j = slot < 10 ? slot % 5 : 4;
+    zaxis_rn(q1, a);
+    const float hh = RMUL(0.5f, sz1[1]), zb = fminf(fmaxf(-dot3_rn(d1, a), -hh), hh);
+    const float zz = slot == 10 ? zb : e ? sz1[1] : -sz1[1];
+    if (j < 4) {
+      const float rf = RMUL(0.5f, RADD(R, rin)), c4[4] = {1.f, 0.f, -1.f, 0.f}, s4[4] = {0.f, 1.f, 0.f, -1.f};
+      float w[3];
+      T.lp[0] = RMUL(rf, c4[j]); T.lp[1] = RMUL(rf, s4[j]); T.lp[2] = zz;
+      qrot_rn(q1, T.lp, w);
+      for (int t = 0; t < 3; t++) T.P[t] = RADD(p1[t], w[t]);
+    } else {
+      const float na = dot3_rn(T.nf, a);
+      float np[3];
+      for (int t = 0; t < 3; t++) np[t] = RFMS(na, a[t], T.nf[t]);
+      const float sq = sqrtf(RFMA(DENT_SLAB_EPS, DENT_SLAB_EPS, dot3_rn(np, np)));
+      for (int t = 0; t < 3; t++) T.P[t] = RSUB(RFMA(zz, a[t], p1[t]), RMUL(R, np[t] / sq));
+    }
+    for (int t = 0; t < 3; t++) dp[t] = RSUB(T.P[t], p2[t]);
+    qrot_rn(qc, dp, T.Pl);
+    *dist = dent_box_sdf(T.Pl, sz2, T.nl, &T.reg);
+    qrot_rn(q2, T.nl, T.nw);  // the box's outward normal at P; the tube's points: normal -nw
+    for (int t = 0; t < 3; t++) m[t] = -T.nw[t];
   } else {
-    const float na = dot3_rn(n, a);
-    float np[3];
-    for (int t = 0; t < 3; t++) np[t] = RFMS(na, a[t], n[t]);
-    const float sq = sqrtf(RFMA(DENT_SLAB_EPS, DENT_SLAB_EPS, dot3_rn(np, np)));
-    for (int t = 0; t < 3; t++) P[t] = RSUB(RFMA(zz, a[t], p1[t]), RMUL(R, np[t] / sq));
+    const int k = slot - 11;
+    const float v[3] = {(k & 1) ? sz2[0] : -sz2[0], (k & 2) ? sz2[1] : -sz2[1], (k & 4) ? sz2[2] : -sz2[2]};
+    const float qc[4] = {q1[0], -q1[1], -q1[2], -q1[3]};
+    float w[3], dp[3];
+    for (int t = 0; t < 3; t++) T.lp[t] = v[t];
+    qrot_rn(q2, v, w);
+    for (int t = 0; t < 3; t++) { T.P[t] = RADD(p2[t], w[t]); dp[t] = RSUB(T.P[t], p1[t]); }
+    qrot_rn(qc, dp, T.Pl);
+    *dist = dent_tube_sdf(T.Pl, R, sz1[1], rin, T.nl, &T.reg);
+    qrot_rn(q1, T.nl, T.nw);  // the tube's outward normal at the corner: the normal
+    for (int t = 0; t < 3; t++) m[t] = T.nw[t];
   }
-  for (int t = 0; t < 3; t++) d[t] = RSUB(P[t], f0[t]);
-  *dist = dot3_rn(d, n);
-  const float m[3] = {-n[0], -n[1], -n[2]}, hd = RMUL(0.5f, *dist);
-  for (int t = 0; t < 3; t++) pos[t] = RFMS(hd, n[t], P[t]);
+  const float hd = RMUL(0.5f, *dist);
+  for (int t = 0; t < 3; t++) pos[t] = RFMS(hd, m[t], T.P[t]);
   make_frame(m, fr);
 }
 """
@@ -551,37 +591,80 @@ __device__ __noinline__ int dent_tube_geom(int t1, int slot, const float* p1, co
   for (int k = 0; k < 3; k++) gb[9 + k] += t[k];
   return br;
 }
-// the slab's replay and VJP (dent_slab_fwd; the box is static: its cotangent 0, and the frame is fixed with it)
-__device__ __noinline__ int dent_slab_geom(int slot, const float* p1, const float* q1, const float* sz1, float rin,
-                                           const float* p2, const float* q2, const float* sz2, float* dist, float* pos,
-                                           float* fr, float* nu, const float* cot, float* gb) {
-  float n[3], P[3], lp[3];
+// the tube-box replay and VJP (dent_tbox_fwd); stat: the box is static (its cotangent 0)
+__device__ __forceinline__ void dent_box_nl_vjp(const float* P, const float* sz, int np, const float* nl,
+                                                const float* nlb, float* Pb) {
+  if (np < 2) return;  // inside or a face: constant
+  float m[3], L = 0.f;
+  for (int k = 0; k < 3; k++) { const float q = fabsf(P[k]) - sz[k]; m[k] = q > 0.f ? q : 0.f; L += m[k] * m[k]; }
+  L = sqrtf(L);
+  const float nn = dot3(nl, nlb);
+  for (int k = 0; k < 3; k++) if (m[k] > 0.f) Pb[k] += (nlb[k] - nl[k] * nn) / L;
+}
+__device__ __noinline__ int dent_tbox_geom(int slot, const float* p1, const float* q1, const float* sz1, float rin,
+                                           const float* p2, const float* q2, const float* sz2, bool stat, float* dist,
+                                           float* pos, float* fr, float* nu, const float* cot, float* gb) {
+  DentTBox T;
   *nu = __int_as_float(0x7f800000);
-  dent_slab_fwd(slot, p1, q1, sz1, rin, p2, q2, sz2, dist, pos, fr, n, P, lp);
+  dent_tbox_fwd(slot, p1, q1, sz1, rin, p2, q2, sz2, dist, pos, fr, T);
   const int br = (-0.5f < fr[1] && fr[1] < 0.5f) ? 0 : ADJ_BR_FRAME_Z;
   if (!cot) return br;
   for (int k = 0; k < 12; k++) gb[k] = 0.f;
-  const float *pb = cot + 1, db = cot[0] - 0.5f * dot3(n, pb);
-  float Pb[3], a[3], ab[3], t[3];
-  for (int k = 0; k < 3; k++) { Pb[k] = pb[k] + n[k] * db; gb[k] = Pb[k]; }  // dist = (P - f) . n, pos = P - n dist / 2
-  zaxis_rn(q1, a);
-  if (slot % 5 < 4) {  // P = p1 + R1 lp
-    float w[3];
-    qrot(q1, lp, w);
-    cross(w, Pb, gb + 3);
-    return br;
+  const bool tp = slot < 11;
+  const float sg = tp ? -1.f : 1.f, *pb = cot + 1, sd = *dist;  // the normal m = sg nw
+  float m[3], nb[3], mb[3], nwb[3], nlb[3], Plb[3], Pb[3], w[3], t[3], r[3];
+  for (int k = 0; k < 3; k++) m[k] = sg * T.nw[k];
+  make_frame_vjp(fr, cot + 4, nb);
+  const float sdb = cot[0] - 0.5f * dot3(m, pb);  // pos = P - m sd / 2
+  for (int k = 0; k < 3; k++) { mb[k] = nb[k] - 0.5f * sd * pb[k]; nwb[k] = sg * mb[k]; Pb[k] = pb[k]; }
+  // the field's geom G (the box for the tube's points, the tube for the box's corners): nw = R_G nl, Pl = R_G' (P - p_G)
+  const float *pG = tp ? p2 : p1, *qG = tp ? q2 : q1;
+  float* gG = tp ? gb + 6 : gb;
+  qrot_inv(qG, nwb, nlb);
+  cross(T.nw, nwb, t);
+  for (int k = 0; k < 3; k++) { gG[3 + k] += t[k]; Plb[k] = sdb * T.nl[k]; }
+  if (tp) dent_box_nl_vjp(T.Pl, sz2, T.reg, T.nl, nlb, Plb);
+  else dent_tube_nl_vjp(T.Pl, sz1[0], sz1[1], rin, T.reg, nlb, Plb);
+  qrot(qG, Plb, w);
+  for (int k = 0; k < 3; k++) { Pb[k] += w[k]; gG[k] -= w[k]; r[k] = T.P[k] - pG[k]; }
+  cross(w, r, t);
+  for (int k = 0; k < 3; k++) gG[3 + k] += t[k];
+  if (!tp) {  // the corner P = p2 + R2 v
+    qrot(q2, T.lp, w);
+    cross(w, Pb, t);
+    for (int k = 0; k < 3; k++) { gb[6 + k] += Pb[k]; gb[9 + k] += t[k]; }
+  } else if (slot < 10 && slot % 5 < 4) {  // a fixed point P = p1 + R1 lp
+    qrot(q1, T.lp, w);
+    cross(w, Pb, t);
+    for (int k = 0; k < 3; k++) { gb[k] += Pb[k]; gb[3 + k] += t[k]; }
+  } else {  // the soft rim point P = p1 + zz a - R np / s, np = nf - (nf . a) a
+    float a[3], np[3], npb[3], eb[3], ab[3], nfb[3];
+    zaxis_rn(q1, a);
+    const float d12[3] = {p2[0] - p1[0], p2[1] - p1[1], p2[2] - p1[2]}, hh = 0.5f * sz1[1], z0 = dot3(d12, a);
+    const float zz = slot == 10 ? fminf(fmaxf(z0, -hh), hh) : slot / 5 ? sz1[1] : -sz1[1];
+    const float R = sz1[0], na = dot3(T.nf, a);
+    for (int k = 0; k < 3; k++) np[k] = T.nf[k] - na * a[k];
+    const float sq = sqrtf(DENT_SLAB_EPS * DENT_SLAB_EPS + dot3(np, np));
+    for (int k = 0; k < 3; k++) eb[k] = -R * Pb[k];
+    const float ne = dot3(np, eb);
+    for (int k = 0; k < 3; k++) npb[k] = eb[k] / sq - np[k] * ne / (sq * sq * sq);
+    const float pa = dot3(npb, a);
+    for (int k = 0; k < 3; k++) {
+      ab[k] = zz * Pb[k] - pa * T.nf[k] - na * npb[k];
+      nfb[k] = npb[k] - a[k] * pa;  // nf = R2 nf_l
+      gb[k] += Pb[k];
+    }
+    if (slot == 10 && z0 > -hh && z0 < hh) {  // zz = (p2 - p1) . a, free
+      const float zb = dot3(a, Pb);
+      for (int k = 0; k < 3; k++) { gb[6 + k] += zb * a[k]; gb[k] -= zb * a[k]; ab[k] += zb * d12[k]; }
+    }
+    cross(a, ab, t);
+    for (int k = 0; k < 3; k++) gb[3 + k] += t[k];
+    cross(T.nf, nfb, t);
+    for (int k = 0; k < 3; k++) gb[9 + k] += t[k];
   }
-  const float zz = slot / 5 ? sz1[1] : -sz1[1], R = sz1[0], na = dot3(n, a);  // P = p1 + zz a - R np / s
-  float np[3], npb[3], eb[3];
-  for (int k = 0; k < 3; k++) np[k] = n[k] - na * a[k];
-  const float sq = sqrtf(DENT_SLAB_EPS * DENT_SLAB_EPS + dot3(np, np));
-  for (int k = 0; k < 3; k++) eb[k] = -R * Pb[k];
-  const float ne = dot3(np, eb);
-  for (int k = 0; k < 3; k++) npb[k] = eb[k] / sq - np[k] * ne / (sq * sq * sq);
-  const float pa = dot3(npb, a);  // np = n - (n . a) a: a bar += -(np bar . a) n - (n . a) np bar
-  for (int k = 0; k < 3; k++) ab[k] = zz * Pb[k] - pa * n[k] - na * npb[k];
-  cross(a, ab, t);
-  for (int k = 0; k < 3; k++) gb[3 + k] = t[k];
+  if (stat)
+    for (int k = 6; k < 12; k++) gb[k] = 0.f;
   return br;
 }
 """
@@ -590,9 +673,9 @@ _PAIR_GEOM_RE = re.compile(r"(\n  int g1 = PG1\(pair\), g2 = PG2\(pair\);\n)(  r
 _PAIR_GEOM_ADD = ("  if (DENT_TUBE(pair))  // (forest_engine.dent: the tube primitive)\n"
                   "    return dent_tube_geom(c_gtype[g1], slot, gx[g1], gq[g1], c_gsize + 3 * g1, gx[g2], gq[g2], "
                   "c_gsize + 3 * g2, c_tube[g2],\n                          dist, pos, fr, nu, cot, gb);\n"
-                  "  if (DENT_TUBE_BOX(pair))  // (forest_engine.dent: a tube on a static box)\n"
-                  "    return dent_slab_geom(slot, gx[g1], gq[g1], c_gsize + 3 * g1, c_tube[g1], gx[g2], gq[g2], "
-                  "c_gsize + 3 * g2,\n                          dist, pos, fr, nu, cot, gb);\n")
+                  "  if (DENT_TUBE_BOX(pair))  // (forest_engine.dent: a tube against a box)\n"
+                  "    return dent_tbox_geom(slot, gx[g1], gq[g1], c_gsize + 3 * g1, c_tube[g1], gx[g2], gq[g2], "
+                  "c_gsize + 3 * g2,\n                          c_gbody[g2] == 0, dist, pos, fr, nu, cot, gb);\n")
 _CY_COOP = "#define CY_COOP_PAIR(pair) ((pair) < NPAIR && CY_COOP_T(c_gtype[PG1(pair)], c_gtype[PG2(pair)]))\n"
 _CY_COOP_NEW = ("#define CY_COOP_PAIR(pair) ((pair) < NPAIR && CY_COOP_T(c_gtype[PG1(pair)], c_gtype[PG2(pair)]) && "
                 "!DENT_TUBE(pair) && !DENT_TUBE_BOX(pair))  // (forest_engine.dent: no tube pair)\n")
@@ -608,10 +691,11 @@ _COLLIDE_TUBE = ("  if (DENT_TUBE(pair)) {  // (forest_engine.dent) a sphere or 
                  "      if (dist < 0.f) add_contact(s, pair, sl, dist, pos, fr);\n"
                  "#endif\n"
                  "    }\n    return;\n  }\n"
-                 "  if (DENT_TUBE_BOX(pair)) {  // (forest_engine.dent) a tube on a static box: dent_slab_fwd\n"
-                 "    for (int sl = 0; sl < 10; sl++) {\n"
-                 "      float dist, pos[3], fr[9], n[3], P[3], lp[3];\n"
-                 "      dent_slab_fwd(sl, p1, q1, sz1, c_tube[g1], p2, q2, sz2, &dist, pos, fr, n, P, lp);\n"
+                 "  if (DENT_TUBE_BOX(pair)) {  // (forest_engine.dent) a tube against a box: dent_tbox_fwd\n"
+                 "    for (int sl = 0; sl < 19; sl++) {\n"
+                 "      float dist, pos[3], fr[9];\n"
+                 "      DentTBox T;\n"
+                 "      dent_tbox_fwd(sl, p1, q1, sz1, c_tube[g1], p2, q2, sz2, &dist, pos, fr, T);\n"
                  "#ifdef PMARGIN\n"
                  "      if (dist < PMARGIN(pair)) add_contact(s, pair, sl, dist, pos, fr);\n"
                  "#else\n"

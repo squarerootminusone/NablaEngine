@@ -5,7 +5,9 @@ field, the capsule candidates, the side and end-face laws).
 Fingers (roll frame, axis z): 0 a capsule across the outer side (one contact, its free point); 1 a capsule end-on on the
 top end face (its end, the end-face law); 2 a capsule lying on the top end face (both ends); 3 a capsule in the bore,
 pushed against its wall (both ends, the side law); 4 a sphere on the top rim, 30 deg above the radial (the rim's
-normal, the side law); 5 a capsule across the side, tilted 30 deg towards the axis (its free point). Worlds: depths
+normal, the side law); 5 a capsule across the side, tilted 30 deg towards the axis (its free point); 6 a box pressed
+flat on the top end face (its corners and the tube's points inside it); 7 a box pressed on the outer side (the side
+point at its height and its corners). Worlds: depths
 1, 3, 0.5 mm (rigid geometry). After settling, per finger: the actuator force kp (target - q) against numpy's contact
 force along the slide at the engine's own finger position. Then one step's VJP against central differences.
 
@@ -24,6 +26,8 @@ RC, LC = 0.0081, 0.008                       # capsule radius, half-length
 SIDE = [(0.0075, 4831.161, 1.356219), (0.0095, 8463.973, 1.420523), (0.0, 227376.7, 1.641532)]
 END = [(0.0075, 17441.95, 1.334992), (0.0095, 29998.86, 1.394806), (0.0, 3.4715029e8, 1.897270)]
 KP, GAP = 2e4, 0.004
+B6, B7 = np.array([0.010, 0.006, 0.008]), np.array([0.008, 0.006, 0.012])   # box fingers' half sizes
+EPS_SLAB = 0.01
 DEPTH_MM = np.array([1.0, 3.0, 0.5])
 GATE_F, GATE_GRAD = 0.02, 0.02
 ROLL_QUAT = np.array([0.9238795, 0.2209424, 0.2209424, 0.2209424])   # the roll tilted (axis off every world axis)
@@ -48,6 +52,8 @@ def fingers():
         ("capsule", np.array([0, -(RIN - RC - GAP), 0]), np.array([0, -1.0, 0]), np.array([0, 0, 1.0])),
         ("sphere", np.array([0, R, H]) + (RC + GAP) * rim_n, -rim_n, None),
         ("capsule", np.array([-(R + RC + GAP), 0, 0]), np.array([1.0, 0, 0]), np.array([0, c30, s30])),
+        ("box", np.array([0, 0.035, H + B6[2] + GAP]), np.array([0, 0, -1.0]), B6),
+        ("box", np.array([0, -(R + B7[1] + GAP), 0]), np.array([0, 1.0, 0]), B7),
     ]
 
 
@@ -99,11 +105,45 @@ def contacts(kind, c, a):
     return out
 
 
+def box_sdf(P, sz):
+    q = np.abs(P) - sz
+    if np.all(q <= 0):
+        k = int(np.argmax(q))
+        n = np.zeros(3)
+        n[k] = 1.0 if P[k] >= 0 else -1.0
+        return q[k], n
+    m = np.where(q > 0, np.sign(P) * np.maximum(q, 0), 0.0)
+    L = np.linalg.norm(m)
+    return L, m / L
+
+
+def box_contacts(c, sz):
+    """[(dist, normal from the tube to the box)] of a box finger at centre c (axes the roll's): dent_tbox_fwd's slots."""
+    k = int(np.argmax(np.abs(-c) / sz))
+    nf = np.zeros(3)
+    nf[k] = 1.0 if -c[k] >= 0 else -1.0
+    rf = 0.5 * (R + RIN)
+    pts = [np.array([rf * np.cos(t), rf * np.sin(t), zz]) for zz in (-H, H) for t in np.radians([0, 90, 180, 270])]
+    npp = nf - nf[2] * np.array([0, 0, 1.0])
+    soft = -R * npp / np.sqrt(npp @ npp + EPS_SLAB ** 2)
+    zb = float(np.clip(c[2], -H / 2, H / 2))
+    pts += [np.array([0, 0, -H]) + soft, np.array([0, 0, H]) + soft, np.array([0, 0, zb]) + soft]
+    out = []
+    for P in pts:
+        sd, nl = box_sdf(P - c, sz)
+        out.append((sd, -nl))
+    for k in range(8):
+        v = np.array([(1 if k & 1 else -1) * sz[0], (1 if k & 2 else -1) * sz[1], (1 if k & 4 else -1) * sz[2]])
+        sd, n = sdf(c + v)
+        out.append((sd, n))
+    return out
+
+
 def numpy_force(kind, c, a, ax):
     """The contacts' force on the finger along -ax (the slide's push into the roll balanced), and the contacts."""
     f, rows = 0.0, []
-    r = RC
-    for dist, n in contacts(kind, c, a):
+    r = 0.0 if kind == "box" else RC
+    for dist, n in (box_contacts(c, a) if kind == "box" else contacts(kind, c, a)):
         if dist >= 0:
             continue
         end = abs(n[2]) > 1 / np.sqrt(2)
@@ -119,7 +159,11 @@ def tube_xml(condim, h, mu):
     body, acts = [], []
     for i, (kind, c, ax, a) in enumerate(fingers()):
         cw, axw = Rm @ c, Rm @ ax
-        if kind == "sphere":
+        if kind == "box":
+            q = ROLL_QUAT
+            g = (f'<geom type="box" size="{a[0]} {a[1]} {a[2]}" quat="{q[0]} {q[1]} {q[2]} {q[3]}" mass="0.1" '
+                 f'condim="{condim}" friction="{mu} 0.005 0.0001"/>')
+        elif kind == "sphere":
             g = f'<geom type="sphere" size="{RC}" mass="0.1" condim="{condim}" friction="{mu} 0.005 0.0001"/>'
         else:
             aw = Rm @ a

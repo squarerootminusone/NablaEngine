@@ -988,6 +988,10 @@ def library_sources(m, foot_pairs, forward_unit=False, target=None, terrain=None
     from nablaengine.motor import as_motor
     params, motor = as_params(params), as_motor(motor)
     E = engines.modules(m)
+    if contact_grad and E.forest:
+        from nablaengine.forest_engine import dent as _dent
+        if _dent.active(m):
+            raise ValueError("forest_engine.dent: not with contact_grad (contact_vjp's own contact columns)")
     if E.forest:
         from nablaengine._optional import FOREST, load
         world_params = load("nablaengine.forest_engine", FOREST, "world_params")

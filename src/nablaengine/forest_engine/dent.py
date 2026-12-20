@@ -272,6 +272,7 @@ DKC float c_plawe[3 * (NPAIR > 0 ? NPAIR : 1)];  // pair: a, p of its end-face l
 DKC float c_tube[NGEOMC > 0 ? NGEOMC : 1];  // geom: a tube's bore radius (-1: not a tube)
 #define DENT_LAW(pr) (c_plaw[2 * (pr)] > 0.f)
 #define DENT_TUBE(pr) (c_tube[PG2(pr)] >= 0.f && (c_gtype[PG1(pr)] == 1 || c_gtype[PG1(pr)] == 2))
+#define DENT_TUBE_BOX(pr) (c_tube[PG1(pr)] >= 0.f && c_gtype[PG2(pr)] == 3 && c_gbody[PG2(pr)] == 0)  // a static box
 #define DENT_PAIR(pr) (c_gdent[PG1(pr)] >= 0 || c_gdent[PG2(pr)] >= 0)
 #define CS_DENT (HAS_CONDIM4 ? 33 : 24)  // adj_contact_one's words: the normal (3) and d bar (1) for the mode dofs
 """
@@ -422,6 +423,53 @@ __device__ __forceinline__ bool dent_tube_fwd(int t1, int slot, const float* p1,
   make_frame(n, fr);
   return true;
 }
+// A tube (geom 1: R = sz1[0], half-height h = sz1[1], bore rin) on a static box (geom 2, half sizes sz2: a table): the
+// face the tube's centre lies beyond, as a plane (outward normal n). Ten slots, five per end face e (slot / 5; 0: -h):
+// four points fixed in the tube at azimuths 0, 90, 180, 270 deg and the annulus' mid radius, which carry it standing and
+// lift off once it tilts past ~0.1 deg, and the rim point nearest the plane, along n's part across the axis normalised
+// softly (n_perp / sqrt(|n_perp|^2 + eps^2)): the rim's lowest point once tilted or lying, the face's centre upright,
+// where MuJoCo's lowest-rim-point direction is undefined (its contact points spin with the tilt's direction). dist =
+// (P - face) . n, the normal from geom 1 to 2 = -n, pos = P - n dist / 2. P and the tube-frame point lp (fixed slots)
+// for the VJP
+#define DENT_SLAB_EPS 0.01f
+__device__ __forceinline__ void dent_slab_fwd(int slot, const float* p1, const float* q1, const float* sz1, float rin,
+                                              const float* p2, const float* q2, const float* sz2, float* dist, float* pos,
+                                              float* fr, float* n, float* P, float* lp) {
+  const float qc[4] = {q2[0], -q2[1], -q2[2], -q2[3]};
+  const float d1[3] = {RSUB(p1[0], p2[0]), RSUB(p1[1], p2[1]), RSUB(p1[2], p2[2])};
+  float dl[3], nl[3] = {0.f, 0.f, 0.f}, a[3], f0[3], d[3];
+  qrot_rn(qc, d1, dl);
+  int k = 0;
+  float best = fabsf(dl[0]) / sz2[0];
+  for (int j = 1; j < 3; j++) {
+    const float r = fabsf(dl[j]) / sz2[j];
+    if (r > best) { best = r; k = j; }
+  }
+  nl[k] = dl[k] >= 0.f ? 1.f : -1.f;
+  qrot_rn(q2, nl, n);
+  for (int t = 0; t < 3; t++) f0[t] = RFMA(n[t], sz2[k], p2[t]);
+  const int e = slot / 5, j = slot % 5;
+  const float R = sz1[0], zz = e ? sz1[1] : -sz1[1];
+  zaxis_rn(q1, a);
+  if (j < 4) {
+    const float rf = RMUL(0.5f, RADD(R, rin)), c4[4] = {1.f, 0.f, -1.f, 0.f}, s4[4] = {0.f, 1.f, 0.f, -1.f};
+    float w[3];
+    lp[0] = RMUL(rf, c4[j]); lp[1] = RMUL(rf, s4[j]); lp[2] = zz;
+    qrot_rn(q1, lp, w);
+    for (int t = 0; t < 3; t++) P[t] = RADD(p1[t], w[t]);
+  } else {
+    const float na = dot3_rn(n, a);
+    float np[3];
+    for (int t = 0; t < 3; t++) np[t] = RFMS(na, a[t], n[t]);
+    const float sq = sqrtf(RFMA(DENT_SLAB_EPS, DENT_SLAB_EPS, dot3_rn(np, np)));
+    for (int t = 0; t < 3; t++) P[t] = RSUB(RFMA(zz, a[t], p1[t]), RMUL(R, np[t] / sq));
+  }
+  for (int t = 0; t < 3; t++) d[t] = RSUB(P[t], f0[t]);
+  *dist = dot3_rn(d, n);
+  const float m[3] = {-n[0], -n[1], -n[2]}, hd = RMUL(0.5f, *dist);
+  for (int t = 0; t < 3; t++) pos[t] = RFMS(hd, n[t], P[t]);
+  make_frame(m, fr);
+}
 """
 
 TUBE_ADJ = r"""
@@ -503,21 +551,67 @@ __device__ __noinline__ int dent_tube_geom(int t1, int slot, const float* p1, co
   for (int k = 0; k < 3; k++) gb[9 + k] += t[k];
   return br;
 }
+// the slab's replay and VJP (dent_slab_fwd; the box is static: its cotangent 0, and the frame is fixed with it)
+__device__ __noinline__ int dent_slab_geom(int slot, const float* p1, const float* q1, const float* sz1, float rin,
+                                           const float* p2, const float* q2, const float* sz2, float* dist, float* pos,
+                                           float* fr, float* nu, const float* cot, float* gb) {
+  float n[3], P[3], lp[3];
+  *nu = __int_as_float(0x7f800000);
+  dent_slab_fwd(slot, p1, q1, sz1, rin, p2, q2, sz2, dist, pos, fr, n, P, lp);
+  const int br = (-0.5f < fr[1] && fr[1] < 0.5f) ? 0 : ADJ_BR_FRAME_Z;
+  if (!cot) return br;
+  for (int k = 0; k < 12; k++) gb[k] = 0.f;
+  const float *pb = cot + 1, db = cot[0] - 0.5f * dot3(n, pb);
+  float Pb[3], a[3], ab[3], t[3];
+  for (int k = 0; k < 3; k++) { Pb[k] = pb[k] + n[k] * db; gb[k] = Pb[k]; }  // dist = (P - f) . n, pos = P - n dist / 2
+  zaxis_rn(q1, a);
+  if (slot % 5 < 4) {  // P = p1 + R1 lp
+    float w[3];
+    qrot(q1, lp, w);
+    cross(w, Pb, gb + 3);
+    return br;
+  }
+  const float zz = slot / 5 ? sz1[1] : -sz1[1], R = sz1[0], na = dot3(n, a);  // P = p1 + zz a - R np / s
+  float np[3], npb[3], eb[3];
+  for (int k = 0; k < 3; k++) np[k] = n[k] - na * a[k];
+  const float sq = sqrtf(DENT_SLAB_EPS * DENT_SLAB_EPS + dot3(np, np));
+  for (int k = 0; k < 3; k++) eb[k] = -R * Pb[k];
+  const float ne = dot3(np, eb);
+  for (int k = 0; k < 3; k++) npb[k] = eb[k] / sq - np[k] * ne / (sq * sq * sq);
+  const float pa = dot3(npb, a);  // np = n - (n . a) a: a bar += -(np bar . a) n - (n . a) np bar
+  for (int k = 0; k < 3; k++) ab[k] = zz * Pb[k] - pa * n[k] - na * npb[k];
+  cross(a, ab, t);
+  for (int k = 0; k < 3; k++) gb[3 + k] = t[k];
+  return br;
+}
 """
 _TUBE_ADJ_AT = "// adj_contact_geom for contact (pair, slot) of the engine's pair table, from the collision geoms' world poses\n"
 _PAIR_GEOM_RE = re.compile(r"(\n  int g1 = PG1\(pair\), g2 = PG2\(pair\);\n)(  return adj_contact_geom\(c_gtype\[g1\])")
 _PAIR_GEOM_ADD = ("  if (DENT_TUBE(pair))  // (forest_engine.dent: the tube primitive)\n"
                   "    return dent_tube_geom(c_gtype[g1], slot, gx[g1], gq[g1], c_gsize + 3 * g1, gx[g2], gq[g2], "
-                  "c_gsize + 3 * g2, c_tube[g2],\n                          dist, pos, fr, nu, cot, gb);\n")
+                  "c_gsize + 3 * g2, c_tube[g2],\n                          dist, pos, fr, nu, cot, gb);\n"
+                  "  if (DENT_TUBE_BOX(pair))  // (forest_engine.dent: a tube on a static box)\n"
+                  "    return dent_slab_geom(slot, gx[g1], gq[g1], c_gsize + 3 * g1, c_tube[g1], gx[g2], gq[g2], "
+                  "c_gsize + 3 * g2,\n                          dist, pos, fr, nu, cot, gb);\n")
 _CY_COOP = "#define CY_COOP_PAIR(pair) ((pair) < NPAIR && CY_COOP_T(c_gtype[PG1(pair)], c_gtype[PG2(pair)]))\n"
 _CY_COOP_NEW = ("#define CY_COOP_PAIR(pair) ((pair) < NPAIR && CY_COOP_T(c_gtype[PG1(pair)], c_gtype[PG2(pair)]) && "
-                "!DENT_TUBE(pair))  // (forest_engine.dent: no tube pair)\n")
+                "!DENT_TUBE(pair) && !DENT_TUBE_BOX(pair))  // (forest_engine.dent: no tube pair)\n")
 _COLLIDE_AT = "  if (t1 == 1 && t2 == 1) {  // sphere-sphere\n"
 _COLLIDE_TUBE = ("  if (DENT_TUBE(pair)) {  // (forest_engine.dent) a sphere or capsule against a tube: dent_tube_fwd\n"
                  "    for (int sl = 0; sl < 2; sl++) {\n"
                  "      float dist, pos[3], fr[9];\n"
                  "      DentTube T;\n"
                  "      if (!dent_tube_fwd(t1, sl, p1, q1, sz1, p2, q2, sz2, c_tube[g2], &dist, pos, fr, T)) continue;\n"
+                 "#ifdef PMARGIN\n"
+                 "      if (dist < PMARGIN(pair)) add_contact(s, pair, sl, dist, pos, fr);\n"
+                 "#else\n"
+                 "      if (dist < 0.f) add_contact(s, pair, sl, dist, pos, fr);\n"
+                 "#endif\n"
+                 "    }\n    return;\n  }\n"
+                 "  if (DENT_TUBE_BOX(pair)) {  // (forest_engine.dent) a tube on a static box: dent_slab_fwd\n"
+                 "    for (int sl = 0; sl < 10; sl++) {\n"
+                 "      float dist, pos[3], fr[9], n[3], P[3], lp[3];\n"
+                 "      dent_slab_fwd(sl, p1, q1, sz1, c_tube[g1], p2, q2, sz2, &dist, pos, fr, n, P, lp);\n"
                  "#ifdef PMARGIN\n"
                  "      if (dist < PMARGIN(pair)) add_contact(s, pair, sl, dist, pos, fr);\n"
                  "#else\n"

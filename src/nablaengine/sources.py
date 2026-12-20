@@ -884,8 +884,10 @@ LATENCY_VAR = "DK_FOREST_LATENCY"
 
 def latency_mode():
     """$DK_FOREST_LATENCY: "1" builds the forest engine's latency mode (small batches: k_pre with two warps per world,
-    warp 0 the smooth dynamics, warp 1 the collision; the same bits; forest_engine.host DK_PRE2W), "0" or unset not.
-    Part of the build (the forward unit's -D options), so it keys the library cache."""
+    warp 0 the smooth dynamics, warp 1 the collision; forest_engine.host DK_PRE2W), "0" or unset not. The same
+    arithmetic, but not always the same bits: on the P2P hand (box pairs, 20 Dec) the contacts reach the table in
+    another order, and with them the solver's rows (step.sort_contacts_on). Part of the build (the forward unit's -D
+    options), so it keys the library cache."""
     v = (config.env.get(LATENCY_VAR) or "0").strip()
     if v not in ("0", "1"):
         raise ValueError(f"${LATENCY_VAR}={v!r}: 0 or 1")

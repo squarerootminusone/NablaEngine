@@ -1520,7 +1520,8 @@ __device__ __noinline__ void hp_newton_dir(S& s, int ncon, int md, int lane) {
 
 H_CALL = ("      hessian(s, ncon, world, grp, lane);\n      PROF(7);\n"
           "      for (int i = lane; i < NV; i += 32) s.p[i] = -s.grad[i];\n      __syncwarp();\n"
-          "      CHOL_H_SOLVE(s.L, s.L, s.p, lane, s.cbuf);\n")
+          "#if NEWTON_REUSE_SMALL\n      hinv = chol_solve_small_r(s.L, s.L, s.p, lane, s.cbuf);  // (DK_FOREST_REUSE_SMALL)\n#else\n"
+          "      CHOL_H_SOLVE(s.L, s.L, s.p, lane, s.cbuf);\n#endif\n")
 H_CALL_NEW = ("      hst = hp_mode(s, ncon, refact, hst, lane);  // (nv128 stage 4: the factor's form, hp_mode)\n"
               "      hessian(s, ncon, world, grp, lane, (hst & 1) != 0);  // (forms 1, 3: H_P)\n      PROF(7);\n"
               "      hp_newton_dir(s, ncon, hst & 3, lane);\n")

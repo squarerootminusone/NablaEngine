@@ -2771,7 +2771,28 @@ __device__ void substep_post(S& s, int iterations, int lane, int* niter_out, flo
   // the same with and without the tape
   int it = 0;
   bool conv = false, zchanged = rec && iterations <= 0, refact = zchanged, zsame = false;
+#if NEWTON_REUSE_SMALL
+  float hinv = 0.f;  // lane k: the Newton factor's inv_k (DK_FOREST_REUSE_SMALL)
+#endif
   while (it < iterations || refact) {
+#if NEWTON_REUSE_SMALL
+    if (zsame && !refact) {  // (DK_FOREST_REUSE_SMALL: the factor and its inv, hinv, are the same)
+      for (int i = lane; i < NV; i += 32) s.p[i] = -s.grad[i];
+      __syncwarp();
+      chol_resolve_small(s.L, s.p, lane, hinv);
+    } else
+#elif FEAT_CHOL_BLK
+#ifndef NEWTON_REUSE_BLK  // (DK_FOREST_CHOL_BLK)
+#define NEWTON_REUSE_BLK 1
+#endif
+#if NEWTON_REUSE_BLK && !CHOL_COMPS
+    if (zsame && !refact) {  // no row changed its zone in the last step: H and its factor in s.L are the same
+      for (int i = lane; i < NV; i += 32) s.p[i] = -s.grad[i];
+      __syncwarp();
+      chol_resolve_blk(s.L, s.p, lane);
+    } else
+#endif
+#else
 #if NEWTON_REUSE || NEWTON_REUSE_WIDE
     if (zsame && !refact) {  // no row changed its zone in the last step: H and its factor in s.L are the same
       for (int i = lane; i < NV; i += 32) s.p[i] = -s.grad[i];
@@ -2779,12 +2800,17 @@ __device__ void substep_post(S& s, int iterations, int lane, int* niter_out, flo
       chol_resolve(s.L, s.p, lane, s.cbuf);
     } else
 #endif
+#endif
     {
       hessian(s, ncon, world, grp, lane);
       PROF(7);
       for (int i = lane; i < NV; i += 32) s.p[i] = -s.grad[i];
       __syncwarp();
+#if NEWTON_REUSE_SMALL
+      hinv = chol_solve_small_r(s.L, s.L, s.p, lane, s.cbuf);  // (DK_FOREST_REUSE_SMALL)
+#else
       CHOL_H_SOLVE(s.L, s.L, s.p, lane, s.cbuf);
+#endif
     }
     PROF(8);
     if (refact) break;  // the tape's re-factorization: no step

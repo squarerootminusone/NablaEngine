@@ -50,6 +50,9 @@ def sha(b):
 
 # --- recording environment -------------------------------------------------------------------------------------------
 
+FEAT = re.compile(r"^#define FEAT_(\w+) 1$", re.M)  # a step-1 feature switched on (nablaengine._patch.feature)
+
+
 class RecEnv(dict):
     """os.environ stand-in that records the DK_* names read."""
 
@@ -298,6 +301,7 @@ def run_case(loader, opt_builder, env, target, pp_units=None):
         u = {n: sha(t) for n, t in sorted(kd["units"].items())}
         if ffi is not None:
             u["dk_ffi.cu"] = sha(ffi)
+        feat = sorted({f for t in kd["units"].values() for f in FEAT.findall(t)})
         pp = {}
         if pp_units:
             texts = dict(kd["units"]) if "units" in kd else {}
@@ -315,6 +319,8 @@ def run_case(loader, opt_builder, env, target, pp_units=None):
                  plan=sha(json.dumps(dict(arch_flags=plan["arch_flags"], split=plan["split"],
                                           forward_unit=plan["forward_unit"],
                                           forward_defines=plan["forward_defines"]), sort_keys=True)))
+        if feat:
+            r["feat"] = feat  # the step-1 features on (#define FEAT_x 1): not compared, reported
         if pp_units:
             r["pp"] = pp
         del kd_units
@@ -556,7 +562,7 @@ def cmd_merge(a):
 
 def comparable(r):
     """What must not change: status, unit and key hashes, a refusal's message (a patch error's wording may)."""
-    drop = ("seconds", "trace", "read") + (("error",) if r.get("status") == "patch" else ())
+    drop = ("seconds", "trace", "read", "feat") + (("error",) if r.get("status") == "patch" else ())
     return {k: v for k, v in r.items() if k not in drop}
 
 

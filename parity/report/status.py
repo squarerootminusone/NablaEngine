@@ -121,6 +121,17 @@ CHANGES = [
              "MuJoCo C (emulated) to the bit, one-step gradient median error 2e-4 to 2e-3; P2P 10-capsule toilet "
              "roll passes the squeeze bench at 1.92x / 1.84x the default step; off: generated source identical "
              "(source matrix); MuJoCo C parity unchanged (138 / 130 of 147, every 4th scene)"),
+    dict(tag="m25", name="Deformable objects", applies="opt-in (geom numerics dent_modes, dent_law, dent_law_end, "
+         "dent_bend, dent_tube)",
+         before="A soft object was a chain of capsules on soft joints: a lumpy shape, and the 16-capsule toilet roll "
+                "cost 3.2x the step; a cylinder on P2P's box table went through GJK/EPA and its dual-number adjoint",
+         now="New: a smooth sphere or hollow cylinder with whole-body shape modes in the contact rows and a force law "
+             "F = a x^p per contact (by the partner's radius; end-face laws; a flat partner's law bending over), the "
+             "contact's force at rest exact against numpy, VJP 1e-6 to 1e-5 in float64; an exact hollow-cylinder "
+             "contact for spheres, capsules and boxes (P2P roll: backward 0.12 -> 0.72 M steps/s, gradient p99 5.7e4 "
+             "-> 7.4); P2P squash ball 1.70 / 0.96 M steps/s, toilet roll 1.41 / 0.72 M steps/s (tools 1.37 / 0.64); without the "
+             "numerics: unchanged, apart from two fixed margin-build edits; MuJoCo C parity unchanged (138 / 130 of "
+             "147, every 4th scene)"),
 ]
 
 # Open upgrade directions: (direction, metric key, metric label, status, next step). Metrics come from tracker.json.
@@ -128,7 +139,7 @@ OPEN = [
     ("Per-world armature on big models", "4", "models over 32 bodies whose per-world armature build fails", "open",
      "fix the edit the 33-64 body build misses"),
     ("Contact margins", "4", "margin test scenes the engine refuses (contact tests left without the margin)", "open",
-     "check against feat/margin-planebox, then repair the margin edit"),
+     "m25 fixed two margin edits (plane-box pattern, the convex path's is_discrete count); rerun the 4 scenes"),
     ("Contact surrogate coverage", "4", "scenes where the contact-gradient surrogate fails to build", "open",
      "repair its edit for the mid-phase, large-body and noslip builds"),
     ("Sharpa hand gradients", "170%", "largest gradient error with P2P's Sharpa hand in the engine's default gradient mode", "open",
@@ -153,6 +164,9 @@ OPEN = [
      "m18 shrank it (1.8% faster); with contacts in a fixed order the rest shrinks too (4% faster)"),
     ("Contact order", "12%", "faster P2P updates with the hand's box contacts batched across worlds", "open",
      "P2P switched on 20 Dec (learns the same per update); next, a fixed contact order for every scene"),
+    ("Flat plate along a deformable roll", "13×", "the roll's plate force at 12 mm (147 N) against the bench curve (11 N): three "
+     "contact points along the line, each with a law fitted to a fingertip-sized patch", "parked",
+     "a line-contact law for flat partners along the roll, if a task presses it with a flat"),
     ("Two robots in one world", "6.2×", "slower per world with two P2P arms than with one", "open",
      "skip contact checks between far-apart parts; solve each robot on its own"),
     ("Float32 with two robots", "4 of 21", "two-robot P2P scenes that differ in float32 (all match in float64)", "open",
@@ -174,6 +188,16 @@ HAZARDS = [
      "timeconst 0.005 s: 5% of per-sample gradients over 1000× the median, training diverges without clipping, "
      "return 0.92 → 0.77 with it; 0.0025 s: 10-step gradient norm 39 → 1.9e4 (arXiv 2612.14423)",
      "per-sample clipping; timeconst ≥ 0.01 s; shorter or adaptive windows (AHAC); a softer adjoint than forward"),
+    ("Cylinders on a box", "a standing cylinder on P2P's box table goes through GJK/EPA, and its adjoint replays the "
+     "search over dual numbers: face-on-face contacts whose witness features keep switching",
+     "P2P toilet roll, plain MuJoCo cylinder too: free-space gradient p99 1e5-1e6, max 1e11; backward 5x slower",
+     "an exact distance field for the pair (m25's tube against a box: p99 7.4, backward 0.72 M steps/s)"),
+    ("Light dofs in contact rows with heavy implicit damping", "the contact solve sees the armature only; the "
+     "step's implicit damping and spring come after it, so a light dof takes the contact's impulse and the step "
+     "then holds it: the body sinks into its support and bounces",
+     "P2P squash ball's shape modes at their 1.9 g modal mass: 4 mm into the table and 4 mm up at rest; the "
+     "2.4-minute smoke reached a goal in 8.6% of episodes, 27-35% with 0.12 kg",
+     "armature at least the body's share of the inverse mass (dent.check: 6 / (4 pi) x the object's mass)"),
     ("Soft contacts the policy can use", "MuJoCo's resting depth is (1−d)/d · F/m · (dτζ)²: a light object pressed "
      "hard sinks, and the policy learns to press it into the table",
      "a 0.1 kg tool sinks 1.9 cm under ~130 N in the P2P runs; dmax 0.99 and τ 13.4 ms cut the worst case to 4 mm",
@@ -662,7 +686,8 @@ AIM = {"m1": ("per-world step and friction anchor", "cases"), "m2": ("plane agai
        "m21": ("friction anchors on condim-4 contacts", "cases"),
        "m22": ("cheaper anchor bookkeeping", "speed"),
        "m23": ("load-dependent fingertip twist", "cases"),
-       "m24": ("soft joints: hardening spring, load-proportional friction", "cases")}
+       "m24": ("soft joints: hardening spring, load-proportional friction", "cases"),
+       "m25": ("deformable objects: shape modes, contact laws, hollow cylinder", "cases, accuracy")}
 
 
 def svg_lines(xs, series, ymin, ymax, h=210):

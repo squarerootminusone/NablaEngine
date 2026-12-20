@@ -757,6 +757,11 @@ __device__ void adj_integrator(Adj& s, int lane) {
 // diag(kv) and Q y = a_adv bar; exact to rounding, unlike the product form L_Q (L_Q' y) - h kv y, whose float32 error
 // grows with cond(Q) ~ 4e3), ny = -y, lam = H^-1 a* bar (L_H). rec: the substep's record
 // (the factors, read once: streaming loads)
+#if FEAT_TREE_CHOL_NEWTON
+#define ADJ_LH_SOLVE chol_tree_solve  // (DK_FOREST_TREE_CHOL: L_H is R)
+#else
+#define ADJ_LH_SOLVE tri_solve_packed
+#endif
 __device__ __noinline__ void adj_solves(Adj& s, const float* rec, int lane) {
   LANE_BOUND(lane);
   const float h = c_misc[0];
@@ -765,7 +770,11 @@ __device__ __noinline__ void adj_solves(Adj& s, const float* rec, int lane) {
 #endif
   for (int e = lane; e < NTRI; e += 32) s.L[e] = __ldcs(rec + OFF_LQ + e);
   for (int i = lane; i < NV; i += 32) s.y[i] = s.abar[i];
+#if FEAT_TREE_CHOL
+  chol_tree_solve(s.L, s.y, lane);  // (DK_FOREST_TREE_CHOL: L_Q is R)
+#else
   tri_solve_packed(s.L, s.y, lane);
+#endif
   for (int i = lane; i < NV; i += 32) {  // Q = M + h (kv + damping), kv off at the actuator forcerange (the record's;
                                          // DK_CLAMP_IMPLICIT=1: also at the joint's limit, =2: kv w there)
 #if DK_CLAMP_IMPLICIT == 2
@@ -790,7 +799,7 @@ __device__ __noinline__ void adj_solves(Adj& s, const float* rec, int lane) {
 #endif
   for (int e = lane; e < NTRI; e += 32) s.L[e] = __ldcs(rec + OFF_LH + e);
   for (int i = lane; i < NV; i += 32) s.lam[i] = s.abar[i];
-  tri_solve_packed(s.L, s.lam, lane);
+  ADJ_LH_SOLVE(s.L, s.lam, lane);
 }
 
 // lam on the dofs whose actuator force is not clamped (the record's mask; MuJoCo Warp's actuator_lam), 0 elsewhere

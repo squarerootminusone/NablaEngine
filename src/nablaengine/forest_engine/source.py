@@ -1515,6 +1515,20 @@ __device__ __noinline__ void chol_solve_comps(const float* A, float* L, float* b
 #else
 #define CHOL_M_SOLVE(A, L, b, lane, cb) CHOL_SOLVE(A, L, b, lane, cb)
 #endif
+// (DK_FOREST_TREE_CHOL: the tree factor of this model, forest_engine.tree_chol)
+// @slot tree_chol
+#if FEAT_TREE_CHOL
+__device__ __forceinline__ void chol_solve_tc(const float* A, float* L, float* b, int lane) {
+  chol_tree_factor(A, L, A != L, lane);
+  chol_tree_solve(L, b, lane);
+}
+#undef CHOL_M_SOLVE
+#define CHOL_M_SOLVE(A, L, b, lane, cb) chol_solve_tc(A, L, b, lane)
+#endif
+#if FEAT_TREE_CHOL_NEWTON
+#undef CHOL_H_SOLVE
+#define CHOL_H_SOLVE(A, L, b, lane, cb) chol_solve_tc(A, L, b, lane)
+#endif
 #if FEAT_CHOL_BLK  // (DK_FOREST_CHOL_BLK)
 #if !CHOL_COMPS
 #undef CHOL_H_SOLVE

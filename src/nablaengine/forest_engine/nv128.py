@@ -1625,7 +1625,7 @@ def apply_hsparse(src, m, info, st=None):
         if "__global__ void k_adjoint(" in src:
             anchor = "__device__ __noinline__ void adj_solves(Adj& s, const float* rec, int lane) {\n"
             src = _patch.apply(src, ((anchor, perm_solve_loop(kpar, perm, "hp_solve_packed", cl=cl) + anchor, 1),
-                               ("  tri_solve_packed(s.L, s.lam, lane);\n}\n",
+                               ("  ADJ_LH_SOLVE(s.L, s.lam, lane);\n}\n",
                                 "  hp_solve_packed(s.L, s.lam, lane);  // (nv128 stage 4: L_H = R, H = R' R)\n}\n", 1)))
         if cl:
             src = _patch.apply(src, S5_LH)
@@ -1648,7 +1648,7 @@ def apply_hsparse(src, m, info, st=None):
                         1)))
     if "__global__ void k_adjoint(" in src:
         anchor = "__device__ __noinline__ void adj_solves(Adj& s, const float* rec, int lane) {\n"
-        call = "  tri_solve_packed(s.L, s.lam, lane);\n}\n"
+        call = "  ADJ_LH_SOLVE(s.L, s.lam, lane);\n}\n"
         src = _patch.apply(src, ((anchor, perm_solve_loop(kpar, perm, "hp_solve_packed") + anchor, 1),
                            (call, f"  if (__any_sync(0xffffffffu, (__float_as_uint(__ldcs(rec + OFF_FLAGS)) & {FLAG_LH_SPARSE}u) "
                             "!= 0u))  // (nv128 stage 4: the record's form of L_H)\n"

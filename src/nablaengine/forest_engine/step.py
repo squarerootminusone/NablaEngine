@@ -2792,6 +2792,17 @@ __device__ void substep_post(S& s, int iterations, int lane, int* niter_out, flo
       chol_resolve_blk(s.L, s.p, lane);
     } else
 #endif
+#elif FEAT_TREE_CHOL_NEWTON
+#ifndef NEWTON_REUSE_TC  // (DK_FOREST_TREE_CHOL)
+#define NEWTON_REUSE_TC 1
+#endif
+#if NEWTON_REUSE_TC
+    if (zsame && !refact) {  // no row changed its zone in the last step: H and its factor in s.L are the same
+      for (int i = lane; i < NV; i += 32) s.p[i] = -s.grad[i];
+      __syncwarp();
+      chol_tree_solve(s.L, s.p, lane);
+    } else
+#endif
 #else
 #if NEWTON_REUSE || NEWTON_REUSE_WIDE
     if (zsame && !refact) {  // no row changed its zone in the last step: H and its factor in s.L are the same

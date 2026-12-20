@@ -122,6 +122,7 @@ def main():
     ap.add_argument("--damping", type=float, default=50.0, help="mode damping (fast settling)")
     ap.add_argument("--armature", type=float, default=2e-3)
     ap.add_argument("--mu", type=float, default=0.5)
+    ap.add_argument("--every", type=int, default=1000, help="progress print interval (steps)")
     ap.add_argument("--iterations", type=int, default=50)
     ap.add_argument("--grad", type=int, default=16)
     ap.add_argument("--grad_eps", type=float, default=1e-3)
@@ -147,10 +148,12 @@ def main():
     for i in range(a.steps):
         c = U * min(1.0, (i + 1) / ramp)
         q, v, w = step(q, v, w, jnp.asarray(c, RD))
-        if (i + 1) % 1000 == 0:
+        if (i + 1) % a.every == 0:
             qq = np.asarray(q, np.float64)
+            vv = np.abs(np.asarray(v, np.float64)[0])
             print(f"step {i + 1}: finger forces {np.round(KP * (U[0] - qq[0, fq]), 4).tolist()}  q3 {qq[0, mq[3]]:.6e}  "
-                  f"max |v| {float(np.abs(np.asarray(v)).max()):.2e}", flush=True)
+                  f"|v| ball lin {vv[:3].max():.1e} ang {vv[3:6].max():.1e} modes {vv[6:12].max():.1e} "
+                  f"fingers {vv[12:18].max():.1e}  ball quat {np.round(qq[0, 3:7], 5).tolist()}", flush=True)
     qn, vn = np.asarray(q, np.float64), np.asarray(v, np.float64)
     rows, ok = [], True
     for b in range(B):

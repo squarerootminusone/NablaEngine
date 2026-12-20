@@ -773,7 +773,7 @@ def apply_sparse(src, m, st=None):
         anchor = "__device__ __noinline__ void adj_solves(Adj& s, const float* rec, int lane) {\n"
         solve = tree_solve_t(par) + tri_mul_rtr_t(par) if st["lq"] else tree_solve(par) + TRI_MUL_RTR
         src = _patch.apply(src, ((anchor, solve + anchor, 1),
-                           ("  tri_solve_packed(s.L, s.y, lane);\n",
+                           ("  ADJ_LQ_SOLVE(s.L, s.y, lane);\n",
                             "  tree_solve_packed(s.L, s.y, lane);  // (nv128 stage 3: L_Q = R, Q = R' R)\n", 1),
                            ("    tri_mul_llt(s.L, s.a, s.tmp, s.did, lane);\n",
                             "    tri_mul_rtr(s.L, s.a, s.tmp, s.did, lane);  // (nv128 stage 3: L_Q = R)\n", 1)))

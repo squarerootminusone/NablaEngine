@@ -210,6 +210,10 @@ DKC float c_plaw[2 * (NPAIR > 0 ? NPAIR : 1)];  // pair: a, p of F = a delta^p (
 #define DENT_LAW(pr) (c_plaw[2 * (pr)] > 0.f)
 #define DENT_PAIR(pr) (c_gdent[PG1(pr)] >= 0 || c_gdent[PG2(pr)] >= 0)
 #define CS_DENT (HAS_CONDIM4 ? 33 : 24)  // adj_contact_one's words: the normal (3) and d bar (1) for the mode dofs
+"""
+
+FUNCS = r"""
+// (forest_engine.dent) the modes' device functions
 // the real orthonormal harmonic k (0: Y00, 1: xy, 2: yz, 3: Y20, 4: xz, 5: x^2 - y^2) at the unit vector e, and its
 // polynomial's gradient gr (explicit roundings: the forward and the adjoint's replay give the same bits)
 __device__ __forceinline__ float dent_sh(int k, const float* e, float* gr) {
@@ -401,7 +405,8 @@ def engine(src, m):
     i = src.index(_ADD_HEAD) if src.count(_ADD_HEAD) == 1 else -1
     if i < 0:
         raise RuntimeError("forest_engine.dent: add_contact's head")
-    src = src[:i + len(_ADD_HEAD)] + _ADD_IN + src[i + len(_ADD_HEAD):]
+    t = src.rindex("template <class S>\n", 0, i)       # the functions before add_contact (after source.DEVICE's math)
+    src = src[:t] + FUNCS + src[t:i + len(_ADD_HEAD)] + _ADD_IN + src[i + len(_ADD_HEAD):]
     if _margin.active(m):
         src = _patch.sub(src, _MARGIN_ADD, _MARGIN_ADD_NEW, what="add_contact's margin")
     src = _sub_all(src, _JAC, _JAC_NEW, "the contact Jacobian")

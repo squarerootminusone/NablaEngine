@@ -29,13 +29,13 @@ DEPTH_MM = np.array([[0.5, 0.5, 0.5, 0.5, 2.0, 2.0], [1.0] * 6, [0.0, 0.0, 0.0, 
 GATE_F, GATE_Q, GATE_GRAD = 0.02, 0.03, 0.02
 
 
-def ball_xml(condim, h, damping, armature):
+def ball_xml(condim, h, damping, armature, mu=0.5):
     names = ["m0", "m1", "m2", "m3", "m4", "m5"]
     jnt = lambda n, k: (f'<joint name="{n}" type="slide" axis="0 0 1" stiffness="{k}" damping="{damping}" '
                         f'armature="{armature}" user="1e-6 0"/>')
     kap = [KAPPA[0]] + [KAPPA[1]] * 5
     tiny = '<inertial pos="0 0 0" mass="1e-6" diaginertia="1e-12 1e-12 1e-12"/>'
-    inner = (f'<geom name="ball" type="sphere" size="{R}" mass="{MASS}" condim="{condim}" friction="0.5 0.005 0.0001" '
+    inner = (f'<geom name="ball" type="sphere" size="{R}" mass="{MASS}" condim="{condim}" friction="{mu} 0.005 0.0001" '
              f'margin="0.002"/>')
     for i in reversed(range(6)):
         inner = f'<body name="b{names[i]}">{"" if i == 5 else tiny}{jnt(names[i], kap[i])}{inner}</body>'
@@ -45,7 +45,7 @@ def ball_xml(condim, h, damping, armature):
         ax = -e
         fingers.append(f'<body name="f{i}" pos="{p[0]} {p[1]} {p[2]}"><joint name="f{i}" type="slide" '
                        f'axis="{ax[0]} {ax[1]} {ax[2]}" damping="60" range="-0.01 0.02"/>'
-                       f'<geom type="sphere" size="{RF}" mass="0.1" condim="{condim}" friction="0.5 0.005 0.0001"/>'
+                       f'<geom type="sphere" size="{RF}" mass="0.1" condim="{condim}" friction="{mu} 0.005 0.0001"/>'
                        f'</body>')
         acts.append(f'<position name="a{i}" joint="f{i}" kp="{KP}" ctrlrange="-0.01 0.02"/>')
     law = " ".join(f"{r} {a} {p}" for r, a, p in LAWS)
@@ -121,6 +121,7 @@ def main():
     ap.add_argument("--steps", type=int, default=1500)
     ap.add_argument("--damping", type=float, default=50.0, help="mode damping (fast settling)")
     ap.add_argument("--armature", type=float, default=2e-3)
+    ap.add_argument("--mu", type=float, default=0.5)
     ap.add_argument("--iterations", type=int, default=50)
     ap.add_argument("--grad", type=int, default=16)
     ap.add_argument("--grad_eps", type=float, default=1e-3)
@@ -130,7 +131,7 @@ def main():
     import jax
     if os.environ.get("DK_FP64") == "1":
         jax.config.update("jax_enable_x64", True)
-    xml = ball_xml(a.condim, a.h, a.damping, a.armature)
+    xml = ball_xml(a.condim, a.h, a.damping, a.armature, a.mu)
     m, jf, RD, jnp = setup(xml)
     B = len(DEPTH_MM)
     fq = np.array([m.jnt_qposadr[m.joint(f"f{i}").id] for i in range(6)])
@@ -142,10 +143,14 @@ def main():
     fr = jnp.ones((B,), RD)
     com = jnp.zeros((B, jf._com_words()), RD)
     step = jax.jit(lambda q, v, w, c: jf.step(q, v, w, c, fr, com, iterations=a.iterations, substeps=1))
-    ramp = a.steps // 3
+    ramp = min(a.steps // 3, 500)
     for i in range(a.steps):
         c = U * min(1.0, (i + 1) / ramp)
         q, v, w = step(q, v, w, jnp.asarray(c, RD))
+        if (i + 1) % 1000 == 0:
+            qq = np.asarray(q, np.float64)
+            print(f"step {i + 1}: finger forces {np.round(KP * (U[0] - qq[0, fq]), 4).tolist()}  q3 {qq[0, mq[3]]:.6e}  "
+                  f"max |v| {float(np.abs(np.asarray(v)).max()):.2e}", flush=True)
     qn, vn = np.asarray(q, np.float64), np.asarray(v, np.float64)
     rows, ok = [], True
     for b in range(B):

@@ -390,7 +390,9 @@ def _jac_args(qpos, bodies, points):
 def jacobian_forward(qpos, bodies, points):
     """(jacp, jacr) (B, P, 3, nv) without custom_vjp; bodies (B, P) int32, points (B, P, 3)."""
     import jax
+    import jax.numpy as jnp
     J = _need()
+    qpos, bodies, points = jnp.asarray(qpos, _jrd()), jnp.asarray(bodies, jnp.int32), jnp.asarray(points, _jrd())
     B, P, nv = qpos.shape[0], bodies.shape[1], J["info"]["nv"]
     outs = [jax.ShapeDtypeStruct((B, P, 3, nv), _jrd())] * 2
     return tuple(jax.ffi.ffi_call(J["targets"]["jac"], outs)(qpos, bodies, points))
@@ -401,6 +403,7 @@ def jacobian_backward(qpos, bodies, points, g_jacp, g_jacr):
     import jax
     import jax.numpy as jnp
     J = _need()
+    qpos, bodies, points = jnp.asarray(qpos, _jrd()), jnp.asarray(bodies, jnp.int32), jnp.asarray(points, _jrd())
     outs = [jax.ShapeDtypeStruct(qpos.shape, _jrd()), jax.ShapeDtypeStruct(points.shape, _jrd())]
     return tuple(jax.ffi.ffi_call(J["targets"]["jac_vjp"], outs)(
         qpos, bodies, points, jnp.asarray(g_jacp, _jrd()), jnp.asarray(g_jacr, _jrd())))

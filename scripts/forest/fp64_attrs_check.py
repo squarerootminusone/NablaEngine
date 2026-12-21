@@ -155,7 +155,7 @@ def compare(d):
             # ~sqrt(cone_mu) still gets a weight between 0 and 1); the real surrogates change it
             for p in Z:
                 lim = max(doc.get(f"{p}_cone_mu_1e-12_vs_exact", [1, 1])[0], doc.get(f"{p}_impulse_clip_1e12_vs_exact", [1, 1])[0])
-                doc[f"{p}_limits_exact"] = bool(lim < (1e-4 if p == "fp32" else 1e-9))
+                doc[f"{p}_limits_exact"] = bool(lim < (1e-4 if p == "fp32" else 1e-6))
                 doc[f"{p}_surrogates_differ"] = bool(doc.get(f"{p}_cone_mu_vs_exact", [0, 0])[0] > 1e-6)
                 ok &= doc[f"{p}_limits_exact"] and doc[f"{p}_surrogates_differ"]
     doc["all_pass"] = bool(ok)

@@ -17,13 +17,13 @@ from nablaengine.model import capability
 from nablaengine import engines
 from nablaengine.g1_engine import kinematics as g1_kin
 from nablaengine import compiler, sources
-from nablaengine.sources import (DIAG, FFI_SURROGATE, FFI_TERRAIN, FFI_UNIT, FOREST_FWD_ATTR, FUSED_FWD_ATTR,
-    FUSED_READY, FUSED_VAR, FWD_SHIM, FWD_UNIT, FWD_VARIANT, LAST, MAX_DEVICES, NONFINITE_COT,
+from nablaengine.sources import (DIAG, FFI_SURROGATE, FFI_TERRAIN, FFI_UNIT, FOREST_FWD_ATTR,
+    FWD_SHIM, FWD_UNIT, FWD_VARIANT, LAST, MAX_DEVICES, NONFINITE_COT,
     NONFINITE_CTRL, NONFINITE_QPOS, NONFINITE_QVEL, NONFINITE_SHIFT, NSLOT, OVERFLOW_CONTACTS, OVERFLOW_ROWS,
-    UPLOAD_ERR_FUSED_SMEM, UPLOAD_ERR_SMEM, VARIANTS, VARIANT_UNIT, _act_info, _anchor_words, _bam_tape_words,
+    UPLOAD_ERR_SMEM, VARIANTS, VARIANT_UNIT, _act_info, _anchor_words, _bam_tape_words,
     _gain_tape_words, _iw_hoist, _iw_tape_words, _muscle_build, _noslip_pairs, _ns_dep, _tag, _tree_chol_info,
     _warn_rows, adj_stage, adj_stage_default, build_plan, capacity, com_layout, con_width, con_words, contact_info,
-    contact_spec, fused_check, fused_mode, library_sources, surrogate_units)  # noqa: F401 (re-exported)
+    contact_spec, library_sources, surrogate_units)  # noqa: F401 (re-exported)
 from nablaengine.compiler import (BUILD_JOB_GB, STATS, _build, _host_mem_available_gb, build_jobs, cache_dir,
     common_flags, real_dtype, unit_command)  # noqa: F401 (re-exported)
 from nablaengine import config
@@ -127,7 +127,7 @@ def _init(model_dir=None, model=None, foot_pairs=None, terrain=None, com_body=No
     the forward unit gets for the target, e.g. sm_90's register caps, [] elsewhere; forward_unit: the prefix of the
     library's forward / kinematics entries, <forward_unit>_forward / _kinematics / _kinematics_vjp: dk_fwd where that
     unit has flags of its own, else FWD_VARIANT's unit dk_kv0_n3; forward: the forward kernels, "split" (k_pre /
-    k_post, the default) or "fused" (k_substep, $DK_FOREST_FUSED=1: fused_mode())). terrain: a
+    k_post, the default)). terrain: a
     nablaengine.terrain.TerrainConfig for a
     terrain build (set_terrain() uploads the terrain, raycast() measures it). com_body: the body that
     takes the per-world COM offset (default torso_link, or a fixtures directory's torso_body, for a G1-class model on

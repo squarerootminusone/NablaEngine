@@ -36,8 +36,7 @@ traced call. One library per process.
   engine has no default for other models).
 - The other arguments are build options described in the sections below (`terrain`: `docs/terrain.md`).
 
-The returned dict holds the library path and cache key, `arch`, `arch_flags`, `engine`, `forward` (`"split"`, or
-`"fused"` with `DK_FOREST_FUSED=1`), `adj_stage`, `com_body`, `com_layout` (`{name: (offset, width)}` of the `com`
+The returned dict holds the library path and cache key, `arch`, `arch_flags`, `engine`, `forward` (`"split"`), `adj_stage`, `com_body`, `com_layout` (`{name: (offset, width)}` of the `com`
 row), `com_words`, `con_words` (words per contact), `maxcon`, `nefc`, `kinematics_error` (why the library's kinematics
 kernels do not cover the model, else empty) and `built`. Log it with your results.
 

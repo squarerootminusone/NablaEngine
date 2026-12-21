@@ -42,13 +42,9 @@ ADJ_P_NEW = ADJ_P + """    {  // the world's gains (forest_engine.actuator_gains
       }
     }
 """
-ADJ_FADE = "      s.Pv[i] += c_kv[i] * fb;\n"
-ADJ_FADE_NEW = ADJ_FADE + ("      if (PW_AKP >= 0) s.gpw[(PW_AKP >= 0 ? PW_AKP : 0) + a] += (AKP_U(a) - s.q[DQADR(i)]) * fb;"
-                           "  // (forest_engine.actuator_gains)\n"
-                           "      if (PW_AKV >= 0) s.gpw[(PW_AKV >= 0 ? PW_AKV : 0) + a] += -s.v[i] * fb;\n")
-READS = {"c_kp[i]": {"implicitfast": 7, "euler": 7, "explicit": 7},
-         "c_kq[i]": {"implicitfast": 4, "euler": 4, "explicit": 4},
-         "c_kv[i]": {"implicitfast": 12, "euler": 8, "explicit": 8}}
+READS = {"c_kp[i]": {"implicitfast": 6, "euler": 6, "explicit": 6},
+         "c_kq[i]": {"implicitfast": 3, "euler": 3, "explicit": 3},
+         "c_kv[i]": {"implicitfast": 8, "euler": 6, "explicit": 6}}
 
 
 def active(params):
@@ -147,8 +143,7 @@ def apply(src, m, params, part, integ):
     lay = params.layout(m.nv)
     off = lambda f: lay[f][0] if f in lay else -1
     for a, b, n, what in ((STATE_PTR, STATE_PTR_NEW, 3, "the states' dampw"), (LOAD, LOAD_NEW, 1, "the adjoint's load"),
-                          (ADJ_P, ADJ_P_NEW, 1, "adj_compose's actuator terms"),
-                          (ADJ_FADE, ADJ_FADE_NEW, 1, "adj_compose's fading block")):
+                          (ADJ_P, ADJ_P_NEW, 1, "adj_compose's actuator terms")):
         _count(src, a, n, what)
         src = src.replace(a, b)
     if kv:

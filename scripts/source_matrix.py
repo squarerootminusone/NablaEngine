@@ -401,7 +401,13 @@ def preprocess(text, defines, target):
                 msg = (r.stderr.strip().splitlines() or ["?"])[0].replace(path, "<unit>")
                 out[pas] = "cpp-error: " + msg[:200]
             else:
-                out[pas] = sha("\x00".join(TOKEN.findall(r.stdout)))
+                toks = "\x00".join(TOKEN.findall(r.stdout))
+                out[pas] = sha(toks)
+                keep = os.environ.get("SRCMATRIX_TOKENS")  # (scripts/pp_hunks.py: the token streams by hash)
+                if keep and not (Path(keep) / out[pas]).exists():
+                    import zlib
+                    Path(keep).mkdir(parents=True, exist_ok=True)
+                    (Path(keep) / out[pas]).write_bytes(zlib.compress(toks.encode(), 6))
     finally:
         os.unlink(path)
     return out

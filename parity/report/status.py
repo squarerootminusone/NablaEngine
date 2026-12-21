@@ -303,7 +303,8 @@ def diffsim(w):
              None),
             ("NablaEngine 1.0.5 (upstream)", "upstream (sailab-ai), job 4253108 · gradient: clamp_kv=1", {"clamp_kv": 1},
              None),
-            ("MuJoCo Warp #1535", "open pull request · analytic backward, checkpointed per step", {"cone": "pyramidal"},
+            ("MuJoCo Warp #1535", "open pull request · analytic backward, checkpointed per step",
+             {"cone": "pyramidal", "scene": None},
              None),
             ("MuJoCo C (CPU, FD)", "4.2 · 288 Grace cores, float64 · gradient by finite differences", {}, None),
             ("Genesis", "1.7 · gradient with its approximate integrator", {"integrator": "implicitfast"}, None),
@@ -355,6 +356,19 @@ def diffsim(w):
           f'which the Sharpa\'s servos often do, so it departs by about 10% here ({part("nablaengine", "")[1:]}) at the '
           'same speed (1.38 M against 1.39 M steps/s with gradients at 1,024 worlds, one node, job 4253635) '
           '(<code>parity/bench_diffsim/gradcheck.py</code>).</p>')
+    gp = DIFFSIM.parent / "gradcheck_4254686.json"
+    if gp.exists():
+        P = json.loads(gp.read_text())["sims"]
+        fw = get("MuJoCo Warp, NablaPO patch", "fwd", 1024, scene=None)
+        gr = get("MuJoCo Warp, NablaPO patch", "grad", 1024, scene="p2p_sharpa_iiwa_notendon")
+        if fw and gr and "mjwnablapo" in P:
+            w('<p class="meta">MuJoCo Warp as ∇PO 0.1.1 trains through it (an older state of pull request #1535 with '
+              f'two fixes and ∇PO\'s own patches) runs the scene forward at {fmt(fw["steps_per_s"])} steps/s, but its '
+              "backward refuses the scene's one tendon, an inert one on the arm's mounting pad. Without that tendon "
+              f'(MuJoCo C\'s derivative is unchanged) its gradient runs at {fmt(gr["steps_per_s"])} steps/s and is '
+              f'{100 * P["mjwnablapo"]["fd_rel_err_median"]:.0f}% off MuJoCo C (median cosine '
+              f'{P["mjwnablapo"]["fd_cos_median"]:.3f}, mostly at the wrist servo), where the head of #1535 is '
+              f'{100 * P["mjw1535head"]["fd_rel_err_median"]:.1f}% off; so it is not in the chart (job 4254686).</p>')
     w('<details class="older"><summary>Every run: both world counts, time to the first result, GPU memory</summary>'
       '<div class="scroll"><table><thead><tr><th>Simulator</th><th>Mode</th><th>Worlds</th><th>Steps/s</th>'
       "<th>First result</th><th>GPU memory</th><th>Note</th></tr></thead><tbody>")
@@ -364,6 +378,10 @@ def diffsim(w):
             note = f'clamp_kv={r["clamp_kv"]}' + (f"; {note}" if note else "")
         if r.get("cone") == "elliptic":
             note = "elliptic cone (side note)" + (f"; {note}" if note else "")
+        if r.get("scene"):
+            note = "scene without its pad tendon" + (f"; {note}" if note else "")
+        if (r.get("switches") or {}).get("MJW_CLAMP_KV_FIX") == "1":
+            note = "servo switch on" + (f"; {note}" if note else "")
         if r.get("procs"):
             note = f'{r["procs"]} CPU processes, {r.get("precision", "")}'
         if r.get("sphere_points"):

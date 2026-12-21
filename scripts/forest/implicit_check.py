@@ -413,6 +413,44 @@ def run_grad(args):
     print("[grad] PASS", flush=True)
 
 
+def _load_p2p_model(xml_path, mjb_path=None):
+    """Load P2P Sharpa+iiwa+tool XML through to_engine(); if mjb_path is given, match obj inertia and geom sizes."""
+    import xml.etree.ElementTree as ET
+    from nablaengine.envs.convert import to_engine
+    root = ET.fromstring(Path(xml_path).read_text())
+    if mjb_path is not None:
+        ref = mujoco.MjModel.from_binary_path(str(mjb_path))
+        ob_ref = ref.body("obj").id
+        for body in root.iter("body"):
+            if body.get("name") == "obj":
+                iner = body.find("inertial")
+                if iner is not None:
+                    iner.set("mass", repr(float(ref.body_mass[ob_ref])))
+                    iner.set("pos", " ".join(repr(float(x)) for x in ref.body_ipos[ob_ref]))
+                    iner.set("diaginertia", " ".join(repr(float(x)) for x in ref.body_inertia[ob_ref]))
+                for g in list(body.findall("geom")):
+                    gname = g.get("name")
+                    gid = mujoco.mj_name2id(ref, mujoco.mjtObj.mjOBJ_GEOM, gname)
+                    if gid < 0:
+                        continue
+                    sz = ref.geom_size[gid]
+                    if np.all(sz == 0):
+                        body.remove(g)
+                        # also remove any explicit pairs referencing this geom
+                        for c_el in root.findall("contact"):
+                            for pr in list(c_el.findall("pair")):
+                                if pr.get("geom1") == gname or pr.get("geom2") == gname:
+                                    c_el.remove(pr)
+                        continue
+                    # box uses 3 sizes, capsule uses 2 sizes
+                    n_sz = 2 if g.get("type") == "capsule" else 3
+                    g.set("size", " ".join(repr(float(x)) for x in sz[:n_sz]))
+                    g.set("pos", " ".join(repr(float(x)) for x in ref.geom_pos[gid]))
+                    g.set("quat", " ".join(repr(float(x)) for x in ref.geom_quat[gid]))
+    conv = to_engine(ET.tostring(root, encoding="unicode"))
+    return conv.model
+
+
 def run_p2p(args):
     """Replay Stage 1 P2P brush windows (50 control steps + 20 s creep) on GPU."""
     import jax
@@ -425,12 +463,19 @@ def run_p2p(args):
     z = np.load(rec / "record.npz")
     K = args.K
     Q, V, C = z["qpos"][:, K], z["qvel"][:, K], z["ctrl"][:, K]
-    m = mujoco.MjModel.from_binary_path(str(rec / f"model_e{K}.mjb"))
+    mjb_path = rec / f"model_e{K}.mjb"
+    if args.xml:
+        m = _load_p2p_model(args.xml, mjb_path if mjb_path.exists() else None)
+    else:
+        m = mujoco.MjModel.from_binary_path(str(mjb_path))
+    if C.shape[1] == m.nu + 1 and m.nu == 29:
+        # Drop inert pad_ta tendon actuator column (index 22)
+        C = np.delete(C, 22, axis=1)
     m.opt.timestep = args.dt
     nsub = int(round(0.02 / m.opt.timestep))
     ob = m.body("obj").id
     names = [m.body(i).name for i in range(m.nbody)]
-    palm = names.index("left_hand_C_MC")
+    palm = names.index("left_hand_C_MC") if "left_hand_C_MC" in names else names.index("link7")
     hand = {palm}
     for b in range(m.nbody):
         if int(m.body_parentid[b]) in hand:
@@ -515,6 +560,7 @@ def main():
     ap.add_argument("--iters", type=int, default=4)
     ap.add_argument("--steps", type=int, default=20)
     ap.add_argument("--clip", default="")
+    ap.add_argument("--xml", default="", help="Optional P2P MJCF XML converted via to_engine()")
     ap.add_argument("--K", type=int, default=0)
     ap.add_argument("--N", type=int, default=50)
     ap.add_argument("--t0", default="100,400,700")

@@ -26,6 +26,7 @@ from nablaengine.implicit import ImplicitContact
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--mode", required=True, choices=("mujoco", "mujoco_ell", "impl_lu", "impl_dc1", "impl_sym", "impl_lu_6ms"))
+    ap.add_argument("--xml", default="", help="Path to MJCF XML converted via to_engine()")
     ap.add_argument("--mjb", default="", help="Path to MuJoCo .mjb (default: bundled G1 routed to forest)")
     ap.add_argument("--record", default="", help="Optional record.npz to sample realistic in-contact states from")
     ap.add_argument("--K", type=int, default=0)
@@ -36,7 +37,11 @@ def main():
     ap.add_argument("--out", default="")
     args = ap.parse_args()
 
-    if args.mjb:
+    if args.xml:
+        from nablaengine.envs.convert import to_engine
+        m = to_engine(Path(args.xml).read_text()).model
+        fp = []
+    elif args.mjb:
         m = mujoco.MjModel.from_binary_path(args.mjb)
         fp = []
     else:
@@ -74,9 +79,11 @@ def main():
 
     if args.record and Path(args.record).exists():
         z = np.load(args.record)
-        Q_src = z["qpos"][:, args.K].astype(np.float32)
-        V_src = z["qvel"][:, args.K].astype(np.float32)
-        C_src = z["ctrl"][:, args.K].astype(np.float32)
+        Q_src = (z["qpos"][:, args.K] if z["qpos"].ndim == 3 else z["qpos"]).astype(np.float32)
+        V_src = (z["qvel"][:, args.K] if z["qvel"].ndim == 3 else z["qvel"]).astype(np.float32)
+        C_src = (z["ctrl"][:, args.K] if z["ctrl"].ndim == 3 else z["ctrl"]).astype(np.float32)
+        if C_src.shape[1] == m.nu + 1 and m.nu == 29:
+            C_src = np.delete(C_src, 22, axis=1)
     else:
         Q_src = m.qpos0[None, :].astype(np.float32)
         V_src = np.zeros((1, m.nv), np.float32)

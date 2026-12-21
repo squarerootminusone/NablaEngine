@@ -73,7 +73,7 @@ def check(m, icfg, terrain=None, surrogate=False, noslip_pairs=None, bam=None, m
         bad.append("DK_ANCHOR (implicit contact carries its own friction anchors)")
     if _ten.applies(m):
         bad.append("tendons")
-    if _eq.active(m):
+    if m.neq > 0 and not _eq.disabled(m):
         bad.append("equality constraints")
     if bad:
         raise ValueError(f"contact='implicit': not supported with {', '.join(bad)}")

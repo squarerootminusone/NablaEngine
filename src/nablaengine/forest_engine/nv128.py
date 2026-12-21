@@ -495,19 +495,19 @@ def apply(src, m):
         if n < 2:
             raise RuntimeError(f"nv128: the adjoint's reads of the header's nlim found {n} times, expected >= 2")
         src = NLIM_RE.sub("s.nlimw", src)
-        if "adj_sur_hessian(" in src:
+        if _patch.is_on(src, "SURROGATE"):
             src = _patch.apply(src, SURROGATE)
     if re.search(r"\bunsigned long long con_mask\b|\bglo\b.*\bghi\b|acc\[2\]|mv\[k\]", src):
         raise RuntimeError("nv128: a two-dofs-per-lane site left in the text")
     if not sparse(m):
         return _copy_swap(src)
     st = storage(m)
-    if st["lh"] and "adj_sur_hessian(" in src:
+    if st["lh"] and _patch.is_on(src, "SURROGATE"):
         raise ValueError("nv128: the contact surrogate rebuilds H from a dense L_H; this model's records hold L_H on the "
                          "closure of P_H: build it with DK_NV128_HCHOL=dense")
     src = apply_sparse(src, m, st)
     done = False
-    if hchol() != "dense" and "adj_sur_hessian(" not in src:
+    if hchol() != "dense" and not _patch.is_on(src, "SURROGATE"):
         info = hpattern(m)
         if hsparse(m, src, info):
             src, done = apply_hsparse(src, m, info, st), True
@@ -1052,7 +1052,7 @@ def hsparse(m, src=None, info=None):
     import mujoco
     if not sparse(m) or hchol() == "dense" or int(m.opt.cone) != int(mujoco.mjtCone.mjCONE_PYRAMIDAL):
         return False
-    if src is not None and "adj_sur_hessian(" in src:
+    if src is not None and _patch.is_on(src, "SURROGATE"):
         return False
     info = info or hpattern(m)
     if hchol() == "auto" and info["npair_dyn"]:

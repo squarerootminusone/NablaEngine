@@ -55,3 +55,8 @@ def slot(src, name, text):
         where = sys._getframe(1).f_globals.get("__name__", "?")
         raise PatchError(f"{where}: slot {name}: found {k} times, expected 1")
     return src.replace(mark, text + mark)
+
+
+def is_on(src, name):
+    """Whether feature() switched `name` on in src (the kernel text holds its code either way)."""
+    return f"#define FEAT_{name} 1\n" in src

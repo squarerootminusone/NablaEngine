@@ -2,16 +2,20 @@
 
 An object that deforms under a grasp (a squash ball, a toilet roll) splits into two parts (P2P branch soft-objects,
 bptt/deform: a harmonic finite-element reference of both objects):
-- Whole-body modes: the shape's outward normal displacement u(e) = sum_k q_k Y_k(e), e the unit direction of a
-  surface point in the geom's frame; kind 1 (a sphere): Y_0 the breathing harmonic and the five real degree-2 ones,
-  all orthonormal on the unit sphere (Y00, xy, yz, Y20, xz, x^2 - y^2). Each mode is a slide joint of the model with
-  its stiffness, damping, armature (at least 6 / (4 pi) x the object's mass: check()), frictionloss and DK_SOFT_JOINT's
-  k3 / eta; the joints form a chain from the object's free root (root -> m_0 -> ... -> m_{K-1}, one slide each,
+- Whole-body modes: the shape's outward normal displacement u(P) = sum_k q_k phi_k(P), P a surface point in the geom's
+  frame. Kind 1 (a sphere): phi_k = Y_k(P / |P|), the breathing harmonic and the five real degree-2 ones, all
+  orthonormal on the unit sphere (Y00, xy, yz, Y20, xz, x^2 - y^2). Kind 2 (a dent_tube cylinder): the ring's two
+  n = 2 shapes along the whole length, phi = W (cos 2 theta, sin 2 theta), theta about the axis, W the radial part of
+  the outward normal (1 on the outer side, -b on the bore, 0 on the end faces): a squeeze across flattens the roll
+  along it and widens it across (P2P bptt/deform/roll_modes.py: the FE roll widens 2 x 2.56 mm under 12 mm of plates,
+  its bore 0.86 of that). Each mode is a slide joint of the model with its stiffness, damping, armature (at least
+  6 / (4 pi) x the object's mass on a sphere, the mass on a tube: check()), frictionloss and DK_SOFT_JOINT's
+  k3 / eta; the joints form a chain from the object's free root or a fixed body (root -> m_0 -> ... -> m_{K-1}, one slide each,
   body_pos 0) and the object's collision geom sits on the last body. prepare(m) sets their axes to 0, so they move nothing: the kinematics, the mass matrix (armature
   only) and every other part of the engine see a rigid object, and the invweights are the root's.
-- This module adds the rest: a contact on the geom has the distance d - u(e) (e at the contact point; a contact the
-  modes open, d - u >= 0, is dropped), its normal row the entry -Y_k(e) on mode k (the surface's outward motion
-  closes the gap whichever side the geom is on), and the modes take -sum f Y_k(e) from the contact forces.
+- This module adds the rest: a contact on the geom has the distance d - u(P) (P at the contact point; a contact the
+  modes open, d - u >= 0, is dropped), its normal row the entry -phi_k(P) on mode k (the surface's outward motion
+  closes the gap whichever side the geom is on), and the modes take -sum f phi_k from the contact forces.
 - A soft law per contact, F = a delta^p with delta the depth (custom numeric "dent_law:<geom>": partner radius, a, p
   triples; radius 0 a flat partner; a pair's (a, p) by the partner geom's radius, interpolated in log radius): the
   rows keep the pair's solref reference dynamics (k, b, imp of its solref and solimp, refsafe timeconst >= 2 h, so
@@ -24,7 +28,8 @@ bptt/deform: a harmonic finite-element reference of both objects):
 Detection: a pair's margin (MuJoCo's, the sum of the geoms' margins) is the reach within which the narrow phase reports
 a contact the modes may close (forest_engine.margin's culls and tests); a dent pair's distance is d - u, not d - margin.
 
-The model: custom numeric "dent_modes:<geom>" = [kind] (1: sphere, 6 modes). Off (the text and constants unchanged)
+The model: custom numeric "dent_modes:<geom>" = [kind] (1: sphere, 6 modes) or [2, b] (a tube's ring, 2 modes; b the
+bore's ring amplitude over the outer side's). Off (the text and constants unchanged)
 without such numerics. Not with terrain, contact_surrogate, noslip, the mid-phase, elliptic cones on a law pair, or
 contact_vjp's contact_grad.
 """
@@ -41,7 +46,7 @@ TUBE = "dent_tube:"
 BEND = "dent_bend:"
 CYLINDER = int(mujoco.mjtGeom.mjGEOM_CYLINDER)
 CAPSULE = int(mujoco.mjtGeom.mjGEOM_CAPSULE)
-KIND_MODES = {1: 6}
+KIND_MODES = {1: 6, 2: 2}
 SLIDE = int(mujoco.mjtJoint.mjJNT_SLIDE)
 FREE = int(mujoco.mjtJoint.mjJNT_FREE)
 SPHERE = int(mujoco.mjtGeom.mjGEOM_SPHERE)
@@ -62,7 +67,7 @@ def _numerics(m, prefix):
 
 def mode_geoms(m):
     """{geom: (kind, [mode joint ids, root first])} of the model's dent geoms (checked: a chain of slide-joint bodies
-    without collision geoms from a free root down to the geom's body)."""
+    without collision geoms from a free root, or a fixed body, down to the geom's body)."""
     out = {}
     for g, data in _numerics(m, MODES).items():
         kind = int(round(float(data[0]))) if len(data) else 0
@@ -70,21 +75,32 @@ def mode_geoms(m):
             raise ValueError(f"forest_engine.dent: geom {g}: kind {kind} (kinds: {sorted(KIND_MODES)})")
         if kind == 1 and int(m.geom_type[g]) != SPHERE:
             raise ValueError(f"forest_engine.dent: geom {g}: kind 1 needs a sphere")
+        if kind == 2 and int(m.geom_type[g]) != CYLINDER:
+            raise ValueError(f"forest_engine.dent: geom {g}: kind 2 needs a cylinder (a dent_tube geom)")
         joints, b = [], int(m.geom_bodyid[g])
-        while b >= 1 and not (m.body_jntnum[b] == 1 and int(m.jnt_type[m.body_jntadr[b]]) == FREE):
+        while b >= 1 and m.body_jntnum[b] != 0 and not (m.body_jntnum[b] == 1 and
+                                                         int(m.jnt_type[m.body_jntadr[b]]) == FREE):
             if m.body_jntnum[b] != 1 or int(m.jnt_type[m.body_jntadr[b]]) != SLIDE:
                 raise ValueError(f"forest_engine.dent: geom {g}: body {b} between it and its free root is not one slide")
             if np.any(m.body_pos[b] != 0) or np.any(m.body_quat[b] != [1, 0, 0, 0]):
                 raise ValueError(f"forest_engine.dent: geom {g}: mode body {b} not at its parent's frame")
             joints.append(int(m.body_jntadr[b]))
             b = int(m.body_parentid[b])
-        if b < 1:
-            raise ValueError(f"forest_engine.dent: geom {g}: no free root above it")
-        joints = joints[::-1]
+        joints = joints[::-1]   # (the root: a free body, or a fixed one: a body without joints or the world)
         if len(joints) != KIND_MODES[kind]:
             raise ValueError(f"forest_engine.dent: geom {g}: {len(joints)} mode joints, kind {kind} has "
                              f"{KIND_MODES[kind]}")
         out[g] = (kind, joints)
+    return out
+
+
+def mode_bore(m):
+    """{geom: b} of the kind-2 geoms: the bore's ring amplitude over the outer side's (numeric dent_modes:<geom> =
+    [2, b]; 1 when not given)."""
+    out = {}
+    for g, data in _numerics(m, MODES).items():
+        if len(data) and int(round(float(data[0]))) == 2:
+            out[g] = float(data[1]) if len(data) > 1 else 1.0
     return out
 
 
@@ -213,7 +229,10 @@ def check(m, terrain=None, surrogate=False, noslip=False, midphase=False):
                            ("noslip", noslip), ("the collision mid-phase", midphase)) if v]
     if opts:
         raise ValueError(f"forest_engine.dent: not with {', '.join(opts)}")
-    for g, (_, js) in mg.items():
+    tubes = tube_geoms(m)
+    for g, (kind, js) in mg.items():
+        if kind == 2 and g not in tubes:
+            raise ValueError(f"forest_engine.dent: geom {g}: kind 2 (ring modes) needs dent_tube:<geom>")
         if np.any(m.jnt_axis[js] != 0):
             raise ValueError(f"forest_engine.dent: geom {g}'s mode joints have axes: call forest_engine.dent.prepare(m)"
                              " on the model first")
@@ -223,14 +242,16 @@ def check(m, terrain=None, surrogate=False, noslip=False, midphase=False):
         if others or any(m.body_parentid[c] == b for c in range(m.nbody)):
             raise ValueError(f"forest_engine.dent: geom {g}: its mode bodies carry other collision geoms or children")
         # the contact solve sees each mode's armature only, the step's implicit damping and spring come after it: modes
-        # lighter than the object (inverse mass along any normal sum_k Y_k^2 / armature = 6 / (4 pi armature)) take
-        # the contact's impulse, the step then holds them, and the object sinks into its supports and bounces off
-        # (P2P's squash ball at 1.9 g: 4 mm on the table at rest; 60 g and up: at rest at the law's depth)
+        # lighter than the object (inverse mass along a normal sum_k phi_k^2 / armature, at most 6 / (4 pi armature)
+        # on a sphere, 1 / armature on a tube) take the contact's impulse, the step then holds them, and the object
+        # sinks into its supports and bounces off (P2P's squash ball at 1.9 g: 4 mm on the table at rest; 60 g and up:
+        # at rest at the law's depth)
         mass = float(m.body_subtreemass[m.body_rootid[b]])
         arm = m.dof_armature[[int(m.jnt_dofadr[j]) for j in js]]
-        if np.any(arm < 6 / (4 * np.pi) * mass):
+        fl = 6 / (4 * np.pi) if kind == 1 else max(1.0, mode_bore(m).get(g, 1.0) ** 2)
+        if np.any(arm < fl * mass):
             raise ValueError(f"forest_engine.dent: geom {g}: mode armature {float(arm.min()):.3g} kg is below "
-                             f"6 / (4 pi) x the object's mass ({6 / (4 * np.pi) * mass:.3g} kg): the modes would take the "
+                             f"{fl:.3g} x the object's mass ({fl * mass:.3g} kg): the modes would take the "
                              "contacts' impulse and the object bounce on its supports; use about 5x that (the modes' "
                              "inertia c / armature times stay far below the step at any such value)")
     if mg:   # the modes' springs are stiff against their armature: implicit (DK_SOFT_JOINT's soft dofs) or they blow up
@@ -245,7 +266,6 @@ def check(m, terrain=None, surrogate=False, noslip=False, midphase=False):
     lend, _ = pair_laws_end(m)
     if np.any((lend[:, 0] > 0) & (laws[:, 0] <= 0)):
         raise ValueError("forest_engine.dent: an end-face law (dent_law_end) needs the geom's side law (dent_law)")
-    tubes = tube_geoms(m)
     for p in range(m.npair):
         g1, g2 = int(m.pair_geom1[p]), int(m.pair_geom2[p])
         if g1 in tubes and g2 in tubes:
@@ -266,7 +286,7 @@ def constants(m):
     geoms = step.collision_geoms(m)
     gid = {g: i for i, g in enumerate(geoms)}
     ng = max(len(geoms), 1)
-    gdent, gdentn = np.full(ng, -1.0), np.zeros(ng)
+    gdent, gdentn, gdentb = np.full(ng, -1.0), np.zeros(ng), np.zeros(ng)
     bdent = np.zeros(m.nbody)
     dentk, dentg = np.full(m.nv, -1.0), np.full(m.nv, -1.0)
     for g, (kind, js) in mode_geoms(m).items():
@@ -276,6 +296,7 @@ def constants(m):
         if [int(m.jnt_dofadr[j]) for j in js] != list(range(d0, d0 + len(js))):
             raise ValueError(f"forest_engine.dent: geom {g}: mode dofs not consecutive")
         gdent[gid[g]], gdentn[gid[g]] = d0, len(js)
+        gdentb[gid[g]] = mode_bore(m).get(g, 0.0)
         bdent[int(m.geom_bodyid[g])] = 1
         for k, j in enumerate(js):
             dentk[m.jnt_dofadr[j]], dentg[m.jnt_dofadr[j]] = k, gid[g]
@@ -289,10 +310,11 @@ def constants(m):
     for g, rin in tube_geoms(m).items():
         if g in gid:
             tube[gid[g]] = rin
-    arrs = [gdent, gdentn, bdent, dentk, dentg, law.ravel(), plawe.ravel(), tube, pair_bend(m).ravel()]
+    arrs = [gdent, gdentn, bdent, dentk, dentg, law.ravel(), plawe.ravel(), tube, pair_bend(m).ravel(), gdentb]
     lays = [("c_gdent", "i", ng, 1), ("c_gdentn", "i", ng, 1), ("c_bdent", "i", "nb", 1), ("c_dentk", "i", "nv", 1),
             ("c_dentg", "i", "nv", 1), ("c_plaw", "f", 2 * max(m.npair, 1), 1),
-            ("c_plawe", "f", 3 * max(m.npair, 1), 1), ("c_tube", "f", ng, 1), ("c_pbend", "f", 2 * max(m.npair, 1), 1)]
+            ("c_plawe", "f", 3 * max(m.npair, 1), 1), ("c_tube", "f", ng, 1), ("c_pbend", "f", 2 * max(m.npair, 1), 1),
+            ("c_gdentb", "f", ng, 1)]
     return np.concatenate([np.asarray(a, np.float64).ravel() for a in arrs]).astype(np.float32), lays
 
 
@@ -305,6 +327,7 @@ DKC float c_plaw[2 * (NPAIR > 0 ? NPAIR : 1)];  // pair: a, p of F = a delta^p (
 DKC float c_plawe[3 * (NPAIR > 0 ? NPAIR : 1)];  // pair: a, p of its end-face law (a = 0: none), the axis geom
 DKC float c_tube[NGEOMC > 0 ? NGEOMC : 1];  // geom: a tube's bore radius (-1: not a tube)
 DKC float c_pbend[2 * (NPAIR > 0 ? NPAIR : 1)];  // pair: d1, qx of its flat law's bend over (d1 = 0: none)
+DKC float c_gdentb[NGEOMC > 0 ? NGEOMC : 1];  // geom: a kind-2 (tube) geom's bore ring amplitude b
 #define DENT_LAW(pr) (c_plaw[2 * (pr)] > 0.f)
 #define DENT_TUBE(pr) (c_tube[PG2(pr)] >= 0.f && (c_gtype[PG1(pr)] == 1 || c_gtype[PG1(pr)] == 2))
 #define DENT_TUBE_BOX(pr) (c_tube[PG1(pr)] >= 0.f && c_gtype[PG2(pr)] == 3)  // a tube against a box
@@ -326,37 +349,6 @@ __device__ __forceinline__ float dent_sh(int k, const float* e, float* gr) {
   if (k == 4) { gr[0] = RMUL(c, z); gr[1] = 0.f; gr[2] = RMUL(c, x); return RMUL(RMUL(c, x), z); }
   gr[0] = RMUL(c, x); gr[1] = -RMUL(c, y); gr[2] = 0.f;
   return RMUL(RMUL(0.5f, c), RSUB(RMUL(x, x), RMUL(y, y)));
-}
-// point p seen from geom g: u = p - x_g (world), e = R_g^T u / |u| (the geom's frame); returns |u|
-__device__ __forceinline__ float dent_dir(const float (*gx)[3], const float (*gq)[4], int g, const float* p, float* u,
-                                          float* e) {
-  for (int t = 0; t < 3; t++) u[t] = RSUB(p[t], gx[g][t]);
-  const float qc[4] = {gq[g][0], -gq[g][1], -gq[g][2], -gq[g][3]};
-  float ul[3];
-  qrot_rn(qc, u, ul);
-  const float n = sqrtf(dot3_rn(ul, ul)), inv = n > 1e-12f ? 1.f / n : 0.f;
-  for (int t = 0; t < 3; t++) e[t] = RMUL(ul[t], inv);
-  return n;
-}
-// mode k of geom g at point p: Y_k(e)
-__device__ __forceinline__ float dent_phi(const float (*gx)[3], const float (*gq)[4], int g, int k, const float* p) {
-  float u[3], e[3], gr[3];
-  dent_dir(gx, gq, g, p, u, e);
-  return dent_sh(k, e, gr);
-}
-// the modes' outward displacement at p on geom g (0: a rigid geom), sum_k Y_k(e) q_k
-__device__ __forceinline__ float dent_offset_g(const float (*gx)[3], const float (*gq)[4], const float* qpos, int g,
-                                               const float* p) {
-  const int d0 = c_gdent[g];
-  if (d0 < 0) return 0.f;
-  float u[3], e[3], gr[3], off = 0.f;
-  dent_dir(gx, gq, g, p, u, e);
-  for (int k = 0; k < c_gdentn[g]; k++) off = RFMA(dent_sh(k, e, gr), qpos[DQADR(d0 + k)], off);
-  return off;
-}
-__device__ __forceinline__ float dent_offset(const float (*gx)[3], const float (*gq)[4], const float* qpos, int pair,
-                                             const float* p) {
-  return RADD(dent_offset_g(gx, gq, qpos, PG1(pair), p), dent_offset_g(gx, gq, qpos, PG2(pair), p));
 }
 // a law pair's row D at distance d < 0: the rows keep the pair's solref reference dynamics (k imp, b; refsafe
 // timeconst >= 2 h: stable at the step), D sets their static compliance, so that the contact's force at rest is the
@@ -409,6 +401,86 @@ __device__ __forceinline__ float dent_tube_sdf(const float* P, float R, float h,
   else { sd = qy; gr = 0.f; gz = sz; *reg = 1; }
   nl[0] = RMUL(gr, ex); nl[1] = RMUL(gr, ey); nl[2] = gz;
   return sd;
+}
+// point p in geom g's frame: u = p - x_g (world), P = R_g^T u (local, not normalised)
+__device__ __forceinline__ void dent_local(const float (*gx)[3], const float (*gq)[4], int g, const float* p, float* u,
+                                           float* P) {
+  for (int t = 0; t < 3; t++) u[t] = RSUB(p[t], gx[g][t]);
+  const float qc[4] = {gq[g][0], -gq[g][1], -gq[g][2], -gq[g][3]};
+  qrot_rn(qc, u, P);
+}
+// mode k of geom g at local point P with the geom's outward normal ng there (local; only kind 2 reads it), and (gP,
+// gN not null) its gradients in P and ng (local):
+// kind 1 (a sphere): Y_k(e), e = P / |P|; gP = (gr - (gr . e) e) / |P|, gN = 0
+// kind 2 (a tube, the ring's two n = 2 shapes along the whole length): W (cos 2 theta, sin 2 theta)_k, theta about the
+// axis, W = f n_rho, n_rho = ng . e_rho the radial part of the contact's outward normal (1 on the outer side, -1 on the
+// bore, 0 on the end faces, between on the rims and for tilted partners: continuous, unlike the distance field's
+// region inside the body), f = 1 (n_rho >= 0) or b = c_gdentb (the bore's ring amplitude): the outward normal
+// displacement of a ring mode whose radial motion is cos 2 theta outside and b cos 2 theta at the bore
+// (explicit roundings in the value: the forward and the adjoint's replay give the same bits)
+__device__ __forceinline__ float dent_basis(int g, int k, const float* P, const float* ng, float* gP, float* gN) {
+  if (c_tube[g] < 0.f) {
+    const float n = sqrtf(dot3_rn(P, P)), inv = n > 1e-12f ? 1.f / n : 0.f;
+    float e[3], gr[3];
+    for (int t = 0; t < 3; t++) e[t] = RMUL(P[t], inv);
+    const float ph = dent_sh(k, e, gr);
+    if (gP) {
+      const float ge = dot3(gr, e);
+      for (int t = 0; t < 3; t++) { gP[t] = (gr[t] - ge * e[t]) * inv; gN[t] = 0.f; }
+    }
+    return ph;
+  }
+  const float rho2 = RFMA(P[0], P[0], RMUL(P[1], P[1]));
+  if (!(rho2 > 1e-24f)) {
+    if (gP) for (int t = 0; t < 3; t++) gP[t] = gN[t] = 0.f;
+    return 0.f;
+  }
+  const float rho = sqrtf(rho2);
+  const float c2 = RSUB(RMUL(P[0], P[0]), RMUL(P[1], P[1])) / rho2, s2 = RMUL(2.f, RMUL(P[0], P[1])) / rho2;
+  const float nr = RFMA(ng[0], P[0], RMUL(ng[1], P[1])) / rho, f = nr >= 0.f ? 1.f : c_gdentb[g];
+  const float W = RMUL(f, nr), tr = k == 0 ? c2 : s2;
+  if (gP) {
+    const float er0 = P[0] / rho, er1 = P[1] / rho;
+    float gt0, gt1;
+    if (k == 0) { gt0 = 2.f * P[0] * (1.f - c2) / rho2; gt1 = -2.f * P[1] * (1.f + c2) / rho2; }
+    else { gt0 = 2.f * (P[1] - P[0] * s2) / rho2; gt1 = 2.f * (P[0] - P[1] * s2) / rho2; }
+    const float tf = tr * f;
+    gP[0] = W * gt0 + tf * (ng[0] - nr * er0) / rho;   // d n_rho / dP = (ng_perp - n_rho e_rho) / rho
+    gP[1] = W * gt1 + tf * (ng[1] - nr * er1) / rho;
+    gP[2] = 0.f;
+    gN[0] = tf * er0; gN[1] = tf * er1; gN[2] = 0.f;
+  }
+  return RMUL(W, tr);
+}
+// geom g's outward normal sg n (world) in its frame, for kind 2 (kind 1: unused)
+__device__ __forceinline__ void dent_nlocal(const float (*gq)[4], int g, const float* n, float sg, float* ng) {
+  if (c_tube[g] < 0.f) { ng[0] = ng[1] = ng[2] = 0.f; return; }
+  const float qc[4] = {gq[g][0], -gq[g][1], -gq[g][2], -gq[g][3]}, nw[3] = {sg * n[0], sg * n[1], sg * n[2]};
+  qrot_rn(qc, nw, ng);
+}
+// mode k of geom g at point p, the geom's outward normal sg n (n the contact's normal, world)
+__device__ __forceinline__ float dent_phi(const float (*gx)[3], const float (*gq)[4], int g, int k, const float* p,
+                                          const float* n, float sg) {
+  float u[3], P[3], ng[3];
+  dent_local(gx, gq, g, p, u, P);
+  dent_nlocal(gq, g, n, sg, ng);
+  return dent_basis(g, k, P, ng, nullptr, nullptr);
+}
+// the modes' outward displacement at p on geom g (0: a rigid geom), sum_k phi_k q_k, its outward normal sg n
+__device__ __forceinline__ float dent_offset_g(const float (*gx)[3], const float (*gq)[4], const float* qpos, int g,
+                                               const float* p, const float* n, float sg) {
+  const int d0 = c_gdent[g];
+  if (d0 < 0) return 0.f;
+  float u[3], P[3], ng[3], off = 0.f;
+  dent_local(gx, gq, g, p, u, P);
+  dent_nlocal(gq, g, n, sg, ng);
+  for (int k = 0; k < c_gdentn[g]; k++) off = RFMA(dent_basis(g, k, P, ng, nullptr, nullptr), qpos[DQADR(d0 + k)], off);
+  return off;
+}
+// a contact of pair at p with normal n (geom 1 to 2: geom 1's outward normal, geom 2's inward)
+__device__ __forceinline__ float dent_offset(const float (*gx)[3], const float (*gq)[4], const float* qpos, int pair,
+                                             const float* p, const float* n) {
+  return RADD(dent_offset_g(gx, gq, qpos, PG1(pair), p, n, 1.f), dent_offset_g(gx, gq, qpos, PG2(pair), p, n, -1.f));
 }
 struct DentTube {  // a tube contact's replay state for the VJP
   float u, x1l[3], a1l[3], Pl[3], P[3], nl[3], nw[3], sd;
@@ -756,14 +828,14 @@ _DECL_AT = "DKC int c_gbody["
 _ADD_HEAD = ("__device__ __forceinline__ bool add_contact(S& s, int pair, int slot, float dist, const float* pos,\n"
              "                                            const float* frame) {\n")
 _ADD_IN = ("  if (DENT_PAIR(pair)) {  // (forest_engine.dent: the modes' displacement; a contact they open is none)\n"
-           "    dist = RSUB(dist, dent_offset(s.gx, s.gq, s.qpos, pair, pos));\n"
+           "    dist = RSUB(dist, dent_offset(s.gx, s.gq, s.qpos, pair, pos, frame));\n"
            "    if (!(dist < 0.f)) return false;\n  }\n")
 _MARGIN_ADD = "  s.con_dist[c] = RSUB(dist, PMARGIN(pair));  // (forest_engine.margin: d - includemargin)\n"
 _MARGIN_ADD_NEW = ("  s.con_dist[c] = DENT_PAIR(pair) ? dist : RSUB(dist, PMARGIN(pair));  // (forest_engine.margin, "
                    "dent: a dent pair's distance is d - u)\n")
 
 _JAC = "\n          for (int dd = 0; dd < 3; dd++) s.con_J[c][dd][k] = dot3(fr + 3 * dd, jp);\n"
-_JAC_NEW = _JAC + ("          if (c_dentk[i] >= 0) s.con_J[c][0][k] = -dent_phi(s.gx, s.gq, c_dentg[i], c_dentk[i], pos);"
+_JAC_NEW = _JAC + ("          if (c_dentk[i] >= 0) s.con_J[c][0][k] = -dent_phi(s.gx, s.gq, c_dentg[i], c_dentk[i], pos, fr, -sg);"
                    "  // (forest_engine.dent)\n")
 
 _ROWS = "\n        s.con_row[c] = r0; s.con_nrow[c] = nr;\n"
@@ -783,8 +855,8 @@ _ROWS_NEW = _ROWS + ("        if (DENT_LAW(s.con_pair[c])) {  // (forest_engine.
 _REPLAY_RE = re.compile(r"\n  const int br = adj_pair_geom\(pair, slot, s\.gx, s\.gq, &d, p, fr, &nu, nullptr, nullptr"
                         r"[^\n]*\);\n")
 _REPLAY_MARGIN = "\n  d = RSUB(d, PMARGIN(pair));  // (forest_engine.margin: the forward's d - includemargin)\n"
-_REPLAY_DENT = "  if (DENT_PAIR(pair)) d = RSUB(d, dent_offset(s.gx, s.gq, s.q, pair, p));  // (forest_engine.dent)\n"
-_REPLAY_BOTH = ("\n  d = DENT_PAIR(pair) ? RSUB(d, dent_offset(s.gx, s.gq, s.q, pair, p)) : RSUB(d, PMARGIN(pair));"
+_REPLAY_DENT = "  if (DENT_PAIR(pair)) d = RSUB(d, dent_offset(s.gx, s.gq, s.q, pair, p, fr));  // (forest_engine.dent)\n"
+_REPLAY_BOTH = ("\n  d = DENT_PAIR(pair) ? RSUB(d, dent_offset(s.gx, s.gq, s.q, pair, p, fr)) : RSUB(d, PMARGIN(pair));"
                 "  // (forest_engine.margin, dent)\n")
 
 _IMP = "\n  const float k = ri[0], b = ri[1], imp = ri[2], dimp = ri[3], D = ri[4], dD = ri[5];\n"
@@ -803,36 +875,44 @@ _IMP_NEW = ("\n  const float k = ri[0], b = ri[1], imp = ri[2], dimp = ri[3];\n 
 _SLIDE = ("\n      const float vi = sg * s.v[d0], ai = sg * s.a[d0], li = sg * s.lam[d0], *z = s.z[bi];\n"
           "      for (int t = 0; t < 3; t++) { Vv[t] += vi * z[t]; Va[t] += ai * z[t]; Vl[t] += li * z[t]; }\n")
 _SLIDE_NEW = _SLIDE + ("      if (c_dentk[d0] >= 0) {  // (forest_engine.dent) a mode: column -sg Y_k(e) n (its normal row -Y_k)\n"
-                       "        const float ph = -sg * dent_phi(s.gx, s.gq, c_dentg[d0], c_dentk[d0], p);\n"
+                       "        const float ph = -sg * dent_phi(s.gx, s.gq, c_dentg[d0], c_dentk[d0], p, fr, -sg);\n"
                        "        for (int t = 0; t < 3; t++) { Vv[t] += vi * ph * fr[t]; Va[t] += ai * ph * fr[t]; "
                        "Vl[t] += li * ph * fr[t]; }\n      }\n")
 
 _PBAR = "\n  contact_pbar_motion(Wv, Wa, Wl, Ov, Oa, Ol, cot + 1);\n"
-_PBAR_NEW = _PBAR + r"""  // (forest_engine.dent) the modes' terms: their columns -Y_k(e) n give n bar -(S_v W_v + S_a W_a + S_l W_l),
-  // S_* = sum_k Y_k (v_k, a_k, lam_k); Y_k(e(p, x_g, R_g)) in the columns and in d - sum q_k Y_k gives the weights
-  // w_k = -(q_k d bar + v_k n.W_v + a_k n.W_a + lam_k n.W_l) on grad Y_k: p bar += G, x_g bar -= G, t_g bar += G x u
+_PBAR_NEW = _PBAR + r"""  // (forest_engine.dent) the modes' terms: their columns -phi_k n give n bar -(S_v W_v + S_a W_a + S_l W_l),
+  // S_* = sum_k phi_k (v_k, a_k, lam_k); phi_k(P), P = R_g^T (p - x_g), in the columns and in d - sum q_k phi_k gives
+  // the weights w_k = -(q_k d bar + v_k n.W_v + a_k n.W_a + lam_k n.W_l) on grad phi_k: G = R_g sum_k w_k grad_P phi_k,
+  // p bar += G, x_g bar -= G, t_g bar += G x u; a tube's phi_k also reads the outward normal (sgo n, local
+  // R_g^T sgo n): GN = R_g sum_k w_k grad_N phi_k, n bar += sgo GN, t_g bar += GN x sgo n
   float dent_xb[3] = {0.f, 0.f, 0.f}, dent_tb[3] = {0.f, 0.f, 0.f};
   int dent_side = -1;
   if (DENT_PAIR(pair)) {
     const int gd = c_gdent[g1] >= 0 ? g1 : g2, d0 = c_gdent[gd];
     dent_side = gd == g1 ? 0 : 1;
-    float u[3], e[3], gr[3], gb_[3] = {0.f, 0.f, 0.f}, Sv = 0.f, Sa = 0.f, Sl = 0.f;
-    const float un = dent_dir(s.gx, s.gq, gd, p, u, e);
+    const float sgo = dent_side == 0 ? 1.f : -1.f;  // the dent geom's outward normal sgo n
+    float u[3], P[3], ng[3], gP[3], gN[3], gl[3] = {0.f, 0.f, 0.f}, gn[3] = {0.f, 0.f, 0.f};
+    float Sv = 0.f, Sa = 0.f, Sl = 0.f;
+    dent_local(s.gx, s.gq, gd, p, u, P);
+    dent_nlocal(s.gq, gd, fr, sgo, ng);
     const float nWv = dot3(fr, Wv), nWa = dot3(fr, Wa), nWl = dot3(fr, Wl), db = cot[0];
     for (int k = 0; k < c_gdentn[gd]; k++) {
       const int i = d0 + k;
-      const float ph = dent_sh(k, e, gr);
+      const float ph = dent_basis(gd, k, P, ng, gP, gN);
       Sv += ph * s.v[i]; Sa += ph * s.a[i]; Sl += ph * s.lam[i];
       const float wk = -(s.q[DQADR(i)] * db + s.v[i] * nWv + s.a[i] * nWa + s.lam[i] * nWl);
-      for (int t = 0; t < 3; t++) gb_[t] += wk * gr[t];
+      for (int t = 0; t < 3; t++) { gl[t] += wk * gP[t]; gn[t] += wk * gN[t]; }  // in the geom's frame
     }
-    for (int t = 0; t < 3; t++) cot[4 + t] -= Sv * Wv[t] + Sa * Wa[t] + Sl * Wl[t];
-    const float ge = dot3(gb_, e), inv = un > 1e-12f ? 1.f / un : 0.f;
-    float gl[3], G[3];
-    for (int t = 0; t < 3; t++) gl[t] = (gb_[t] - ge * e[t]) * inv;  // the gradient in the geom's frame
+    float G[3], GN[3], nw[3], tn[3];
     qrot(s.gq[gd], gl, G);                                            // in the world
-    for (int t = 0; t < 3; t++) { cot[1 + t] += G[t]; dent_xb[t] = -G[t]; }
+    qrot(s.gq[gd], gn, GN);
+    for (int t = 0; t < 3; t++) {
+      cot[4 + t] += sgo * GN[t] - (Sv * Wv[t] + Sa * Wa[t] + Sl * Wl[t]);
+      cot[1 + t] += G[t]; dent_xb[t] = -G[t]; nw[t] = sgo * fr[t];
+    }
     cross(G, u, dent_tb);
+    cross(GN, nw, tn);  // the local normal R_g^T (sgo n) turns with the geom too
+    for (int t = 0; t < 3; t++) dent_tb[t] += tn[t];
   }
 """
 
@@ -854,7 +934,7 @@ _SHFL_ADD = ("{i}if (UNIFORM(c_bdent[c1] || c_bdent[c2]))  // (forest_engine.den
 _LANE_SLIDE_RE = re.compile(r"\n( *)if \(jt == JSLIDE\) \{  // column z: P_v, and z rotates with the body\n"
                             r"( *)pv\[0\] \+= sg \* dot3\(z, wv\);\n")
 _LANE_SLIDE_ADD = ("{i}if (c_dentk[di] >= 0) {{  // (forest_engine.dent) a mode: P_v -Y_k n.W_v, P_q -Y_k d bar\n"
-                   "{i}  const float ph = dent_phi(s.gx, s.gq, c_dentg[di], c_dentk[di], w + 9);\n"
+                   "{i}  const float ph = dent_phi(s.gx, s.gq, c_dentg[di], c_dentk[di], w + 9, w + CS_DENT, -sg);\n"
                    "{i}  pv[0] -= ph * dot3(w + CS_DENT, wv);\n"
                    "{i}  s.Pq[di] -= ph * w[CS_DENT + 3];\n{i}}}\n")
 
@@ -868,6 +948,15 @@ def _re_indent(src, rx, add, what, group=1):
     return src[:h.end()] + add.format(i=h.group(group)) + src[h.end():]
 
 
+# the split forward's second pre kernel (substep_pre<2>: k_pre after k_pre_a and k_ccd) skips the collision and with it
+# geom_poses, so s.gx / s.gq held whatever its shared memory last held; the modes' Jacobian columns read them (the
+# forward's offsets ran in k_pre_a, the adjoint replays the poses): compute them there too (after qacc_smooth's
+# factor, as the collision does in the other phases)
+_PHASE2 = ("  if constexpr (PHASE == 2) {  // the contacts of k_pre_a and k_ccd (the caller loaded them), in canonical order\n"
+           "    __syncwarp();\n")
+_PHASE2_NEW = _PHASE2 + ("    geom_poses(s, lane);  // (forest_engine.dent: the modes' Jacobian columns read the geom poses)\n"
+                         "    __syncwarp();\n")
+
 _CCD_SIG = "__global__ void k_ccd(const int2* cvq, const int* cvn, int cap, Hand* work, const float* fric) {\n"
 _CCD_SIG_NEW = ("__global__ void k_ccd(const int2* cvq, const int* cvn, int cap, Hand* work, const float* fric,\n"
                 "                      const float* qpos) {  // (forest_engine.dent: qpos for the modes)\n")
@@ -875,7 +964,7 @@ _CCD_N = "  if (!o.n) return;\n  const int c0 = atomicAdd(&g.ncon, o.n);\n"
 _CCD_N_NEW = ("  if (DENT_PAIR(pair)) {  // (forest_engine.dent) the modes' displacement; contacts they open dropped\n"
               "    const float* qw = qpos + (size_t)w * NQ;\n    int n = 0;\n"
               "    for (int j = 0; j < o.n; j++) {\n"
-              "      const float dj = RSUB(o.dist[j], dent_offset(g.gx, g.gq, qw, pair, o.pos[j]));\n"
+              "      const float dj = RSUB(o.dist[j], dent_offset(g.gx, g.gq, qw, pair, o.pos[j], o.fr[j]));\n"
               "      if (!(dj < 0.f)) continue;\n"
               "      o.slot[n] = o.slot[j]; o.dist[n] = dj;\n"
               "      for (int t = 0; t < 3; t++) o.pos[n][t] = o.pos[j][t];\n"
@@ -919,6 +1008,7 @@ def engine(src, m):
     if _margin.active(m):
         src = _patch.sub(src, _MARGIN_ADD, _MARGIN_ADD_NEW, what="add_contact's margin")
     src = _sub_all(src, _JAC, _JAC_NEW, "the contact Jacobian")
+    src = _patch.sub(src, _PHASE2, _PHASE2_NEW, what="the split forward's second pre kernel's geom poses")
     src = _patch.sub(src, _ROWS, _ROWS_NEW, what="the contact rows")
     if "adj_contact_one(" in src:
         if _margin.active(m):

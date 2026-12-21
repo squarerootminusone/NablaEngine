@@ -1,8 +1,10 @@
 """forest_engine.dent: the roll (tube, side and end-face laws) resting on a plane under gravity, standing on an end face
 (world 0) and lying on its side (world 1), free. After settling: its height against the law's (the contacts share the
-weight equally), then one step's VJP (and an 8-step rollout's) against central differences.
+weight equally), then one step's VJP (and an 8-step rollout's) against central differences. --modes 1: the roll also has
+its two ring modes (tube_check's KMODE, BORE), free with it: the VJP then covers the modes' terms through the roll's pose
+and the contact normal (DK_SOFT_JOINT=1).
 
-  PYTHONPATH=src python scripts/tube_table_check.py --out runs/tube_table.json [--laws 0]
+  PYTHONPATH=src python scripts/tube_table_check.py --out runs/tube_table.json [--laws 0] [--modes 1]
 """
 import argparse
 import json
@@ -14,26 +16,33 @@ import numpy as np
 NW = 3
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from tube_check import END, H, R, RIN, SIDE  # noqa: E402
+from tube_check import BORE, END, H, KMODE, MARGIN, R, RIN, SIDE  # noqa: E402
 
 MASS = 0.13
 
 
-def xml(h, laws, condim, mu, solref, box):
+def xml(h, laws, condim, mu, solref, box, modes=False, damping=1000.0, armature=0.65):
     side = " ".join(f"{r} {a} {p}" for r, a, p in SIDE)
     end = " ".join(f"{r} {a} {p}" for r, a, p in END)
     num = (f'<custom><numeric name="dent_tube:roll" data="{RIN}"/>'
            + (f'<numeric name="dent_law:roll" data="{side}"/><numeric name="dent_law_end:roll" data="{end}"/>' if laws
-              else "") + "</custom>")
+              else "") + (f'<numeric name="dent_modes:roll" data="2 {BORE}"/>' if modes else "") + "</custom>")
+    mg = f' margin="{MARGIN}"' if modes else ""
+    geom = (f'<geom name="roll" type="cylinder" size="{R} {H}" mass="0" condim="{condim}" friction="{mu} 0.005 0.0001"'
+            f'\n solref="{solref} 1" solimp="0.95 0.99 0.001"{mg}/>')
+    if modes:      # obj -> rm0 -> rm1 (the geom): the ring modes' slides, implicit springs (DK_SOFT_JOINT)
+        tiny = '<inertial pos="0 0 0" mass="1e-6" diaginertia="1e-12 1e-12 1e-12"/>'
+        jnt = lambda n: (f'<joint name="{n}" type="slide" axis="0 0 1" stiffness="{KMODE}" damping="{damping}" '
+                         f'armature="{armature}" user="1e-6 0"/>')
+        geom = f'<body name="rm0">{tiny}{jnt("m0")}<body name="rm1">{tiny}{jnt("m1")}{geom}</body></body>'
     izz, ixx = 0.5 * MASS * (R * R + RIN * RIN), MASS * (3 * (R * R + RIN * RIN) + 4 * H * H) / 12
-    return f"""<mujoco>
+    return f"""<mujoco>{'<size nuser_jnt="2"/>' if modes else ""}
 <option timestep="{h}" integrator="implicitfast" gravity="0 0 -9.81" cone="pyramidal" impratio="10"/>
 {num}
 <worldbody><geom name="floor" type="{'box' if box else 'plane'}" size="{'0.4 0.4 0.05' if box else '1 1 0.1'}"
  pos="0 0 {-0.05 if box else 0}" condim="{condim}" friction="{mu} 0.005 0.0001"/>
 <body name="obj" pos="0 0 {H + 0.0003}"><freejoint/><inertial pos="0 0 0" mass="{MASS}" diaginertia="{ixx} {ixx} {izz}"/>
-<geom name="roll" type="cylinder" size="{R} {H}" mass="0" condim="{condim}" friction="{mu} 0.005 0.0001"
- solref="{solref} 1" solimp="0.95 0.99 0.001"/></body></worldbody></mujoco>"""
+{geom}</body></worldbody></mujoco>"""
 
 
 def main():
@@ -49,7 +58,10 @@ def main():
     ap.add_argument("--iterations", type=int, default=50)
     ap.add_argument("--grad", type=int, default=16)
     ap.add_argument("--grad_eps", type=float, default=1e-4)
+    ap.add_argument("--modes", type=int, default=0, help="1: the roll's two ring modes (DK_SOFT_JOINT=1)")
     a = ap.parse_args()
+    if a.modes and os.environ.get("DK_SOFT_JOINT") != "1":
+        sys.exit("tube_table_check --modes: set DK_SOFT_JOINT=1 (the modes' implicit springs)")
     import jax
     if os.environ.get("DK_FP64") == "1":
         jax.config.update("jax_enable_x64", True)
@@ -57,7 +69,7 @@ def main():
     from nablaengine import engines, jax_ffi
     from nablaengine.envs import convert
     from nablaengine.forest_engine import dent
-    m = convert.to_engine(xml(a.h, a.laws, a.condim, a.mu, a.solref, a.box), {}).model
+    m = convert.to_engine(xml(a.h, a.laws, a.condim, a.mu, a.solref, a.box, a.modes), {}).model
     dent.prepare(m)
     engines.prefer_forest(m)
     jax_ffi.init(model=m, foot_pairs=[])
@@ -83,7 +95,10 @@ def main():
             print(f"step {i + 1}: z mm {np.round(qq[:, 2] * 1e3, 5).tolist()}  max |v| "
                   f"{float(np.abs(np.asarray(v)).max()):.1e}", flush=True)
     qn = np.asarray(q, np.float64)
-    res = dict(laws=a.laws, box=a.box, h=a.h, z_mm=(qn[:, 2] * 1e3).tolist(),
+    if a.modes:
+        mq = [m.jnt_qposadr[m.joint(f"m{i}").id] for i in range(2)]
+        print("modes mm", np.round(qn[:, mq] * 1e3, 5).tolist(), flush=True)
+    res = dict(laws=a.laws, box=a.box, h=a.h, modes=a.modes, z_mm=(qn[:, 2] * 1e3).tolist(),
                sink_um=[(H - qn[0, 2]) * 1e6, (R - qn[1, 2]) * 1e6], quat_tilted=qn[2, 3:7].tolist())
     print("sink um (standing, lying)", np.round(res["sink_um"], 3).tolist(), "tilted quat",
           np.round(qn[2, 3:7], 5).tolist(), flush=True)

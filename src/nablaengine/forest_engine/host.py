@@ -1,4 +1,4 @@
-"""Host-side glue of the G1 engine shared by the check binaries (scripts/engine_step_check.py, the adjoint check binary
+"""Host-side glue of the forest engine shared by the check binaries (scripts/engine_step_check.py, the adjoint check binary
 of nablaengine.checks, ...) and the JAX FFI library (nablaengine.jax_ffi): KERNEL, the forward kernel k_substep (one
 launch per control step of nsub substeps, one block of 32 threads per world, optionally writing the tape), the split
 forward (k_pre / k_post, two launches per substep, dk_forward_split: the production forward when DK_SPLIT is 1, the

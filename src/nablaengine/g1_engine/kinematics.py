@@ -12,7 +12,7 @@ KIN_WPB = 4
 OUTPUTS = ("qpos_n", "xpos", "xquat", "cvel", "subtree_com")
 
 
-def check_model(m):
+def check_model(m, max_nbody=63):
     """Assert what the kernels assume of the model (beyond source.constants: free root body 1, hinges at the body
     origins): MJX's world body at the origin, massless, with body 1 its only child; one hinge per body after the root,
     with qpos0 = 0 (MJX's angle is qpos - qpos0, the engine's qpos); no mocap bodies; every subtree mass >= mjMINVAL
@@ -22,7 +22,7 @@ def check_model(m):
     body_jntadr -1 (which would index the last joint): body_jntnum is checked first."""
     from nablaengine.model import capability
     capability.require(m, None, None, "kinematics", "kinematics outputs")
-    assert m.nbody <= 63 and m.nmocap == 0
+    assert m.nbody <= max_nbody and m.nmocap == 0
     assert not np.any(m.body_pos[0]) and np.array_equal(m.body_quat[0], [1.0, 0.0, 0.0, 0.0]) and m.body_mass[0] == 0
     assert [b for b in range(1, m.nbody) if m.body_parentid[b] == 0] == [1]
     assert all(int(m.body_rootid[b]) == 1 for b in range(1, m.nbody)) and int(m.body_rootid[0]) == 0

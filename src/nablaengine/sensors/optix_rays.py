@@ -8,9 +8,6 @@ repository. $OPTIX_ROOT names an OptiX SDK (or NVIDIA/optix-dev) checkout whose 
 driver must support its ABI). An optional backend: chosen by backend="optix" (or "auto" with $OPTIX_ROOT set);
 the default is the software kernels, and without $OPTIX_ROOT nothing here is built."""
 import ctypes
-import hashlib
-import os
-import subprocess
 from pathlib import Path
 
 import numpy as np
@@ -432,32 +429,20 @@ def available():
 def build(arch, xla_include=None):
     """(the host library .so, the device programs' PTX) for arch, cached; xla_include: XLA's FFI headers for the JAX
     variant (the handler DkOptixRays)."""
-    from nablaengine import cuda
     inc = optix_include()
     if inc is None:
         raise RuntimeError("OptiX not available: set $OPTIX_ROOT to an OptiX SDK (include/optix.h)")
-    nvcc = cuda.nvcc()
     core = raycore.SOURCE.replace("extern \"C\" int dk_scene_rays(", "extern \"C\" int dk_scene_rays_sw(")
     host = core + HF_TRI + HOST
     if xla_include is not None:
         host = host.replace("#include <math.h>\n", "#include <math.h>\n#include <climits>\n", 1) + FFI_SOURCE
-    key = hashlib.sha256((host + DEVICE_PROGRAMS + arch + nvcc + inc + str(xla_include)).encode()).hexdigest()[:20]
-    d = raycore.cache_dir()
-    lib, ptx = d / f"libdk_optix{'_jax' if xla_include else ''}_{arch}_{key}.so", d / f"dk_optix_{arch}_{key}.ptx"
-    if not lib.exists():
-        src = lib.with_suffix(".cu")
-        src.write_text(host)
-        tmp = lib.with_suffix(f".tmp{os.getpid()}.so")
-        subprocess.run([nvcc, "-O3", f"-arch={arch}", "-std=c++17", "-shared", "-Xcompiler", "-fPIC", "-cudart",
-                        "static", f"-I{inc}"] + ([f"-I{xla_include}"] if xla_include else [])
-                       + ["-o", str(tmp), str(src), "-ldl"], check=True)
-        os.replace(tmp, lib)
-    if not ptx.exists():
-        src = ptx.with_suffix(".prog.cu")
-        src.write_text(DEVICE_PROGRAMS)
-        virt = "compute_" + arch.split("_")[1]
-        subprocess.run([nvcc, "-O3", f"-arch={virt}", "-std=c++17", "-ptx", f"-I{inc}", "--use_fast_math",
-                        "-o", str(ptx), str(src)], check=True)
+    host_flags = (["-O3", f"-arch={arch}", "-std=c++17", "-shared", "-Xcompiler", "-fPIC", "-cudart", "static",
+                   f"-I{inc}"] + ([f"-I{xla_include}"] if xla_include else []) + ["-ldl"])
+    virt = "compute_" + arch.split("_")[1]
+    ptx_flags = ["-O3", f"-arch={virt}", "-std=c++17", "-ptx", f"-I{inc}", "--use_fast_math"]
+    lib = raycore.build_cuda_artifact(host, host_flags, f"libdk_optix{'_jax' if xla_include else ''}_{arch}",
+                                      extra_key=DEVICE_PROGRAMS)
+    ptx = raycore.build_cuda_artifact(DEVICE_PROGRAMS, ptx_flags, f"dk_optix_{arch}", suffix=".ptx")
     return lib, ptx
 
 

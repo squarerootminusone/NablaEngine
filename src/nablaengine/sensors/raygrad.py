@@ -4,12 +4,7 @@ ID_SHIFT, ID_MASK = 24, (1 << 24) - 1
 CAT_OBJECT, CAT_ROBOT = 3, 4
 
 
-def qmat(xp, q):
-    """Rotation matrices (..., 3, 3) of unit quaternions q (..., 4) (w, x, y, z), as G1Sensors._qmat."""
-    w, x, y, z = q[..., 0], q[..., 1], q[..., 2], q[..., 3]
-    return xp.stack([xp.stack([1 - 2 * (y * y + z * z), 2 * (x * y - z * w), 2 * (x * z + y * w)], -1),
-                     xp.stack([2 * (x * y + z * w), 1 - 2 * (x * x + z * z), 2 * (y * z - x * w)], -1),
-                     xp.stack([2 * (x * z - y * w), 2 * (y * z + x * w), 1 - 2 * (x * x + y * y)], -1)], -2)
+from nablaengine._shared import quat_matrix as qmat  # noqa: F401 (shared SO(3) helper)
 
 
 

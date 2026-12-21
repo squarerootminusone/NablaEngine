@@ -16,40 +16,9 @@ DEFAULT = "s1_push_cube,s2_rod_cube,s3_shadow_poke_cube,s4_g1_smallbox,s5_grab_p
 
 
 def one(scene, worlds, reps):
-    """hoi.bench's measurement, with the inputs in the engine's own precision (float64 when DK_FP64=1)."""
-    import time
-    import mujoco
-    import numpy as np
-    from hoi import mjc, scenes
-    from hoi.engine import Engine
-    sc = scenes.get(scene)
-    m = mujoco.MjModel.from_xml_string(sc.xml)
-    T, B, _ = sc.ctrl.shape
-    ref = mjc.rollout(m, sc.qpos0, sc.qvel0, sc.ctrl, sc.substeps)
-    Q, V, W = (ref[k][:T].reshape(T * B, -1) for k in ("qpos", "qvel", "warm"))
-    U = sc.ctrl.reshape(T * B, -1)
-    eng = Engine(m, sc.substeps, max_contacts=sc.meta.get("max_contacts"))
-    print(f"{scene}: substeps {sc.substeps}, nv {m.nv}, pairs {m.npair}, engine {eng.describe()}", flush=True)
-    rng = np.random.default_rng(0)
-    for n in [int(x) for x in worlds.split(",")]:
-        idx = rng.choice(len(Q), n, replace=len(Q) < n)
-        f = lambda x: eng.jnp.asarray(np.asarray(x[idx], eng.R))
-        q, v, w, u = f(Q), f(V), f(W), f(U)
-        eng.jax.block_until_ready(eng._step(q, v, w, u))      # compile
-        t0 = time.perf_counter()
-        for _ in range(reps):
-            out = eng._step(q, v, w, u)
-        eng.jax.block_until_ready(out)
-        dt = (time.perf_counter() - t0) / reps
-        print(f"  worlds {n:6d}: {1e3 * dt:8.3f} ms per step, {1e9 * dt / n / sc.substeps:8.1f} ns per world-substep", flush=True)
-    d = mujoco.MjData(m)
-    k = min(200, len(Q))
-    t0 = time.perf_counter()
-    for i in range(k):
-        d.qpos[:], d.qvel[:], d.qacc_warmstart[:], d.ctrl[:] = Q[i], V[i], W[i], U[i]
-        for _ in range(sc.substeps):
-            mujoco.mj_step(m, d)
-    print(f"  MuJoCo C, one core: {1e3 * (time.perf_counter() - t0) / k:.3f} ms per step", flush=True)
+    """Delegate single-scene measurement to hoi.bench.run (in the engine's own precision, with max_rows)."""
+    from hoi.bench import run
+    run(scene, worlds, reps)
 
 
 def main():

@@ -18,7 +18,6 @@ robot's triangles use the two-sided Moller-Trumbore test (MuJoCo's mju_rayMesh a
 import hashlib
 import os
 import subprocess
-from pathlib import Path
 from nablaengine import config
 
 ID_BOX, ID_HFIELD, ID_FLOOR, ID_OBJECT, ID_ROBOT = 0 << 24, 1 << 24, 2 << 24, 3 << 24, 4 << 24
@@ -604,28 +603,35 @@ XLA_FFI_DEFINE_HANDLER_SYMBOL(DkSceneRays, scene_rays_impl,
 
 
 def cache_dir():
-    d = Path(config.env.get("DK_CACHE_DIR") or Path(config.env.get("XDG_CACHE_HOME") or Path.home() / ".cache")
-             / "nablaengine")
-    d.mkdir(parents=True, exist_ok=True)
-    return d
+    from nablaengine import compiler
+    return compiler.cache_dir()
+
+
+def build_cuda_artifact(text, flags, name, extra_key="", suffix=".so"):
+    """Compile CUDA source text with nvcc into a cached artifact (atomic temp files per PID)."""
+    from nablaengine import cuda
+    nvcc = cuda.nvcc()
+    key = hashlib.sha256((text + " ".join(flags) + nvcc + extra_key).encode()).hexdigest()[:20]
+    out = cache_dir() / f"{name}_{key}{suffix}"
+    if not out.exists():
+        pid = os.getpid()
+        src = out.with_suffix(f".tmp{pid}.cu")
+        tmp = out.with_suffix(f".tmp{pid}{suffix}")
+        try:
+            src.write_text(text)
+            subprocess.run([nvcc, *flags, "-o", str(tmp), str(src)], check=True)
+            os.replace(tmp, out)
+        finally:
+            src.unlink(missing_ok=True)
+    return out
 
 
 def build(arch, include=None):
     """The shared library (nvcc -shared, the CUDA runtime static) for architecture arch (sm_XY), cached by source;
     include: XLA's FFI headers (jax.ffi.include_dir()) for the JAX variant with the handler DkSceneRays."""
-    from nablaengine import cuda
-    nvcc = cuda.nvcc()
     flags = ["-O3", f"-arch={arch}", "-std=c++17", "-shared", "-Xcompiler", "-fPIC", "-cudart", "static"]
     flags += config.env.get("DK_RAYS_FLAGS", "").split()
     text = SOURCE if include is None else SOURCE.replace("#include <math.h>\n", "#include <math.h>\n#include <climits>\n") + FFI_SOURCE
     if include is not None:
         flags.append(f"-I{include}")
-    key = hashlib.sha256((text + " ".join(flags) + nvcc).encode()).hexdigest()[:20]
-    out = cache_dir() / f"libdk_rays{'_jax' if include else ''}_{arch}_{key}.so"
-    if not out.exists():
-        src = out.with_suffix(".cu")
-        src.write_text(text)
-        tmp = out.with_suffix(f".tmp{os.getpid()}.so")
-        subprocess.run([nvcc, *flags, "-o", str(tmp), str(src)], check=True)
-        os.replace(tmp, out)
-    return out
+    return build_cuda_artifact(text, flags, f"libdk_rays{'_jax' if include else ''}_{arch}")

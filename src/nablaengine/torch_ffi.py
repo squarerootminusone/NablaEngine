@@ -10,34 +10,24 @@ from pathlib import Path
 
 import numpy as np
 from nablaengine._shared import _yaw_rotation, grid_pattern  # noqa: F401 (also this module's API)
-from nablaengine import config
+from nablaengine import compiler, config, sources
 
 ITERATIONS, SUBSTEPS, CLAMP_KV, NORMAL = 10, 4, 0, 3
 CLAMP_SOFT, GRAD_DECAY = 0.2, 1.0
-DIAG = ("fwd_calls", "fwd_worlds", "fwd_unsupported_worlds", "fwd_iteration_limit_worlds", "tape_records",
-        "refact_records", "nonconv_records", "singular_records", "bwd_calls", "bwd_rows", "nonfinite_rows",
-        "nonfinite_qpos_rows", "nonfinite_qvel_rows", "nonfinite_ctrl_rows", "nonfinite_cotangent_rows",
-        "replay_mismatch_worlds", "fwd_contact_overflow_worlds", "fwd_row_overflow_worlds", "noslip_dependent_worlds")
-OVERFLOW_CONTACTS, OVERFLOW_ROWS = 4, 16
+DIAG = sources.DIAG
+OVERFLOW_CONTACTS, OVERFLOW_ROWS = sources.OVERFLOW_CONTACTS, sources.OVERFLOW_ROWS
 _OVERFLOW_WARN = [config.env.get("DK_OVERFLOW_WARN", "0") not in ("", "0")]
-
-
-def _ns_dep():
-    """forest_engine.noslip.ADJ_NOSLIP_DEPENDENT (info bit of a world whose noslip adjoint is not valid)."""
-    from nablaengine.forest_engine.noslip import ADJ_NOSLIP_DEPENDENT
-    return ADJ_NOSLIP_DEPENDENT
-NONFINITE_QPOS, NONFINITE_QVEL, NONFINITE_CTRL, NONFINITE_COT, NONFINITE_SHIFT = 1, 2, 4, 8, 16
+_ns_dep = sources._ns_dep
+NONFINITE_QPOS, NONFINITE_QVEL, NONFINITE_CTRL, NONFINITE_COT, NONFINITE_SHIFT = (
+    sources.NONFINITE_QPOS, sources.NONFINITE_QVEL, sources.NONFINITE_CTRL, sources.NONFINITE_COT, sources.NONFINITE_SHIFT)
 UPLOAD_ERR_FUSED_SMEM = -2
-VARIANTS = tuple((kv, n) for kv in (0, 1, 2) for n in (0, 1, 2, 3))
+VARIANTS = sources.VARIANTS
 FWD_UNIT = "dk_fwd"
 ARTIFACT_VERSION = 1
-SOURCES = ("cuda.py", "jax_ffi.py", "torch_ffi.py", "fixtures.py", "engines.py", "ccd.py", "terrain.py",
-           "g1_engine/*.py", "forest_engine/*.py",
-           "model/*.py")
-
-
-def _tag(v):
-    return f"dk_kv{v[0]}_n{v[1]}"
+SOURCES = ("cuda.py", "jax_ffi.py", "torch_ffi.py", "sources.py", "compiler.py", "config.py", "ffi_cmdbuf.py",
+           "_shared.py", "_cuda_shared.py", "_patch.py", "fixtures.py", "engines.py", "ccd.py", "boxbox.py",
+           "dual.py", "params.py", "terrain.py", "g1_engine/*.py", "forest_engine/*.py", "model/*.py")
+_tag = sources._tag
 
 
 _LOCK = threading.Lock()
@@ -144,12 +134,7 @@ def _torch_unit(m, rec_words=None):
     return TORCH_UNIT.replace("@DEFINES@", "\n".join(defs))
 
 
-def cache_dir():
-    """$DK_CACHE_DIR, else $XDG_CACHE_HOME/nablaengine, else ~/.cache/nablaengine (as jax_ffi.cache_dir)."""
-    d = Path(config.env.get("DK_CACHE_DIR") or Path(config.env.get("XDG_CACHE_HOME") or Path.home() / ".cache")
-             / "nablaengine")
-    d.mkdir(parents=True, exist_ok=True)
-    return d
+cache_dir = compiler.cache_dir
 
 
 def sources_sha256():

@@ -77,11 +77,6 @@ def main():
             for i in range(k, n * K, K):  # this machine's shards of n K
                 runs.append(py + ["run", "--src", str(trees[side] / "src"), "--shard", f"{i}/{n * K}",
                                   "--out", str(work / "out" / f"{side}_{i}.json")] + extra)
-            if not a.quick and not a.models and k == 0:
-                for kv in ("DK_FOREST_HESS_UNROLL=0", "DK_FOREST_HESS_UNROLL=1"):
-                    runs.append(py + ["run", "--src", str(trees[side] / "src"), "--env", kv,
-                                      "--models", "g1_forest,robot_go1,scene_forest_s1",
-                                      "--out", str(work / "out" / f"{side}_imp_{kv}.json")])
         parallel(runs, str(work / "run"))
         print(f"generated in {time.time() - t0:.0f} s")
     if "compare" in stages:

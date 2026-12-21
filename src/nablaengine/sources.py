@@ -7,7 +7,8 @@ import mujoco
 
 from nablaengine import cuda
 from nablaengine import engines
-from nablaengine.g1_engine import adjoint, kinematics as g1_kin
+from nablaengine.engine_common import kinematics as g1_kin
+from nablaengine.engine_common.helpers import with_adj_bounds
 from nablaengine import config
 
 __all__ = ("VARIANTS", "FWD_VARIANT", "FWD_UNIT", "NONFINITE_QPOS", "NONFINITE_QVEL", "NONFINITE_CTRL",
@@ -830,7 +831,7 @@ def com_layout(m, terrain=None, params=None):
 def con_words(m, contact_forces=False):
     """Words per contact of the contact table (info["con_words"]): 12 with the forces (the forest engine's table, or
     the G1 engine's with contact_forces=True: g1_engine.contact_forces), else 8."""
-    from nablaengine.g1_engine import contact_forces as _cf
+    from nablaengine.engine_common import contact_forces as _cf
     if isinstance(contact_forces, _cf.Spec):
         return int(contact_forces.con_words)
     if engines.is_forest(m):
@@ -849,7 +850,7 @@ def contact_spec(m, contact_forces=False, foot_wrench=None, contact_frame=False,
     (Spec.foot_split; the forest engine with foot_offset). The forest engine's table always has the forces: there the
     plain opt-in (True / "last" without foot_wrench / contact_frame) gives None, the default build byte for byte, and
     the other options a Spec for forest_engine.contact_forces."""
-    from nablaengine.g1_engine import contact_forces as _cf
+    from nablaengine.engine_common import contact_forces as _cf
     if isinstance(contact_forces, _cf.Spec):
         return contact_forces
     if engines.is_forest(m):
@@ -948,7 +949,7 @@ def library_sources(m, foot_pairs, forward_unit=False, target=None, terrain=None
     contact_forces; False: the text unchanged). capacity_diag: the forward's per-world capacity counts in info's words
     4, 5 (the forest engine: forest_engine.capacity_diag, info (B, 6); False: the text unchanged)."""
     from nablaengine.params import as_params
-    from nablaengine.g1_engine import world_params
+    from nablaengine.engine_common import world_params
     from nablaengine.motor import as_motor
     params, motor = as_params(params), as_motor(motor)
     E = engines.modules(m)
@@ -1052,7 +1053,7 @@ def library_sources(m, foot_pairs, forward_unit=False, target=None, terrain=None
         host_kernel = _load("nablaengine.forest_engine", FOREST, "defer_cyl").host(host_kernel, m)
         host_kernel = _load("nablaengine.forest_engine", FOREST, "dent").host(host_kernel, m)
     if cspec is not None:
-        from nablaengine.g1_engine import contact_forces as _cf
+        from nablaengine.engine_common import contact_forces as _cf
         if E.forest:
             from nablaengine._optional import FOREST, load as _load
             _fcf = _load("nablaengine.forest_engine", FOREST, "contact_forces")
@@ -1141,7 +1142,6 @@ def library_sources(m, foot_pairs, forward_unit=False, target=None, terrain=None
             units[u] = act_hooks.adj_unit(units[u])
     defines[f"{fp}.cu"] += cuda.unit_defines("forward", target, defines[f"{fp}.cu"],
                                              forest=E.forest)
-    from nablaengine.g1_engine.adjoint import with_adj_bounds
     light = E.forest and cuda.forest_adj_light(m)
     for v in VARIANTS:
         u = f"{_tag(v)}.cu"

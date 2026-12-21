@@ -141,7 +141,7 @@ def _build(arch, model_dir=None, model=None, foot_pairs=None, set_current=True, 
         set_current = False
     cspec = sources.contact_spec(m, contact_forces, foot_wrench, contact_frame, terrain, foot_normal)
     if cspec is None and contact_grad:
-        from nablaengine.g1_engine import contact_forces as _cf
+        from nablaengine.engine_common import contact_forces as _cf
         cspec = _cf.as_spec("last", None, False, terrain is not None, m)
     if cspec is not None:
         contact_forces = cspec

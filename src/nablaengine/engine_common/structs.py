@@ -1,0 +1,318 @@
+"""Shared CUDA shared-memory struct definitions (Sim, SimNT, Hand, SimP, Adj) for forest_engine and g1_engine.
+
+Keeping all five core per-world structs in one module makes SMEM layout differences explicit and ensures
+both engines share identical field structure except for engine-specific constants and feature guards.
+"""
+
+
+def sim_struct(forest=False):
+    """Per-world monolithic substep state `struct Sim`."""
+    cd, cc, cb = ("CD", "CC", "CHOL_CB") if forest else ("3", "5", "72")
+    cand_block = (
+        "#if BROAD_GROUPS\n"
+        "        struct { unsigned short cand[NCAND], gcand[NGRP]; };\n"
+        "#else\n"
+        "        unsigned short cand[NPAIR];\n"
+        "#endif\n"
+    ) if forest else "        unsigned short cand[NPAIR];\n"
+    forest_kv_force = (
+        "  unsigned kvoff[(NV + 31) / 32];  // the dofs whose implicit kv is off (actuator forcerange)\n"
+        "  float con_fo[MAXCON][3];  // the contacts' frame forces (oforce of the last substep)\n"
+        "  float (*oforce)[3];  // null, or con_fo\n"
+    ) if forest else ""
+    forest_fix = (
+        "  float fixq[NFIX > 0 ? NFIX : 1][4], fixx[NFIX > 0 ? NFIX : 1][3];  // the fixtures' placements (com words)\n"
+    ) if forest else ""
+    forest_cap = (
+        "#if FEAT_CAPACITY_DIAG\n"
+        "  int cap_con, cap_rows, cap_xrows;  // (capacity_diag) contacts found, rows needed, dropped contacts' rows\n"
+        "#endif\n"
+    ) if forest else ""
+    cc_comment = "(n n, n t1, t1 t1, n t2, t2 t2[, n r, r r])" if forest else "(n n, n t1, t1 t1, n t2, t2 t2)"
+    return (
+        "struct Sim {\n"
+        "  float Q[NB][4], X[NB][3];  // body poses\n"
+        "  union {  // the smooth phase's body quantities and the constraint rows are never alive at the same time\n"
+        "    struct {\n"
+        "      float W[NB][3], V[NB][3];\n"
+        "      union {  // the collision's candidate pairs (after the mass matrix)\n"
+        "        struct { float AL[NB][3], A[NB][3], F[NB][3], N[NB][3], J[NB][10]; };\n"
+        + cand_block
+        + "      };\n"
+        "    };\n"
+        "    struct {\n"
+        "      unsigned char efc_kind[NEFC], efc_a[NEFC];\n"
+        "      signed char efc_b[NEFC];\n"
+        "      float efc_D[NEFC], efc_aref[NEFC], efc_jar[NEFC], efc_jv[NEFC];  // efc_jv: J p in the line search, else forces\n"
+        "    };\n"
+        "  };\n"
+        "  float M[NTRI], L[NTRI];  // mass matrix and Cholesky scratch, packed lower triangles TRI(i, j)\n"
+        "  float qpos[NQ], qvel[NV], zero[NV], qsm[NV], qacc0[NV], qacc[NV], Ma[NV], grad[NV], p[NV], Mp[NV], tmp[NV];\n"
+        + forest_kv_force
+        + f"  alignas(16) float cbuf[{cb}];  // CHOL_SOLVE's scratch (chol_solve_bcast)\n"
+        "  float com[3], fric;\n"
+        + forest_fix
+        + "  float gx[NGEOMC][3], gq[NGEOMC][4];  // world poses of the collision geoms\n"
+        + forest_cap
+        + "  int ncon, nefc, unsupported;\n"
+        "  int min_nu_bits;  // tape: smallest centre / axis distance (before the radii) of a sphere or capsule self contact, as\n"
+        "                    // float bits (non-negative: the integer order is the float order, so atomicMin works); +inf if none\n"
+        "  int con_pair[MAXCON], con_dim[MAXCON], con_row[MAXCON], con_nrow[MAXCON], nefc_dof;\n"
+        "  union {  // per-contact scratch, each consumed right after it is written\n"
+        f"    float con_dot[MAXCON][{cd}];  // J_c,d v (rows_jv)\n"
+        f"    float con_f[MAXCON][{cd}];    // a contact's row forces combined per frame direction (rows_jtf)\n"
+        f"    float con_C[MAXCON][{cc}];    // Hessian coefficients on {cc_comment}, see the Newton loop\n"
+        "  };\n"
+        "  // contact Jacobian rows (normal, two tangents) on the contact's support: the con_nd[c] dofs con_dof[c][k] (ascending)\n"
+        "  float con_dist[MAXCON], con_pos[MAXCON][3], con_frame[MAXCON][9], con_mu[MAXCON];\n"
+        f"  alignas(16) float con_J[MAXCON][{cd}][KDOF];  // (16-byte aligned: con_jv's 128-bit loads)\n"
+        "  alignas(16) unsigned char con_dof[MAXCON][KDOF];\n"
+        "  unsigned char con_slot[MAXCON];  // which contact of its pair (tape): plane-capsule end, parallel capsule-capsule candidate\n"
+        "  int con_nd[MAXCON];\n"
+        "  unsigned long long con_mask[MAXCON];  // the support as dof bits (bit i: dof i; con_dof[c][k] is the k-th set bit)\n"
+        "#ifdef DK_PROFILE\n"
+        "  long long prof[NPROF], prof_t, prof_u;\n"
+        "#endif\n"
+        "#ifdef DK_TAPE_VERIFY\n"
+        "  float Lv[NTRI];  // debug: the factor of the last Newton assembly, compared with a re-assembly at the final zones\n"
+        "#endif\n"
+        "};\n"
+    )
+
+
+def split_structs(forest=False):
+    """Split forward structs: `SimNT`, `SimN`, `SimNfull`, `Hand`, and `SimP`."""
+    cd, cc, cb = ("CD", "CC", "CHOL_CB") if forest else ("3", "5", "72")
+    simnt_extra = (
+        "  const unsigned* kvoff;  // in Hand\n"
+        "  float (*oforce)[3];  // the contacts' frame forces at the solution (null: not wanted; Hand::con_force)\n"
+    ) if forest else ""
+    hand_defer = (
+        "#if HAS_DEFER\n"
+        "  float gx[NGEOMC][3], gq[NGEOMC][4];  // k_pre_a's geom poses, for k_ccd\n"
+        "  unsigned char con_slot[MAXCON];\n"
+        "#endif\n"
+    ) if forest else ""
+    hand_cap = (
+        "#if FEAT_CAPACITY_DIAG\n"
+        "  int cap_con, cap_rows, cap_xrows;\n"
+        "#endif\n"
+    ) if forest else ""
+    hand_kv_force = (
+        "  unsigned kvoff[(NV + 31) / 32];\n"
+        "  float con_force[MAXCON][3];  // the last substep's contact forces in the contact frames (substep_post)\n"
+    ) if forest else ""
+    simp_cand = (
+        "#if BROAD_GROUPS\n"
+        f"    struct {{ float gx[NGEOMC][3], gq[NGEOMC][4], con_dot[MAXCON][{cd}]; unsigned short cand[NCAND], gcand[NGRP]; }};\n"
+        "#else\n"
+        f"    struct {{ float gx[NGEOMC][3], gq[NGEOMC][4], con_dot[MAXCON][{cd}]; unsigned short cand[NPAIR]; }};\n"
+        "#endif\n"
+    ) if forest else (
+        f"    struct {{ float gx[NGEOMC][3], gq[NGEOMC][4], con_dot[MAXCON][{cd}]; unsigned short cand[NPAIR]; }};\n"
+    )
+    simp_fix = (
+        "  float fixq[NFIX > 0 ? NFIX : 1][4], fixx[NFIX > 0 ? NFIX : 1][3];  // the fixtures' placements (com words)\n"
+    ) if forest else ""
+    simp_cap = (
+        "#if FEAT_CAPACITY_DIAG\n"
+        "  int cap_con, cap_rows, cap_xrows;\n"
+        "#endif\n"
+    ) if forest else ""
+    simp_kv = "  unsigned* kvoff;  // in Hand\n" if forest else ""
+    simp_defer = (
+        "#if HAS_DEFER\n"
+        "  int2* cvq;  // k_pre_a: the queue of convex pairs (world, pair) for k_ccd, its counter and capacity; null: none\n"
+        "  int *cvn, cvcap, world;\n"
+        "#endif\n"
+    ) if forest else ""
+    return (
+        "template <int NC, int NR>\n"
+        "struct SimNT {  // substep_post: Newton, implicitfast; capacity NC contacts, NR rows. Members whose lifetimes do not\n"
+        "  float M[NTRI], L[NTRI];  // overlap share storage (unions), the read-only ones the loop seldom reads stay in Hand\n"
+        "  float qacc[NV], Ma[NV];\n"
+        "  union { float grad[NV], p[NV]; };  // grad is last read by p = -grad (in place)\n"
+        "  union { float Mp[NV], tmp[NV]; };  // Mp: line search to update; tmp: J'f (newton_grad), start's qacc, implicitfast\n"
+        "  float efc_D[NR], efc_jar[NR];\n"
+        "  unsigned char efc_kind[NR], efc_a[NR];\n"
+        "  signed char efc_b[NR];\n"
+        "  int ncon, nefc, unsupported, min_nu_bits, nefc_dof;\n"
+        "  union {\n"
+        f"    float con_C[NC][{cc}];  // the Hessian assembly only (J p, the forces and their per-contact sums are dead there)\n"
+        f"    alignas(16) float cbuf[{cb}];  // CHOL_SOLVE's scratch: the factorizations (con_C is dead from there on)\n"
+        "    struct {\n"
+        f"      union {{ float con_dot[NC][{cd}], con_f[NC][{cd}]; }};\n"
+        "      float efc_jv[NR];\n"
+        "    };\n"
+        "  };\n"
+        "  unsigned short con_row[NC];\n"
+        "  unsigned char con_dim[NC], con_nrow[NC], con_nd[NC];\n"
+        "  float *qpos, *qvel;  // the kernel's outputs (implicitfast only)\n"
+        "  const float *qsm, *qacc0, *con_mu, *efc_aref;  // in Hand\n"
+        "  const int* con_pair;\n"
+        f"  const float (*con_J)[{cd}][KDOF];\n"
+        "  const unsigned char (*con_dof)[KDOF];\n"
+        "  const unsigned long long* con_mask;\n"
+        + simnt_extra
+        + "#ifdef DK_PROFILE\n"
+        "  long long prof[NPROF], prof_t, prof_u;\n"
+        "#endif\n"
+        "#ifdef DK_TAPE_VERIFY\n"
+        "  float Lv[NTRI];\n"
+        "#endif\n"
+        "};\n"
+        "typedef SimNT<SPLIT_NCON, SPLIT_NEFC> SimN;  // k_post's shared memory\n"
+        "typedef SimNT<MAXCON, NEFC> SimNfull;  // the worlds beyond it (Hand::big)\n"
+        "\n"
+        "struct Hand {\n"
+        "  float M[NTRI], qsm[NV], qacc0[NV];\n"
+        + hand_defer
+        + "  float efc_D[NEFC], efc_aref[NEFC];\n"
+        f"  alignas(16) float con_J[MAXCON][{cd}][KDOF];  // (16-byte aligned: con_jv's 128-bit loads)\n"
+        "  float con_mu[MAXCON];\n"
+        "  int con_pair[MAXCON], con_dim[MAXCON], con_row[MAXCON], con_nrow[MAXCON], con_nd[MAXCON];\n"
+        "  int ncon, nefc, nefc_dof, unsupported, min_nu_bits;\n"
+        + hand_cap
+        + "  unsigned char efc_kind[NEFC], efc_a[NEFC];\n"
+        "  signed char efc_b[NEFC];\n"
+        "  alignas(16) unsigned char con_dof[MAXCON][KDOF];\n"
+        "  unsigned long long con_mask[MAXCON];\n"
+        + hand_kv_force
+        + "  float con_dist[MAXCON], con_pos[MAXCON][3], con_frame[MAXCON][9];  // substep_pre's (collision, Jacobians, rows)\n"
+        "  SimNfull big;  // k_post's state of a world whose contacts or rows exceed SimN's capacity\n"
+        "};\n"
+        "\n"
+        "struct SimP {  // substep_pre: smooth dynamics, qacc_smooth, collision, contact Jacobians (into Hand), rows (into Hand)\n"
+        "  float Q[NB][4], X[NB][3];\n"
+        "  float W[NB][3], V[NB][3];  // body velocities, then (body forces to contact Jacobians) the hinge motion subspaces\n"
+        "  union {  // the smooth phase's body quantities, then qacc_smooth's factor, then the collision's geoms and candidates\n"
+        "    struct { float AL[NB][3], A[NB][3], F[NB][3], N[NB][3], J[NB][10]; };\n"
+        f"    struct {{ float L[NTRI]; alignas(16) float cbuf[{cb}]; }};  // CHOL_SOLVE's scratch\n"
+        + simp_cand
+        + "  };\n"
+        "  float* M;  // in Hand (the stores of the CRB, the loads of qacc_smooth's factorization)\n"
+        "  float qpos[NQ], qvel[NV], zero[NV], qsm[NV], qacc0[NV];\n"
+        "  float com[3], fric;\n"
+        + simp_fix
+        + "  int ncon, nefc, unsupported, min_nu_bits, nefc_dof;\n"
+        "  int con_pair[MAXCON], con_dim[MAXCON], con_row[MAXCON], con_nrow[MAXCON], con_nd[MAXCON];\n"
+        "  float con_mu[MAXCON];\n"
+        "  unsigned char con_slot[MAXCON];\n"
+        + simp_cap
+        + "  float *con_dist, (*con_pos)[3], (*con_frame)[9];  // in Hand\n"
+        f"  float (*con_J)[{cd}][KDOF];\n"
+        "  unsigned char (*con_dof)[KDOF];\n"
+        "  unsigned long long* con_mask;\n"
+        + simp_kv
+        + "  unsigned char *efc_kind, *efc_a;\n"
+        "  signed char* efc_b;\n"
+        "  float *efc_D, *efc_aref;\n"
+        + simp_defer
+        + "#ifdef DK_PROFILE\n"
+        "  long long prof[NPROF], prof_t, prof_u;\n"
+        "#endif\n"
+        "};\n"
+    )
+
+
+def adj_struct(forest=False):
+    """Per-world adjoint shared memory `struct Adj`."""
+    nu = "NU" if forest else "NV - 6"
+    fix_line = (
+        "  float fixq[NFIX > 0 ? NFIX : 1][4], fixx[NFIX > 0 ? NFIX : 1][3];  // the fixtures' placements (com words)\n"
+    ) if forest else ""
+    kv_line = (
+        "  unsigned kvoff[(NV + 31) / 32], uclamp[(NV + 31) / 32];  // the record's implicit-kv-off and ctrl-clamp masks\n"
+    ) if forest else ""
+    con_line = (
+        "  unsigned con[MAXCON];  // the record's contact table: pair | slot << 16\n"
+        "  int hdr;  // the record's header: ncon | nefc << 8 | nlim << 18 | niter << 24\n"
+    ) if forest else (
+        "  unsigned con[(MAXCON + 1) / 2];  // the record's contact table: pair | slot << 9 per 16 bits\n"
+        "  int hdr;  // the record's header: ncon | nefc << 8 | nlim << 16 | niter << 24\n"
+    )
+    dbg_out = "  float A[NB][3], Pq[NV], Pv[NV];\n" if forest else "  float A[NB][3], zr[3][3], Pq[NV], Pv[NV];\n"
+    zr_in = "" if forest else (
+        "#ifndef DK_ADJ_DEBUG\n"
+        "          float zr[3][3];  // the root's rotation axes R_1 e_k (the anchor of their Jacobian columns is X_1)\n"
+        "#endif\n"
+    )
+    sur_block = (
+        "#if FEAT_SURROGATE  // (forest_engine.surrogate)\n"
+        "  float sur_mu, sur_clip;  // the surrogates' run-time parameters (cone_mu, impulse_clip; surrogate.py)\n"
+        "  int sur_on;  // cone_mu > 0 or impulse_clip finite\n"
+        "  float sgx[NGEOMC][3], sgq[NGEOMC][4];  // adj_sur_hessian: the collision geoms' poses\n"
+        "  float sjr[6][NV];  // adj_sur_hessian: the rows J_e of one contact (pyramid rows 0-3, spin rows 4-5)\n"
+        "#endif\n"
+    ) if forest else ""
+    return (
+        "struct Adj {\n"
+        "  // the substep (A0: from the record) and the adjoint's vectors, dof (NV) or qpos (NQ) indexed\n"
+        "  float q[NQ], v[NV], a[NV], at[NV];  // input state, a*, a~ = a* - a_adv\n"
+        "  float ny[NV], lam[NV];  // -y, lambda\n"
+        f"  float qbar[NQ], vbar[NV], ubar[{nu}];  // cotangents of the substep's output, then of its input; ctrl (summed)\n"
+        "  float com[3], fric;\n"
+        + fix_line
+        + "  unsigned clamp[(NV + 31) / 32];  // the record's actuator clamp mask (dof bits)\n"
+        + kv_line
+        + "  unsigned zone[(NEFC + 31) / 32];  // the record's quadratic-zone bits of the constraint rows (forward row order)\n"
+        + con_line
+        + "  int flags;  // union of the records' flags (tape.py), ADJ_ROWS_SKIPPED, ADJ_REPLAY_MISMATCH\n"
+        "  // bodies, lane b = body b (body 0: the world, at rest). Forward quantities (A3) read up to A7:\n"
+        "  float Q[NB][4], X[NB][3], z[NB][3];  // pose (X_b: origin = hinge anchor), hinge axis z_b = R_b axis_b (b >= 2)\n"
+        "  float W[NB][3], AL[NB][3];  // channel 1 (fwd_body): angular velocity W of v, angular acceleration AL at a*\n"
+        "  float AL2[NB][3];  // channel 2: angular acceleration at a~ with v = 0, no gravity (the twist recursion of a~)\n"
+        "  float Wl[NB][3], Wy[NB][3];  // angular parts of the twists of lambda, -y\n"
+        "#ifdef DK_ADJ_DEBUG  // outside UB: the debug build's pass by source runs adj_tree_down after adj_contacts\n"
+        + dbg_out
+        + "#endif\n"
+        "  union {  // UA\n"
+        "    struct {  // A0 .. A1\n"
+        "      float V[NB][3];  // channel 1's linear velocity of the origin: only adj_poses' recursion reads it\n"
+        "      float aadv[NV];  // a_adv (the record's): adj_integrator\n"
+        "    };\n"
+        "    struct {  // A1, A2 (adj_solves)\n"
+        "      float L[NTRI];  // a factor from the record: L_Q (A1), then L_H (A2)\n"
+        "      float y[NV], abar[NV];  // y, a_adv bar then a* bar\n"
+        "    };\n"
+        "    struct {  // cotangents (A4, then completed in A7): channel 1, channel 2, the lambda and -y twists\n"
+        "      float bW[NB][3], bAL[NB][3], bA[NB][3], bAL2[NB][3], bA2[NB][3], bWl[NB][3], bVl[NB][3], bWy[NB][3], bVy[NB][3];\n"
+        "      float fb[NB][3], tb[NB][3];  // pose cotangents f bar_b, tau bar_b (A4, A6), then the subtree sums F_b, N_b (A7)\n"
+        "    };\n"
+        "  };\n"
+        "  union {  // UB\n"
+        "    struct {  // A3 .. A4: read last by body_local_vjp (adj_tree_down)\n"
+        "#ifndef DK_ADJ_DEBUG\n"
+        "      float A[NB][3];  // channel 1's linear acceleration of the origin at a*, with gravity\n"
+        "#endif\n"
+        "      float A2[NB][3];  // channel 2's linear acceleration\n"
+        "      float Vl[NB][3], Vy[NB][3];  // linear parts of the twists of lambda, -y\n"
+        "    };\n"
+        "    struct {  // A5 .. A8\n"
+        "      union {\n"
+        "        struct {  // A5 / A6 (adj_contacts; a batch's per-contact words stay in the registers of the contacts' lanes)\n"
+        "          float gx[NGEOMC][3], gq[NGEOMC][4];  // world poses of the collision geoms (the forward's geom_poses)\n"
+        + zr_in
+        + "        };\n"
+        "        float rb[NB][3];  // A7: r bar_b of r_b = X_b - X_parent (the parent subtracts it from its F)\n"
+        "      };\n"
+        "#ifndef DK_ADJ_DEBUG\n"
+        "      // P = grad Psi: dof tangent (root: world translation, local rotation), qvel; set to 0 by\n"
+        "      // adj_tree_down after its last read of A .. Vy, then summed by adj_limits, adj_contacts, adj_tree_up, adj_compose\n"
+        "      float Pq[NV], Pv[NV];\n"
+        "#endif\n"
+        "    };\n"
+        "  };\n"
+        "#ifdef DK_ADJ_DEBUG\n"
+        "  float dF[NB][3], dN[NB][3], did[NV], jtf[NV], ma_norm;  // residual check: subtree forces of channel 1, ID, J'f, |M a*|\n"
+        "  float tmp[NV], zero[NV];  // scratch, zeros (the split by source); only the debug build has them\n"
+        "#endif\n"
+        "#ifdef DK_PROFILE\n"
+        "  long long aprof[NAPROF], aprof_t;  // phase cycles and counts of lane 0 (APROF), the last mark\n"
+        "#endif\n"
+        "#if DK_ADJ_CLAMP_KV == 2\n"
+        f"  float u[{nu}], soft;  // the world's ctrl and delta (clamp_soft) for lam_soft (120 B: still 9 worlds per SM)\n"
+        "#endif\n"
+        + sur_block
+        + "};\n"
+    )

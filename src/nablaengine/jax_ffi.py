@@ -15,7 +15,7 @@ import nablaengine
 from nablaengine import cuda, fixtures, provenance
 from nablaengine.model import capability
 from nablaengine import engines
-from nablaengine.g1_engine import kinematics as g1_kin
+from nablaengine.engine_common import kinematics as g1_kin
 from nablaengine import _ffi_common, compiler, sources
 from nablaengine.sources import (DIAG, FFI_SURROGATE, FFI_TERRAIN, FFI_UNIT, FOREST_FWD_ATTR,
     FWD_SHIM, FWD_UNIT, FWD_VARIANT, LAST, MAX_DEVICES, NONFINITE_COT,
@@ -167,7 +167,7 @@ def _init(model_dir=None, model=None, foot_pairs=None, terrain=None, com_body=No
         akey = act.key(m) if act is not None else None
         cspec = contact_spec(m, contact_forces, foot_wrench, contact_frame, terrain, foot_normal)
         if cspec is None and contact_grad:
-            from nablaengine.g1_engine import contact_forces as _cf
+            from nablaengine.engine_common import contact_forces as _cf
             cspec = _cf.as_spec("last", None, False, terrain is not None, m)
         if cspec is not None:
             contact_forces = cspec

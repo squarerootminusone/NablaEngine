@@ -11,8 +11,8 @@ GEOM = 6
 
 
 def _geoms(m):
-    from nablaengine.g1_engine import step
-    return step.collision_geoms(m)
+    from nablaengine.engine_common.helpers import collision_geoms
+    return collision_geoms(m)
 
 
 def tables(m):

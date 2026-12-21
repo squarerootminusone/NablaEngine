@@ -301,7 +301,7 @@ def check(m, foot_pairs=None, com_body=COM_BODY, scope="engine"):
         [_name(m, mujoco.mjtObj.mjOBJ_PAIR, p) for p in mg[:8]])
     cd = sorted({int(x) for x in m.pair_dim} - {1, 3, 4})
     add("H17", not cd, "error", "pair condim 1, 3 or 4 (others would be simulated as frictionless)", cd)
-    from nablaengine.g1_engine import elliptic as _ell
+    from nablaengine.engine_common import elliptic as _ell
     ell_ok = _ell.applies(m) and _ell.supported(m)[0]
     add("H18", m.opt.cone == mujoco.mjtCone.mjCONE_PYRAMIDAL or ell_ok, "error",
         "pyramidal friction cone, or elliptic with condim 1 / 3 pairs, isotropic sliding friction and no "
@@ -597,7 +597,7 @@ def check_forest(m, foot_pairs=None, com_body=None):
         "MuJoCo Warp reads each entry on its own); refsafe on (or every time constant >= 2 h); no contact override "
         "(mjENBL_OVERRIDE)", dict(n=len(srbad), bad=srbad[:8]))
     if int(m.opt.cone) == int(mujoco.mjtCone.mjCONE_ELLIPTIC):
-        from nablaengine.g1_engine import elliptic as _ell
+        from nablaengine.engine_common import elliptic as _ell
         ell_ok, ell_why = _ell.supported(m)
         add("T14", ell_ok, "elliptic cone: condim 1, 3 or 4 pairs, isotropic sliding friction, no solreffriction "
             "(forest_engine.elliptic: the friction rows take the pair's solref)", ell_why)

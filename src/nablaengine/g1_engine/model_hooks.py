@@ -358,6 +358,7 @@ def apply(src, m, part="engine"):
             raise ValueError("box contacts with planes, spheres, capsules and boxes only")
         hooks += ENGINE_PLANE_BOX
     if boxbox and part == "engine":
+        from nablaengine.g1_engine import step
         orig, fn = box_box_hook(step.STEP_DEVICE)
         from nablaengine import ccd
         hooks += ((orig, fn, 1), ("  if (t1 != 2 || t2 != 2) return -1;\n",

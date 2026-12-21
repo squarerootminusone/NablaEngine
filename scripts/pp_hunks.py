@@ -52,6 +52,7 @@ def main():
     ap.add_argument("--max", type=int, default=60)
     ap.add_argument("--width", type=int, default=240)
     ap.add_argument("--jobs", type=int, default=8)
+    ap.add_argument("--per-group", type=int, default=0, help="K > 0: at most K unit pairs per (model, unit name)")
     a = ap.parse_args()
     A, B = json.loads(Path(a.base).read_text()), json.loads(Path(a.head).read_text())
     hunks, units, missing, pairs = collections.Counter(), collections.defaultdict(set), 0, {}
@@ -64,6 +65,16 @@ def main():
                     pairs.setdefault((ha, hb), []).append(f"{cid} {n} {pas}")
     from concurrent.futures import ProcessPoolExecutor
     items = list(pairs.items())
+    if a.per_group:  # at most K pairs per (model, unit): the hunk kinds repeat over a model's knob cases
+        seen, keep = collections.Counter(), []
+        for (ha, hb), where in sorted(items, key=lambda x: -len(x[1])):
+            g = {(w.split("|")[0], w.split()[1]) for w in where}
+            if any(seen[k] < a.per_group for k in g):
+                keep.append(((ha, hb), where))
+                for k in g:
+                    seen[k] += 1
+        print(f"--per-group {a.per_group}: {len(keep)} of {len(items)} unit pairs diffed")
+        items = keep
     with ProcessPoolExecutor(a.jobs) as ex:
         for ((ha, hb), where), ks in zip(items, ex.map(_diff, [(a.tokens, ha, hb, a.width) for (ha, hb), _ in items],
                                                       chunksize=8)):

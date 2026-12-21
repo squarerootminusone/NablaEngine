@@ -763,10 +763,17 @@ __device__ __forceinline__ void cb_coop(Adj& s, int lane, bool mine, int pair, i
   for (int i0 = 0; i0 < nt; i0 += 32) {  // (uniform)
     const int t = i0 + lane, u = t < nt ? t / 6 : 0, j6 = t - 6 * u;
     int c = 0;  // the contact lane of unit u: the last lane c with units(lanes < c) <= u
+#if __CUDA_ARCH__ >= 700
+    if (!wide) {
+      c = __fns(m, 0, u + 1);
+    } else
+#endif
+    {
 #pragma unroll
-    for (int b = 16; b; b >>= 1) {
-      const unsigned lt = (1u << (c + b)) - 1u;
-      if (__popc(m & lt) + __popc(wide & lt) <= u) c += b;
+      for (int b = 16; b; b >>= 1) {
+        const unsigned lt = (1u << (c + b)) - 1u;
+        if (__popc(m & lt) + __popc(wide & lt) <= u) c += b;
+      }
     }
     const int half = u - __popc(m & ((1u << c) - 1u)) - __popc(wide & ((1u << c) - 1u));
     const bool w = (wide >> c) & 1u;

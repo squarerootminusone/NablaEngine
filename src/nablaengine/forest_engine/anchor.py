@@ -102,8 +102,9 @@ ROWS_LOOKUP = r"""#if DK_ANCHOR
           const float key = (float)(256 * s.con_pair[c] + (int)s.con_slot[c] + 1);
           float sw[3] = {0.f, 0.f, 0.f}, th = 0.f;
           int hit = s.anc_tab[c][0] == key ? c : -1;  // the slot the contact had last substep (keys are unique)
-          for (int e = 0; hit < 0 && e < MAXCON; e++)
-            if (s.anc_tab[e][0] == key) hit = e;
+          if (hit < 0)
+            for (int e = 0; e < MAXCON; e++)
+              if (s.anc_tab[e][0] == key) { hit = e; break; }
           float fnp = 0.f;  // (spin) the contact's normal force at the last substep
           if (hit >= 0) {
             sw[0] = s.anc_tab[hit][1]; sw[1] = s.anc_tab[hit][2]; sw[2] = s.anc_tab[hit][3]; th = s.anc_tab[hit][4];

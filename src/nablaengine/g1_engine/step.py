@@ -586,9 +586,9 @@ __device__ __forceinline__ void normalize3_rn(float* v) {
 // MuJoCo's orthogonals(a) / make_frame(a): rows n, b, c (explicit roundings, as all of the contact geometry below:
 // the adjoint's replay computes the same bits, see source.DEVICE)
 __device__ __forceinline__ void make_frame(const float* n, float* fr) {
-  float b[3] = {0.f, 0.f, 0.f};
-  if (-0.5f < n[1] && n[1] < 0.5f) b[1] = 1.f; else b[2] = 1.f;
-  float d = dot3_rn(n, b);
+  const bool uy = -0.5f < n[1] && n[1] < 0.5f;
+  float b[3] = {0.f, uy ? 1.f : 0.f, uy ? 0.f : 1.f};
+  const float d = uy ? n[1] : n[2];
   for (int k = 0; k < 3; k++) b[k] = RFMS(n[k], d, b[k]);
   normalize3_rn(b);
   float c[3];

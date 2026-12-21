@@ -71,8 +71,10 @@ __device__ __forceinline__ float dot3_rn(const float* a, const float* b) {
   return RFMA(a[2], b[2], RFMA(a[0], b[0], RMUL(a[1], b[1])));
 }
 __device__ __forceinline__ void zaxis_rn(const float* q, float* a) {  // a = q e_z: a plane's normal, a capsule's axis
-  const float ez[3] = {0.f, 0.f, 1.f};
-  qrot_rn(q, ez, a);
+  float tx = RMUL(2.f, q[2]), ty = RMUL(2.f, q[1]);
+  a[0] = RFMA(q[3], ty, RMUL(q[0], tx));
+  a[1] = RFMA(q[3], tx, -RMUL(q[0], ty));
+  a[2] = RFMS(q[2], tx, RFMS(q[1], ty, 1.f));
 }
 __device__ __forceinline__ float warp_sum(float v) {
   for (int o = 16; o > 0; o >>= 1) v += __shfl_xor_sync(0xffffffffu, v, o);
@@ -104,12 +106,11 @@ __device__ __forceinline__ void fwd_hinge_rest(const float* q0, const float* ha,
   float aw[3], awd[3], r[3], u[3], u2[3], wr[3];
   qrot_rn(Q, ax, aw);
   for (int k = 0; k < 3; k++) { r[k] = RSUB(X[k], Xp[k]); awd[k] = RMUL(aw[k], qd); W[k] = RADD(Wp[k], awd[k]); }
-  cross_rn(Wp, r, u);
-  for (int k = 0; k < 3; k++) V[k] = RADD(Vp[k], u[k]);
+  cross_rn(Wp, r, wr);
+  for (int k = 0; k < 3; k++) V[k] = RADD(Vp[k], wr[k]);
   cross_rn(Wp, awd, u);
   for (int k = 0; k < 3; k++) AL[k] = RADD(RFMA(aw[k], qdd, ALp[k]), u[k]);
   cross_rn(ALp, r, u);
-  cross_rn(Wp, r, wr);
   cross_rn(Wp, wr, u2);
   for (int k = 0; k < 3; k++) A[k] = RADD(RADD(Ap[k], u[k]), u2[k]);
 }

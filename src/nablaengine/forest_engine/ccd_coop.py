@@ -134,10 +134,14 @@ __device__ __forceinline__ void cc_coop(Adj& s, int lane, bool mine, int pair, i
 #pragma unroll 1
   for (int i0 = 0; i0 < nj; i0 += 32) {  // (uniform)
     const int t = i0 + lane, u = t < nj ? t / CC_NJ : 0, jj = t - CC_NJ * u;
+#if __CUDA_ARCH__ >= 700
+    const int c = __fns(L, 0, u + 1);  // the leader lane of pair u
+#else
     int c = 0;  // the leader lane of pair u: the last lane c with leaders(lanes < c) <= u
 #pragma unroll
     for (int b = 16; b; b >>= 1)
       if (__popc(L & ((1u << (c + b)) - 1u)) <= u) c += b;
+#endif
     const unsigned gm = __shfl_sync(0xffffffffu, grp, c);
     const int pr = __shfl_sync(0xffffffffu, pair, c);
     CyRec r;  // the leader's record (the fields cy_pair reads with kind 1)

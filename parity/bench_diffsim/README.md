@@ -4,7 +4,8 @@ NablaEngine against MJX, MuJoCo Warp, Genesis and Newton on one scene, measured 
 simulator, the four of them side by side on one node, each process on the 72 cores of its GPU's Grace CPU. A second
 job added DiffMJX and JaxSim on the GPUs and MuJoCo C with finite-difference gradients on all 288 cores of the node's
 four Grace CPUs; Rewarped was tried on a login node and left out (below). A third job ran MuJoCo Warp with the
-backward passes of two pull requests, with a gradient check against MuJoCo C (last section).
+backward passes of two pull requests, with a gradient check against MuJoCo C; a later job ran MuJoCo Warp as ∇PO
+trains through it (last two sections).
 The README chart (`docs/assets/readme/speed_vs_diffsim.svg`) comes from `chart.py`; the numbers are in
 `results/clariden_gh200.json` (made by `summarize.py` from the raw lines in `results/*.jsonl`).
 
@@ -88,6 +89,7 @@ Float32 on one GH200 per simulator; MuJoCo C in float64 on the node's 288 Grace 
 | NablaEngine (gradient: clamp_kv=0; clamp_kv=1 below) | 2.30 | 3.01 | 1.39 | 1.41 | 1.8 GB |
 | MuJoCo Warp | 1.18 | 2.28 | none | none | (forward: 1.3 GB) |
 | MuJoCo Warp #1535 (pull request) | 0.90 | 1.92 | 0.34 | 0.75 | 3.0 GB |
+| MuJoCo Warp, ∇PO 0.1.1's patched tree | 0.43 | 0.90 | refuses the scene's tendon (below) | | |
 | MuJoCo C, finite differences | 0.51 | 1.58 | 0.061 | 0.073 | none (CPU) |
 | Genesis | 0.37 | 0.96 | 0.0088 | 0.031 | 26.7 GB |
 | MJX | 0.078 | 0.104 | 0.014 | 0.018 | 69.0 GB |
@@ -186,3 +188,50 @@ closer than #1535. It costs nothing in speed: on one node, 1.390 M steps/s with 
 with `clamp_kv=1` at 1,024). The README chart's gradient bars for both NablaEngine rows are `clamp_kv=1`;
 `bench_nabla.py` takes it as `NABLA_CLAMP_KV=1`, building that adjoint variant beside the forward's
 (`clariden/diffsim_kv.sbatch`, job 4253635, 52 s; results/kv_4253635.jsonl, results/gradcheck_4253635.json).
+
+## MuJoCo Warp as ∇PO trains through it
+
+∇PO 0.1.1 (sailab-ai/NablaPO, `task.physics = "warp"`) trains through MuJoCo Warp with a backward pass built by its
+`scripts/setup_mujoco_warp.sh` (`patches/mujoco_warp/README.md`): etaoxing/mujoco_warp at 4af093f, which is #1535 as of
+357a75d (MuJoCo Warp 3.12, 432 commits before the head run above) plus etaoxing/mujoco_warp#1 (c8c8890: a
+pyramidal-contact fix in the constraint adjoint; 4af093f: the adjoint's multiplier zeroed on dofs whose actuator force
+is clamped), then ∇PO's patches 0001 to 0004, which add backward-pass switches read from `MJW_*` variables and leave the
+forward unchanged. Upstream NablaEngine's `scripts/paper_bench` benchmarks the same 4af093f tree as `mjw_pr1535_fix`.
+`clariden/install_cap.sh` builds two venvs with ∇PO's pins (Warp 1.18.0, MuJoCo 3.17.0): the 4af093f tree as it is
+(`MJW_PR=1535fix` in `bench_mjwarp_pr.py`) and with ∇PO's patches, its tree hash checked against `tree.sha256`
+(`MJW_PR=nablapo`, with the switches of ∇PO's MuJoCo Warp training configurations: `MJW_ADJ_NORMAL=3`,
+`MJW_ADJ_PARALLEL=1`, `MJW_IFT_SOLVE=1`, `MJW_CLAMP_KV_FIX=0`). Both step through the older API: `mjw.enable_grad()`,
+then `mjw.step(m, d, d_out)` on a tape inside `mjw.backward_context(bc)`, checkpointed and graph-captured as for #1535.
+
+Their backward refuses the scene: "smooth_adjoint analytic reverse does not support: tendons". The scene has one
+tendon, a fixed tendon on the arm's mounting-pad joint with a servo of kp 1 and a ±1 mm range. `make_notendon.py` writes
+the scene without it (`BENCH_XML=p2p_sharpa_iiwa_notendon.xml`; `common.controls` draws the full scene's controls and
+keeps the other 29 columns). MuJoCo C's derivative of the rollout is the same on both scenes to five digits, so the
+gradients below are on the scene without the tendon. Clariden GH200, job 4254686 (`clariden/diffsim_mjwpo.sbatch`,
+preemptable, 3 min; everything on capstor, since iopsstor stalled reads of these venvs' files for minutes that day),
+million steps/s:
+
+| | forward, 1,024 | forward, 4,096 | gradient, 1,024 | gradient, 4,096 |
+|---|---|---|---|---|
+| ∇PO's patched tree, the scene | 0.43 | 0.90 | refuses the tendon | |
+| ∇PO's patched tree, without the tendon | 0.44 | 0.91 | 0.15 | 0.32 |
+| 4af093f unpatched, without the tendon | 0.44 | 0.90 | 0.15 | 0.32 |
+| #1535 head (87e99b4), without the tendon | 0.93 | | 0.36 | |
+
+The gradient check of the previous section on the scene without the tendon (12 smooth worlds of 16;
+`results/gradcheck_4254686.json`):
+
+| | cosine, median | cosine, lowest | relative error, median |
+|---|---|---|---|
+| #1535 head (87e99b4) | 1.000 | 0.88 | 0.2% |
+| 4af093f unpatched | 0.994 | 0.15 | 11% |
+| ∇PO's patched tree, its training switches | 0.994 | 0.15 | 11% |
+| ∇PO's patched tree, `MJW_CLAMP_KV_FIX=1` | 0.994 | 0.15 | 11% |
+
+The older tree's gradient departs from MuJoCo C's derivative by about 11%, with two worlds at cosines 0.49 and 0.15;
+78% of the error is in the gradient with respect to the wrist servo (`actuator7`), where #1535's head is right. ∇PO's
+patches do not change it here, with either setting of its servo switch (4af093f already drops the clamped servos'
+terms). It runs the scene forward at about half the speed of #1535's head and gives no gradient on the scene as it
+is, so it is not in the chart. Results: `results/mjwpo_4254686.jsonl` (the scene's runs, then `scene:
+p2p_sharpa_iiwa_notendon`). An earlier job, 4254617, drew the tendon-free scene's controls from a 29-column draw that
+differs from the full scene's; it was rerun as 4254686 and is not used.

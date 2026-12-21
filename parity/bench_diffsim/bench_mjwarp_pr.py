@@ -10,6 +10,13 @@
                feature/differentiability, eeac6f2, closed unmerged; Warp 1.14.0, MuJoCo 3.10). Warp's autodiff with
                backward kernels compiled in (mjw.make_diff_data), the Newton solve by implicit differentiation; the
                16 steps recorded on one wp.Tape, as in its multi-step tests. Graph capture under a tape raises.
+  MJW_PR=1535fix  etaoxing/mujoco_warp 4af093f: #1535 as of 357a75d (MuJoCo Warp 3.12) with etaoxing/mujoco_warp#1
+               (c8c8890, a pyramidal-contact fix in the constraint adjoint; 4af093f, the multiplier zeroed on dofs whose
+               actuator force is clamped). Warp 1.18.0, MuJoCo 3.17.0 (NablaPO's pins). The older API:
+               mjw.enable_grad(), and mjw.step(m, d, d_out) on a tape inside mjw.backward_context(bc).
+  MJW_PR=nablapo  the same tree with NablaPO 0.1.1's patches 0001-0004 (patches/mujoco_warp: backward switches read
+               from MJW_* variables when mujoco_warp is imported; the forward is unchanged). Unless set, NablaPO's
+               training configuration: MJW_ADJ_NORMAL=3 MJW_ADJ_PARALLEL=1 MJW_IFT_SOLVE=1 MJW_CLAMP_KV_FIX=0.
 
 Forward (both): the 16 steps in one CUDA graph, as bench_mjwarp.py. MJW_CONE=elliptic switches the scene's friction
 cone (a side note: the scene is pyramidal). The loss and the controls are those of every bench; --dump saves the
@@ -25,7 +32,13 @@ import common  # noqa: E402
 
 PR = os.environ.get("MJW_PR", "1535")
 CONE = os.environ.get("MJW_CONE", "")
-SIM = f"MuJoCo Warp #{PR}"
+SIM = {"1535fix": "MuJoCo Warp #1535 + fixes", "nablapo": "MuJoCo Warp, NablaPO patch"}.get(PR, f"MuJoCo Warp #{PR}")
+OLD_API = PR in ("1535fix", "nablapo")
+SWITCHES = ("MJW_ADJ_NORMAL", "MJW_ADJ_PARALLEL", "MJW_IFT_SOLVE", "MJW_CLAMP_KV_FIX", "MJW_CLAMP_SOFT")
+if PR == "nablapo":
+    for k, v in (("MJW_ADJ_NORMAL", "3"), ("MJW_ADJ_PARALLEL", "1"), ("MJW_IFT_SOLVE", "1"), ("MJW_CLAMP_KV_FIX", "0"),
+                 ("MJW_CLAMP_SOFT", "0")):
+        os.environ.setdefault(k, v)
 
 
 def main(a):
@@ -49,7 +62,9 @@ def main(a):
     v0 = wp.array(st["qvel"].astype(np.float32), dtype=float)
     w0 = wp.array(st["warm"].astype(np.float32), dtype=float)
     Uw = [wp.array(U[t], dtype=float, requires_grad=grad) for t in range(H)]
-    extra = dict(put_s=put_s, warp=wp.__version__, mujoco=mujoco.__version__, pr=int(PR), iterations=int(m.opt.iterations),
+    extra = dict(put_s=put_s, warp=wp.__version__, mujoco=mujoco.__version__, pr=PR, iterations=int(m.opt.iterations),
+                 switches={k: os.environ[k] for k in SWITCHES if PR == "nablapo" and k in os.environ},
+                 scene=common.XML.stem,
                  cone="elliptic" if CONE == "elliptic" else "pyramidal", nconmax=64, njmax=320)
 
     def start(dd):
@@ -95,8 +110,10 @@ def main(a):
         common.record(a.out, SIM, a.mode, B, first + load_s, per, ts, **extra)
         return
 
-    if PR == "1535":
+    if PR == "1535" or OLD_API:
         d_out = mjw.make_data(m, nworld=B, nconmax=64, njmax=320)
+        if OLD_API:
+            mjw.enable_grad()
         bc = mjw.create_backward_context(mw, d)
         for x in (d.qpos, d.qvel, d.ctrl, d_out.qpos, d_out.qvel):
             if x.grad is None:
@@ -122,13 +139,24 @@ def main(a):
 
         def bstep():
             tape = wp.Tape()
-            with tape:
+            if OLD_API:                                  # its step adjoint writes d.ctrl.grad itself
                 wp.copy(d.ctrl, CP)
-                mjw.step(mw, d, d_out, bc=bc)
-            tape.zero()
-            wp.copy(d_out.qpos.grad, GQ)
-            wp.copy(d_out.qvel.grad, GV)
-            tape.backward()
+                with mjw.backward_context(bc):
+                    with tape:
+                        mjw.step(mw, d, d_out)
+                    tape.zero()
+                    wp.copy(d_out.qpos.grad, GQ)
+                    wp.copy(d_out.qvel.grad, GV)
+                    tape.backward()
+                wp.copy(CP.grad, d.ctrl.grad)
+            else:
+                with tape:
+                    wp.copy(d.ctrl, CP)
+                    mjw.step(mw, d, d_out, bc=bc)
+                tape.zero()
+                wp.copy(d_out.qpos.grad, GQ)
+                wp.copy(d_out.qvel.grad, GV)
+                tape.backward()
             wp.copy(GQ, d.qpos.grad)
             wp.copy(GV, d.qvel.grad)
             return tape
@@ -196,7 +224,7 @@ def main(a):
         call()
     wp.synchronize()
     g = grads()
-    q1 = (snap["qpos"][H] if PR == "1535" else d.qpos).numpy()
+    q1 = (d.qpos if PR == "1423" else snap["qpos"][H]).numpy()
     extra.update(first_call_load_s=load_s, finite=bool(np.all(np.isfinite(g))), grad_abs_mean=float(np.mean(np.abs(g))),
                  **common.plausible(q1[:, z], st["qpos"][:, z]))
     common.dump(a.dump, g)
@@ -210,4 +238,4 @@ if __name__ == "__main__":
     except Exception as e:
         import traceback
         traceback.print_exc()
-        common.fail(a.out, SIM, a.mode, a.worlds, e, pr=int(PR), cone=CONE or "pyramidal")
+        common.fail(a.out, SIM, a.mode, a.worlds, e, pr=PR, cone=CONE or "pyramidal", scene=common.XML.stem)

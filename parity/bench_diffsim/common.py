@@ -14,7 +14,8 @@ from pathlib import Path
 import numpy as np
 
 HERE = Path(__file__).resolve().parent
-XML = HERE / "p2p_sharpa_iiwa.xml"
+BASE_XML = HERE / "p2p_sharpa_iiwa.xml"
+XML = Path(os.environ.get("BENCH_XML") or BASE_XML)        # BENCH_XML: a variant of the scene (make_notendon.py)
 H = 16
 
 
@@ -30,11 +31,17 @@ def controls(m, ctrl0, seed=0):
     step (clipped to it). The arm holds its targets: noise on the arm's stiff servos throws the tool in MuJoCo C at
     this step in nearly every world."""
     import mujoco
+    cols = slice(None)
+    if ctrl0.shape[-1] != m.nu:     # a variant with fewer servos: the scene's controls, noise included, at their columns
+        base = mujoco.MjModel.from_xml_path(str(BASE_XML))
+        names = [mujoco.mj_id2name(base, mujoco.mjtObj.mjOBJ_ACTUATOR, i) for i in range(base.nu)]
+        cols = [names.index(mujoco.mj_id2name(m, mujoco.mjtObj.mjOBJ_ACTUATOR, i)) for i in range(m.nu)]
+        m = base
     lo, hi = m.actuator_ctrlrange[:, 0], m.actuator_ctrlrange[:, 1]
     fing = np.array([mujoco.mj_id2name(m, mujoco.mjtObj.mjOBJ_ACTUATOR, i).startswith("a_left") for i in range(m.nu)])
     rng = np.random.default_rng(seed)
     u = ctrl0[None] + 0.01 * (hi - lo) * fing * rng.standard_normal((H,) + ctrl0.shape)
-    return np.clip(u, lo, hi)
+    return np.clip(u, lo, hi)[..., cols]
 
 
 def tool_z(m):

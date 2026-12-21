@@ -18,6 +18,18 @@
    "tool_z_end_median": 0.03788853995501995,
    "tool_moved_1cm": 0.0,
    "iterations": 10,
+   "switches": {
+    "DK_IW_HOIST": "1",
+    "DK_CCD_NT": "2",
+    "DK_DEFER_CYL": "1",
+    "DK_FOREST_CHOL_WIDE": "1",
+    "DK_CY_POOL": "1",
+    "DK_CCD_DOUBLE": "1",
+    "DK_FP64": "0",
+    "DK_FFI_CMDBUF": "1",
+    "DK_FOREST_CCD_COOP": "1",
+    "DK_FOREST_FREE_GYRO": "1"
+   },
    "first_result_s": 2.76,
    "versions": {
     "jax": "0.12.0.1",
@@ -66,6 +78,18 @@
    "finite": true,
    "grad_abs_mean": 0.003432752098888159,
    "iterations": 10,
+   "switches": {
+    "DK_IW_HOIST": "1",
+    "DK_CCD_NT": "2",
+    "DK_DEFER_CYL": "1",
+    "DK_FOREST_CHOL_WIDE": "1",
+    "DK_CY_POOL": "1",
+    "DK_CCD_DOUBLE": "1",
+    "DK_FP64": "0",
+    "DK_FFI_CMDBUF": "1",
+    "DK_FOREST_CCD_COOP": "1",
+    "DK_FOREST_FREE_GYRO": "1"
+   },
    "first_result_s": 3.03,
    "versions": {
     "jax": "0.12.0.1",
@@ -115,6 +139,18 @@
    "tool_z_end_median": 0.03788965009152889,
    "tool_moved_1cm": 0.0,
    "iterations": 10,
+   "switches": {
+    "DK_IW_HOIST": "1",
+    "DK_CCD_NT": "2",
+    "DK_DEFER_CYL": "1",
+    "DK_FOREST_CHOL_WIDE": "1",
+    "DK_CY_POOL": "1",
+    "DK_CCD_DOUBLE": "1",
+    "DK_FP64": "0",
+    "DK_FFI_CMDBUF": "1",
+    "DK_FOREST_CCD_COOP": "1",
+    "DK_FOREST_FREE_GYRO": "1"
+   },
    "first_result_s": 1.97,
    "versions": {
     "jax": "0.12.0.1",
@@ -170,6 +206,18 @@
    "finite": true,
    "grad_abs_mean": 0.003713705576956272,
    "iterations": 10,
+   "switches": {
+    "DK_IW_HOIST": "1",
+    "DK_CCD_NT": "2",
+    "DK_DEFER_CYL": "1",
+    "DK_FOREST_CHOL_WIDE": "1",
+    "DK_CY_POOL": "1",
+    "DK_CCD_DOUBLE": "1",
+    "DK_FP64": "0",
+    "DK_FFI_CMDBUF": "1",
+    "DK_FOREST_CCD_COOP": "1",
+    "DK_FOREST_FREE_GYRO": "1"
+   },
    "first_result_s": 2.96,
    "versions": {
     "jax": "0.12.0.1",
@@ -625,6 +673,9 @@
    "tool_z_end_median": 0.03788853995501995,
    "tool_moved_1cm": 0.0,
    "iterations": 10,
+   "switches": {
+    "DK_FP64": "0"
+   },
    "first_result_s": 19.43,
    "versions": {
     "jax": "0.12.0.1",
@@ -642,6 +693,9 @@
    "finite": true,
    "grad_abs_mean": 0.00344603369012475,
    "iterations": 10,
+   "switches": {
+    "DK_FP64": "0"
+   },
    "first_result_s": 19.67,
    "versions": {
     "jax": "0.12.0.1",
@@ -856,6 +910,18 @@
    "grad_abs_mean": 0.003432752098888159,
    "iterations": 10,
    "clamp_kv": 0,
+   "switches": {
+    "DK_IW_HOIST": "1",
+    "DK_CCD_NT": "2",
+    "DK_DEFER_CYL": "1",
+    "DK_FOREST_CHOL_WIDE": "1",
+    "DK_CY_POOL": "1",
+    "DK_CCD_DOUBLE": "1",
+    "DK_FP64": "0",
+    "DK_FFI_CMDBUF": "1",
+    "DK_FOREST_CCD_COOP": "1",
+    "DK_FOREST_FREE_GYRO": "1"
+   },
    "first_result_s": 18.65,
    "versions": {
     "jax": "0.12.0.1",
@@ -874,6 +940,18 @@
    "grad_abs_mean": 0.004551271442323923,
    "iterations": 10,
    "clamp_kv": 1,
+   "switches": {
+    "DK_IW_HOIST": "1",
+    "DK_CCD_NT": "2",
+    "DK_DEFER_CYL": "1",
+    "DK_FOREST_CHOL_WIDE": "1",
+    "DK_CY_POOL": "1",
+    "DK_CCD_DOUBLE": "1",
+    "DK_FP64": "0",
+    "DK_FFI_CMDBUF": "1",
+    "DK_FOREST_CCD_COOP": "1",
+    "DK_FOREST_FREE_GYRO": "1"
+   },
    "first_result_s": 18.94,
    "versions": {
     "jax": "0.12.0.1",
@@ -892,6 +970,9 @@
    "grad_abs_mean": 0.004311272408813238,
    "iterations": 10,
    "clamp_kv": 1,
+   "switches": {
+    "DK_FP64": "0"
+   },
    "first_result_s": 3.48,
    "versions": {
     "jax": "0.12.0.1",
@@ -910,10 +991,528 @@
    "grad_abs_mean": 0.004297784995287657,
    "iterations": 10,
    "clamp_kv": 1,
+   "switches": {
+    "DK_IW_HOIST": "1",
+    "DK_CCD_NT": "2",
+    "DK_DEFER_CYL": "1",
+    "DK_FOREST_CHOL_WIDE": "1",
+    "DK_CY_POOL": "1",
+    "DK_CCD_DOUBLE": "1",
+    "DK_FP64": "0",
+    "DK_FFI_CMDBUF": "1",
+    "DK_FOREST_CCD_COOP": "1",
+    "DK_FOREST_FREE_GYRO": "1"
+   },
    "first_result_s": 3.51,
    "versions": {
     "jax": "0.12.0.1",
     "engine_commit": "4df7d60c0af9"
+   }
+  },
+  {
+   "sim": "MuJoCo Warp #1535 + fixes",
+   "mode": "fwd",
+   "worlds": 1024,
+   "steps_per_s": 427973.0096950309,
+   "s_per_call": 0.03828278800028784,
+   "reps": 79,
+   "gpu_mem_mb": 830.0,
+   "finite": true,
+   "tool_z_end_median": 0.03788706474006176,
+   "tool_moved_1cm": 0.0,
+   "iterations": 10,
+   "pr": "1535fix",
+   "cone": "pyramidal",
+   "switches": {},
+   "first_result_s": 1.77,
+   "versions": {
+    "mujoco": "3.17.0",
+    "warp": "1.18.0"
+   }
+  },
+  {
+   "sim": "MuJoCo Warp, NablaPO patch",
+   "mode": "fwd",
+   "worlds": 1024,
+   "steps_per_s": 430070.7494436171,
+   "s_per_call": 0.03809605750029732,
+   "reps": 78,
+   "gpu_mem_mb": 830.0,
+   "finite": true,
+   "tool_z_end_median": 0.03788706287741661,
+   "tool_moved_1cm": 0.0,
+   "iterations": 10,
+   "pr": "nablapo",
+   "cone": "pyramidal",
+   "switches": {
+    "MJW_ADJ_NORMAL": "3",
+    "MJW_ADJ_PARALLEL": "1",
+    "MJW_IFT_SOLVE": "1",
+    "MJW_CLAMP_KV_FIX": "0",
+    "MJW_CLAMP_SOFT": "0"
+   },
+   "first_result_s": 1.74,
+   "versions": {
+    "mujoco": "3.17.0",
+    "warp": "1.18.0"
+   }
+  },
+  {
+   "sim": "MuJoCo Warp, NablaPO patch",
+   "mode": "fwd",
+   "worlds": 4096,
+   "steps_per_s": 904376.6955217186,
+   "s_per_call": 0.07246537900027761,
+   "reps": 41,
+   "gpu_mem_mb": 1278.0,
+   "finite": true,
+   "tool_z_end_median": 0.03788847103714943,
+   "tool_moved_1cm": 0.0,
+   "iterations": 10,
+   "pr": "nablapo",
+   "cone": "pyramidal",
+   "switches": {
+    "MJW_ADJ_NORMAL": "3",
+    "MJW_ADJ_PARALLEL": "1",
+    "MJW_IFT_SOLVE": "1",
+    "MJW_CLAMP_KV_FIX": "0",
+    "MJW_CLAMP_SOFT": "0"
+   },
+   "first_result_s": 1.88,
+   "versions": {
+    "mujoco": "3.17.0",
+    "warp": "1.18.0"
+   }
+  },
+  {
+   "sim": "MuJoCo Warp #1535 + fixes",
+   "mode": "fwd",
+   "worlds": 4096,
+   "steps_per_s": 896093.4299978594,
+   "s_per_call": 0.07313523099946906,
+   "reps": 40,
+   "gpu_mem_mb": 1278.0,
+   "finite": true,
+   "tool_z_end_median": 0.037888478487730026,
+   "tool_moved_1cm": 0.0,
+   "iterations": 10,
+   "pr": "1535fix",
+   "cone": "pyramidal",
+   "switches": {},
+   "first_result_s": 1.99,
+   "versions": {
+    "mujoco": "3.17.0",
+    "warp": "1.18.0"
+   }
+  },
+  {
+   "sim": "MuJoCo Warp, NablaPO patch",
+   "mode": "grad",
+   "worlds": 1024,
+   "error": "NotImplementedError: smooth_adjoint analytic reverse does not support: tendons (spring/bias/armature/transmission); non-JOINT actuator transmission (tendon/site/body/slider-crank/jointinparent). Implement the leaf/topology VJP (the FD oracle lives in adjoint_test_util). There is no silent FD fallback.",
+   "pr": "nablapo",
+   "cone": "pyramidal",
+   "versions": {}
+  },
+  {
+   "sim": "MuJoCo Warp #1535 + fixes",
+   "mode": "grad",
+   "worlds": 1024,
+   "error": "NotImplementedError: smooth_adjoint analytic reverse does not support: tendons (spring/bias/armature/transmission); non-JOINT actuator transmission (tendon/site/body/slider-crank/jointinparent). Implement the leaf/topology VJP (the FD oracle lives in adjoint_test_util). There is no silent FD fallback.",
+   "pr": "1535fix",
+   "cone": "pyramidal",
+   "versions": {}
+  },
+  {
+   "sim": "MuJoCo Warp, NablaPO patch",
+   "mode": "grad",
+   "worlds": 1024,
+   "steps_per_s": 146255.3969779043,
+   "s_per_call": 0.11202321650034719,
+   "reps": 26,
+   "gpu_mem_mb": 1250.0,
+   "finite": true,
+   "tool_z_end_median": 0.03788706846535206,
+   "tool_moved_1cm": 0.0,
+   "grad_abs_mean": 0.004654888063669205,
+   "iterations": 10,
+   "pr": "nablapo",
+   "cone": "pyramidal",
+   "backward_graph": true,
+   "scene": "p2p_sharpa_iiwa_notendon",
+   "switches": {
+    "MJW_ADJ_NORMAL": "3",
+    "MJW_ADJ_PARALLEL": "1",
+    "MJW_IFT_SOLVE": "1",
+    "MJW_CLAMP_KV_FIX": "1",
+    "MJW_CLAMP_SOFT": "0"
+   },
+   "first_result_s": 1.58,
+   "versions": {
+    "mujoco": "3.17.0",
+    "warp": "1.18.0"
+   }
+  },
+  {
+   "sim": "MuJoCo Warp, NablaPO patch",
+   "mode": "fwd",
+   "worlds": 1024,
+   "steps_per_s": 438474.7928396635,
+   "s_per_call": 0.0373658879998402,
+   "reps": 81,
+   "gpu_mem_mb": 830.0,
+   "finite": true,
+   "tool_z_end_median": 0.03788706660270691,
+   "tool_moved_1cm": 0.0,
+   "iterations": 10,
+   "pr": "nablapo",
+   "cone": "pyramidal",
+   "scene": "p2p_sharpa_iiwa_notendon",
+   "switches": {
+    "MJW_ADJ_NORMAL": "3",
+    "MJW_ADJ_PARALLEL": "1",
+    "MJW_IFT_SOLVE": "1",
+    "MJW_CLAMP_KV_FIX": "0",
+    "MJW_CLAMP_SOFT": "0"
+   },
+   "first_result_s": 1.53,
+   "versions": {
+    "mujoco": "3.17.0",
+    "warp": "1.18.0"
+   }
+  },
+  {
+   "sim": "MuJoCo Warp #1535 + fixes",
+   "mode": "fwd",
+   "worlds": 1024,
+   "steps_per_s": 438861.14353790786,
+   "s_per_call": 0.03733299300074577,
+   "reps": 81,
+   "gpu_mem_mb": 830.0,
+   "finite": true,
+   "tool_z_end_median": 0.03788706660270691,
+   "tool_moved_1cm": 0.0,
+   "iterations": 10,
+   "pr": "1535fix",
+   "cone": "pyramidal",
+   "scene": "p2p_sharpa_iiwa_notendon",
+   "switches": {},
+   "first_result_s": 1.53,
+   "versions": {
+    "mujoco": "3.17.0",
+    "warp": "1.18.0"
+   }
+  },
+  {
+   "sim": "MuJoCo Warp #1535 + fixes",
+   "mode": "grad",
+   "worlds": 1024,
+   "steps_per_s": 145711.97922197828,
+   "s_per_call": 0.11244099550003739,
+   "reps": 26,
+   "gpu_mem_mb": 1250.0,
+   "finite": true,
+   "tool_z_end_median": 0.03788706846535206,
+   "tool_moved_1cm": 0.0,
+   "grad_abs_mean": 0.004646472167223692,
+   "iterations": 10,
+   "pr": "1535fix",
+   "cone": "pyramidal",
+   "backward_graph": true,
+   "scene": "p2p_sharpa_iiwa_notendon",
+   "switches": {},
+   "first_result_s": 1.71,
+   "versions": {
+    "mujoco": "3.17.0",
+    "warp": "1.18.0"
+   }
+  },
+  {
+   "sim": "MuJoCo Warp, NablaPO patch",
+   "mode": "grad",
+   "worlds": 1024,
+   "steps_per_s": 146226.59696319688,
+   "s_per_call": 0.11204527999871061,
+   "reps": 27,
+   "gpu_mem_mb": 1250.0,
+   "finite": true,
+   "tool_z_end_median": 0.03788707032799721,
+   "tool_moved_1cm": 0.0,
+   "grad_abs_mean": 0.0046473159454762936,
+   "iterations": 10,
+   "pr": "nablapo",
+   "cone": "pyramidal",
+   "backward_graph": true,
+   "scene": "p2p_sharpa_iiwa_notendon",
+   "switches": {
+    "MJW_ADJ_NORMAL": "3",
+    "MJW_ADJ_PARALLEL": "1",
+    "MJW_IFT_SOLVE": "1",
+    "MJW_CLAMP_KV_FIX": "0",
+    "MJW_CLAMP_SOFT": "0"
+   },
+   "first_result_s": 1.71,
+   "versions": {
+    "mujoco": "3.17.0",
+    "warp": "1.18.0"
+   }
+  },
+  {
+   "sim": "MuJoCo Warp, NablaPO patch",
+   "mode": "fwd",
+   "worlds": 4096,
+   "steps_per_s": 911671.1525757154,
+   "s_per_call": 0.07188556950040947,
+   "reps": 42,
+   "gpu_mem_mb": 1278.0,
+   "finite": true,
+   "tool_z_end_median": 0.03788847103714943,
+   "tool_moved_1cm": 0.0,
+   "iterations": 10,
+   "pr": "nablapo",
+   "cone": "pyramidal",
+   "scene": "p2p_sharpa_iiwa_notendon",
+   "switches": {
+    "MJW_ADJ_NORMAL": "3",
+    "MJW_ADJ_PARALLEL": "1",
+    "MJW_IFT_SOLVE": "1",
+    "MJW_CLAMP_KV_FIX": "0",
+    "MJW_CLAMP_SOFT": "0"
+   },
+   "first_result_s": 1.53,
+   "versions": {
+    "mujoco": "3.17.0",
+    "warp": "1.18.0"
+   }
+  },
+  {
+   "sim": "MuJoCo Warp #1535 + fixes",
+   "mode": "fwd",
+   "worlds": 4096,
+   "steps_per_s": 895711.1664049331,
+   "s_per_call": 0.07316644299862674,
+   "reps": 43,
+   "gpu_mem_mb": 1278.0,
+   "finite": true,
+   "tool_z_end_median": 0.03788847103714943,
+   "tool_moved_1cm": 0.0,
+   "iterations": 10,
+   "pr": "1535fix",
+   "cone": "pyramidal",
+   "scene": "p2p_sharpa_iiwa_notendon",
+   "switches": {},
+   "first_result_s": 1.62,
+   "versions": {
+    "mujoco": "3.17.0",
+    "warp": "1.18.0"
+   }
+  },
+  {
+   "sim": "MuJoCo Warp, NablaPO patch",
+   "mode": "grad",
+   "worlds": 4096,
+   "steps_per_s": 321794.05686036684,
+   "s_per_call": 0.2036582050004654,
+   "reps": 15,
+   "gpu_mem_mb": 3106.0,
+   "finite": true,
+   "tool_z_end_median": 0.03788847103714943,
+   "tool_moved_1cm": 0.0,
+   "grad_abs_mean": 0.004858679603785276,
+   "iterations": 10,
+   "pr": "nablapo",
+   "cone": "pyramidal",
+   "backward_graph": true,
+   "scene": "p2p_sharpa_iiwa_notendon",
+   "switches": {
+    "MJW_ADJ_NORMAL": "3",
+    "MJW_ADJ_PARALLEL": "1",
+    "MJW_IFT_SOLVE": "1",
+    "MJW_CLAMP_KV_FIX": "0",
+    "MJW_CLAMP_SOFT": "0"
+   },
+   "first_result_s": 1.79,
+   "versions": {
+    "mujoco": "3.17.0",
+    "warp": "1.18.0"
+   }
+  },
+  {
+   "sim": "MuJoCo Warp #1535 + fixes",
+   "mode": "grad",
+   "worlds": 4096,
+   "steps_per_s": 321992.07282087154,
+   "s_per_call": 0.20353296100074658,
+   "reps": 15,
+   "gpu_mem_mb": 3106.0,
+   "finite": true,
+   "tool_z_end_median": 0.03788847103714943,
+   "tool_moved_1cm": 0.0,
+   "grad_abs_mean": 0.004872963763773441,
+   "iterations": 10,
+   "pr": "1535fix",
+   "cone": "pyramidal",
+   "backward_graph": true,
+   "scene": "p2p_sharpa_iiwa_notendon",
+   "switches": {},
+   "first_result_s": 1.82,
+   "versions": {
+    "mujoco": "3.17.0",
+    "warp": "1.18.0"
+   }
+  },
+  {
+   "sim": "MuJoCo Warp #1535",
+   "mode": "fwd",
+   "worlds": 1024,
+   "steps_per_s": 931673.9104370218,
+   "s_per_call": 0.017585552001037286,
+   "reps": 169,
+   "gpu_mem_mb": 950.0,
+   "finite": true,
+   "tool_z_end_median": 0.03788786940276623,
+   "tool_moved_1cm": 0.0,
+   "iterations": 10,
+   "pr": "1535",
+   "cone": "pyramidal",
+   "scene": "p2p_sharpa_iiwa_notendon",
+   "switches": {},
+   "first_result_s": 18.51,
+   "versions": {
+    "mujoco": "4.2.0",
+    "warp": "1.20.0"
+   }
+  },
+  {
+   "sim": "MuJoCo Warp #1535",
+   "mode": "grad",
+   "worlds": 1024,
+   "steps_per_s": 354971.28575972415,
+   "s_per_call": 0.046155846000146994,
+   "reps": 66,
+   "gpu_mem_mb": 1704.0,
+   "finite": true,
+   "tool_z_end_median": 0.03788786754012108,
+   "tool_moved_1cm": 0.0,
+   "grad_abs_mean": 0.004402910824865103,
+   "iterations": 10,
+   "pr": "1535",
+   "cone": "pyramidal",
+   "backward_graph": true,
+   "scene": "p2p_sharpa_iiwa_notendon",
+   "switches": {},
+   "first_result_s": 3.62,
+   "versions": {
+    "mujoco": "4.2.0",
+    "warp": "1.20.0"
+   }
+  },
+  {
+   "sim": "MuJoCo Warp #1535 + fixes",
+   "mode": "grad",
+   "worlds": 16,
+   "steps_per_s": 4646.13206962508,
+   "s_per_call": 0.0550995960002183,
+   "reps": 19,
+   "gpu_mem_mb": 706.0,
+   "finite": true,
+   "tool_z_end_median": 0.03788018226623535,
+   "tool_moved_1cm": 0.0,
+   "grad_abs_mean": 0.007272208575159311,
+   "iterations": 10,
+   "pr": "1535fix",
+   "cone": "pyramidal",
+   "backward_graph": true,
+   "scene": "p2p_sharpa_iiwa_notendon",
+   "switches": {},
+   "first_result_s": 1.85,
+   "versions": {
+    "mujoco": "3.17.0",
+    "warp": "1.18.0"
+   }
+  },
+  {
+   "sim": "MuJoCo Warp, NablaPO patch",
+   "mode": "grad",
+   "worlds": 16,
+   "steps_per_s": 4652.376093935339,
+   "s_per_call": 0.05502564599919424,
+   "reps": 19,
+   "gpu_mem_mb": 706.0,
+   "finite": true,
+   "tool_z_end_median": 0.03788018226623535,
+   "tool_moved_1cm": 0.0,
+   "grad_abs_mean": 0.007269999943673611,
+   "iterations": 10,
+   "pr": "nablapo",
+   "cone": "pyramidal",
+   "backward_graph": true,
+   "scene": "p2p_sharpa_iiwa_notendon",
+   "switches": {
+    "MJW_ADJ_NORMAL": "3",
+    "MJW_ADJ_PARALLEL": "1",
+    "MJW_IFT_SOLVE": "1",
+    "MJW_CLAMP_KV_FIX": "0",
+    "MJW_CLAMP_SOFT": "0"
+   },
+   "first_result_s": 2.19,
+   "versions": {
+    "mujoco": "3.17.0",
+    "warp": "1.18.0"
+   }
+  },
+  {
+   "sim": "MuJoCo Warp, NablaPO patch",
+   "mode": "grad",
+   "worlds": 16,
+   "steps_per_s": 4629.613052148072,
+   "s_per_call": 0.05529619800108776,
+   "reps": 19,
+   "gpu_mem_mb": 706.0,
+   "finite": true,
+   "tool_z_end_median": 0.03788018226623535,
+   "tool_moved_1cm": 0.0,
+   "grad_abs_mean": 0.007269629277288914,
+   "iterations": 10,
+   "pr": "nablapo",
+   "cone": "pyramidal",
+   "backward_graph": true,
+   "scene": "p2p_sharpa_iiwa_notendon",
+   "switches": {
+    "MJW_ADJ_NORMAL": "3",
+    "MJW_ADJ_PARALLEL": "1",
+    "MJW_IFT_SOLVE": "1",
+    "MJW_CLAMP_KV_FIX": "1",
+    "MJW_CLAMP_SOFT": "0"
+   },
+   "first_result_s": 1.44,
+   "versions": {
+    "mujoco": "3.17.0",
+    "warp": "1.18.0"
+   }
+  },
+  {
+   "sim": "MuJoCo Warp #1535",
+   "mode": "grad",
+   "worlds": 16,
+   "steps_per_s": 8902.51963539754,
+   "s_per_call": 0.028755904000718147,
+   "reps": 35,
+   "gpu_mem_mb": 1320.0,
+   "finite": true,
+   "tool_z_end_median": 0.03788018226623535,
+   "tool_moved_1cm": 0.0,
+   "grad_abs_mean": 0.006875738501548767,
+   "iterations": 10,
+   "pr": "1535",
+   "cone": "pyramidal",
+   "backward_graph": true,
+   "scene": "p2p_sharpa_iiwa_notendon",
+   "switches": {},
+   "first_result_s": 55.23,
+   "versions": {
+    "mujoco": "4.2.0",
+    "warp": "1.20.0"
    }
   }
  ],

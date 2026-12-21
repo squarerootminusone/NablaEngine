@@ -552,9 +552,45 @@ def run_p2p(args):
     print("[p2p] 20s creep: " + " | ".join(cols), flush=True)
 
 
+def run_torch(args):
+    """Verify torch_ffi.init(contact=...) builds, runs forward/backward, and matches CpuImplicitRef."""
+    import torch
+    from nablaengine import torch_ffi
+    fp64 = os.environ.get("DK_FP64", "0") not in ("", "0")
+    dtype = torch.float64 if fp64 else torch.float32
+    np_dtype = np.float64 if fp64 else np.float32
+    m = mujoco.MjModel.from_xml_string(PINCH_XML)
+    icfg = ImplicitContact(couple=args.couple, friction=args.friction)
+    info = torch_ffi.init(model=m, foot_pairs=[], contact=icfg)
+    states = make_pinch_states(m)
+    B = len(states)
+    q = torch.tensor(np.stack([s[1] for s in states]).astype(np_dtype), device="cuda", dtype=dtype, requires_grad=True)
+    v = torch.tensor(np.stack([s[2] for s in states]).astype(np_dtype), device="cuda", dtype=dtype, requires_grad=True)
+    u = torch.tensor(np.stack([s[3] for s in states]).astype(np_dtype), device="cuda", dtype=dtype, requires_grad=True)
+    w = torch.zeros((B, torch_ffi.warm_words()), device="cuda", dtype=dtype)
+    fric = torch.full((B,), 0.5, device="cuda", dtype=dtype)
+    com = torch.zeros((B, info["com_words"]), device="cuda", dtype=dtype)
+    q1, v1, w1 = torch_ffi.step(q, v, w, u, fric, com, iterations=args.iters, substeps=1, clamp_kv=1, normal=0)
+    loss = (q1 ** 2).sum() + (v1 ** 2).sum()
+    loss.backward()
+    assert torch.isfinite(q1).all() and torch.isfinite(v1).all()
+    assert torch.isfinite(q.grad).all() and torch.isfinite(v.grad).all() and torch.isfinite(u.grad).all()
+    refs = [CpuImplicitRef(m, icfg) for _ in range(B)]
+    q1_np, v1_np = q1.detach().cpu().numpy(), v1.detach().cpu().numpy()
+    max_dq, max_dv = 0.0, 0.0
+    for b in range(B):
+        qr, vr, _, _ = refs[b].step(states[b][1], states[b][2], states[b][3], iterations=args.iters)
+        max_dq = max(max_dq, float(np.max(np.abs(q1_np[b] - qr))))
+        max_dv = max(max_dv, float(np.max(np.abs(v1_np[b] - vr))))
+    print(f"[torch] engine={info['engine']} fp64={fp64} warm_words={torch_ffi.warm_words()} "
+          f"max|dq|={max_dq:.3e} max|dv|={max_dv:.3e} |g_u|={float(u.grad.norm()):.3e} PASS", flush=True)
+    tol = 1e-8 if fp64 else 5e-3
+    assert max_dq < tol and max_dv < tol * 20
+
+
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--suite", default="parity", choices=("parity", "grad", "p2p", "all"))
+    ap.add_argument("--suite", default="parity", choices=("parity", "grad", "p2p", "torch", "all"))
     ap.add_argument("--couple", default="lu", choices=("lu", "dc1", "sym"))
     ap.add_argument("--friction", default="anchor", choices=("anchor", "reg"))
     ap.add_argument("--iters", type=int, default=4)
@@ -573,6 +609,8 @@ def main():
         run_parity(args)
     if args.suite in ("grad", "all"):
         run_grad(args)
+    if args.suite == "torch":
+        run_torch(args)
     if args.suite == "p2p" or (args.suite == "all" and args.clip):
         run_p2p(args)
 

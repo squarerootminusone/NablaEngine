@@ -19,7 +19,7 @@ change on `main` is checked against MuJoCo C first. Results per scene, speed and
 - **Deformable objects**: a squash ball and a toilet roll that dent and change shape under contact, at nearly the speed
   of rigid ones.
 
-<p align="center"><img src="docs/assets/readme/speed_vs_diffsim.svg" alt="Million steps per second at 1,024 worlds: NablaEngine 2.30 forward and 1.39 with gradients; MuJoCo Warp 1.18 forward, no gradient; MuJoCo C on 288 CPU cores 0.51 forward and 0.061 with gradients by finite differences; Genesis 0.37 and 0.0088; MJX 0.078 and 0.014; DiffMJX 0.022 and 0.0084" width="880"></p>
+<p align="center"><img src="docs/assets/readme/speed_vs_diffsim.svg" alt="Million steps per second at 1,024 worlds: NablaEngine (this fork) 2.30 forward and 1.39 with gradients; upstream NablaEngine 1.0.5 2.06 and 1.00; MuJoCo Warp 1.18 forward, no gradient; MuJoCo C on 288 CPU cores 0.51 forward and 0.061 with gradients by finite differences; Genesis 0.37 and 0.0088; MJX 0.078 and 0.014; DiffMJX 0.022 and 0.0084" width="880"></p>
 
 Benchmarked on [Play2Perfect](https://arxiv.org/abs/2606.26428) with 1,024 worlds and a 6.67 ms physics step.
 

@@ -114,3 +114,14 @@ checkout from `tools/build_ref.sh`. Results are from jobs 4248630 (full), 424858
 processes met empty caches, for the cold start times; the first smoke ran on an earlier set of start states), and
 4249010 (DiffMJX, JaxSim, MuJoCo C; JaxSim's 8-point rerun ran as an extra step in that job, and the runs that hit the
 time limit are added from its log).
+
+## Upstream NablaEngine 1.0.5
+
+`clariden/upstream.sbatch` (job 4253108) runs upstream's 1.0.5 (sailab-ai main 906577d) and this fork (m28, with the
+Play2Perfect speed switches) side by side at 1,024 worlds, both built from cold caches with the uenv's nvcc (CUDA
+12.9). Upstream needs no engine change, only a shim in the script: its warm start is one word per dof
+(`warm_words()` is the fork's). Clariden GH200, million steps/s, forward / with gradient: upstream 2.06 / 1.00,
+this fork 2.31 / 1.40 (1.12x / 1.40x). Final qpos after 16 steps agree to a median of 7e-9 and a p99 of 8e-6
+(max 0.025, where the fork's capsule-box and convex contacts follow MuJoCo C); no tool moved more than 1 cm in either.
+Results: `results/upstream_4253108.jsonl`.
+

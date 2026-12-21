@@ -612,6 +612,41 @@
    "variant": "cfd + adaptive (Tsit5, PID)",
    "source": "job log",
    "versions": {}
+  },
+  {
+   "sim": "NablaEngine 1.0.5 (upstream)",
+   "mode": "fwd",
+   "worlds": 1024,
+   "steps_per_s": 2062727.227788558,
+   "s_per_call": 0.007942882500060477,
+   "reps": 378,
+   "gpu_mem_mb": 672.0,
+   "finite": true,
+   "tool_z_end_median": 0.03788853995501995,
+   "tool_moved_1cm": 0.0,
+   "iterations": 10,
+   "first_result_s": 19.43,
+   "versions": {
+    "jax": "0.12.0.1",
+    "engine_commit": "906577d9da71"
+   }
+  },
+  {
+   "sim": "NablaEngine 1.0.5 (upstream)",
+   "mode": "grad",
+   "worlds": 1024,
+   "steps_per_s": 998317.9585403013,
+   "s_per_call": 0.01641160500003025,
+   "reps": 183,
+   "gpu_mem_mb": 1060.0,
+   "finite": true,
+   "grad_abs_mean": 0.00344603369012475,
+   "iterations": 10,
+   "first_result_s": 19.67,
+   "versions": {
+    "jax": "0.12.0.1",
+    "engine_commit": "906577d9da71"
+   }
   }
  ],
  "cold_start": [

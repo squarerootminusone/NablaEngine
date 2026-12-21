@@ -61,7 +61,7 @@ controls: 1 to 3%): NablaEngine 0%, MuJoCo Warp 0%, Genesis 0.02%, MJX 3.4%.
 
 ## Running it
 
-`clariden/diffsim.sbatch` (debug partition, one node, about 6 minutes) with `PLAN=smoke` or `PLAN=full`. It expects
+`clariden/diffsim.sbatch` (debug partition, one node, about 5 minutes) with `PLAN=smoke` or `PLAN=full`. It expects
 `$SCRATCH/diffsim-bench-20261221` with this folder in `code/`, the venvs `venv-dsim` (`jax[cuda12] mujoco mujoco-mjx
 mujoco-warp warp-lang newton brax`) and `venv-gs` (`torch` from the cu128 index, `genesis-world`), and the engine
 checkout from `tools/build_ref.sh`. Results are from jobs 4248630 (full), 4248588 and 4248610 (smoke; their first

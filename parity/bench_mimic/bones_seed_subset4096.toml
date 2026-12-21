@@ -1,0 +1,14 @@
+name = "bones_seed_subset4096"
+help = "bones_seed_full_raw on a fixed random sample of 4096 motions (nablapo.tasks.tracking.evaluate.subset_names, seed 0): each motion once from its first frame to its end with the deterministic actor, no domain randomisation or noise, MuJoCo Warp forward physics with 10 solver iterations and fp32 matmuls, raw reference root height, reference velocity at the body origin; a motion fails when it meets the training termination"
+family = "tracking"
+dataset = "bones_seed"
+library = "compact"
+physics = "warp"
+solver_iterations = 10
+precision = "fp32"
+starts = "clip_starts"
+seed = 1
+ref_vel_point = "origin"
+batch = 4096
+chunk = 200
+subset = 4096

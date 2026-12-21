@@ -376,6 +376,46 @@ def diffsim(w):
     w("</tbody></table></div></details></section>")
 
 
+MIMIC = ROOT / "parity" / "bench_mimic" / "results" / "clariden_gh200.json"
+
+
+def mimic(w):
+    """Performance tab: ∇Mimic (∇PO 0.1.1) trained on upstream NablaEngine 1.0.5 and on this fork (parity/bench_mimic)."""
+    if not MIMIC.exists():
+        return
+    R = json.loads(MIMIC.read_text())
+    A, B = R["arms"], R.get("bench", [])
+    target = {"lafan1": "0.866", "bones": "0.95"}
+    w('<section class="stack" aria-labelledby="h-mimic"><h2 id="h-mimic">∇Mimic training on upstream 1.0.5 and on this '
+      'fork</h2>')
+    w(f'<p class="meta">∇PO 0.1.1 with its own LAFAN1 and BONES-SEED configs, seed 0 · one GH200 per run (Clariden) · '
+      f'{esc(R["budget"])} of training · evaluation in MuJoCo Warp, the same for both · '
+      '<code>parity/bench_mimic</code></p>')
+    w('<div class="scroll"><table><thead><tr><th>Motions</th><th>Engine</th><th>Seconds per update</th><th>Updates</th>'
+      '<th>Return at end</th><th>Failed clips</th><th>Target return reached</th></tr></thead><tbody>')
+    for k in ("up_lafan1", "fork_lafan1", "up_bones", "fork_bones"):
+        if k not in A:
+            continue
+        a, (e, d) = A[k], k.split("_", 1)
+        f, t = a.get("final") or {}, target[d]
+        lv = (a.get("to_level") or {}).get(t)
+        to = f"{t} at update {lv[0]:,} ({lv[1] / 60:.1f} min)" if lv else f"{t} not reached"
+        w(f'<tr><td>{"LAFAN1" if d == "lafan1" else "BONES-SEED"}</td>'
+          f'<td>{"upstream" if e == "up" else "this fork"} {esc(a["engine"].get("sha") or "")[:7]}</td>'
+          f'<td>{a["s_per_update"]:.3f}</td><td>{a["updates"]:,}</td><td>{f.get("ret", 0):.3f}</td>'
+          f'<td>{f.get("failed", "–")} of {R["clips"][d]:,}</td><td>{esc(to)}</td></tr>')
+    w("</tbody></table></div>")
+    if B:
+        g = {(b["label"], b["mode"], b["worlds"]): b["steps_per_s"] for b in B}
+        nw = max(b["worlds"] for b in B)
+        w(f'<p class="meta">Engine alone on ∇PO\'s G1, 32 control steps from LAFAN1 states, {nw:,} worlds: forward '
+          f'{g[("up", "fwd", nw)] / 1e6:.2f} M steps/s upstream and {g[("fork", "fwd", nw)] / 1e6:.2f} M on this fork; '
+          f'with the gradient {g[("up", "grad", nw)] / 1e6:.2f} M and {g[("fork", "grad", nw)] / 1e6:.2f} M. The LAFAN1 '
+          'runs cross 0.866 between updates 1,000 and 1,500 on both engines (evaluations every 500 updates); the '
+          'upstream BONES-SEED run lost about two minutes to host-side stalls between updates.</p>')
+    w("</section>")
+
+
 def scope_css(css, root="#tab-p2p"):
     """The audit page's CSS with every rule limited to the tab (:root and body: the tab itself; main: its column)."""
     out, i = [], 0
@@ -673,6 +713,7 @@ def main():
               f"<td>{esc(r['eng'])}, {esc(r['gpu'])}</td></tr>")
         w("</tbody></table></div></details></section>")
     diffsim(w)
+    mimic(w)
 
     w("</div>")
     w('<div class="panel stack" id="tab-upd" role="tabpanel" aria-labelledby="t-upd" hidden>')

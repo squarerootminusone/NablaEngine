@@ -1066,9 +1066,9 @@ __device__ void substep_post_impl(S& s, int iterations, int lane, int* niter_out
 
 # --------------------------------------------------------------------------- Adjoint CUDA device code
 
-IMPL_ADJ_DEVICE = r"""
+IMPL_ADJ_CONTACT_VJP = r"""
 // ===========================================================================
-// Implicit penalty contact analytic adjoint (IFT + optional Unrolled-N)
+// Implicit penalty contact analytic adjoint — contact VJP (before adj_contact_one)
 // ===========================================================================
 
 // Exact contact-law VJP of Psi_c = -h ( (n . Vl) f_n + (t1 . Vl) f_t1 + (t2 . Vl) f_t2 )
@@ -1146,6 +1146,12 @@ __device__ __forceinline__ void contact_impl_vjp(const float* Vv, const float* V
     frbar[6 + k] = -h * ft2 * Vl[k] + gvt2 * Va[k] + gs2 * S_anc[k];
   }
 }
+"""
+
+IMPL_ADJ_SUBSTEP = r"""
+// ===========================================================================
+// Implicit penalty contact analytic adjoint — substep & IFT (after adj_contacts)
+// ===========================================================================
 
 // Compute out[NV] = M(q_pred) * lam using body poses s.Q, s.X (from adj_poses) and twists s.Wl, s.Vl of h*lam (from
 // adj_tree_down), scaled by 1/h, plus c_armature * lam. Automatically honors body_inertial / torso_mass / torso_inertia!
@@ -1622,13 +1628,16 @@ def apply_engine(src, m, icfg, max_contacts=None):
         "substep_post",
     )
 
-    # 8. Patch Adj struct and inject IMPL_ADJ_DEVICE
+    # 8. Patch Adj struct and inject IMPL_ADJ_CONTACT_VJP (before adj_contact_one) and IMPL_ADJ_SUBSTEP (after adj_contacts)
     src = _patch.sub(src, "  unsigned con[MAXCON];  // the record's contact table: pair | slot << 16\n",
                      "  unsigned con[MAXCON];  // the record's contact table: pair | slot << 16\n" + ADJ_EXTRA,
                      what="Adj extra")
     src = _patch.sub(src, "__device__ __noinline__ void adj_solves(Adj& s, const float* rec, int lane) {\n",
-                     IMPL_ADJ_DEVICE + "\n__device__ __noinline__ void adj_solves(Adj& s, const float* rec, int lane) {\n",
-                     what="IMPL_ADJ_DEVICE insert")
+                     IMPL_ADJ_CONTACT_VJP + "\n__device__ __noinline__ void adj_solves(Adj& s, const float* rec, int lane) {\n",
+                     what="IMPL_ADJ_CONTACT_VJP insert")
+    src = _patch.sub(src, "__global__ void k_adjoint(",
+                     IMPL_ADJ_SUBSTEP + "\n__global__ void k_adjoint(",
+                     what="IMPL_ADJ_SUBSTEP insert")
 
     # 9. Patch adj_contact_one: swap contact_psi_vjp -> contact_impl_vjp (and skip MuJoCo impedance call)
     psi_call = "  contact_psi_vjp(Vv, Va, Vl, fr, mu, dim, zone, d, D, dD, k, b, imp, dimp, Wv, Wa, Wl, cot, cot + 4);\n"

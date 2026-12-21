@@ -1,0 +1,447 @@
+{
+ "cluster": "Clariden (CSCS)",
+ "gpu": "NVIDIA GH200 (96 GB), one per simulator",
+ "scene": "p2p_sharpa_iiwa.xml: Play2Perfect's Sharpa hand on a KUKA iiwa 14, one tool, 6.67 ms step, 10 solver iterations, pyramidal cone, 37 qpos / 36 dofs / 30 servos",
+ "step": "one physics step of one world",
+ "horizon": 16,
+ "precision": "float32",
+ "runs": [
+  {
+   "sim": "NablaEngine",
+   "mode": "fwd",
+   "worlds": 1024,
+   "steps_per_s": 2304796.413036845,
+   "s_per_call": 0.007108653895556927,
+   "reps": 500,
+   "gpu_mem_mb": 664.0,
+   "finite": true,
+   "tool_z_end_median": 0.03788853995501995,
+   "tool_moved_1cm": 0.0,
+   "iterations": 10,
+   "first_result_s": 2.76,
+   "versions": {
+    "jax": "0.12.0.1",
+    "engine_commit": "4df7d60c0af9"
+   }
+  },
+  {
+   "sim": "MuJoCo Warp",
+   "mode": "fwd",
+   "worlds": 1024,
+   "steps_per_s": 1180748.6871871261,
+   "s_per_call": 0.01387594174593687,
+   "reps": 361,
+   "gpu_mem_mb": 950.0,
+   "finite": true,
+   "tool_z_end_median": 0.03788786754012108,
+   "tool_moved_1cm": 0.0,
+   "iterations": 10,
+   "first_result_s": 1.94,
+   "versions": {
+    "mujoco": "4.2.0",
+    "mujoco_warp": "4.2.0",
+    "warp": "1.20.1"
+   }
+  },
+  {
+   "sim": "MuJoCo Warp",
+   "mode": "grad",
+   "worlds": 1024,
+   "error": "NotImplementedError: Differentiation of 'step' is not supported.",
+   "iterations": 10,
+   "versions": {
+    "mujoco": "4.2.0",
+    "mujoco_warp": "4.2.0",
+    "warp": "1.20.1"
+   }
+  },
+  {
+   "sim": "NablaEngine",
+   "mode": "grad",
+   "worlds": 1024,
+   "steps_per_s": 1385077.4905865702,
+   "s_per_call": 0.011828941060230136,
+   "reps": 422,
+   "gpu_mem_mb": 922.0,
+   "finite": true,
+   "grad_abs_mean": 0.003432752098888159,
+   "iterations": 10,
+   "first_result_s": 3.03,
+   "versions": {
+    "jax": "0.12.0.1",
+    "engine_commit": "4df7d60c0af9"
+   }
+  },
+  {
+   "sim": "MuJoCo Warp",
+   "mode": "fwd",
+   "worlds": 4096,
+   "steps_per_s": 2283635.7976494147,
+   "s_per_call": 0.028698096284642816,
+   "reps": 176,
+   "gpu_mem_mb": 1302.0,
+   "finite": true,
+   "tool_z_end_median": 0.037888577207922935,
+   "tool_moved_1cm": 0.0,
+   "iterations": 10,
+   "first_result_s": 1.05,
+   "versions": {
+    "mujoco": "4.2.0",
+    "mujoco_warp": "4.2.0",
+    "warp": "1.20.1"
+   }
+  },
+  {
+   "sim": "MuJoCo Warp",
+   "mode": "grad",
+   "worlds": 4096,
+   "error": "NotImplementedError: Differentiation of 'step' is not supported.",
+   "iterations": 10,
+   "versions": {
+    "mujoco": "4.2.0",
+    "mujoco_warp": "4.2.0",
+    "warp": "1.20.1"
+   }
+  },
+  {
+   "sim": "NablaEngine",
+   "mode": "fwd",
+   "worlds": 4096,
+   "steps_per_s": 3011448.487752094,
+   "s_per_call": 0.02176228491589427,
+   "reps": 230,
+   "gpu_mem_mb": 880.0,
+   "finite": true,
+   "tool_z_end_median": 0.03788965009152889,
+   "tool_moved_1cm": 0.0,
+   "iterations": 10,
+   "first_result_s": 1.97,
+   "versions": {
+    "jax": "0.12.0.1",
+    "engine_commit": "4df7d60c0af9"
+   }
+  },
+  {
+   "sim": "Genesis",
+   "mode": "fwd",
+   "worlds": 1024,
+   "steps_per_s": 367855.21120281244,
+   "s_per_call": 0.044539263006299734,
+   "reps": 110,
+   "gpu_mem_mb": 2340.0,
+   "finite": true,
+   "tool_z_end_median": 0.03782767243683338,
+   "tool_moved_1cm": 0.0,
+   "integrator": "implicitfast",
+   "iterations": 10,
+   "first_result_s": 14.34,
+   "versions": {
+    "genesis": "1.7.0",
+    "torch": "2.11.0+cu128"
+   }
+  },
+  {
+   "sim": "MJX",
+   "mode": "fwd",
+   "worlds": 1024,
+   "steps_per_s": 77520.37480473939,
+   "s_per_call": 0.2113508873153478,
+   "reps": 24,
+   "gpu_mem_mb": 2088.0,
+   "finite": true,
+   "tool_z_end_median": 0.03771676868200302,
+   "tool_moved_1cm": 0.0341796875,
+   "matmul_precision": "highest",
+   "iterations": 10,
+   "first_result_s": 21.65,
+   "versions": {
+    "jax": "0.12.1",
+    "mujoco": "4.2.0"
+   }
+  },
+  {
+   "sim": "NablaEngine",
+   "mode": "grad",
+   "worlds": 4096,
+   "steps_per_s": 1411837.617552105,
+   "s_per_call": 0.04641893599182367,
+   "reps": 108,
+   "gpu_mem_mb": 1810.0,
+   "finite": true,
+   "grad_abs_mean": 0.003713705576956272,
+   "iterations": 10,
+   "first_result_s": 2.96,
+   "versions": {
+    "jax": "0.12.0.1",
+    "engine_commit": "4df7d60c0af9"
+   }
+  },
+  {
+   "sim": "Newton",
+   "mode": "fwd",
+   "worlds": 1024,
+   "steps_per_s": 127659.80128956298,
+   "s_per_call": 0.12834110530093312,
+   "reps": 39,
+   "gpu_mem_mb": 1388.0,
+   "finite": false,
+   "tool_z_end_median": -0.017349938862025738,
+   "tool_moved_1cm": 1.0,
+   "substeps": 8,
+   "first_result_s": 1.71,
+   "versions": {
+    "warp": "1.20.1",
+    "newton": "1.9.0"
+   }
+  },
+  {
+   "sim": "Newton",
+   "mode": "grad",
+   "worlds": 1024,
+   "steps_per_s": 4890.154834401764,
+   "s_per_call": 3.350405161967501,
+   "reps": 10,
+   "gpu_mem_mb": 59238.0,
+   "finite": false,
+   "grad_abs_mean": NaN,
+   "substeps": 8,
+   "first_result_s": 2.73,
+   "versions": {
+    "warp": "1.20.1",
+    "newton": "1.9.0"
+   }
+  },
+  {
+   "sim": "Genesis",
+   "mode": "grad",
+   "worlds": 1024,
+   "steps_per_s": 8757.090941245608,
+   "s_per_call": 1.8709409448783845,
+   "reps": 10,
+   "gpu_mem_mb": 8884.0,
+   "finite": true,
+   "grad_abs_mean": 0.00900204200297594,
+   "integrator": "approximate_implicitfast",
+   "iterations": 10,
+   "first_result_s": 30.98,
+   "versions": {
+    "genesis": "1.7.0",
+    "torch": "2.11.0+cu128"
+   }
+  },
+  {
+   "sim": "Genesis",
+   "mode": "fwd",
+   "worlds": 4096,
+   "steps_per_s": 961446.0452716092,
+   "s_per_call": 0.06816399144008756,
+   "reps": 74,
+   "gpu_mem_mb": 4894.0,
+   "finite": true,
+   "tool_z_end_median": 0.037827640771865845,
+   "tool_moved_1cm": 0.000244140625,
+   "integrator": "implicitfast",
+   "iterations": 10,
+   "first_result_s": 3.83,
+   "versions": {
+    "genesis": "1.7.0",
+    "torch": "2.11.0+cu128"
+   }
+  },
+  {
+   "sim": "MJX",
+   "mode": "grad",
+   "worlds": 1024,
+   "steps_per_s": 13677.807358394424,
+   "s_per_call": 1.197852811543271,
+   "reps": 10,
+   "gpu_mem_mb": 21566.0,
+   "finite": true,
+   "grad_abs_mean": 6802605.5,
+   "matmul_precision": "highest",
+   "iterations": 10,
+   "first_result_s": 59.85,
+   "versions": {
+    "jax": "0.12.1",
+    "mujoco": "4.2.0"
+   }
+  },
+  {
+   "sim": "MJX",
+   "mode": "fwd",
+   "worlds": 4096,
+   "steps_per_s": 103546.84661788185,
+   "s_per_call": 0.6329115964472294,
+   "reps": 10,
+   "gpu_mem_mb": 5544.0,
+   "finite": true,
+   "tool_z_end_median": 0.03770975209772587,
+   "tool_moved_1cm": 0.034423828125,
+   "matmul_precision": "highest",
+   "iterations": 10,
+   "first_result_s": 19.76,
+   "versions": {
+    "jax": "0.12.1",
+    "mujoco": "4.2.0"
+   }
+  },
+  {
+   "sim": "Genesis",
+   "mode": "grad",
+   "worlds": 4096,
+   "steps_per_s": 31028.90014445086,
+   "s_per_call": 2.1120954882353544,
+   "reps": 10,
+   "gpu_mem_mb": 26676.0,
+   "finite": true,
+   "grad_abs_mean": 0.009215394966304302,
+   "integrator": "approximate_implicitfast",
+   "iterations": 10,
+   "first_result_s": 9.07,
+   "versions": {
+    "genesis": "1.7.0",
+    "torch": "2.11.0+cu128"
+   }
+  },
+  {
+   "sim": "Genesis",
+   "mode": "fwd",
+   "worlds": 1024,
+   "steps_per_s": 392237.4996224375,
+   "s_per_call": 0.041770610958337784,
+   "reps": 120,
+   "gpu_mem_mb": 2340.0,
+   "finite": true,
+   "tool_z_end_median": 0.03782893717288971,
+   "tool_moved_1cm": 0.0,
+   "integrator": "approximate_implicitfast",
+   "iterations": 10,
+   "first_result_s": 5.13,
+   "versions": {
+    "genesis": "1.7.0",
+    "torch": "2.11.0+cu128"
+   }
+  },
+  {
+   "sim": "Genesis",
+   "mode": "fwd",
+   "worlds": 4096,
+   "steps_per_s": 1020102.6680214641,
+   "s_per_call": 0.0642445138655603,
+   "reps": 77,
+   "gpu_mem_mb": 4894.0,
+   "finite": true,
+   "tool_z_end_median": 0.03782886639237404,
+   "tool_moved_1cm": 0.000244140625,
+   "integrator": "approximate_implicitfast",
+   "iterations": 10,
+   "first_result_s": 3.75,
+   "versions": {
+    "genesis": "1.7.0",
+    "torch": "2.11.0+cu128"
+   }
+  },
+  {
+   "sim": "MJX",
+   "mode": "grad",
+   "worlds": 4096,
+   "steps_per_s": 18253.148841201382,
+   "s_per_call": 3.5903942147269845,
+   "reps": 10,
+   "gpu_mem_mb": 69000.0,
+   "finite": false,
+   "grad_abs_mean": NaN,
+   "matmul_precision": "highest",
+   "iterations": 10,
+   "first_result_s": 69.58,
+   "versions": {
+    "jax": "0.12.1",
+    "mujoco": "4.2.0"
+   }
+  },
+  {
+   "sim": "MJX",
+   "mode": "fwd",
+   "worlds": 1024,
+   "steps_per_s": 88150.63545824769,
+   "s_per_call": 0.1858636629767716,
+   "reps": 27,
+   "gpu_mem_mb": 2086.0,
+   "finite": true,
+   "tool_z_end_median": 0.03769037313759327,
+   "tool_moved_1cm": 0.041015625,
+   "matmul_precision": "default",
+   "iterations": 10,
+   "first_result_s": 6.76,
+   "versions": {
+    "jax": "0.12.1",
+    "mujoco": "4.2.0"
+   }
+  }
+ ],
+ "cold_start": [
+  {
+   "sim": "MJX",
+   "mode": "fwd",
+   "worlds": 64,
+   "first_result_s": 17.8,
+   "source": "smoke_4248588.jsonl"
+  },
+  {
+   "sim": "MuJoCo Warp",
+   "mode": "fwd",
+   "worlds": 64,
+   "first_result_s": 24.0,
+   "source": "smoke_4248588.jsonl"
+  },
+  {
+   "sim": "Genesis",
+   "mode": "fwd",
+   "worlds": 64,
+   "first_result_s": 68.6,
+   "source": "smoke_4248588.jsonl"
+  },
+  {
+   "sim": "MJX",
+   "mode": "grad",
+   "worlds": 64,
+   "first_result_s": 56.2,
+   "source": "smoke_4248588.jsonl"
+  },
+  {
+   "sim": "Newton",
+   "mode": "fwd",
+   "worlds": 64,
+   "first_result_s": 23.3,
+   "source": "smoke_4248588.jsonl"
+  },
+  {
+   "sim": "Newton",
+   "mode": "grad",
+   "worlds": 64,
+   "first_result_s": 12.4,
+   "source": "smoke_4248588.jsonl"
+  },
+  {
+   "sim": "NablaEngine",
+   "mode": "fwd",
+   "worlds": 64,
+   "first_result_s": 16.2,
+   "source": "smoke_4248610.jsonl"
+  },
+  {
+   "sim": "NablaEngine",
+   "mode": "grad",
+   "worlds": 64,
+   "first_result_s": 1.6,
+   "source": "smoke_4248610.jsonl"
+  },
+  {
+   "sim": "Genesis",
+   "mode": "grad",
+   "worlds": 64,
+   "first_result_s": 108.9,
+   "source": "smoke_4248610.jsonl"
+  }
+ ]
+}

@@ -52,8 +52,9 @@ Tooling:
 - `parity/`: a ladder of scenes from one object on a table to two hands and the G1 among furniture, run against
   MuJoCo C in float64 (one step, free run, gradients against finite differences), and the status board
   (`parity/report/status.py`).
-- `parity/bench_diffsim/`: speed against MJX, MuJoCo Warp, Genesis, DiffMJX and MuJoCo C (finite differences) on
-  Play2Perfect's scene.
+- `parity/bench_diffsim/`: speed against MJX, MuJoCo Warp (also with the backward pass of pull request #1535 and as
+  ∇PO patches it), Genesis, DiffMJX and MuJoCo C (finite differences) on Play2Perfect's scene, with a gradient check
+  against MuJoCo C.
 - `nablaengine.config` and a documented list of every switch (`docs/configuration.md`); CI generates the engine's
   code for every model, option and switch and diffs it against the base branch.
 - Cluster scripts take paths from `$SCRATCH` and `$USER`; recorded results write them as `$SCRATCH` and `$HOME`.

@@ -18,16 +18,24 @@ ACT_NEW = ("        act = BAM_SCALE(c_kp[i]) * u - BAM_SCALE(c_kq[i]) * s.qpos[D
 QSM = "      s.qsm[i] = act - c_damp[i] * s.qvel[i] - s.qsm[i];\n"
 SIMP = "  float qpos[NQ], qvel[NV], zero[NV], qsm[NV], qacc0[NV];\n  float com[3], fric;\n"
 
+def _g1(anchor_start):
+    """The G1 hook (g1_engine.bam_hooks.ENGINE) whose anchor starts with anchor_start (by text, not by position: the
+    list changes)."""
+    hit = [h for h in T.ENGINE if h[0].startswith(anchor_start)]
+    assert len(hit) == 1, f"bam_hooks: {len(hit)} G1 hooks start with {anchor_start!r}"
+    return hit[0]
+
+
 def _forest_sim(hook):
     a, b, n = hook
     return a.replace("cbuf[72]", "cbuf[CHOL_CB]"), b.replace("cbuf[72]", "cbuf[CHOL_CB]"), n
 
 
 ENGINE = (
-    _forest_sim(T.ENGINE[0]),
+    _forest_sim(_g1("  alignas(16) float cbuf[72];")),
     (SIMP, SIMP + "  float *btau, *bext, *bfl, bvin, bdrop;  // BAM, in Hand (bam_hooks)\n", 1),
-    T.ENGINE[2],
-    T.ENGINE[3],
+    _g1("  float *qpos, *qvel;  // the kernel's outputs"),
+    _g1("struct Hand {\n"),
     (T.ACT_LOOP, T.PRE_BLOCK + T.ACT_LOOP, 1),
     (ACT_OLD, ACT_NEW, 1),
     ("        clamp = aclamp || act <= -c_frclim[i] || act >= c_frclim[i];  // at the limit: MuJoCo Warp's actuator_lam test\n",
@@ -40,8 +48,8 @@ ENGINE = (
      "#endif\n", 1),
     ("      float act = 0.f;\n",
      "      float act = 0.f;\n#if DK_BAM\n      float bcur = 0.f;  // 1: the current window limits the force (bam_hooks)\n#endif\n", 1),
-    T.ENGINE[10],
-    T.ENGINE[11],
+    _g1("    tape_put(rec + OFF_LQ, s.L, NTRI, REC_WORDS - OFF_LQ, lane);"),
+    _g1("  return NFLOSS > 0 && r < NFLOSS ? c_floss"),
     (T.IMPLICITFAST, T.POST_BLOCK + T.IMPLICITFAST, 1),
 )
 

@@ -1,31 +1,20 @@
 """The forest engine's convex cylinder pairs (capsule-, cylinder-, box-cylinder: MuJoCo Warp's CCD, forest_engine.cylinder)
-in the split forward's k_ccd ($DK_DEFER_CYL, default 1; 0: on their world's lanes).
+in the split forward's k_ccd (always since 21 Dec 2026; $DK_DEFER_CYL=0, on their world's lanes, was removed).
 
 k_pre collides a world's candidate pairs on its warp's lanes, so a world's cylinder pairs (GJK, EPA, multicontact) run
-on a few lanes while the others wait, after or before the other pair types' branches. With $DK_DEFER_CYL=1 k_pre_a
+on a few lanes while the others wait, after or before the other pair types' branches. Instead k_pre_a
 queues them past their OBB test (cv_defer_cyl), into a queue of their own behind the other deferred pairs' (the mesh
 pairs, and with $DK_DEFER_BOX the box pairs), so that k_ccd's warps each take pairs of one class from 32 worlds;
 k_ccd dispatches them to cyl_ccd_pair (the same function as collide_pair's branch: the same contacts), and k_pre sorts
 the contacts canonically (step.sort_contacts) as for every deferred pair. The contacts are the inline ones; only their
 order in the table changes (canonical instead of the collision's), which changes the solve at float rounding."""
-from nablaengine import config
-
-VAR = "DK_DEFER_CYL"
-
 COND = "(((t1) == 2 && (t2) == 5) || ((t1) == 5 && ((t2) == 5 || (t2) == 3)))"  # forest_engine.cylinder.CCD_COND
 
 
-def enabled():
-    v = (config.env.get(VAR) or "1").strip()
-    if v not in ("0", "1"):
-        raise ValueError(f"${VAR}={v!r}: must be 0 or 1")
-    return v == "1"
-
-
 def active(m):
-    """$DK_DEFER_CYL=1 and model m has convex cylinder pairs."""
+    """Model m has convex cylinder pairs."""
     from nablaengine.forest_engine import cylinder
-    return enabled() and cylinder.ccd_pairs(m)
+    return cylinder.ccd_pairs(m)
 
 
 ENG_DEFAULT = "template <class S>\n__device__ __forceinline__ bool cv_defer(S&, int) { return false; }\n"

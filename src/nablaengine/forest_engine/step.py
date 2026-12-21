@@ -375,7 +375,7 @@ def defer_boxes():
 
 def has_defer(m):
     """Whether the model has pairs the split forward computes in k_ccd (host.py): mesh pairs, with defer_boxes()
-    box-box and capsule-box pairs, with $DK_DEFER_CYL the convex cylinder pairs (forest_engine.defer_cyl)."""
+    box-box and capsule-box pairs, the convex cylinder pairs (forest_engine.defer_cyl)."""
     for p in range(m.npair):
         t = sorted((GEOM_TYPE[int(m.geom_type[m.pair_geom1[p]])], GEOM_TYPE[int(m.geom_type[m.pair_geom2[p]])]))
         if convex.MESH in t or (defer_boxes() and t in ([3, 3], [2, 3])):

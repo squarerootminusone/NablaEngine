@@ -29,6 +29,31 @@ def isq(m):
     return np.float32(1.0 / np.sqrt(max(float(m.opt.impratio), mujoco.mjMINVAL)))
 
 
+def cone_hessian_c(n_expr="n", guard_ell_nt=True):
+    """Shared elliptic-cone Hessian block C[0..9] computation used by engine_common.elliptic and forest_engine.noslip."""
+    c69 = (
+        "  if (nr > 3) {\n"
+        + ("    const float w3 = u3 * it;\n" if guard_ell_nt else "")
+        + "    C[6] = -dm * mu2 * f3 * w3;\n"
+        "    C[7] = dm * f3 * f3 * (mnt * w3 * w3 + td);\n"
+        "    C[8] = dm * f * f3 * mnt * w1 * w3;\n"
+        "    C[9] = dm * f * f3 * mnt * w2 * w3;\n"
+        "  }\n"
+    )
+    if guard_ell_nt:
+        c69 = "#if ELL_NT == 4\n" + c69 + "#endif\n"
+    return (
+        f"  const float mnt = mu * {n_expr} * it, td = mu2 - mnt, ff = f * f;\n"
+        "  C[0] = dm * mu2;\n"
+        "  C[1] = -dm * mu2 * f * w1;\n"
+        "  C[3] = -dm * mu2 * f * w2;\n"
+        "  C[2] = dm * ff * (mnt * w1 * w1 + td);\n"
+        "  C[4] = dm * ff * (mnt * w2 * w2 + td);\n"
+        "  C[5] = dm * ff * mnt * w1 * w2;\n"
+        + c69
+    )
+
+
 DEVICE = r"""
 // ---- elliptic friction cones (g1_engine.elliptic; MuJoCo Warp 3.17's solver.py) ----
 // MuJoCo Warp's _eval_constraint for elliptic row r (kind 4) at the rows' jar in s: its force and cost (the cone's on
@@ -94,23 +119,7 @@ __device__ __forceinline__ bool ell_coef(const S& s, int c, float* C) {
 #else
   const float t = fmaxf(sqrtf(u1 * u1 + u2 * u2), 1e-15f), it = 1.f / t, w1 = u1 * it, w2 = u2 * it;
 #endif
-  const float mnt = mu * n * it, td = mu2 - mnt, ff = f * f;
-  C[0] = dm * mu2;
-  C[1] = -dm * mu2 * f * w1;
-  C[3] = -dm * mu2 * f * w2;
-  C[2] = dm * ff * (mnt * w1 * w1 + td);
-  C[4] = dm * ff * (mnt * w2 * w2 + td);
-  C[5] = dm * ff * mnt * w1 * w2;
-#if ELL_NT == 4
-  if (nr > 3) {  // the torsional row r: scale f3 (MuJoCo Warp's friction[2])
-    const float w3 = u3 * it;
-    C[6] = -dm * mu2 * f3 * w3;
-    C[7] = dm * f3 * f3 * (mnt * w3 * w3 + td);
-    C[8] = dm * f * f3 * mnt * w1 * w3;
-    C[9] = dm * f * f3 * mnt * w2 * w3;
-  }
-#endif
-  return true;
+""" + cone_hessian_c(n_expr="n", guard_ell_nt=True) + r"""  return true;
 }
 
 // an elliptic contact in the line search: its rows' jar x and J p j at alpha = 0, their D, the cone's mu, the friction f

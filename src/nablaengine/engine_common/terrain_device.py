@@ -478,37 +478,7 @@ __device__ __noinline__ bool hfc_box(const float (*v)[3], float zb, const float*
   for (int k = 0; k < 9; k++) g2.R[k] = Rl[k];
   g2.size = hfc_mk3(sz[0], sz[1], sz[2]); g2.type = ty; g2.index = -1; g2.pv = 0;
   const bool disc = ty == 3;  // (NablaMimic 0016) MuJoCo C's discreteGeom: box (and the prism), not cylinder or ellipsoid
-  hfc_f3 c1 = hfc_mk3(0.f, 0.f, 0.f);
-  for (int i = 0; i < 6; i++) c1 = c1 + pv[i];
-  c1 = c1 * (1.f / 6.f);
-  const float tol = HFC_CCD_TOLERANCE;
-  hfc_GJKResult res;
-  hfc_cv_gjk(tol, HFC_ITERATIONS, g1, g2, c1, g2.pos, 0.f, disc, res);
-  if (res.dist > tol || res.dim < 2 || res.separated) return false;
-  hfc_Polytope pt;
-  pt.nface = 0; pt.nvert = 0; pt.nhorizon = 0; pt.status = 0;
-  if (res.dim == 2) { hfc_polytope2(pt, res, g1, g2); if (pt.status == -1) res.dim = 3; }
-  else if (res.dim == 4) { hfc_polytope4(pt, res); if (pt.status == -1) res.dim = 3; }
-  if (res.dim == 3) { pt.nface = 0; pt.nvert = 0; pt.nhorizon = 0; pt.status = 0; hfc_polytope3(pt, res, g1, g2); }
-  if (pt.status) return false;
-#if CV_EPA_C
-  const int f = hfc_cv_epa_c(tol, HFC_ITERATIONS, pt, g1, g2, disc);
-#else
-  const int f = hfc_cv_epa(tol, HFC_ITERATIONS, pt, g1, g2, disc);
-#endif
-  if (f < 0) return false;
-  hfc_f3 x1, x2;
-  const float dd = hfc_epa_witness(pt, f, &x1, &x2);
-  if (feat) {  // (NablaMimic 0015) the final face's support pairs: prism points 0..8, the shape's 9..17 (hfield frame)
-    int fv[3];
-    hfc_face_verts(pt.face[f], fv);
-    for (int k = 0; k < 3; k++) {
-      const hfc_f3 a = pt.vert[2 * fv[k]], b = pt.vert[2 * fv[k] + 1];
-      feat[3 * k] = a.x; feat[3 * k + 1] = a.y; feat[3 * k + 2] = a.z;
-      feat[9 + 3 * k] = b.x; feat[9 + 3 * k + 1] = b.y; feat[9 + 3 * k + 2] = b.z;
-    }
-  }
-  if (!(dd < 0.f)) return false;
+@HFC_PRISM_CCD_BOX@
   const hfc_f3 nv = hfc_nz3(x1 - x2), pm = 0.5f * (x1 + x2);
   *dist = dd; n[0] = nv.x; n[1] = nv.y; n[2] = nv.z; pos[0] = pm.x; pos[1] = pm.y; pos[2] = pm.z;
   return true;
@@ -625,37 +595,7 @@ __device__ __noinline__ bool hfc_mesh(const float (*v)[3], float zb, hfc_CGeom& 
   g1.pos = hfc_mk3(0.f, 0.f, 0.f);
   for (int k = 0; k < 9; k++) g1.R[k] = (k % 4 == 0) ? 1.f : 0.f;
   g1.size = hfc_mk3(0.f, 0.f, 0.f); g1.type = 7; g1.index = -1; g1.pv = pv; g1.mesh = -1;
-  hfc_f3 c1 = hfc_mk3(0.f, 0.f, 0.f);
-  for (int i = 0; i < 6; i++) c1 = c1 + pv[i];
-  c1 = c1 * (1.f / 6.f);
-  const float tol = HFC_CCD_TOLERANCE;
-  hfc_GJKResult res;
-  hfc_cv_gjk(tol, HFC_ITERATIONS, g1, g2, c1, g2.pos, 0.f, true, res);
-  if (res.dist > tol || res.dim < 2 || res.separated) return false;
-  hfc_Polytope pt;
-  pt.nface = 0; pt.nvert = 0; pt.nhorizon = 0; pt.status = 0;
-  if (res.dim == 2) { hfc_polytope2(pt, res, g1, g2); if (pt.status == -1) res.dim = 3; }
-  else if (res.dim == 4) { hfc_polytope4(pt, res); if (pt.status == -1) res.dim = 3; }
-  if (res.dim == 3) { pt.nface = 0; pt.nvert = 0; pt.nhorizon = 0; pt.status = 0; hfc_polytope3(pt, res, g1, g2); }
-  if (pt.status) return false;
-#if CV_EPA_C
-  const int f = hfc_cv_epa_c(tol, HFC_ITERATIONS, pt, g1, g2, true);
-#else
-  const int f = hfc_cv_epa(tol, HFC_ITERATIONS, pt, g1, g2, true);
-#endif
-  if (f < 0) return false;
-  hfc_f3 x1, x2;
-  const float dd = hfc_epa_witness(pt, f, &x1, &x2);
-  if (feat) {  // (NablaMimic 0015) the final face's support pairs: prism points 0..8, the shape's 9..17 (hfield frame)
-    int fv[3];
-    hfc_face_verts(pt.face[f], fv);
-    for (int k = 0; k < 3; k++) {
-      const hfc_f3 a = pt.vert[2 * fv[k]], b = pt.vert[2 * fv[k] + 1];
-      feat[3 * k] = a.x; feat[3 * k + 1] = a.y; feat[3 * k + 2] = a.z;
-      feat[9 + 3 * k] = b.x; feat[9 + 3 * k + 1] = b.y; feat[9 + 3 * k + 2] = b.z;
-    }
-  }
-  if (!(dd < 0.f)) return false;
+@HFC_PRISM_CCD_MESH@
   const hfc_f3 nv = hfc_nz3(x1 - x2), pm = 0.5f * (x1 + x2);
   *dist = dd; n[0] = nv.x; n[1] = nv.y; n[2] = nv.z; pos[0] = pm.x; pos[1] = pm.y; pos[2] = pm.z;
   return true;
@@ -1248,14 +1188,54 @@ __device__ void collide_terrain(S& s, int lane) {
 """
 
 
+def _hfc_prism_ccd_body(disc_expr, with_feat=True):
+    """Shared prism GJK -> polytope2/3/4 -> EPA -> witness body for hfc_box, hfc_mesh, and hfc_deep."""
+    feat_blk = (
+        "  if (feat) {  // (NablaMimic 0015) final face support pairs: prism 0..8, shape 9..17 (hfield frame)\n"
+        "    int fv[3];\n"
+        "    hfc_face_verts(pt.face[f], fv);\n"
+        "    for (int k = 0; k < 3; k++) {\n"
+        "      const hfc_f3 a = pt.vert[2 * fv[k]], b = pt.vert[2 * fv[k] + 1];\n"
+        "      feat[3 * k] = a.x; feat[3 * k + 1] = a.y; feat[3 * k + 2] = a.z;\n"
+        "      feat[9 + 3 * k] = b.x; feat[9 + 3 * k + 1] = b.y; feat[9 + 3 * k + 2] = b.z;\n"
+        "    }\n"
+        "  }\n"
+        if with_feat else ""
+    )
+    return (
+        "  hfc_f3 c1 = hfc_mk3(0.f, 0.f, 0.f);\n"
+        "  for (int i = 0; i < 6; i++) c1 = c1 + pv[i];\n"
+        "  c1 = c1 * (1.f / 6.f);\n"
+        "  const float tol = HFC_CCD_TOLERANCE;\n"
+        "  hfc_GJKResult res;\n"
+        f"  hfc_cv_gjk(tol, HFC_ITERATIONS, g1, g2, c1, g2.pos, 0.f, {disc_expr}, res);\n"
+        "  if (res.dist > tol || res.dim < 2 || res.separated) return false;\n"
+        "  hfc_Polytope pt;\n"
+        "  pt.nface = 0; pt.nvert = 0; pt.nhorizon = 0; pt.status = 0;\n"
+        "  if (res.dim == 2) { hfc_polytope2(pt, res, g1, g2); if (pt.status == -1) res.dim = 3; }\n"
+        "  else if (res.dim == 4) { hfc_polytope4(pt, res); if (pt.status == -1) res.dim = 3; }\n"
+        "  if (res.dim == 3) { pt.nface = 0; pt.nvert = 0; pt.nhorizon = 0; pt.status = 0; hfc_polytope3(pt, res, g1, g2); }\n"
+        "  if (pt.status) return false;\n"
+        "#if CV_EPA_C\n"
+        f"  const int f = hfc_cv_epa_c(tol, HFC_ITERATIONS, pt, g1, g2, {disc_expr});\n"
+        "#else\n"
+        f"  const int f = hfc_cv_epa(tol, HFC_ITERATIONS, pt, g1, g2, {disc_expr});\n"
+        "#endif\n"
+        "  if (f < 0) return false;\n"
+        "  hfc_f3 x1, x2;\n"
+        "  const float dd = hfc_epa_witness(pt, f, &x1, &x2);\n"
+        + feat_blk
+        + "  if (!(dd < 0.f)) return false;"
+    )
+
+
 def _hf_ccd_text():
     """(NablaMimic 0012) ccd.DEVICE's helpers, support, GJK, polytopes, EPA and witness under the prefix hfc_ (HFC_
     macros; CV_EPA_C shared), with the heightfield prism as CGeom type 7 (MuJoCo C's mjc_prism_support over pv[6],
     bottom 0..2, top 3..5), and hfc_deep: mjc_ccd's deep path for the prism and a sphere or capsule."""
     import re as _re
     from nablaengine import ccd
-    src = ccd.DEVICE
-    body = src[:src.index("// ------------------------------------------------------------------------------------- multicontact")]
+    body = ccd.core_body()
     body = body.replace("  return sp;  // (no meshes in this module)\n}", """  if (g.type == 5) {  // (NablaMimic 0016) cylinder (radius size.x, half length size.y): MuJoCo C's mjc_cylinderSupport
     const f3 ld = rtmul(g.R, dir);
     const float n2 = ld.x * ld.x + ld.y * ld.y;
@@ -1340,28 +1320,7 @@ __device__ __noinline__ bool hfc_deep(const float (*P)[3], const float* a, const
     for (int k = 0; k < 9; k++) g2.R[k] = (k % 4 == 0) ? 1.f : 0.f;
     g2.size = hfc_mk3(r, 0.f, 0.f); g2.type = 1;
   }
-  hfc_f3 c1 = hfc_mk3(0.f, 0.f, 0.f);
-  for (int i = 0; i < 6; i++) c1 = c1 + pv[i];
-  c1 = c1 * (1.f / 6.f);  // (mjc_center: the sum scaled by 1/6)
-  const float tol = HFC_CCD_TOLERANCE;
-  hfc_GJKResult res;
-  hfc_cv_gjk(tol, HFC_ITERATIONS, g1, g2, c1, g2.pos, 0.f, false, res);
-  if (res.dist > tol || res.dim < 2 || res.separated) return false;
-  hfc_Polytope pt;
-  pt.nface = 0; pt.nvert = 0; pt.nhorizon = 0; pt.status = 0;
-  if (res.dim == 2) { hfc_polytope2(pt, res, g1, g2); if (pt.status == -1) res.dim = 3; }
-  else if (res.dim == 4) { hfc_polytope4(pt, res); if (pt.status == -1) res.dim = 3; }
-  if (res.dim == 3) { pt.nface = 0; pt.nvert = 0; pt.nhorizon = 0; pt.status = 0; hfc_polytope3(pt, res, g1, g2); }
-  if (pt.status) return false;
-#if CV_EPA_C
-  const int f = hfc_cv_epa_c(tol, HFC_ITERATIONS, pt, g1, g2, false);
-#else
-  const int f = hfc_cv_epa(tol, HFC_ITERATIONS, pt, g1, g2, false);
-#endif
-  if (f < 0) return false;
-  hfc_f3 x1, x2;
-  const float dd = hfc_epa_witness(pt, f, &x1, &x2);
-  if (!(dd < 0.f)) return false;
+""" + _hfc_prism_ccd_body("false", with_feat=False) + r"""
   const hfc_f3 nv = hfc_nz3(x1 - x2), pos = 0.5f * (x1 + x2);
   *dist = dd; n[0] = nv.x; n[1] = nv.y; n[2] = nv.z;
   // the core point whose contact (hf_con_of: x - (r + dist / 2) n) is C's position, projected on the core
@@ -1378,6 +1337,8 @@ __device__ __noinline__ bool hfc_deep(const float (*P)[3], const float* a, const
 
 
 _HFC_ANCHOR = "// the candidates of the core a + t d (t in [0, 1]; d = 0: a sphere) with radius r against the prism of top vertices"
+TERRAIN_DEVICE = TERRAIN_DEVICE.replace("@HFC_PRISM_CCD_BOX@", _hfc_prism_ccd_body("disc", with_feat=True), 1)
+TERRAIN_DEVICE = TERRAIN_DEVICE.replace("@HFC_PRISM_CCD_MESH@", _hfc_prism_ccd_body("true", with_feat=True), 1)
 TERRAIN_DEVICE = TERRAIN_DEVICE.replace(_HFC_ANCHOR, _hf_ccd_text() + _HFC_ANCHOR, 1)
 
 

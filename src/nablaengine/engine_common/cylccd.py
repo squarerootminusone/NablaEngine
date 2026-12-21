@@ -54,9 +54,7 @@ def core_text():
     """ccd.DEVICE's helpers, support, GJK and EPA (to epa_witness), the cylinder's support added, its macros renamed
     (CY_*: this module's iteration counts)."""
     from nablaengine import ccd
-    src = ccd.DEVICE
-    end = src.index("// ------------------------------------------------------------------------------------- multicontact")
-    body = src[:end]
+    body = ccd.core_body()
     old = "  return sp;  // (no meshes in this module)\n}"
     new = """  if (g.type == 5) {  // cylinder (g1_engine.cylccd: MuJoCo Warp 3.17's support)
     f3 res = mk3(0.f, 0.f, 0.f);

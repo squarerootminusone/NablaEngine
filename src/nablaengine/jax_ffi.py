@@ -16,7 +16,7 @@ from nablaengine import cuda, fixtures, provenance
 from nablaengine.model import capability
 from nablaengine import engines
 from nablaengine.g1_engine import kinematics as g1_kin
-from nablaengine import compiler, sources
+from nablaengine import _ffi_common, compiler, sources
 from nablaengine.sources import (DIAG, FFI_SURROGATE, FFI_TERRAIN, FFI_UNIT, FOREST_FWD_ATTR,
     FWD_SHIM, FWD_UNIT, FWD_VARIANT, LAST, MAX_DEVICES, NONFINITE_COT,
     NONFINITE_CTRL, NONFINITE_QPOS, NONFINITE_QVEL, NONFINITE_SHIFT, NSLOT, OVERFLOW_CONTACTS, OVERFLOW_ROWS,
@@ -399,14 +399,9 @@ def raycast(pos, rot, offsets, directions, alignment="base", max_distance=10.0):
         raise RuntimeError("nablaengine.jax_ffi: raycast needs a terrain build: init(terrain=TerrainConfig(...))")
     pos, rot = jnp.asarray(pos, jnp.float32), jnp.asarray(rot, jnp.float32)
     offsets, directions = jnp.asarray(offsets, jnp.float32), jnp.asarray(directions, jnp.float32)
-    if alignment == "base":
-        R = rot
-    elif alignment == "yaw":
-        R = _yaw_rotation(rot)
-    elif alignment == "world":
-        R = jnp.broadcast_to(jnp.eye(3, dtype=jnp.float32), rot.shape)
-    else:
-        raise ValueError(f"alignment {alignment!r}: 'base', 'yaw' or 'world'")
+    R = _ffi_common.raycast_rotation(
+        rot, alignment, _yaw_rotation,
+        lambda r: jnp.broadcast_to(jnp.eye(3, dtype=jnp.float32), r.shape))
     origins = pos[:, None] + jnp.einsum("bij,nj->bni", R, offsets)
     rays = jnp.einsum("bij,nj->bni", R, directions)
     B, N = origins.shape[:2]
@@ -555,11 +550,8 @@ def contact_table(con, substeps=None):
     foot_sand_presence and foot_sand_params (after set_terrain; docs/terrain.md "Sand elements"). substeps: None infers
     it from the width. As torch_ffi.contact_table (g1_engine.contact_forces.decode)."""
     import jax.numpy as jnp
-    from nablaengine.g1_engine import contact_forces as _cf
-    out = _cf.decode(con, init(), substeps, _STATE.get("terrain_sand"))
-    out["pair"] = out["pair"].astype(jnp.int32)
-    out["valid"] = out["pair"] >= 0
-    return out
+    return _ffi_common.decode_contact_table(con, init(), substeps, _STATE.get("terrain_sand"),
+                                            lambda x: x.astype(jnp.int32))
 
 
 def kinematics_forward(qpos, qvel, com):
@@ -1048,16 +1040,8 @@ def warn_overflow(d, where="nablaengine", maxcon=None, nefc=None):
     capacity (maxcon / nefc, default the loaded library's info["maxcon"] / info["nefc"]): the ones beyond were dropped,
     so those worlds miss support and friction forces. The worlds of a call: info[:, 3] & OVERFLOW_CONTACTS /
     OVERFLOW_ROWS of forward(). init(max_contacts=, max_rows=) raises the capacities."""
-    import warnings
-    nc, nr = d.get("fwd_contact_overflow_worlds", 0), d.get("fwd_row_overflow_worlds", 0)
-    info = _STATE["info"] if _STATE else {}
-    maxcon, nefc = maxcon or info.get("maxcon", 64), nefc or info.get("nefc", 192)
-    if nc or nr:
-        warnings.warn(f"{where}: {nc} world-steps exceeded the contact capacity ({maxcon} per world) and {nr} the "
-                      f"constraint-row capacity ({nefc}); their extra contacts / rows were dropped, so those worlds miss "
-                      f"support and friction forces (e.g. deep interpenetration; init(max_contacts=, max_rows=) raises "
-                      f"the capacities). See docs/api.md, Diagnostics.", RuntimeWarning, stacklevel=3)
-    return nc + nr
+    return _ffi_common.warn_overflow(d, _STATE["info"] if _STATE else {}, where=where, maxcon=maxcon, nefc=nefc,
+                                     doc="docs/api.md")
 
 
 def capacity_counts(info):
@@ -1067,10 +1051,7 @@ def capacity_counts(info):
     equality and contact rows, the dropped contacts' rows included), to size max_contacts / max_rows. Where they
     exceed info["maxcon"] / info["nefc"] the extra contacts / rows were dropped (OVERFLOW_CONTACTS / OVERFLOW_ROWS).
     Traceable; ValueError for the (B, 4) info of a build without the option (forest_engine.capacity_diag)."""
-    if len(info.shape) != 2 or info.shape[1] != 6:
-        raise ValueError(f"nablaengine.jax_ffi.capacity_counts: info of shape {tuple(info.shape)}; the counts need a "
-                         "build with init(capacity_diag=True), whose forward info is (B, 6)")
-    return info[:, 4], info[:, 5]
+    return _ffi_common.capacity_counts(info, "nablaengine.jax_ffi.capacity_counts")
 
 
 def set_overflow_warnings(enabled):

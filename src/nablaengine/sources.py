@@ -37,6 +37,70 @@ def _ns_dep():
     return ADJ_NOSLIP_DEPENDENT
 
 
+# one counter += the block's sum of v (warp shuffles, then one integer atomic per warp: exact in any order)
+def diag_kernels_source(prefix="k_diag", param_ptr=False, between=""):
+    """Generate the shared forward/backward diagnostic CUDA kernels for jax_ffi (g_diag) and torch_ffi (param d)."""
+    dp = "unsigned long long* d, " if param_ptr else ""
+    da = "d, " if param_ptr else ""
+    arr = "d" if param_ptr else "g_diag"
+    return (
+        f"__device__ __forceinline__ void diag_add({dp}int k, unsigned v) {{\n"
+        f"  __syncwarp();\n"
+        f"  for (int o = 16; o > 0; o >>= 1) v += __shfl_down_sync(0xffffffffu, v, o);\n"
+        f"  if ((threadIdx.x & 31) == 0 && v) atomicAdd(&{arr}[k], (unsigned long long)v);\n"
+        f"}}\n"
+        f"__global__ void {prefix}_fwd({dp}int nw, int nsub, int iterations, const int* info, const float* tape) {{\n"
+        f"  unsigned unsup = 0, lim = 0, refact = 0, nonconv = 0, sing = 0, ocon = 0, orow = 0;\n"
+        f"  for (int w = blockIdx.x * blockDim.x + threadIdx.x; w < nw; w += gridDim.x * blockDim.x) {{\n"
+        f"    unsup += info[4 * w + 3] != 0;\n"
+        f"    ocon += (info[4 * w + 3] & OVERFLOW_CONTACTS) != 0; orow += (info[4 * w + 3] & OVERFLOW_ROWS) != 0;\n"
+        f"    lim += info[4 * w] >= iterations;\n"
+        f"    if (tape)\n"
+        f"      for (int k = 0; k < nsub; k++) {{\n"
+        f"        unsigned f = __float_as_uint(tape[((size_t)w * nsub + k) * REC_WORDS + OFF_FLAGS]);\n"
+        f"        refact += (f & TAPE_REFACT) != 0; nonconv += (f & TAPE_NONCONV) != 0; sing += (f & TAPE_SINGULAR) != 0;\n"
+        f"      }}\n"
+        f"  }}\n"
+        f"  diag_add({da}D_FWD_UNSUPPORTED_WORLDS, unsup); diag_add({da}D_FWD_ITERATION_LIMIT_WORLDS, lim);\n"
+        f"  diag_add({da}D_REFACT_RECORDS, refact); diag_add({da}D_NONCONV_RECORDS, nonconv);\n"
+        f"  diag_add({da}D_SINGULAR_RECORDS, sing);\n"
+        f"  diag_add({da}D_FWD_CONTACT_OVERFLOW_WORLDS, ocon); diag_add({da}D_FWD_ROW_OVERFLOW_WORLDS, orow);\n"
+        f"  if (blockIdx.x == 0 && threadIdx.x == 0) {{\n"
+        f"    atomicAdd(&{arr}[D_FWD_CALLS], 1ull); atomicAdd(&{arr}[D_FWD_WORLDS], (unsigned long long)nw);\n"
+        f"    if (tape) atomicAdd(&{arr}[D_TAPE_RECORDS], (unsigned long long)nw * nsub);\n"
+        f"  }}\n"
+        f"}}\n"
+        + between
+        + "__device__ __forceinline__ bool all_finite(const float* x, int n) {\n"
+        "  bool ok = true;\n"
+        "  for (int i = 0; i < n; i++) ok &= isfinite(x[i]);\n"
+        "  return ok;\n"
+        "}\n"
+        f"__global__ void {prefix}_bwd({dp}int nw, const float* gq, const float* gv, const float* gu,\n"
+        f"                            const float* cq, const float* cv, int* info) {{\n"
+        f"  unsigned rows = 0, rq = 0, rv = 0, ru = 0, rc = 0, rm = 0, nd = 0;\n"
+        f"  for (int w = blockIdx.x * blockDim.x + threadIdx.x; w < nw; w += gridDim.x * blockDim.x) {{\n"
+        f"    unsigned b = (all_finite(gq + (size_t)w * NQ, NQ) ? 0u : (unsigned)NONFINITE_QPOS)\n"
+        f"                 | (all_finite(gv + (size_t)w * NV, NV) ? 0u : (unsigned)NONFINITE_QVEL)\n"
+        f"                 | (all_finite(gu + (size_t)w * NU, NU) ? 0u : (unsigned)NONFINITE_CTRL)\n"
+        f"                 | (all_finite(cq + (size_t)w * NQ, NQ) && all_finite(cv + (size_t)w * NV, NV) ? 0u\n"
+        f"                                                                                                : (unsigned)NONFINITE_COT);\n"
+        f"    int f = info[w];\n"
+        f"    info[w] = f | (int)(b << NONFINITE_SHIFT);\n"
+        f"    rows += (b & 7u) != 0; rq += (b & NONFINITE_QPOS) != 0; rv += (b & NONFINITE_QVEL) != 0;\n"
+        f"    ru += (b & NONFINITE_CTRL) != 0; rc += (b & NONFINITE_COT) != 0; rm += (f & ADJ_REPLAY_MISMATCH) != 0;\n"
+        f"    nd += (f & ADJ_NOSLIP_DEPENDENT) != 0;  // (forest_engine.noslip: the noslip adjoint's gradient is not valid)\n"
+        f"  }}\n"
+        f"  diag_add({da}D_NONFINITE_ROWS, rows); diag_add({da}D_NONFINITE_QPOS_ROWS, rq); diag_add({da}D_NONFINITE_QVEL_ROWS, rv);\n"
+        f"  diag_add({da}D_NONFINITE_CTRL_ROWS, ru); diag_add({da}D_NONFINITE_COTANGENT_ROWS, rc);\n"
+        f"  diag_add({da}D_REPLAY_MISMATCH_WORLDS, rm); diag_add({da}D_NOSLIP_DEPENDENT_WORLDS, nd);\n"
+        f"  if (blockIdx.x == 0 && threadIdx.x == 0) {{\n"
+        f"    atomicAdd(&{arr}[D_BWD_CALLS], 1ull); atomicAdd(&{arr}[D_BWD_ROWS], (unsigned long long)nw);\n"
+        f"  }}\n"
+        f"}}\n"
+    )
+
+
 LAST = ("worlds", "contacts", "contacts_max", "rows_max")
 NSLOT = 16
 MAX_DEVICES = 64
@@ -187,36 +251,7 @@ __device__ unsigned long long g_diag[NDIAG];  // the diagnostic counters (jax_ff
 // the batch size g_slot_B[s]; overwritten by every forward call, read without reset
 __device__ unsigned g_last[NSLOT][NLAST];
 
-// one counter += the block's sum of v (warp shuffles, then one integer atomic per warp: exact in any order); every
-// thread of the block calls it (no early exit before it), so the full-mask shuffle is in converged control flow
-__device__ __forceinline__ void diag_add(int k, unsigned v) {
-  __syncwarp();
-  for (int o = 16; o > 0; o >>= 1) v += __shfl_down_sync(0xffffffffu, v, o);
-  if ((threadIdx.x & 31) == 0 && v) atomicAdd(&g_diag[k], (unsigned long long)v);
-}
-
-// after the forward: info (nw, 4) of k_substep, the tape (null for dk_step) for its records' flags
-__global__ void k_diag_fwd(int nw, int nsub, int iterations, const int* info, const float* tape) {
-  unsigned unsup = 0, lim = 0, refact = 0, nonconv = 0, sing = 0, ocon = 0, orow = 0;
-  for (int w = blockIdx.x * blockDim.x + threadIdx.x; w < nw; w += gridDim.x * blockDim.x) {
-    unsup += info[4 * w + 3] != 0;
-    ocon += (info[4 * w + 3] & OVERFLOW_CONTACTS) != 0; orow += (info[4 * w + 3] & OVERFLOW_ROWS) != 0;
-    lim += info[4 * w] >= iterations;
-    if (tape)
-      for (int k = 0; k < nsub; k++) {
-        unsigned f = __float_as_uint(tape[((size_t)w * nsub + k) * REC_WORDS + OFF_FLAGS]);
-        refact += (f & TAPE_REFACT) != 0; nonconv += (f & TAPE_NONCONV) != 0; sing += (f & TAPE_SINGULAR) != 0;
-      }
-  }
-  diag_add(D_FWD_UNSUPPORTED_WORLDS, unsup); diag_add(D_FWD_ITERATION_LIMIT_WORLDS, lim);
-  diag_add(D_REFACT_RECORDS, refact); diag_add(D_NONCONV_RECORDS, nonconv); diag_add(D_SINGULAR_RECORDS, sing);
-  diag_add(D_FWD_CONTACT_OVERFLOW_WORLDS, ocon); diag_add(D_FWD_ROW_OVERFLOW_WORLDS, orow);
-  if (blockIdx.x == 0 && threadIdx.x == 0) {
-    atomicAdd(&g_diag[D_FWD_CALLS], 1ull); atomicAdd(&g_diag[D_FWD_WORLDS], (unsigned long long)nw);
-    if (tape) atomicAdd(&g_diag[D_TAPE_RECORDS], (unsigned long long)nw * nsub);
-  }
-}
-
+""" + diag_kernels_source(prefix="k_diag", param_ptr=False, between=r"""
 // after the forward, one block: the call's record (worlds, contacts summed over the worlds, contacts and constraint rows
 // of the most loaded world; info's counts are the last substep's, as MuJoCo Warp's nacon / nefc after its last step)
 // into slot 0 and slot (0 < slot < NSLOT, else only slot 0)
@@ -247,35 +282,7 @@ __global__ void k_last_fwd(int nw, const int* info, int slot) {
 __global__ void k_last_read(unsigned* out) {  // (NSLOT, NLAST)
   for (int k = threadIdx.x; k < NSLOT * NLAST; k += blockDim.x) out[k] = g_last[k / NLAST][k % NLAST];
 }
-
-__device__ __forceinline__ bool all_finite(const float* x, int n) {
-  bool ok = true;
-  for (int i = 0; i < n; i++) ok &= isfinite(x[i]);
-  return ok;
-}
-// after the adjoint: per world which gradients (and incoming cotangents) are non-finite, into info's bits 16-19
-__global__ void k_diag_bwd(int nw, const float* gq, const float* gv, const float* gu, const float* cq, const float* cv,
-                           int* info) {
-  unsigned rows = 0, rq = 0, rv = 0, ru = 0, rc = 0, rm = 0, nd = 0;
-  for (int w = blockIdx.x * blockDim.x + threadIdx.x; w < nw; w += gridDim.x * blockDim.x) {
-    unsigned b = (all_finite(gq + (size_t)w * NQ, NQ) ? 0u : (unsigned)NONFINITE_QPOS)
-                 | (all_finite(gv + (size_t)w * NV, NV) ? 0u : (unsigned)NONFINITE_QVEL)
-                 | (all_finite(gu + (size_t)w * NU, NU) ? 0u : (unsigned)NONFINITE_CTRL)
-                 | (all_finite(cq + (size_t)w * NQ, NQ) && all_finite(cv + (size_t)w * NV, NV) ? 0u
-                                                                                                : (unsigned)NONFINITE_COT);
-    int f = info[w];
-    info[w] = f | (int)(b << NONFINITE_SHIFT);
-    rows += (b & 7u) != 0; rq += (b & NONFINITE_QPOS) != 0; rv += (b & NONFINITE_QVEL) != 0;
-    ru += (b & NONFINITE_CTRL) != 0; rc += (b & NONFINITE_COT) != 0; rm += (f & ADJ_REPLAY_MISMATCH) != 0;
-    nd += (f & ADJ_NOSLIP_DEPENDENT) != 0;  // (forest_engine.noslip: the noslip adjoint's gradient is not valid)
-  }
-  diag_add(D_NONFINITE_ROWS, rows); diag_add(D_NONFINITE_QPOS_ROWS, rq); diag_add(D_NONFINITE_QVEL_ROWS, rv);
-  diag_add(D_NONFINITE_CTRL_ROWS, ru); diag_add(D_NONFINITE_COTANGENT_ROWS, rc);
-  diag_add(D_REPLAY_MISMATCH_WORLDS, rm); diag_add(D_NOSLIP_DEPENDENT_WORLDS, nd);
-  if (blockIdx.x == 0 && threadIdx.x == 0) {
-    atomicAdd(&g_diag[D_BWD_CALLS], 1ull); atomicAdd(&g_diag[D_BWD_ROWS], (unsigned long long)nw);
-  }
-}
+""") + r"""
 __global__ void k_diag_read(unsigned* out, int reset) {  // (NDIAG, 2) low / high words
   for (int k = threadIdx.x; k < NDIAG; k += blockDim.x) {
     unsigned long long v = g_diag[k];

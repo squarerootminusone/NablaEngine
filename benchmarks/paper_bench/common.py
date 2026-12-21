@@ -117,8 +117,10 @@ def meta():
 
 def is_oom(exc):
     """An out-of-memory failure (XLA RESOURCE_EXHAUSTED, CUDA / Warp out of memory): recorded as skipped: oom."""
-    msg = f"{type(exc).__name__}: {exc}".lower()
-    return any(k in msg for k in ("resource_exhausted", "out of memory", "failed to allocate", "outofmemory"))
+    if str(REPO) not in sys.path:
+        sys.path.insert(0, str(REPO))
+    from benchmarks.bench.adapters.base import is_oom as _base_is_oom
+    return _base_is_oom(exc)
 
 
 HEADLINE_NWORLD = 4096

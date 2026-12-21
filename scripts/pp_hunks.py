@@ -26,22 +26,32 @@ def tokens(d, h):
 
 
 def _diff(args):
-    """The hunks (removed, added) of one (base, head) unit pair; None without token files. The common head and tail
-    are cut first (difflib's matching is slow on the long, repetitive middle of a whole unit)."""
+    """The hunks (removed, added) of one (base, head) unit pair; None without token files. GNU diff (Myers) on the
+    statement chunks, one per line: difflib was far too slow on whole units with hunks all over them."""
+    import subprocess
+    import tempfile
     d, ha, hb, width = args
     ta, tb = tokens(d, ha), tokens(d, hb)
     if ta is None or tb is None:
         return None
-    i = 0
-    while i < min(len(ta), len(tb)) and ta[i] == tb[i]:
-        i += 1
-    j = 0
-    while j < min(len(ta), len(tb)) - i and ta[-1 - j] == tb[-1 - j]:
-        j += 1
-    ta, tb = ta[i:len(ta) - j], tb[i:len(tb) - j]
-    sm = difflib.SequenceMatcher(None, ta, tb, autojunk=False)
-    return [(" | ".join(ta[i1:i2])[:width], " | ".join(tb[j1:j2])[:width])
-            for op, i1, i2, j1, j2 in sm.get_opcodes() if op != "equal"]
+    with tempfile.TemporaryDirectory() as t:
+        fa, fb = Path(t) / "a", Path(t) / "b"
+        fa.write_text("\n".join(x.replace("\n", " ") for x in ta) + "\n")
+        fb.write_text("\n".join(x.replace("\n", " ") for x in tb) + "\n")
+        r = subprocess.run(["diff", "--minimal", str(fa), str(fb)], capture_output=True, text=True)
+    out, rem, add = [], [], []
+    for ln in r.stdout.splitlines() + ["@"]:
+        if ln.startswith("< "):
+            rem.append(ln[2:])
+        elif ln.startswith("> "):
+            add.append(ln[2:])
+        elif ln == "---":
+            continue
+        else:
+            if rem or add:
+                out.append((" | ".join(rem)[:width], " | ".join(add)[:width]))
+            rem, add = [], []
+    return out
 
 
 def main():

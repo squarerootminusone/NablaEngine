@@ -91,7 +91,6 @@ knobs. There are two kinds of `DK_*` knobs:
 | `DK_SM90_FOREST_ADJ_CAP` | `0` | sm_90: apply the terrain adjoint cap to forest terrain builds | no |
 | `DK_FOREST_POST_CAP` | target default | forest forward `k_post` register cap: unset, `0`, `1` | no |
 | `DK_CONTACT_ROLL` | `3` | box-box and capsule-box contact loops rolled, the box clip out of line (smaller code): `1` the adjoint's dual-number copies only, `3` those and the forward's `RF` copies (explicit rounding: bitwise, `k_pre`'s instruction cache) | no |
-| `DK_SORT_CONTACTS` | `1` | `1`: the forward sorts its contact table into the canonical (pair, slot) order of the split forward. Without it the order is that in which the collision lanes arrive, which the compiled collision code decides, so any change of that code (`DK_CONTACT_ROLL=3`, a new narrow phase) permutes the solver's rows; with it the results do not depend on that code, and `DK_DEFER_BOX=1` computes the same contacts in the same order | yes (row order, once) |
 | `DK_RF_DIV_OOL` | `0` | `1`: `RF` division (the forward's explicitly rounded contact code) through one out-of-line function per unit instead of inline `__fdiv_rn` (smaller code) | no |
 | `DK_NV128_HCHOL` | `auto` | Newton Hessian factor beyond 64 dofs: `auto`, `dense` | rounding |
 | `DK_NV128_DCHOL_W` | `8` (<= 72 dofs), else `12` | block width (1-32) of the dense factor | no |
@@ -138,6 +137,7 @@ Setting one to anything but the value of the code that was kept makes `init()` r
 | `DK_CONTACT_ROLL=2`, `DK_TREE_CHOL_EMIT=tables` | the rounding-changing roll of every copy; the table form of the tree factor |
 | `DK_FOREST_CHOL_WIDE=0`, `DK_FOREST_CCD_COOP=0`, `DK_FOREST_FREE_GYRO=0` | sm_90 hold-backs of the wide Cholesky, the cooperative box-box CCD VJP and the free-body gyroscopic block (on everywhere since P2P's defaults) |
 | `DK_CCD_DOUBLE=0` | the convex collision routine (GJK / EPA) in float32 in a float32 build (now always float64, as MuJoCo C) |
+| `DK_SORT_CONTACTS=0` | the fused forward's contacts in the order its lanes found them (now always sorted by pair and slot) |
 
 ## Build options
 

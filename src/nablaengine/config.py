@@ -74,7 +74,6 @@ KNOBS = frozenset((
     "DK_SM90_FOREST_ADJ_CAP",
     "DK_SM90_REG_CAPS",
     "DK_SOFT_JOINT",
-    "DK_SORT_CONTACTS",
     "DK_TAPE_IN",
     "DK_TEST_FORWARD_VIRTUAL_ARCH",
     "DK_TEST_VIRTUAL_ARCH",
@@ -132,7 +131,7 @@ REMOVED = {
     "DK_GJK_MJ4": ("0",), "DK_CCD_FLOAT": ("0",), "DK_CCD_DOUBLE_TOL": ("1",), "DK_FOREST_HESS_UNROLL": (),
     "DK_FOREST_CHOL_REG": ("0",), "DK_MIDPHASE": ("auto", "0"), "DK_NV128_REUSE": ("0",),
     "DK_FOREST_CHOL_WIDE": ("1",), "DK_FOREST_CCD_COOP": ("1",), "DK_FOREST_FREE_GYRO": ("1",),
-    "DK_CCD_DOUBLE": ("1",),
+    "DK_CCD_DOUBLE": ("1",), "DK_SORT_CONTACTS": ("1",),
 }
 
 

@@ -164,7 +164,7 @@ PAIRS = dict(spec=None, idx=None, ref_iters=None)
 def set_pairs(m, spec):
     """--pairs (None: MuJoCo's noslip, MuJoCo C the reference; else noslip_pairs, the float64 noslip_ref the
     reference: MuJoCo has no restricted noslip)."""
-    from nablaengine.forest_engine import noslip
+    from nablaengine.forest_engine.features import noslip
     PAIRS["spec"] = spec
     if spec is not None:
         idx = noslip.resolve_pairs(m, spec)

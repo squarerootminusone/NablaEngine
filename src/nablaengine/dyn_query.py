@@ -184,7 +184,8 @@ XLA_FFI_DEFINE_HANDLER_SYMBOL(DqJacVjp, jac_vjp_impl,
 
 def _resolve(model, foot_pairs, com_body, params):
     from nablaengine import engines, jax_ffi
-    from nablaengine.forest_engine import step as fstep, world_params
+    from nablaengine.forest_engine import step as fstep
+    from nablaengine.forest_engine.params import world_params
     from nablaengine.params import as_params
     if model is not None and foot_pairs is None:
         foot_pairs = []
@@ -201,7 +202,7 @@ def _resolve(model, foot_pairs, com_body, params):
 def library_sources(m, com_body=None, params=None, ffi=True, pw_off=3):
     """({unit: source}, packed constants, {unit: -D options}) of the query library (ffi: with the XLA FFI unit; pw_off:
     the parameters' offset in a com row, 3 or the step's layout's: jax_ffi.com_layout)."""
-    from nablaengine.forest_engine import dyn_device
+    from nablaengine.forest_engine.queries import dyn_device
     src, consts = dyn_device.cuda_source(m, com_body, params, pw_off)
     units, defines = {UNIT: src}, {UNIT: []}
     if ffi:
@@ -215,7 +216,7 @@ def library_sources(m, com_body=None, params=None, ffi=True, pw_off=3):
 def _build(m, com_body, params, ffi, arch, include, prefix, pw_off=3):
     from nablaengine import cuda, jax_ffi
     import contextlib
-    from nablaengine.forest_engine import fp64 as _fp64
+    from nablaengine.forest_engine.features import fp64 as _fp64
     with (_fp64.wide_numpy() if _fp64.enabled() else contextlib.nullcontext()):   # double constants (as jax_ffi)
         units, consts, defines = library_sources(m, com_body, params, ffi, pw_off)
     flags = cuda.arch_flags(None, arch)
@@ -249,7 +250,7 @@ def _default_com(m, com_body, params, pw_off=3):
             o, n = lay["torso_inertia"]
             row[pw_off + o:pw_off + o + n] = m.body_inertia[b]
         if "body_inertial" in lay:
-            from nablaengine.forest_engine import body_params
+            from nablaengine.forest_engine.params import body_params
             o, n = lay["body_inertial"]
             x = np.zeros((n // 7, 7), np.float32)
             for i, bid in enumerate(body_params.inertial_ids(m, params)):
@@ -344,7 +345,7 @@ def init(model=None, foot_pairs=None, com_body=None, params=None, pw_off=3, com_
 
 def _hash(m, com, params):
     import hashlib
-    from nablaengine.forest_engine import dyn_device
+    from nablaengine.forest_engine.queries import dyn_device
     c = dyn_device.constants(m, com)[0]
     return hashlib.sha256(c.tobytes() + repr(params.key() if params else None).encode()).hexdigest()
 

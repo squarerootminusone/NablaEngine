@@ -531,7 +531,7 @@ def forest_binary_source(m, foot_pairs, com_body):
     assert hst.count(pre) == 1 and hst.count("MAXCON * CON_WORDS") == 2
     hst = hst.replace(pre, pre + "#if CV_DEFER\n  cudaFuncSetAttribute(k_pre_a, cudaFuncAttributeMaxDynamicSharedMemorySize, "
                                  "(int)smem_pre);\n#endif\n")
-    from nablaengine.forest_engine import margin_convex
+    from nablaengine.forest_engine.features import margin_convex
     src = (fadj.cuda_source(m) + margin_convex.host(fhost.KERNEL, m)
            + hst.replace("LOAD_CONSTS", fhost.loader(lays, sizes)).replace("NCONST", str(len(consts))))
     return src, consts

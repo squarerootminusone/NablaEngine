@@ -285,7 +285,8 @@ LOAD_CONSTS
 def engine_rows(m, q, v, work):
     """The engine's connect rows at the states: (B, nconnect, 3, [D, aref, J (KEQC), pos, vel, jdv]), support lists."""
     from nablaengine import cuda
-    from nablaengine.forest_engine import adjoint, equality, host
+    from nablaengine.forest_engine import adjoint, host
+    from nablaengine.forest_engine.features import equality
     cs = equality.connects(m)
     kc = max(len(c["dofs"]) for c in cs)
     consts, lays, sizes = adjoint.engine_constants(m, [])
@@ -338,7 +339,7 @@ def main():
     a = ap.parse_args()
     cv = load(a.model, a.tendon_to_joint, a.no_fluid, a.uniform_limits, a.drop_spatial, a.condim6_to)
     m, mo = cv.model, cv.original
-    from nablaengine.forest_engine import equality
+    from nablaengine.forest_engine.features import equality
     rep = dict(model=os.path.relpath(Path(a.model).resolve(), Path(__file__).resolve().parents[2]), nv=int(m.nv),
                nbody=int(m.nbody), neq=int(m.neq), connects=len(equality.connects(m)), joint_eqs=len(equality.rows(m)),
                notes=cv.notes, tendon_to_joint=a.tendon_to_joint, no_fluid=a.no_fluid, uniform_limits=a.uniform_limits, drop_spatial=a.drop_spatial, mujoco=mujoco.__version__, seed=a.seed)

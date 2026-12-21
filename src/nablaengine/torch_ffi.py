@@ -141,7 +141,7 @@ def _build(arch, model_dir=None, model=None, foot_pairs=None, set_current=True, 
         set_current = False
     cspec = sources.contact_spec(m, contact_forces, foot_wrench, contact_frame, terrain, foot_normal)
     if cspec is None and contact_grad:
-        from nablaengine.g1_engine import contact_forces as _cf
+        from nablaengine.engine_common import contact_forces as _cf
         cspec = _cf.as_spec("last", None, False, terrain is not None, m)
     if cspec is not None:
         contact_forces = cspec
@@ -171,7 +171,7 @@ def _build(arch, model_dir=None, model=None, foot_pairs=None, set_current=True, 
     units["dk_torch.cu"], defines["dk_torch.cu"] = _torch_unit(m, rec), []
     if capacity_diag:
         from nablaengine._optional import FOREST, load as _load
-        _capd = _load("nablaengine.forest_engine", FOREST, "capacity_diag")
+        _capd = _load("nablaengine.forest_engine.queries", FOREST, "capacity_diag")
         units["dk_torch.cu"] = _capd.torch_unit(units["dk_torch.cu"])
     nov = terrain.velocity_words() + terrain.material_words() if terrain is not None else 0
     if params or nov:

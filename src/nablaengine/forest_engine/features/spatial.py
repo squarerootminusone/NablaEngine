@@ -22,15 +22,15 @@ def storage_words(m, ts, kten, nact):
 
 
 def _sizes(m):
-    from nablaengine.forest_engine import muscle
-    from nablaengine.forest_engine import tendon as TEN
+    from nablaengine.forest_engine.features import muscle
+    from nablaengine.forest_engine.features import tendon as TEN
     ts = TEN.used(m)
     return ts, [len(TEN.support_list(m, t)) for t in ts], len(TEN.actuators(m)), muscle.act_words(m)
 
 
 def compact_on(m):
     """The packed layout (compact()): a spatial build whose KTEN-strided storage exceeds MAX_TS_WORDS."""
-    from nablaengine.forest_engine import tendon as TEN
+    from nablaengine.forest_engine.features import tendon as TEN
     if not TEN.spatial_build(m):
         return False
     ts, sup, nact, na = _sizes(m)
@@ -171,7 +171,7 @@ def tables(m, ts, kten, acts):
     tab = lambda typ, nm, n, vals, note="": (f"__device__ const {typ} {nm}[{n}] = {{{vals}}};"
                                             + (f"  // {note}" if note else "") + "\n")
     tpos = []
-    from nablaengine.forest_engine import tendon as TEN
+    from nablaengine.forest_engine.features import tendon as TEN
     for t in ts:
         sup = [d for d, _ in TEN.support_list(m, t)]
         row = [-1] * m.nv

@@ -265,7 +265,7 @@ def _keep_bounded_inertia(spec, m0):
 
 
 def _margin_ok(m, g1, g2, margin, gap):
-    from nablaengine.forest_engine import margin as mg
+    from nablaengine.forest_engine.features import margin as mg
     return margin >= 0 and gap >= 0 and mg.supported_types(m.geom_type[g1], m.geom_type[g2])
 
 
@@ -348,7 +348,7 @@ def to_engine(xml, assets=None, keep=(), drop_types=(), cone="source", invweight
             a.biasprm[2] *= g * g
             a.forcerange = np.sort(np.asarray(a.forcerange) * g)
             a.gear = [1.0, 0, 0, 0, 0, 0]
-    from nablaengine.forest_engine import spatial as _sp
+    from nablaengine.forest_engine.features import spatial as _sp
     for t in spec.tendons:
         tid = mujoco.mj_name2id(m0, mujoco.mjtObj.mjOBJ_TENDON, t.name)
         if tid >= 0 and _sp.is_spatial(m0, tid):
@@ -436,7 +436,7 @@ def to_engine(xml, assets=None, keep=(), drop_types=(), cone="source", invweight
         notes.append(f"static bodies fused into their parents: {static} (their geoms and sites stay, on the parent)")
     m = spec.compile()
     if int(m.opt.cone) == int(mujoco.mjtCone.mjCONE_ELLIPTIC) and m.npair:
-        from nablaengine.g1_engine import elliptic
+        from nablaengine.engine_common import elliptic
         ok, why = elliptic.supported(m)
         if not ok:
             notes.append(f"cone elliptic -> pyramidal ({why})")
@@ -656,7 +656,7 @@ def _connect_sites(root, m0, notes):
 
 
 def _connect_invweights(m0, m, spec):
-    from nablaengine.forest_engine import equality
+    from nablaengine.forest_engine.features import equality
     if m0.neq != m.neq:
         return False
     vals, need = np.full(m.neq, -1.0), False
@@ -691,7 +691,7 @@ def _check_equalities(m0, m, notes, nstate=16, seed=0):
         assert e0.sum() == e1.sum(), "equality rows: the converted model's count differs"
         assert np.allclose(d0.efc_pos[e0], d.efc_pos[e1], rtol=1e-9, atol=1e-9), \
             f"equality rows: efc_pos {d0.efc_pos[e0]} -> {d.efc_pos[e1]}"
-    from nablaengine.forest_engine import equality
+    from nablaengine.forest_engine.features import equality
     for e in range(m.neq):
         if int(m.eq_type[e]) == int(mujoco.mjtEq.mjEQ_CONNECT):
             a, b = equality.connect_invweight(m0, e), equality.connect_invweight(m, e)

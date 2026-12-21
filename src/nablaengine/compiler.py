@@ -84,12 +84,12 @@ def cache_dir():
 def real_dtype():
     """The engine's floating type: float32, or float64 in a DK_FP64=1 process (forest_engine.fp64; the JAX side then
     needs jax_enable_x64)."""
-    from nablaengine.forest_engine import fp64 as _fp64
+    from nablaengine.forest_engine.features import fp64 as _fp64
     return np.float64 if _fp64.enabled() else np.float32
 
 
 def _build(units, defines, arch, include, consts, unit_arch=None, prefix="libdk_g1"):
-    from nablaengine.forest_engine import fp64 as _fp64
+    from nablaengine.forest_engine.features import fp64 as _fp64
     if _fp64.enabled():
         units = {n: _fp64.transform(t, n) for n, t in units.items()}
         prefix += "_fp64"
@@ -112,10 +112,10 @@ def _build(units, defines, arch, include, consts, unit_arch=None, prefix="libdk_
     if rfdiv == "1":
         units = {n: "#define DK_RF_DIV_OOL 1\n" + t for n, t in units.items()}
     if config.env.get("DK_HSCALE") == "1":  # per-world step length (forest_engine.hscale): fric[w] scales the step
-        from nablaengine.forest_engine import hscale as _hscale
+        from nablaengine.forest_engine.params import hscale as _hscale
         units = _hscale.apply(units)
         prefix += "_hs"
-    from nablaengine.forest_engine import anchor as _anchor
+    from nablaengine.forest_engine.features import anchor as _anchor
     if _anchor.enabled():  # friction anchors (forest_engine.anchor, DK_ANCHOR=k): a position term on friction rows
         if _fp64.enabled():
             raise RuntimeError("nablaengine.jax_ffi: DK_ANCHOR needs the float32 build (DK_FP64=0)")

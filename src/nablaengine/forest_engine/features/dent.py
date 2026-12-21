@@ -998,7 +998,7 @@ def engine(src, m):
     off."""
     if not active(m):
         return src
-    from nablaengine.forest_engine import margin as _margin
+    from nablaengine.forest_engine.features import margin as _margin
     src = _patch.sub(src, _DECL_AT, DECL + _DECL_AT, what="declarations")
     i = src.index(_ADD_HEAD) if src.count(_ADD_HEAD) == 1 else -1
     if i < 0:
@@ -1041,7 +1041,7 @@ def host(text, m):
     unchanged when off."""
     if not active(m) or _CCD_SIG not in text:
         return text
-    from nablaengine.forest_engine import margin_convex as _mc
+    from nablaengine.forest_engine.features import margin_convex as _mc
     text = _patch.sub(text, _CCD_SIG, _CCD_SIG_NEW, what="k_ccd's signature")
     text = _patch.sub(text, _CCD_N, _CCD_N_NEW, what="k_ccd's contacts")
     if _mc.active(m):

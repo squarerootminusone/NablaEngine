@@ -3,7 +3,7 @@ its deadband, damping, implicit in implicitfast) and tendon armature, forward an
 import mujoco
 import numpy as np
 
-from nablaengine.forest_engine import equality as EQ
+from nablaengine.forest_engine.features import equality as EQ
 from nablaengine import _patch
 
 TL_KIND, ET_KIND = 7, 8
@@ -20,7 +20,7 @@ def _is_fixed(m, t):
 def support_list(m, t):
     """[(dof, coef)] of tendon t's support, ascending: a fixed tendon's coefficients, a spatial tendon's support
     (forest_engine.spatial.support) with coefficient 0 (its J is per world)."""
-    from nablaengine.forest_engine import spatial
+    from nablaengine.forest_engine.features import spatial
     if not _is_fixed(m, t):
         return [(d, 0.0) for d in spatial.support(m, t)]
     return sorted(coefs(m, t).items())
@@ -29,14 +29,14 @@ def support_list(m, t):
 def spatial_build(m):
     """Whether the build takes forest_engine.spatial's text: a used tendon is spatial, or a general actuator
     (forest_engine.muscle)."""
-    from nablaengine.forest_engine import muscle
+    from nablaengine.forest_engine.features import muscle
     return muscle.applies(m) or any(not _is_fixed(m, t) for t in used(m))
 
 
 def coefs(m, t):
     """{dof: coef} of fixed tendon t (a joint listed twice: summed)."""
     if t >= m.ntendon:
-        from nablaengine.forest_engine import muscle
+        from nablaengine.forest_engine.features import muscle
         return {muscle.virtual_dof(m, t): 1.0}
     out = {}
     for w in range(int(m.tendon_adr[t]), int(m.tendon_adr[t]) + int(m.tendon_num[t])):
@@ -108,7 +108,7 @@ def armature(m):
 def actuators(m):
     """The actuators on tendons (fixed, and spatial ones: forest_engine.spatial): [(actuator, tendon)]; with the general
     joint actuators on their virtual tendons (forest_engine.muscle), in actuator order."""
-    from nablaengine.forest_engine import muscle
+    from nablaengine.forest_engine.features import muscle
     vj = set(muscle.joint_general(m)) if muscle.applies(m) else set()
     return [(a, int(m.actuator_trnid[a, 0]) if a not in vj else muscle.virtual_tendon(m, a)) for a in range(m.nu)
             if int(m.actuator_trntype[a]) == int(mujoco.mjtTrn.mjTRN_TENDON) or a in vj]
@@ -145,7 +145,7 @@ def check_actuators(m):
         nm = mujoco.mj_id2name(m, mujoco.mjtObj.mjOBJ_ACTUATOR, a) or str(a)
         t = int(m.actuator_trnid[a, 0])
         affine = int(m.actuator_biastype[a]) == int(mujoco.mjtBias.mjBIAS_AFFINE)
-        from nablaengine.forest_engine import muscle
+        from nablaengine.forest_engine.features import muscle
         if muscle.is_general(m, a):
             pass
         elif not (m.actuator_dyntype[a] == mujoco.mjtDyn.mjDYN_NONE and m.actuator_gaintype[a] == mujoco.mjtGain.mjGAIN_FIXED
@@ -174,7 +174,7 @@ def used(m):
 def applies(m):
     """Whether the model has tendons the engine simulates, or general actuators (forest_engine.muscle: then the build
     takes this module's text)."""
-    from nablaengine.forest_engine import muscle
+    from nablaengine.forest_engine.features import muscle
     return (m.ntendon > 0 and bool(used(m))) or muscle.applies(m)
 
 
@@ -201,7 +201,7 @@ def check(m):
     bad = []
     J = mujoco.mjtJoint
     name = lambda t: mujoco.mj_id2name(m, mujoco.mjtObj.mjOBJ_TENDON, t) or str(t)
-    from nablaengine.forest_engine import spatial
+    from nablaengine.forest_engine.features import spatial
     for t in range(m.ntendon):
         if not _is_fixed(m, t):
             bad += [(name(t), why) for why in spatial.check_tendon(m, t)]
@@ -221,7 +221,7 @@ def check(m):
         if t in armature(m) and len(support_list(m, t)) > 32:
             bad.append((name(t), "armature on more than 32 dofs"))
     if spatial_build(m):
-        from nablaengine.forest_engine import spatial
+        from nablaengine.forest_engine.features import spatial
         words = spatial.words(m)
         if words > spatial.MAX_TS_WORDS:
             bad.append(("tendons", f"spatial tendons: per-world tendon storage of {words} words (at most "
@@ -268,7 +268,7 @@ def header(m):
         car = {a: 0 for a, _ in acts}
     bias = lambda a: (m.actuator_biasprm[a] if int(m.actuator_biastype[a]) == int(mujoco.mjtBias.mjBIAS_AFFINE)
                       else np.zeros(10))
-    from nablaengine.forest_engine import muscle
+    from nablaengine.forest_engine.features import muscle
     gen = {a: muscle.plain_constants(m, a) for a, _ in acts if muscle.is_general(m, a)}
     ke = max([len(r["dofs"]) for r in es], default=1)
     n1 = lambda n: max(n, 1)
@@ -346,17 +346,17 @@ def header(m):
 
 
 def _muscle_on(m):
-    from nablaengine.forest_engine import muscle
+    from nablaengine.forest_engine.features import muscle
     return muscle.applies(m)
 
 
 def _muscle_header(m, acts):
-    from nablaengine.forest_engine import muscle
+    from nablaengine.forest_engine.features import muscle
     return muscle.tables(m, acts)
 
 
 def _spatial_header(m, ts, kt, acts, implicit):
-    from nablaengine.forest_engine import spatial
+    from nablaengine.forest_engine.features import spatial
     return (f"#define SP_IMPLICIT {int(implicit)}  // tendon actuators' kv in implicitfast's matrix (forest_engine.spatial)\n"
             + spatial.tables(m, ts, kt, acts))
 
@@ -818,7 +818,7 @@ def apply(src, m, nefc_rows):
     has_adj = "__device__ __noinline__ void adj_limits(" in src
     pairs = hooks(m) + (adj_hooks(m, src) if has_adj else [])
     if spatial_build(m):
-        from nablaengine.forest_engine import spatial
+        from nablaengine.forest_engine.features import spatial
         pairs = spatial.transform(m, pairs, EQ.EC_CONJ, SP_CONJ, DEV_AT) + (spatial.adj_extra() if has_adj else [])
     for a, b in pairs:
         k = src.count(a)
@@ -828,11 +828,11 @@ def apply(src, m, nefc_rows):
         if k != 1:
             raise RuntimeError(f"forest tendon: anchor found {k} times, expected 1: {a[:100]!r}")
         src = src.replace(a, b)
-    from nablaengine.forest_engine import muscle
+    from nablaengine.forest_engine.features import muscle
     if muscle.applies(m):
         src = muscle.apply(src, m)
     if spatial_build(m):
-        from nablaengine.forest_engine import spatial
+        from nablaengine.forest_engine.features import spatial
         if spatial.compact_on(m):
             src = spatial.compact(src, m)
     return src

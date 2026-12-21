@@ -11,7 +11,7 @@ KQ_WPB = 4
 def wpb():
     """Worlds per block of the query kernels. Their shared memory is static (48 KB at most); the double build
     (forest_engine.fp64) at most doubles a world's bytes, so it takes half as many worlds as the float32 build."""
-    from nablaengine.forest_engine import fp64
+    from nablaengine.forest_engine.features import fp64
     return KQ_WPB // 2 if fp64.enabled() else KQ_WPB
 
 _DEVICE_END = "\n// in-place Cholesky"
@@ -107,7 +107,7 @@ def header(m, maxd, params=None, pw_off=3):
           f"#define KQ_GRAV_ON {int(not m.opt.disableflags & int(mujoco.mjtDisableBit.mjDSBL_GRAVITY))}\n"
           f"#define KQ_TORSO {int('torso_mass' in lay or 'torso_inertia' in lay or 'body_inertial' in lay)}\n")
     if "body_inertial" in lay:
-        from nablaengine.forest_engine import body_params
+        from nablaengine.forest_engine.params import body_params
         ids = body_params.inertial_ids(m, params)
         slot = "".join(f"(b) == {b} ? {k} : " for k, b in enumerate(ids)) + "-1"
         h += (f"#define NIB {len(ids)}\n#define PW_INERTIAL {lay['body_inertial'][0]}\n#define CIPW (7 + 7 * NIB)\n"
@@ -122,7 +122,7 @@ def device(params=None):
     forest_engine.world_forces' ROOT_GRAV edit, the same bits), else unchanged."""
     src = device_text()
     if params and "gravity" in params.fields:
-        from nablaengine.forest_engine import world_forces as WF
+        from nablaengine.forest_engine.params import world_forces as WF
         a, b = WF.ROOT_GRAV
         if src.count(a) != 1:
             raise RuntimeError(f"dyn_query: the free root's gravity read found {src.count(a)} times, expected 1")
@@ -130,7 +130,7 @@ def device(params=None):
     inertial = bool(params) and "body_inertial" in params.fields
     if not (params and ("torso_mass" in params.fields or "torso_inertia" in params.fields or inertial)):
         return src
-    from nablaengine.forest_engine import world_params as W
+    from nablaengine.forest_engine.params import world_params as W
     used = 0
     for a, b, n in W.TORSO_ENGINE:
         if a in src:
@@ -141,7 +141,7 @@ def device(params=None):
     if used != 5:
         raise RuntimeError(f"dyn_query: the torso edits of the device functions did not apply ({used} of 5)")
     if inertial:
-        from nablaengine.forest_engine import body_params as BP
+        from nablaengine.forest_engine.params import body_params as BP
         for a, b in ((BP.BODY_IPOS_TORSO, BP.BODY_IPOS_INERTIAL), BP.TORSO_PARAM_GUARD):
             if src.count(a) != 1:
                 raise RuntimeError(f"dyn_query: body_inertial anchor found {src.count(a)} times: {a[:60]!r}")

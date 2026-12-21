@@ -22,7 +22,7 @@ def enabled(m):
 
 def functions(nv, W):
     """chol_solve_blk(A, L, b, lane) (nv128.dense_blk's text, renamed) and chol_resolve_blk(L, b, lane) (its solves)."""
-    from nablaengine.forest_engine import nv128
+    from nablaengine.forest_engine.capacity import nv128
     txt = nv128.dense_blk(nv, W)
     assert txt.count(nv128.DENSE_FN) == 1
     txt = txt.replace("// (nv128 stage 6) chol_solve_dense, register-blocked: see forest_engine.nv128.dense_blk",

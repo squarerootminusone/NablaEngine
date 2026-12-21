@@ -418,7 +418,7 @@ def sec_forest():
         + "</tendon><actuator>" + "".join(f'<motor tendon="t{k}"/>' for k in range(1300)))
     res["tendon_storage"] = capability.check_forest(convert.to_engine(many, {}).model).codes()
     ok &= res["tendon_storage"] == ["H25"]
-    from nablaengine.forest_engine import spatial
+    from nablaengine.forest_engine.features import spatial
     pk = convert.to_engine(_packed_xml(u1), {}).model
     res["tendon_storage_packed"] = dict(codes=capability.check_forest(pk).codes(), packed=spatial.compact_on(pk),
                                         words=spatial.words(pk))

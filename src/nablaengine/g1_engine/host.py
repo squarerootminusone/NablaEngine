@@ -6,6 +6,7 @@ default; bitwise the same results), and loader(), the host code that copies the 
 kernels' DKC arrays (scripts/engine_step_check.py re-exports both)."""
 
 from nablaengine._shared import loader  # noqa: F401 (also this module's API)
+from nablaengine.engine_common import rigid_body as _rb
 
 
 KERNEL = r"""
@@ -195,43 +196,7 @@ __device__ __forceinline__ void post_world(unsigned char* smem, Hand& g, int w, 
     post_world_on(g.big, g, w, lane, qpos, qvel, warm, iterations, k, nsub, oqpos, oqvel, owarm, info, tape);
 }
 
-// DK_SPLIT_ORDER's ordering memory (after the Hand records): counters cnt[SPLIT_MAXSUB][SPLIT_NBUCKET] (zero at the
-// call), then order[2][SPLIT_NBUCKET][nw]: substep k's worlds of bucket b (most rows first) at order[k & 1][b]
-#if DK_SPLIT_ORDER
-// block i's world in bucket order (cnt: one substep's counters, order: its lists; all of k_pre(k) has run), on the
-// whole warp: lane l sums the counters of buckets l * PER .. l * PER + PER - 1, a shuffle scan gives the lane whose
-// range holds i and that lane the bucket (a serial walk over 64 buckets on lane 0 would cost each block up to 64
-// dependent loads)
-__device__ __forceinline__ int dk_order_world(const int* cnt, const int* order, int nw, int i, int lane) {
-  constexpr int PER = (SPLIT_NBUCKET + 31) / 32;
-  int c[PER], s = 0;
-#pragma unroll
-  for (int j = 0; j < PER; j++) {
-    const int b = lane * PER + j;
-    c[j] = b < SPLIT_NBUCKET ? cnt[b] : 0;
-    s += c[j];
-  }
-  int incl = s;
-#pragma unroll
-  for (int o = 1; o < 32; o <<= 1) {
-    const int t = __shfl_up_sync(0xffffffffu, incl, o);
-    if (lane >= o) incl += t;
-  }
-  const int excl = incl - s;
-  const unsigned m = __ballot_sync(0xffffffffu, i >= excl && i < incl);  // one lane (the counters sum to nw > i)
-  const int src = __ffs(m) - 1;
-  int b = lane * PER + PER - 1, r = i - excl;
-  bool found = false;
-#pragma unroll
-  for (int j = 0; j < PER; j++) {  // the lane's first bucket j with r < c[0] + ... + c[j]
-    if (!found && r < c[j]) { b = lane * PER + j; found = true; }
-    else if (!found) r -= c[j];
-  }
-  b = __shfl_sync(0xffffffffu, b, src);
-  r = __shfl_sync(0xffffffffu, r, src);
-  return order[(size_t)b * nw + r];
-}
-#endif
+""" + _rb.ORDER_WORLD_DEVICE + r"""
 __global__ void SPLIT_PRE_BOUNDS k_pre(int nw, const float* qpos, const float* qvel, const float* ctrl,
                                        const float* fric, const float* com, int k, int nsub, Hand* work, float* ocon,
                                        float* tape) {

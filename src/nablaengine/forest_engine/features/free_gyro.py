@@ -43,12 +43,12 @@ def check(m):
         if kids:
             raise ValueError(f"body {b}: a standalone free body with jointless child bodies {kids} (forest_engine."
                              "free_gyro takes the body's own inertials; fuse them, nablaengine.envs.convert)")
-    from nablaengine.forest_engine import tendon
+    from nablaengine.forest_engine.features import tendon
     dofs = set()
     for b in bodies(m):
         d0 = int(m.body_dofadr[b])
         dofs |= set(range(d0, d0 + 6))
-    from nablaengine.forest_engine import muscle
+    from nablaengine.forest_engine.features import muscle
     acts = set()
     for a, t in tendon.actuators(m):
         if muscle.is_general(m, a):

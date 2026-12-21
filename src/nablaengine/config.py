@@ -23,7 +23,6 @@ KNOBS = frozenset((
     "DK_BUILD_JOBS",
     "DK_CACHE_DIR",
     "DK_CCD_NT",
-    "DK_CY_POOL",
     "DK_DEFER_BOX",
     "DK_DEFER_CYL",
     "DK_DEFINES",
@@ -131,6 +130,7 @@ REMOVED = {
     "DK_FOREST_CHOL_REG": ("0",), "DK_MIDPHASE": ("auto", "0"), "DK_NV128_REUSE": ("0",),
     "DK_FOREST_CHOL_WIDE": ("1",), "DK_FOREST_CCD_COOP": ("1",), "DK_FOREST_FREE_GYRO": ("1",),
     "DK_CCD_DOUBLE": ("1",), "DK_SORT_CONTACTS": ("1",), "DK_CONTACT_ROLL": ("3",),
+    "DK_CY_POOL": ("1",),
 }
 
 

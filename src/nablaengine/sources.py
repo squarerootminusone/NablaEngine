@@ -1212,7 +1212,7 @@ def library_sources(m, foot_pairs, forward_unit=False, target=None, terrain=None
         _cvjp.units(units, cspec, len(VARIANTS))
     if _capd is not None:
         units["dk_ffi.cu"] = _capd.ffi(units["dk_ffi.cu"])
-    if E.forest and any("#define CY_POOL 1" in u for u in units.values()):  # ($DK_CY_POOL=1: contact_coop cy_pool)
+    if E.forest and any("#define CY_POOL 1" in u for u in units.values()):  # (contact_coop cy_pool)
         from nablaengine.forest_engine import contact_coop as _cc
         for u in list(units):
             if u != "dk_ffi.cu" and (_cc.LAUNCH in units[u] or _cc.LAUNCH.replace("<<<nw, 32,", "<<<nw, 64,") in units[u]):

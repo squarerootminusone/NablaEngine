@@ -251,7 +251,7 @@ def applies(m):
     return E.applies(m)
 
 
-# contact_coop's cy_pool pre pass (DK_CY_POOL=1) repeats adj_contacts' row lines (its job mask reads each contact's zone
+# contact_coop's cy_pool pre pass (CY_NT >= 2) repeats adj_contacts' row lines (its job mask reads each contact's zone
 # bits): the elliptic rows go there too, or its jobs and adj_contacts' would read different rows
 PRE_HDR = "__device__ __noinline__ void cyp_pre(Adj& s, const float* rec, int lane, int wk) {"
 PRE_MARK = "// (forest_engine.elliptic: the cy_pool pre pass goes back here)\n"

@@ -4,8 +4,8 @@
 [![engine](https://img.shields.io/endpoint?url=https%3A%2F%2Fpaulm.ist%2FNablaEngine%2Fbadges%2Fengine.json)](https://paulm.ist/NablaEngine/#updates)
 [![status page](https://img.shields.io/badge/status%20page-paulm.ist%2FNablaEngine-6a4ce2)](https://paulm.ist/NablaEngine/)
 
-[sailab-ai/NablaEngine](https://github.com/sailab-ai/NablaEngine) (a differentiable GPU physics engine with MuJoCo's
-physics and exact gradients), extended to hands, arms, tools, assembly, and humanoids among objects and terrain. Every
+Dexterous manipulation version of [sailab-ai/NablaEngine](https://github.com/sailab-ai/NablaEngine), a differentiable GPU physics engine with MuJoCo's
+physics and exact gradiets. We extend the engine to hands, arms, tools, assembly, and humanoids among objects and terrain. Every
 change on `main` is checked against MuJoCo C first. Results per scene, speed and open problems are on the
 [status board](https://paulm.ist/NablaEngine/).
 
@@ -34,28 +34,22 @@ Closer to MuJoCo C:
   contact pairs.
 
 New:
-- Double precision for the whole engine (`DK_FP64=1`; unset means float32).
-- A different object in each world: shape, mass, inertia and inverse weights, also with the elliptic cone.
-- A time step per world (`DK_HSCALE`).
-- Friction anchors, twisting (condim 4) contacts included, and fingertip twist that grows with the load
-  (`DK_ANCHOR`, `DK_ANCHOR_SPIN`).
-- No-slip with the elliptic cone, on models up to 128 joints.
+- fp64 support.
+- Different objects per world (shape, mass, inertia and inverse weights).
+- Timestep per world.
+- Friction anchors, twisting (condim 4) contacts included, and fingertip twist that grows with the load.
+- Elliptic cone no-slip, on models up to 128 joints.
 - Capsule-shaped objects.
 
 Bigger models:
-- More than 256 collision shapes (terrain scenes up to 254).
+- More than 256 collision shapes.
 - Up to 511 contacts and 4,095 constraint rows per world.
 - Up to 16 child bodies per body.
-
-Fixes:
-- Gradients of ellipsoid contacts are right in every direction (were 98.8%).
-- No gradient crash with converged collision; gradient checks of large mesh scenes no longer run out of memory.
 
 Faster, with bitwise the same results:
 - Cylinder and box contact gradients use the whole warp: the backward pass is 2.2× faster with cylinders, 1.5× with a
   cube.
-- Speed switches for Play2Perfect training (`DK_FFI_CMDBUF`, `DK_IW_HOIST`, `DK_CY_POOL`, `DK_CCD_NT`,
-  `DK_DEFER_CYL`, `DK_CONTACT_ROLL=1`): 458 → 308 ms per update at 1,024 worlds, then a faster forward solve with many
+- Speed switches for Play2Perfect training: 458 → 308 ms per update at 1,024 worlds, then a faster forward solve with many
   contacts and a smaller backward kernel.
 
 Tooling:

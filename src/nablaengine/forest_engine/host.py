@@ -166,7 +166,7 @@ __device__ __forceinline__ bool cv_defer(SimP& s, int pair) {
 __device__ __forceinline__ void pre_world(SimP& s, Hand& g, int w, int lane, const float* qpos, const float* qvel,
                                           const float* ctrl, const float* fric, const float* com, int k, int nsub,
                                           float* ocon, float* tape) {
-  {
+  if (threadIdx.x < 32) {  // (one warp per block, so always true; kept: ptxas's code depends on it)
   for (int i = lane; i < NQ; i += 32) s.qpos[i] = qpos[(size_t)w * NQ + i];
   for (int i = lane; i < NV; i += 32) s.qvel[i] = qvel[(size_t)w * NV + i];
   if (lane < 3) s.com[lane] = com[(size_t)w * COM_WORDS + lane];

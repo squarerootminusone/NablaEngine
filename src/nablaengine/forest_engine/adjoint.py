@@ -1528,7 +1528,7 @@ __global__ void k_adjoint(int nw, int nsub, const float* tape, const float* fric
   if (lane < NAPROF) s.aprof[lane] = 0;
 #endif
   APROF_START();
-  {
+  if (threadIdx.x < 32) {  // (one warp per block, so always true; kept: ptxas's code depends on it)
   adj_init(s, lane);
   for (int i = lane; i < NQ; i += 32) s.qbar[i] = gq_out[(size_t)w * NQ + i];
   for (int i = lane; i < NV; i += 32) s.vbar[i] = gv_out[(size_t)w * NV + i];

@@ -948,6 +948,15 @@ def _re_indent(src, rx, add, what, group=1):
     return src[:h.end()] + add.format(i=h.group(group)) + src[h.end():]
 
 
+# the split forward's second pre kernel (substep_pre<2>: k_pre after k_pre_a and k_ccd) skips the collision and with it
+# geom_poses, so s.gx / s.gq held whatever its shared memory last held; the modes' Jacobian columns read them (the
+# forward's offsets ran in k_pre_a, the adjoint replays the poses): compute them there too (after qacc_smooth's
+# factor, as the collision does in the other phases)
+_PHASE2 = ("  if constexpr (PHASE == 2) {  // the contacts of k_pre_a and k_ccd (the caller loaded them), in canonical order\n"
+           "    __syncwarp();\n")
+_PHASE2_NEW = _PHASE2 + ("    geom_poses(s, lane);  // (forest_engine.dent: the modes' Jacobian columns read the geom poses)\n"
+                         "    __syncwarp();\n")
+
 _CCD_SIG = "__global__ void k_ccd(const int2* cvq, const int* cvn, int cap, Hand* work, const float* fric) {\n"
 _CCD_SIG_NEW = ("__global__ void k_ccd(const int2* cvq, const int* cvn, int cap, Hand* work, const float* fric,\n"
                 "                      const float* qpos) {  // (forest_engine.dent: qpos for the modes)\n")
@@ -999,6 +1008,8 @@ def engine(src, m):
     if _margin.active(m):
         src = _patch.sub(src, _MARGIN_ADD, _MARGIN_ADD_NEW, what="add_contact's margin")
     src = _sub_all(src, _JAC, _JAC_NEW, "the contact Jacobian")
+    if _PHASE2 in src:
+        src = src.replace(_PHASE2, _PHASE2_NEW)
     src = _patch.sub(src, _ROWS, _ROWS_NEW, what="the contact rows")
     if "adj_contact_one(" in src:
         if _margin.active(m):

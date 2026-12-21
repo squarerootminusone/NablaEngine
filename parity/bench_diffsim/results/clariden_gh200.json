@@ -377,6 +377,241 @@
     "jax": "0.12.1",
     "mujoco": "4.2.0"
    }
+  },
+  {
+   "sim": "JaxSim",
+   "mode": "fwd",
+   "worlds": 1024,
+   "error": "JaxRuntimeError: RESOURCE_EXHAUSTED: Failed to get configs for: 5 out of 340 instructions. See logs for all failures. Example failure: \nOut of memory while trying to allocate 89.67GiB with allocator GPU_0_bfc on device 0. [tf-allocator-allocation-error='']",
+   "sphere_points": 50,
+   "versions": {}
+  },
+  {
+   "sim": "JaxSim",
+   "mode": "grad",
+   "worlds": 1024,
+   "error": "JaxRuntimeError: RESOURCE_EXHAUSTED: Failed to get configs for: 7 out of 1564 instructions. See logs for all failures. Example failure: \nOut of memory while trying to allocate 89.67GiB with allocator GPU_0_bfc on device 0. [tf-allocator-allocation-error='']",
+   "sphere_points": 50,
+   "versions": {}
+  },
+  {
+   "sim": "DiffMJX",
+   "mode": "fwd",
+   "worlds": 1024,
+   "steps_per_s": 22460.027542613047,
+   "s_per_call": 0.729473726998549,
+   "reps": 10,
+   "gpu_mem_mb": 3126.0,
+   "finite": true,
+   "tool_z_end_median": 0.03771341033279896,
+   "tool_moved_1cm": 0.0390625,
+   "matmul_precision": "highest",
+   "iterations": 10,
+   "variant": "cfd",
+   "first_result_s": 71.61,
+   "versions": {
+    "jax": "0.9.0.1",
+    "mujoco": "3.3.1"
+   }
+  },
+  {
+   "sim": "JaxSim",
+   "mode": "fwd",
+   "worlds": 4096,
+   "error": "JaxRuntimeError: NOT_FOUND: Failed to get configs for: 3 out of 341 instructions. See logs for all failures. Example failure: \nAll configs failed during profiling or were excluded from selection.\nFailures (13):\nEXECUTION FAILED: RESOURCE_EXHAUSTED: Out of memory while trying to allocate 358.64GiB with allocator GPU_0_bfc on device 0. [tf-allocator-allocation-error='']\nEXECUTION FAILED: RESOURCE_EXHAUSTED: Out of memory while trying to allocate 358.64GiB with allocator GPU_0_bfc on device 0. [tf-allocator-allocation-error='']\nEXECUTION FAILED: RESOURCE_EXHAUSTED: Out of memory while trying to allocate 358.64GiB with allocator GPU_0_bfc on device 0. [tf-allocator-allocation-error='']\nEXECUTION FAILED: RESOURCE_EXHAUSTED: Out of memory while trying to allocate 358.64GiB with allocator GPU_0_bfc on device 0. [tf-allocator-allocation-error='']\nEXECUTION FAILED: RESOURCE_EXHAUSTED: Out of memory while trying to allocate 358.64GiB with allocator GPU_0_bfc on device 0. [tf-allocator-allocation-error='']\nEXECUTION FAILED: RESOURCE_EXHAUSTED: Out of memory while trying to allocate 358.64GiB with allocator GPU_0_bfc on device 0. [tf-allocator-allocation-error='']\nEXECUTION FAILED: RESOURCE_EXHAUSTED: Out of memory while trying to allocate 358.64GiB with allocator GPU_0_bfc on device 0. [tf-allocator-allocation-error='']\nEXECUTION FAILED: RESOURCE_EXHAUSTED: Out of memory while trying to allocate 358.64GiB with allocator GPU_0_bfc on device 0. [tf-allocator-allocation-error='']\nEXECUTION FAILED: RESOURCE_EXHAUSTED: Out of memory while trying to allocate 358.64GiB with allocator GPU_0_bfc on device 0. [tf-allocator-allocation-error='']\nEXECUTION FAILED: RESOURCE_EXHAUSTED: Out of memory while trying to allocate 358.64GiB with allocator GPU_0_bfc on device 0. [tf-allocator-allocation-error='']\nEXECUTION FAILED: RESOURCE_EXHAUSTED: Out of memory while trying to allocate 358.64GiB with allocator GPU_0_bfc on device 0. [tf-allocator-allocation-error='']\nEXECUTION FAILED: RESOURCE_EX",
+   "sphere_points": 50,
+   "versions": {}
+  },
+  {
+   "sim": "DiffMJX",
+   "mode": "fwd",
+   "worlds": 4096,
+   "steps_per_s": 27723.97561787861,
+   "s_per_call": 2.3638745360076427,
+   "reps": 10,
+   "gpu_mem_mb": 5558.0,
+   "finite": true,
+   "tool_z_end_median": 0.03771110065281391,
+   "tool_moved_1cm": 0.0390625,
+   "matmul_precision": "highest",
+   "iterations": 10,
+   "variant": "cfd",
+   "first_result_s": 76.48,
+   "versions": {
+    "jax": "0.9.0.1",
+    "mujoco": "3.3.1"
+   }
+  },
+  {
+   "sim": "JaxSim",
+   "mode": "grad",
+   "worlds": 4096,
+   "error": "JaxRuntimeError: RESOURCE_EXHAUSTED: Failed to get configs for: 9 out of 1576 instructions. See logs for all failures. Example failure: \nOut of memory while trying to allocate 358.64GiB with allocator GPU_0_bfc on device 0. [tf-allocator-allocation-error='']",
+   "sphere_points": 50,
+   "versions": {}
+  },
+  {
+   "sim": "DiffMJX",
+   "mode": "grad",
+   "worlds": 1024,
+   "steps_per_s": 8414.177360763215,
+   "s_per_call": 1.9471897605108097,
+   "reps": 10,
+   "gpu_mem_mb": 26694.0,
+   "finite": true,
+   "grad_abs_mean": 2819898112.0,
+   "matmul_precision": "highest",
+   "iterations": 10,
+   "variant": "cfd",
+   "first_result_s": 324.26,
+   "versions": {
+    "jax": "0.9.0.1",
+    "mujoco": "3.3.1"
+   }
+  },
+  {
+   "sim": "JaxSim",
+   "mode": "fwd",
+   "worlds": 1024,
+   "steps_per_s": 609.5991846380726,
+   "s_per_call": 26.876676368468907,
+   "reps": 10,
+   "gpu_mem_mb": 17608.0,
+   "finite": false,
+   "integrator": "semi-implicit Euler",
+   "contact": "relaxed rigid, ground plane only",
+   "dofs": 29,
+   "joint_moved_02rad": 1.0,
+   "sphere_points": 8,
+   "first_result_s": 40.99,
+   "versions": {
+    "jax": "0.12.1",
+    "jaxsim": "0.10.0"
+   }
+  },
+  {
+   "sim": "JaxSim",
+   "mode": "grad",
+   "worlds": 1024,
+   "error": "JaxRuntimeError: RESOURCE_EXHAUSTED: Out of memory while trying to allocate 95.05GiB with allocator GPU_0_bfc on device 0. [executable_name='jit_loss'] [tf-allocator-allocation-error='']",
+   "versions": {}
+  },
+  {
+   "sim": "MuJoCo C (CPU, FD)",
+   "mode": "fwd",
+   "worlds": 1024,
+   "steps_per_s": 514585.43887688295,
+   "s_per_call": 0.03183922194875777,
+   "reps": 175,
+   "tool_z_end_median": 0.03788731284394539,
+   "tool_moved_1cm": 0.0068359375,
+   "procs": 288,
+   "device": "Grace CPU",
+   "precision": "float64",
+   "first_result_s": 0.34,
+   "versions": {
+    "mujoco": "4.2.0"
+   }
+  },
+  {
+   "sim": "MuJoCo C (CPU, FD)",
+   "mode": "grad",
+   "worlds": 1024,
+   "steps_per_s": 61366.0638013021,
+   "s_per_call": 0.26698795694392174,
+   "reps": 19,
+   "finite": true,
+   "tool_z_end_median": 0.03788731284394539,
+   "tool_moved_1cm": 0.0068359375,
+   "grad_abs_mean": 657362.5775627961,
+   "procs": 288,
+   "device": "Grace CPU",
+   "precision": "float64",
+   "first_result_s": 0.6,
+   "versions": {
+    "mujoco": "4.2.0"
+   }
+  },
+  {
+   "sim": "MuJoCo C (CPU, FD)",
+   "mode": "fwd",
+   "worlds": 4096,
+   "steps_per_s": 1581939.356483405,
+   "s_per_call": 0.041427631047554314,
+   "reps": 127,
+   "tool_z_end_median": 0.03788851967489763,
+   "tool_moved_1cm": 0.005859375,
+   "procs": 288,
+   "device": "Grace CPU",
+   "precision": "float64",
+   "first_result_s": 0.39,
+   "versions": {
+    "mujoco": "4.2.0"
+   }
+  },
+  {
+   "sim": "MuJoCo C (CPU, FD)",
+   "mode": "grad",
+   "worlds": 4096,
+   "steps_per_s": 73088.57178619131,
+   "s_per_call": 0.8966654895339161,
+   "reps": 6,
+   "finite": true,
+   "tool_z_end_median": 0.03788851967489763,
+   "tool_moved_1cm": 0.005859375,
+   "grad_abs_mean": 1.3303140150697399e+29,
+   "procs": 288,
+   "device": "Grace CPU",
+   "precision": "float64",
+   "first_result_s": 1.19,
+   "versions": {
+    "mujoco": "4.2.0"
+   }
+  },
+  {
+   "sim": "DiffMJX",
+   "mode": "grad",
+   "worlds": 4096,
+   "error": "no result within the job's 420 s limit per run (killed by timeout)",
+   "variant": "cfd",
+   "source": "job log",
+   "versions": {}
+  },
+  {
+   "sim": "DiffMJX",
+   "mode": "fwd",
+   "worlds": 1024,
+   "error": "no result within the job's 420 s limit per run (killed by timeout)",
+   "variant": "cfd + adaptive (Tsit5, PID)",
+   "source": "job log",
+   "versions": {}
+  },
+  {
+   "sim": "DiffMJX",
+   "mode": "grad",
+   "worlds": 1024,
+   "error": "no result within the job's 420 s limit per run (killed by timeout)",
+   "variant": "cfd + adaptive (Tsit5, PID)",
+   "source": "job log",
+   "versions": {}
+  },
+  {
+   "sim": "DiffMJX",
+   "mode": "fwd",
+   "worlds": 4096,
+   "error": "no result within the job's 420 s limit per run (killed by timeout)",
+   "variant": "cfd + adaptive (Tsit5, PID)",
+   "source": "job log",
+   "versions": {}
+  },
+  {
+   "sim": "DiffMJX",
+   "mode": "grad",
+   "worlds": 4096,
+   "error": "no result within the job's 420 s limit per run (killed by timeout)",
+   "variant": "cfd + adaptive (Tsit5, PID)",
+   "source": "job log",
+   "versions": {}
   }
  ],
  "cold_start": [

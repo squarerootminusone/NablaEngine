@@ -1,6 +1,6 @@
 """The README chart (docs/assets/readme/speed_vs_diffsim.svg) from results/clariden_gh200.json: steps per second of
 each simulator at 4,096 worlds, forward and forward + backward, in the style of the other README charts (dark card,
-real SVG text).
+real SVG text). Simulators that ran but could not hold the scene (Newton, JaxSim, Rewarped) are left to the text.
 
   python chart.py results/clariden_gh200.json ../../docs/assets/readme/speed_vs_diffsim.svg
 """
@@ -23,11 +23,18 @@ fmt = lambda x: f"{x:.2f} M" if x >= 0.5 else f"{x * 1e3:.0f}k"
 ROWS = [  # (name, detail, forward run, gradient run or the reason there is none)
     ("NablaEngine", "m28 · jax_ffi, its own adjoint", get("NablaEngine", "fwd", 4096), get("NablaEngine", "grad", 4096)),
     ("MuJoCo Warp", "4.2 · CUDA graph", get("MuJoCo Warp", "fwd", 4096), "no gradient: step has no adjoint"),
+    ("MuJoCo C", "4.2 · 288 Grace cores, float64", get("MuJoCo C (CPU, FD)", "fwd", 4096),
+     get("MuJoCo C (CPU, FD)", "grad", 4096)),
     ("Genesis", "1.7 · rigid solver", get("Genesis", "fwd", 4096, integrator="implicitfast"),
      get("Genesis", "grad", 4096)),
     ("MJX", "MuJoCo 4.2 · JAX", get("MJX", "fwd", 4096, matmul_precision="highest"),
      get("MJX", "grad", 4096, matmul_precision="highest")),
+    ("DiffMJX", "MJX fork · contacts from distance", get("DiffMJX", "fwd", 4096, variant="cfd"),
+     "gradient 8.4k at 1,024 worlds; at 4,096 over the 7-minute limit"),
 ]
+_d = get("DiffMJX", "grad", 1024, variant="cfd")
+assert _d and abs(_d["steps_per_s"] / 1e3 - 8.4) < 0.05, "update DiffMJX's gradient note"
+SUFFIX = {("MuJoCo C", 1): "· finite differences"}       # after a bar's value
 COLS = ("#407bd9", "#52b596")
 W, PAD, X0, BW, BH, RH = 880, 28, 270, 470, 16, 64
 top = max(max(M(f) for _, _, f, _ in ROWS if f), max(M(g) for *_, g in ROWS if isinstance(g, dict)))
@@ -38,7 +45,7 @@ o = []
 y = 30
 o.append(f'<text x="{PAD}" y="{y + 12}" font-size="15" font-weight="600" fill="#e6edf3">Million steps per second</text>')
 o.append(f'<text x="{W - PAD}" y="{y + 12}" font-size="12" fill="#8b949e" text-anchor="end">longer is faster · '
-         f'4,096 worlds · float32 · one GH200 each</text>')
+         f'4,096 worlds · float32 on one GH200 each · MuJoCo C on the CPUs</text>')
 y += 40
 t0 = y
 nt = int(round(ax / 0.5))
@@ -61,7 +68,9 @@ for i, (name, detail, f, g) in enumerate(ROWS):
             o.append(f'<rect x="{X0}" y="{by}" width="{bw:.1f}" height="{BH}" rx="4" fill="{col}">'
                      f'<title>{name}, {"forward" if j == 0 else "forward + backward"}: {v:.3f} M steps/s</title></rect>')
             o.append(f'<text x="{X0 + bw + 8:.1f}" y="{by + 12.5}" font-size="12.5" font-weight="600" '
-                     f'fill="#e6edf3">{fmt(v)}</text>')
+                     f'fill="#e6edf3">{fmt(v)}'
+                     + (f'<tspan dx="5" font-weight="400" fill="#8b949e">{SUFFIX[name, j]}</tspan>' if (name, j) in SUFFIX
+                        else "") + '</text>')
         else:
             o.append(f'<text x="{X0 + 2}" y="{by + 12.5}" font-size="12" fill="#6e7681">{r}</text>')
 y = t0 + len(ROWS) * RH + 26

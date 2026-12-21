@@ -408,7 +408,7 @@ ADJ_IO = (
 
 
 def _act_io(src):
-    from nablaengine.g1_engine import bam_hooks as T
+    from nablaengine.engine_common import bam_hooks as T
     a, b, n = T.ADJOINT[6]
     src = _patch.sub(src, a, b, n)
     for a, b in ADJ_IO:
@@ -418,7 +418,7 @@ def _act_io(src):
 
 def _host_items():
     from nablaengine.forest_engine import bam_hooks as FB
-    from nablaengine.g1_engine import bam_hooks as T
+    from nablaengine.engine_common import bam_hooks as T
     items = list(FB._host())
     load = ("  { float* T_ = ts_base(s);  // the activation state in (forest_engine.muscle)\n"
             "    for (int i = lane; i < NMACT; i += 32) T_[TS_ACT + i] = bam[(size_t)w * NMACT + i]; }\n")
@@ -448,14 +448,14 @@ def _host_items():
 def host(text):
     """The forest's host.KERNEL with the activation state read by the first substep and written after the last (the
     act / act' pointers of forest_engine.bam_hooks' host signatures)."""
-    from nablaengine.g1_engine import bam_hooks as T
+    from nablaengine.engine_common import bam_hooks as T
     return _patch.apply(text, _host_items(), "forest muscle host")
 
 
 def ffi(text, na):
     """The FFI unit with the act input / output (ACT_WORDS = na) and the handlers DkStepAct, DkStepFwdAct, DkStepBwdAct
     (forest_engine.bam_hooks' FFI text, the messages naming the activation state)."""
-    from nablaengine.g1_engine import bam_hooks as T
+    from nablaengine.engine_common import bam_hooks as T
     text = _patch.apply(_patch.apply(text, T.FFI, "ffi"), T.FFI_ADJ, "ffi backward")
     text = text.replace("this build has the BAM servo model: its state act (B, ACT_WORDS)",
                         "this build has actuators with activation: its state act (B, ACT_WORDS)")
@@ -470,10 +470,10 @@ def ffi(text, na):
 
 
 def fwd_shim(text):
-    from nablaengine.g1_engine import bam_hooks as T
+    from nablaengine.engine_common import bam_hooks as T
     return T.fwd_shim(text)
 
 
 def adj_unit(text):
-    from nablaengine.g1_engine import bam_hooks as T
+    from nablaengine.engine_common import bam_hooks as T
     return T.adj_unit(text)

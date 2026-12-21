@@ -10,7 +10,7 @@ import mujoco
 
 from nablaengine import _patch
 from nablaengine.forest_engine import step
-from nablaengine.g1_engine import adjoint_contact as _g1_ac
+from nablaengine.engine_common import adjoint_contact as _g1_ac
 
 
 def check_model(m):

@@ -36,7 +36,12 @@ __global__ void k_substep(int nw, const float* qpos, const float* qvel, const fl
   for (int i = lane; i < NV; i += 32) { s.qvel[i] = qvel[(size_t)w * NV + i]; s.qacc[i] = warm[(size_t)w * NV + i]; }
   if (lane < 3) s.com[lane] = com[(size_t)w * COM_WORDS + lane];
   load_fixtures(s, com, w, lane);
-  if (lane == 0) { s.fric = fric[w]; s.unsupported = 0; }
+  if (lane == 0) {
+    s.fric = fric[w]; s.unsupported = 0;
+#if FEAT_CAPACITY_DIAG
+    s.cap_con = s.cap_rows = 0;
+#endif
+  }
 #ifdef DK_PROFILE
   if (lane < NPROF) s.prof[lane] = 0;
 #endif
@@ -54,7 +59,14 @@ __global__ void k_substep(int nw, const float* qpos, const float* qvel, const fl
   __syncwarp();
   if (lane < NPROF) atomicAdd(&g_prof[lane], (unsigned long long)s.prof[lane]);
 #endif
+#if FEAT_CAPACITY_DIAG
+  if (lane == 0) {
+    info[w * 6] = nit; info[w * 6 + 1] = s.ncon; info[w * 6 + 2] = s.nefc; info[w * 6 + 3] = s.unsupported;
+    info[w * 6 + 4] = s.cap_con; info[w * 6 + 5] = s.cap_rows;
+  }
+#else
   if (lane == 0) { info[w * 4] = nit; info[w * 4 + 1] = s.ncon; info[w * 4 + 2] = s.nefc; info[w * 4 + 3] = s.unsupported; }
+#endif
   for (int c = lane; c < MAXCON; c += 32) {  // contacts of the last substep: pair, dist, pos, normal, force, normal force
     float* o = ocon + ((size_t)w * MAXCON + c) * CON_WORDS;
     bool v = c < min(s.ncon, MAXCON);
@@ -67,44 +79,12 @@ __global__ void k_substep(int nw, const float* qpos, const float* qvel, const fl
   }
 }
 
-// The split forward: every substep as two halves, substep_pre on struct SimP and substep_post on struct SimN (step.py),
-// what crosses between them in struct Hand (global memory, work[w] for world w). The pre half reads the substep's input
-// state (the inputs for substep 0, then the outputs), the post half the warm start (warm, then owarm) and writes the
-// state after the substep to the outputs, so no other buffer is needed. Each half writes its part of the substep's tape
-// record (substep_pre / substep_post, as in k_substep). Results, tape and contacts are bitwise those of k_substep.
-// Two kernels per substep, k_pre and k_post (2 nsub launches, dk_forward_split). Every launch ends on a tail: per world
-// 3.67 / 3.57 / 3.51 us at 1280 / 4096 / 8192 worlds on V100, 1.55 / 1.21 us at 1804 / 4096 on RTX 3090 (2 and 4.5
-// waves; 4096 worlds on the target GPUs are about 2 waves). A persistent single-launch variant (blocks taking (half,
-// world) tasks from a counter, per-world release / acquire waits) was 20% slower on V100 and was dropped.
-// DK_SPLIT_ORDER 1 (default): k_post runs the worlds with the most constraint rows first (SPLIT_NBUCKET buckets of
-// 2^SPLIT_ROW_SHIFT rows, counted by k_pre), so the launch does not end on a late expensive world (rows correlate 0.6
-// with the Newton iterations); the results do not depend on the order (nor on the two bucket parameters). At about 2
-// waves (4096 worlds on the target GPUs, 1787 on the RTX 3090) k_post's makespan is then the duration of its slowest
-// world, which starts in the first wave. RTX 3090 (a 4096-state corpus, 10 iterations, alternating runs): 64 buckets
-// of 2 rows with the warp-parallel lookup (dk_order_world) against 16 buckets of 8 rows with a serial lookup on
-// lane 0: forward -4.1% at 1787 worlds (a second corpus -2.1%), -2.3% at 4096 (cycles -3.0%); the faster lookup alone
-// -0.5%;
-// 32 buckets of 4 rows -3.3%, 128 of 1 row -3.8%. Measured-cost keys lose: the world's k_post(k - 1) cycles +5..6%
-// (Spearman 0.79 with k_post(k)'s cycles, the rows 0.89: a world's cycles depend on its SM's load), its k_post(k - 1)
-// Newton iterations x rows +3.2%; ordering k_pre(k) by the world's k_pre(k - 1) cycles -0.4 / 0.0% (not kept).
-// Worlds per SM: the register file is split over the SM's 4 schedulers (16K registers each), so 1-warp blocks fit
-// 8 / 12 / 16 per SM at <= 255 / 168 / 128 registers; SPLIT_PRE_MINB / SPLIT_POST_MINB (__launch_bounds__ minimum
-// blocks per SM, 0: none) make ptxas fit a kernel's registers to that many blocks. Default 12 (RTX 3090: k_pre 12,
-// k_post 11 worlds per SM, 5.61 ms against 6.32 ms uncapped at 8 / 8). V100 (uncapped: k_pre 151, k_post 190
-// registers, 12 / 8 per SM; capped: 159 / 168, 12 / 12 per SM): 6.05 against 6.35 ms (a 4096-state corpus, 10
-// iterations; 1787 worlds 2.55 / 2.65, a second corpus 6.18 / 6.55, with the tape 6.26 / 6.54), the same results. In
-// the current code k_post has no spills at 168 registers (20 / 52 bytes in an earlier version) and the cap is worth
-// 5.0% on V100 (5.89 against 6.20 ms);
-// SPLIT_POST_MINB 10 / 11 or a runtime cap of 11 / 10 per SM: +0.5% / +0.7% / 0% / +16%. On the RTX 3090 SimN's
-// shared memory allows 11 k_post blocks; SPLIT_POST_MINB 11 compiles to the same 168 registers.
-// SPLIT_POST_MAXNREG (defined and > 0): k_post's register cap as __maxnreg__(N) (nvcc 12.4+) in place of
-// __launch_bounds__(32, SPLIT_POST_MINB). On sm_90 / sm_90a the build gives the forward unit -DSPLIT_PRE_MINB=16
-// -DSPLIT_POST_MAXNREG=128 (nablaengine.cuda.unit_defines, $DK_SM90_REG_CAPS; decided by the build target in Python,
-// not by __CUDA_ARCH__, which is 900 in sm_120's compute_90 forward unit too): H100 SXM5 (nvcc 12.8) k_pre 158 ->
-// 128 registers without spills, k_post 168 -> 128 with spills (76 / 176 B stored / loaded; an earlier version of the
-// code with nvcc 12.4: 32 / 88 B), 12 -> 16 worlds per SM each, forward -10.8% at 4096 worlds
-// (k_pre's cap alone -3.6%, k_post's -7.1%), bitwise unchanged; on the RTX PRO 6000 the same two settings +0.6%
-// (shared memory allows fewer worlds per SM there).
+// The split forward: each substep runs as k_pre (substep_pre on SimP) and k_post (substep_post on SimN), passing
+// per-world state through Hand in global memory. Results, tape, and contacts are bitwise identical to k_substep.
+// DK_SPLIT_ORDER=1 (default) orders k_post worlds by constraint-row count (SPLIT_NBUCKET buckets of 2^SPLIT_ROW_SHIFT
+// rows) to avoid long-tail worlds landing in the final wave; results are order-independent.
+// SPLIT_PRE_MINB / SPLIT_POST_MINB (__launch_bounds__) and SPLIT_POST_MAXNREG (__maxnreg__, nvcc 12.4+) cap register
+// usage to increase SM occupancy (sm_90/sm_90a caps are configured in nablaengine.cuda.unit_defines).
 #ifndef DK_SPLIT_ORDER
 #define DK_SPLIT_ORDER 1
 #endif
@@ -174,6 +154,9 @@ __device__ __forceinline__ void pre_world(SimP& s, Hand& g, int w, int lane, con
   if (lane == 0) {
     s.fric = fric[w];
     s.unsupported = k ? g.unsupported : 0;  // accumulated over the substeps (the post half does not change it)
+#if FEAT_CAPACITY_DIAG
+    s.cap_con = k ? g.cap_con : 0; s.cap_rows = k ? g.cap_rows : 0;
+#endif
     s.M = g.M; s.con_dist = g.con_dist; s.con_pos = g.con_pos; s.con_frame = g.con_frame;
     s.con_J = g.con_J; s.con_dof = g.con_dof; s.con_mask = g.con_mask; s.kvoff = g.kvoff;
     s.efc_kind = g.efc_kind; s.efc_a = g.efc_a; s.efc_b = g.efc_b; s.efc_D = g.efc_D; s.efc_aref = g.efc_aref;
@@ -193,7 +176,12 @@ __device__ __forceinline__ void pre_world(SimP& s, Hand& g, int w, int lane, con
       s.con_pair[c] = g.con_pair[c]; s.con_slot[c] = g.con_slot[c]; s.con_dim[c] = g.con_dim[c];
       s.con_mu[c] = g.con_mu[c];
     }
-    if (lane == 0) { s.ncon = g.ncon; s.min_nu_bits = g.min_nu_bits; s.unsupported = g.unsupported; }
+    if (lane == 0) {
+      s.ncon = g.ncon; s.min_nu_bits = g.min_nu_bits; s.unsupported = g.unsupported;
+#if FEAT_CAPACITY_DIAG
+      s.cap_xrows = g.cap_xrows;
+#endif
+    }
     __syncwarp();
   }
   substep_pre<2>(s, ctrl + (size_t)w * NU, lane, tape ? tape + ((size_t)w * nsub + k) * REC_WORDS : nullptr);
@@ -209,6 +197,9 @@ __device__ __forceinline__ void pre_world(SimP& s, Hand& g, int w, int lane, con
   }
   if (lane == 0) {
     g.ncon = s.ncon; g.nefc = s.nefc; g.nefc_dof = s.nefc_dof; g.unsupported = s.unsupported;
+#if FEAT_CAPACITY_DIAG
+    g.cap_con = s.cap_con; g.cap_rows = s.cap_rows;
+#endif
     g.min_nu_bits = s.min_nu_bits;
   }
   if (k == nsub - 1)  // contacts of the last substep's collision: pair, dist, pos, normal
@@ -268,7 +259,12 @@ __device__ __forceinline__ void post_world_on(S& s, const Hand& g, int w, int la
     }
   for (int i = lane; i < NV; i += 32) owarm[(size_t)w * NV + i] = s.qacc[i];
   if (k == nsub - 1 && lane == 0) {
+#if FEAT_CAPACITY_DIAG
+    info[w * 6] = nit; info[w * 6 + 1] = s.ncon; info[w * 6 + 2] = s.nefc; info[w * 6 + 3] = s.unsupported;
+    info[w * 6 + 4] = g.cap_con; info[w * 6 + 5] = g.cap_rows;
+#else
     info[w * 4] = nit; info[w * 4 + 1] = s.ncon; info[w * 4 + 2] = s.nefc; info[w * 4 + 3] = s.unsupported;
+#endif
   }
 #ifdef DK_PROFILE
   __syncwarp();
@@ -361,7 +357,12 @@ __global__ void SPLIT_PRE_BOUNDS k_pre_a(int nw, const float* qpos, const float*
     for (int t = 0; t < 3; t++) g.gx[i][t] = s.gx[i][t];
     for (int t = 0; t < 4; t++) g.gq[i][t] = s.gq[i][t];
   }
-  if (lane == 0) { g.ncon = s.ncon; g.min_nu_bits = s.min_nu_bits; g.unsupported = s.unsupported; }
+  if (lane == 0) {
+    g.ncon = s.ncon; g.min_nu_bits = s.min_nu_bits; g.unsupported = s.unsupported;
+#if FEAT_CAPACITY_DIAG
+    g.cap_xrows = s.cap_xrows;
+#endif
+  }
 }
 
 // k_ccd: one thread per queued pair: its contacts appended to the world's
@@ -392,7 +393,15 @@ __global__ void k_ccd(const int2* cvq, const int* cvn, int cap, Hand* work, cons
   const int c0 = atomicAdd(&g.ncon, o.n);
   for (int j = 0; j < o.n; j++) {
     const int c = c0 + j;
+#if FEAT_CAPACITY_DIAG
+    if (c >= MAXCON) {
+      atomicOr(&g.unsupported, 4);
+      atomicAdd(&g.cap_xrows, CAP_ROWS(PDIM(pair)));
+      continue;
+    }
+#else
     if (c >= MAXCON) { atomicOr(&g.unsupported, 4); continue; }
+#endif
     g.con_pair[c] = pair; g.con_slot[c] = (unsigned char)o.slot[j]; g.con_dim[c] = PDIM(pair);
     g.con_mu[c] = PFOOT(pair) ? fric[w] : PMU(pair);
     g.con_dist[c] = o.dist[j];

@@ -10,7 +10,7 @@ TERRAIN_GTYPE = 6
 
 
 def _g1_step():
-    from nablaengine.g1_engine import step as g1_step
+    from nablaengine.engine_common import terrain_device as g1_step
     return g1_step
 
 
@@ -217,12 +217,10 @@ __device__ DK_INL_COLLIDE void collide_pair(S& s, int pair) {""", None),
   unsigned short con_elem[MAXCON];  // terrain builds: the contact's terrain element (add_contact's slot >> 8)
 """),
     ("""  float con_mu[MAXCON];
-  unsigned char con_slot[MAXCON];
-  float *con_dist""",
+  unsigned char con_slot[MAXCON];""",
      """  float con_mu[MAXCON];
   unsigned char con_slot[MAXCON];
-  unsigned short con_elem[MAXCON];
-  float *con_dist"""),
+  unsigned short con_elem[MAXCON];"""),
     ("""  s.con_slot[c] = (unsigned char)slot;
 """,
      """  s.con_slot[c] = (unsigned char)slot;
@@ -267,11 +265,11 @@ STEP_NATIVE_HOOKS = (
      """  unsigned short con_elem[MAXCON];  // terrain builds: the contact's terrain element (add_contact's slot >> 8)
   unsigned con_aux[MAXCON];  // native heightfield contacts: the candidate id (HfCand.pid), else 0
 """),
-    ("""  unsigned short con_elem[MAXCON];
-  float *con_dist""",
-     """  unsigned short con_elem[MAXCON];
-  unsigned con_aux[MAXCON];
-  float *con_dist"""),
+    ("""  unsigned char con_slot[MAXCON];
+  unsigned short con_elem[MAXCON];""",
+     """  unsigned char con_slot[MAXCON];
+  unsigned short con_elem[MAXCON];
+  unsigned con_aux[MAXCON];"""),
     ("""  s.con_elem[c] = (unsigned short)(slot >> 8);
   s.con_dim[c] = PDIM(pair);
   s.con_dist[c] = dist;
@@ -649,7 +647,7 @@ def material_engine(src, m, terrain):
         raise ValueError(f"{what}: not with condim-4 (torsional) contact pairs")
     if (objm or term) and int(m.opt.cone) == int(mujoco.mjtCone.mjCONE_ELLIPTIC):
         raise ValueError(f"{what}: the pyramidal cone only")
-    from nablaengine.g1_engine import world_params as G
+    from nablaengine.engine_common import world_params as G
     decl = MAT_DECL.replace("@OBJ@", str(int(objm))).replace("@TER@", str(int(term or sand)))
     if sand:
         from nablaengine.forest_engine import foot_offset as _fo
@@ -872,7 +870,7 @@ def object_hooks(src, hooks, terrain, m=None):
 
 def _adj_hooks():
     from nablaengine.dual import DUAL_DEVICE
-    from nablaengine.g1_engine import adjoint as g1_adj, adjoint_contact as g1_ac
+    from nablaengine.engine_common import capbox_dual as g1_adj, adjoint_contact as g1_ac
     return (
         ("// adj_contact_geom for contact (pair, slot) of the engine's pair table",
          DUAL_DEVICE + g1_adj.capbox_dual_source() + g1_adj.CBTER_DIR_VJP_TREE + g1_ac.TERRAIN_DEVICE.lstrip("\n")
@@ -948,7 +946,7 @@ def coop_dispatch(src):
     tree_coop_dispatch's terrain part: pair >= NPAIR, the capsule's 6 directions) and, if the model has its own
     sphere-box / capsule-box pairs (forest_engine.model_hooks.CB_COOP_DISPATCH in src), theirs (pair < NPAIR, 12
     directions) in one cb_coop_dir."""
-    from nablaengine.g1_engine import model_hooks as g1_hooks
+    from nablaengine.engine_common import hooks as g1_hooks
     from nablaengine.forest_engine import model_hooks as fh
     ter = g1_hooks.tree_coop_dispatch(False, True)
     if fh.CB_COOP_DISPATCH not in src:
@@ -981,7 +979,7 @@ def coop_hooks(src):
     whose own pairs already have the pass (sphere-box / capsule-box pairs: forest_engine.model_hooks' capbox_coop_hooks
     with CAPBOX_COOP_DEV) gets its dispatch replaced by coop_dispatch's (both kinds in one cb_coop_dir) and its cb_coop
     by tree_coop_dev(True) (contacts with 12 directions); the forest's builds without terrain keep CAPBOX_COOP_DEV."""
-    from nablaengine.g1_engine import model_hooks as g1_hooks
+    from nablaengine.engine_common import hooks as g1_hooks
     from nablaengine.forest_engine import model_hooks as fh
     disp = coop_dispatch(src)
     if fh.CB_COOP_DISPATCH in src:
@@ -1005,7 +1003,7 @@ def box_ccd_device(m):
     (ccd.header) and boxes_separated (the separating-axis prefilter)."""
     import re as _re
     from nablaengine import ccd
-    from nablaengine.g1_engine import model_hooks as g1_hooks
+    from nablaengine.engine_common import hooks as g1_hooks
     dev, n = _re.subn(r"#define SINK_MAX 8\nstruct CSink \{.*?\};\n", "", ccd.DEVICE, count=1, flags=_re.S)
     if n != 1:
         raise RuntimeError("forest terrain: no CSink struct in nablaengine.ccd's text")
@@ -1025,7 +1023,7 @@ def box_geom_hooks(src, m, terrain):
     if not has_box_geoms(m, terrain):
         return src
     from nablaengine import ccd
-    from nablaengine.g1_engine import model_hooks as g1_hooks
+    from nablaengine.engine_common import hooks as g1_hooks
     head = "__device__ __noinline__ int adj_contact_geom("
     adj = "namespace tccd {\n" + ccd.ADJ_DEVICE + "}  // namespace tccd\nusing tccd::ccd_box_box_vjp;\n"
     for a, b, n in ((head, adj + head, 1),) + g1_hooks.TERRAIN_BOX_GEOMS:

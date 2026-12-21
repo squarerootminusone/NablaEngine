@@ -132,21 +132,11 @@ static_assert(NB <= 31, "the contact reduction: lanes 0 and 31 take two of the r
 #endif
 static_assert(NAPROF <= 32, "one profile counter per lane");
 
-// Shared memory per world (10108 B on mjlab's G1, against 15740 B without the unions and the register-held contact
-// words below: 9 instead of 6 worlds per SM on the 100 KB SMs of sm_86 / sm_120 (1 KB reserved per block, 128 B
-// granularity: <= 10240 B for 9; the native sm_120 build, NVVM 20, has about 237 registers, which allow 8) and 16
-// instead of 13 on sm_90a, where 128 registers then cap it): what is live through a whole substep, then two unions of
-// arrays whose lifetimes within a substep are disjoint (the phases in adj_substep's order, a __syncwarp() between the
-// last read of one alternative and the first write of the next; no function touches two alternatives of a union that
-// overlap), and a contact batch's per-contact words in the registers of the contacts' lanes (adj_contacts: shuffles
-// instead of a 3.2 KB scratch). The arithmetic and its order are unchanged: the gradients are bitwise the same.
-//   UA: V, aadv (A0 .. A1: V only inside adj_poses' recursion, aadv until adj_integrator) | L, y, abar (A1 .. A2,
-//       adj_solves) | the cotangents b*, fb, tb (A4 .. A7: adj_tree_down to adj_tree_up)
-//   UB: A, A2, Vl, Vy (A3 .. A4: adj_poses / adj_tree_down to body_local_vjp) | {gx, gq, zr (A5 / A6: adj_contacts) |
-//       rb (A7: adj_tree_up)} with P_q, P_v (A5 .. A8: adj_tree_down sets them to 0 after its last read of A .. Vy)
-// Body 0's entries of the union arrays are never read (the root's recursions do not read their parent's). A caller
-// that runs adj_tree_down again after adj_contacts needs A again, and P across adj_tree_down: -DDK_ADJ_DEBUG keeps A,
-// zr, P_q, P_v outside UB (its pass by source does that); the U11 unit test (docs/verification.md) reruns adj_poses
+// Per-world adjoint shared memory: live substep state plus two disjoint-lifetime unions (UA, UB), separated by
+// __syncwarp() between phases; per-contact words stay in lane registers via shuffles.
+//   UA: V, aadv (A0..A1) | L, y, abar (A1..A2, adj_solves) | cotangents b*, fb, tb (A4..A7)
+//   UB: A, A2, Vl, Vy (A3..A4) | {gx, gq, zr (A5..A6) | rb (A7)} + Pq, Pv (A5..A8)
+// Under -DDK_ADJ_DEBUG, A, zr, Pq, Pv remain outside UB so debug passes can re-run adj_tree_down after adj_contacts.
 struct Adj {
   // the substep (A0: from the record) and the adjoint's vectors, dof (NV) or qpos (NQ) indexed
   float q[NQ], v[NV], a[NV], at[NV];  // input state, a*, a~ = a* - a_adv
@@ -1376,93 +1366,14 @@ static inline size_t adj_launch_smem(int worlds_per_sm = -1, cudaError_t* err = 
 
 
 
-def capbox_dual_source():
-    """step.py's capsule-box terrain geometry (terrain_capbox_segs with capbox_segs, capbox_point, terrain_sphere_box
-    with sphere_box) as templates over the scalar type (name_t), generated from their text: with T = D1
-    (nablaengine.dual) the contact adjoint replays a capsule-box terrain contact once per pose direction of the capsule
-    (ADJ_CAPBOX_DUAL), the candidate parameter's slide included."""
-    import re
-    names = ("sphere_box", "capbox_segs", "capbox_point", "terrain_sphere_box", "terrain_capbox_segs")
-    texts = []
-    src = step.STEP_DEVICE + step.TERRAIN_DEVICE + step.capbox_segs_source()
-    for nm in names:
-        m = re.search(r"__device__ (?:__noinline__ )?(?:void|int) " + nm + r"\(", src)
-        if m is None:
-            raise RuntimeError(f"capbox_dual_source: no {nm}")
-        a = m.start()
-        b = src.index("\n}\n", a) + 3
-        texts.append(src[a:b])
-    body = "\n".join(texts)
-    body = re.sub(r"\bfloat\b", "T", body)
-    body = re.sub(r"\b(fabs|sqrt|fmin|fmax)f\(", r"t_\1(", body)
-    body = re.sub(r"\b(mv3|mtv3|mm3|mmt3|dot3|safe_div)\(", r"t_\1(", body)
-    for nm in names:
-        body = re.sub(r"\b" + nm + r"\(", nm + "_t(", body)
-    body = re.sub(r"__device__ (__noinline__ )?(void|int) ", r"template <class T>\n__device__ \1\2 ", body)
-    return "// step.py's capsule-box terrain geometry over a scalar type (adjoint.capbox_dual_source)\n" + body + "\n"
-
-
-ADJ_CAPBOX_DUAL = """  if (box && gt == 2 && cot) {  // capsule-box (adjoint.ADJ_CAPBOX_DUAL): the contact replayed over duals (D1) once per
-    // pose direction of the capsule (cbter_dir_vjp; DK_CAPBOX_COOP: in adj_contacts' cooperative pass instead)
-#if !CB_COOP_ON
-    const float* b = ter_box(e);
-    float nbar[3];
-    make_frame_vjp(fr, cot + 4, nbar);
-    for (int j = 0; j < 6; j++) gb[6 + j] = cbter_dir_vjp(j, k, b, p2, axis, sz, cot, nbar);
-#endif
-    return br;
-  }
-"""
-
-ADJ_CAPBOX_DUAL_LOOP = ("""    for (int j = 0; j < 6; j++) gb[6 + j] = cbter_dir_vjp(j, k, b, p2, axis, sz, cot, nbar);
-""", """    D1 B[15];  // (adjoint.ADJ_CAPBOX_DUAL_LOOP: cbter_dir_vjp's body, the duals of the box once)
-    for (int t = 0; t < 15; t++) B[t] = D1(b[t]);
-    for (int j = 0; j < 6; j++) {
-      D1 P[3], A[3], segs[2], C[3], dd, pp[3], nn[3];
-      float ea[3] = {0.f, 0.f, 0.f}, ta[3];
-      ea[j % 3] = 1.f;
-      cross(ea, axis, ta);
-      for (int t = 0; t < 3; t++) {
-        P[t] = D1(p2[t], j < 3 && t == j ? 1.f : 0.f);
-        A[t] = D1(axis[t], j >= 3 ? ta[t] : 0.f);
-      }
-      terrain_capbox_segs_t<D1>(P, A, D1(sz[1]), B, segs);
-      capbox_point_t<D1>(P, A, D1(sz[1]), B, segs[k], C);
-      terrain_sphere_box_t<D1>(C, D1(sz[0]), B, &dd, pp, nn);
-      float g = cot[0] * dd.d;
-      for (int t = 0; t < 3; t++) g += cot[1 + t] * pp[t].d + nbar[t] * nn[t].d;
-      gb[6 + j] = g;
-    }
-""")
-ADJ_CAPBOX_DUAL_TREE = ADJ_CAPBOX_DUAL.replace(*ADJ_CAPBOX_DUAL_LOOP)
-assert ADJ_CAPBOX_DUAL_TREE != ADJ_CAPBOX_DUAL
-
-CBTER_DIR_VJP = """// (adjoint.CBTER_DIR_VJP) pose direction j of the capsule in a terrain capsule-box contact, gb[6 + j]
-__device__ __noinline__ float cbter_dir_vjp(int j, int k, const float* b, const float* p2, const float* axis,
-                                            const float* sz, const float* cot, const float* nbar) {
-  D1 B[15];
-  for (int t = 0; t < 15; t++) B[t] = D1(b[t]);
-  D1 P[3], A[3], segs[2], C[3], dd, pp[3], nn[3];
-  float ea[3] = {0.f, 0.f, 0.f}, ta[3];
-  ea[j % 3] = 1.f;
-  cross(ea, axis, ta);
-  for (int t = 0; t < 3; t++) {
-    P[t] = D1(p2[t], j < 3 && t == j ? 1.f : 0.f);
-    A[t] = D1(axis[t], j >= 3 ? ta[t] : 0.f);
-  }
-  terrain_capbox_segs_t<D1>(P, A, D1(sz[1]), B, segs);
-  capbox_point_t<D1>(P, A, D1(sz[1]), B, segs[k], C);
-  terrain_sphere_box_t<D1>(C, D1(sz[0]), B, &dd, pp, nn);
-  float g = cot[0] * dd.d;
-  for (int t = 0; t < 3; t++) g += cot[1 + t] * pp[t].d + nbar[t] * nn[t].d;
-  return g;
-}
-
-"""
-
-CBTER_DIR_VJP_TREE = CBTER_DIR_VJP.replace("__device__ __noinline__ float cbter_dir_vjp(",
-                                           "__device__ __forceinline__ float cbter_dir_vjp(")
-assert CBTER_DIR_VJP_TREE != CBTER_DIR_VJP
+from nablaengine.engine_common.capbox_dual import (  # noqa: F401
+    ADJ_CAPBOX_DUAL,
+    ADJ_CAPBOX_DUAL_LOOP,
+    ADJ_CAPBOX_DUAL_TREE,
+    CBTER_DIR_VJP,
+    CBTER_DIR_VJP_TREE,
+    capbox_dual_source,
+)
 
 ADJ_TERRAIN_HOOKS = (
     ("""// adj_contact_geom for contact (pair, slot) of the engine's pair table""",

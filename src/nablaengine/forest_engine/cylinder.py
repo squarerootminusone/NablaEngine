@@ -2,7 +2,7 @@
 forest engine's geom types, through the tree engine's code for them."""
 import mujoco
 
-from nablaengine.g1_engine import cylinder as g1_cylinder
+from nablaengine.engine_common import cylinder as g1_cylinder
 
 GEOM = 5
 

@@ -16,7 +16,7 @@ from nablaengine import cuda, fixtures, provenance
 from nablaengine.model import capability
 from nablaengine import engines
 from nablaengine.g1_engine import kinematics as g1_kin
-from nablaengine import compiler, sources
+from nablaengine import _ffi_common, compiler, sources
 from nablaengine.sources import (DIAG, FFI_SURROGATE, FFI_TERRAIN, FFI_UNIT, FOREST_FWD_ATTR,
     FWD_SHIM, FWD_UNIT, FWD_VARIANT, LAST, MAX_DEVICES, NONFINITE_COT,
     NONFINITE_CTRL, NONFINITE_QPOS, NONFINITE_QVEL, NONFINITE_SHIFT, NSLOT, OVERFLOW_CONTACTS, OVERFLOW_ROWS,
@@ -113,63 +113,33 @@ def _init(model_dir=None, model=None, foot_pairs=None, terrain=None, com_body=No
          max_rows=None, motor_limits=None, contact_forces=False, actuator=None, contact_surrogate=False,
          foot_wrench=None, contact_frame=False, contact_grad=False, noslip_pairs=None, foot_normal=False,
          capacity_diag=False):
-    """Load the library for the model (build it on first use), hand it the model constants and register the FFI
-    targets; idempotent (later calls return the loaded library; a different model raises). model_dir: a fixtures
-    directory (default $DK_FIXTURES, else fixtures/mjlab); model, foot_pairs: an MjModel instead (e.g. the same mjlab
-    model when the fixtures are not installed) and its foot-floor pair indices. A model the engine does not support
-    raises nablaengine.model.capability.UnsupportedModel (a ValueError and an AssertionError) before anything is
-    built, with the failing checks' codes and values (the input validation capability.check: the G1 engine's engine
-    scope, forward and adjoint, or the forest engine's scope "forest"; nablaengine.engines picks the engine);
-    $DK_ALLOW_UNSUPPORTED lets named codes through with a warning (experiments only; docs/configuration.md). Returns a
-    dict (engine: "g1" or "forest", the engine the model went to, docs/engines.md; adj_stage: the adjoint's
-    DK_ADJ_STAGE; com_body: the COM-offset body, None for none; com_layout: {name: (offset, width)} of com's words,
-    com_layout(); path, key, arch, rec_words, sizes per variant, built, arch_flags {forward, adjoint}, forward_defines: the -D options
-    the forward unit gets for the target, e.g. sm_90's register caps, [] elsewhere; forward_unit: the prefix of the
-    library's forward / kinematics entries, <forward_unit>_forward / _kinematics / _kinematics_vjp: dk_fwd where that
-    unit has flags of its own, else FWD_VARIANT's unit dk_kv0_n3; forward: the forward kernels, "split" (k_pre /
-    k_post, the default)). terrain: a
-    nablaengine.terrain.TerrainConfig for a
-    terrain build (set_terrain() uploads the terrain, raycast() measures it). com_body: the body that
-    takes the per-world COM offset (default torso_link, or a fixtures directory's torso_body, for a G1-class model on
-    either engine unless routed with engines.prefer_forest; none for the forest engine's other models). params: per-world
-    physics parameters (nablaengine.params.PhysicsParams or field names): com is then (B, com_words) with each
-    world's values after the COM offset (info["com_words"], info["params"]; PhysicsParams.pack). max_contacts,
-    max_rows: the contact and constraint-row capacity per world (None: the engine's defaults, info["maxcon"] /
-    info["nefc"]: 64 / 192 for the mjlab G1; at most 64 / 1023 for the G1 class, 255 / 1023 for the forest engine;
-    contacts or rows beyond the capacity are dropped and counted, see read_diagnostics). actuator: an actuator
-    model on top of the model's actuators (nablaengine.actuators: torque-speed limits "unitree_g1", a MotorLimits, a
-    {joint regex: MotorCurve} dict or an Actuators, both engines; "bam" / a Bam, the BAM servo model, the tree engine
-    only: the model is prepared for it (actuators.bam.prepare), and forward / step / make_step take and return its
-    per-world state act (B, info["act_words"]), docs/actuators.md; None: off, the text unchanged, info["actuator"]
-    None, info["act_words"] 0). motor_limits: a permanent alias of actuator (giving both raises;
-    info["motor_limits"] the torque-speed limits' key, None without them). contact_forces: the contact table (forward / step contacts=True,
-    contact_table) with the contact forces, info["con_words"] 12, on the G1 engine too (g1_engine.contact_forces: an
-    opt-in, the state and the tape bitwise the default build's; the forest engine's table always has them; False: the
-    G1 engine's 8 words; "last" = True; "substeps": a table per substep; either engine (forest_engine.contact_forces):
-    foot_wrench (True: the G1's ankle-roll links, or body names / ids): per substep and foot the summed contact force and moment about the body
-    origin, and the largest total normal force per control step, after the table(s); contact_frame: the contact
-    frame's tangent t1 in 3 more words; a terrain build adds the terrain element's word; info["contact_forces"]
-    (layout), con_width(), contact_table(); docs/api.md "Contact forces"). contact_surrogate: a forest-engine build whose backward also takes the contact-gradient
-    surrogates (backward / make_step / step cone_mu=, impulse_clip=; forest_engine.surrogate, docs/api.md); the
-    forward, the tape and the exact gradients are those of the build without it; info["contact_surrogate"].
-    contact_grad: a forest-engine build whose contact output is differentiable (forest_engine.contact_vjp): step /
-    make_step with contacts=True take the contact output's cotangent in their VJP, backward(g_contacts=); without
-    contact_forces it is the last substep's table; info["contact_grad"]; docs/api.md "Contact forces".
-    noslip_pairs: a model with noslip (opt.noslip_iterations > 0) on the forest engine: the noslip pass on these
-    contact pairs' rows only (forest_engine.noslip.resolve_pairs: pair indices or names, (body, body) or (geom, geom)
-    name pairs, or "objects"; the frictionless rows stay as MuJoCo's noslip has them; None: MuJoCo's noslip on every
-    contact); info["noslip_pairs"] (the pair indices, None for all). foot_normal: the forest engine with the
-    foot_offset parameter: two more contact-table words (the contact's foot, its toe weight along the foot; contact
-    output on, "last" unless contact_forces says otherwise), and contact_table()'s foot_normal (B, [substeps,] 4): the
-    normal force per foot split linearly into heel and toe as foot_offset's s(x) (left heel, left toe, right heel,
-    right toe); differentiable on a contact_grad build (docs/api.md "Foot offsets"). capacity_diag: the forest engine
-    with two more forward info words per world, info (B, 6) (info["info_words"]): the contacts found and the
-    constraint rows needed before the capacities truncate them, each the largest over the call's substeps
-    (capacity_counts(); forest_engine.capacity_diag; docs/api.md "Capacity diagnostics"); the state, tape, contacts
-    and gradients bitwise those of the build without it."""
-    from nablaengine import _backend
-    if _backend.name() == "metal":
-        raise ImportError("nablaengine.jax_ffi: JAX is not supported on Apple GPUs; use nablaengine.torch_ffi")
+    """Load or build the CUDA library for a MuJoCo model, upload model constants, and register JAX XLA FFI targets.
+
+    Idempotent for the same model configuration; calling with a different model raises. Unsupported models raise
+    ``nablaengine.model.capability.UnsupportedModel`` before compilation (``$DK_ALLOW_UNSUPPORTED`` turns listed codes
+    into warnings for experiments; see ``docs/configuration.md``).
+
+    Args:
+        model_dir: Fixtures directory (default ``$DK_FIXTURES`` or ``fixtures/mjlab``).
+        model, foot_pairs: Explicit ``MjModel`` and its foot-floor pair indices instead of ``model_dir``.
+        terrain: ``nablaengine.terrain.TerrainConfig`` for terrain builds (``set_terrain()`` / ``raycast()``).
+        com_body: Body taking the per-world COM offset (default ``torso_link`` for G1-class models; ``None`` otherwise).
+        params: Per-world physics parameters (``PhysicsParams`` or field names) packed into ``com`` after the COM offset.
+        max_contacts, max_rows: Per-world contact and constraint-row capacities (up to 64/1023 on G1, 511/4095 on forest).
+        actuator, motor_limits: Optional actuator model (``"unitree_g1"``, ``MotorLimits``, ``Actuators``, or ``"bam"``).
+        contact_forces: Contact table output mode (``False``, ``True``/``"last"``, or ``"substeps"``; see ``docs/api.md``).
+        contact_surrogate: Enable backward contact-gradient surrogates (``cone_mu``, ``impulse_clip``; forest only).
+        foot_wrench: Per-substep summed foot contact wrench (``True`` for G1 ankle-roll links, or body names/ids).
+        contact_frame: Append contact frame tangent ``t1`` (3 words) to the contact table.
+        contact_grad: Make the contact output differentiable via ``backward(g_contacts=...)`` (forest only).
+        noslip_pairs: Restrict noslip pass to listed contact pairs (``None`` for all contacts; forest only).
+        foot_normal: Split foot normal force into heel/toe weights (requires ``foot_offset`` parameter; forest only).
+        capacity_diag: Widen forward ``info`` from 4 to 6 words to report pre-truncation contact/row counts.
+
+    Returns:
+        Metadata dict with ``engine``, ``path``, ``key``, ``arch``, ``com_layout``, ``com_words``, ``rec_words``,
+        ``maxcon``, ``nefc``, ``con_words``, ``info_words``, ``forward``, ``arch_flags``, and ``config``.
+    """
     import jax
     from nablaengine.params import as_params
     from nablaengine import actuators
@@ -429,14 +399,9 @@ def raycast(pos, rot, offsets, directions, alignment="base", max_distance=10.0):
         raise RuntimeError("nablaengine.jax_ffi: raycast needs a terrain build: init(terrain=TerrainConfig(...))")
     pos, rot = jnp.asarray(pos, jnp.float32), jnp.asarray(rot, jnp.float32)
     offsets, directions = jnp.asarray(offsets, jnp.float32), jnp.asarray(directions, jnp.float32)
-    if alignment == "base":
-        R = rot
-    elif alignment == "yaw":
-        R = _yaw_rotation(rot)
-    elif alignment == "world":
-        R = jnp.broadcast_to(jnp.eye(3, dtype=jnp.float32), rot.shape)
-    else:
-        raise ValueError(f"alignment {alignment!r}: 'base', 'yaw' or 'world'")
+    R = _ffi_common.raycast_rotation(
+        rot, alignment, _yaw_rotation,
+        lambda r: jnp.broadcast_to(jnp.eye(3, dtype=jnp.float32), r.shape))
     origins = pos[:, None] + jnp.einsum("bij,nj->bni", R, offsets)
     rays = jnp.einsum("bij,nj->bni", R, directions)
     B, N = origins.shape[:2]
@@ -585,11 +550,8 @@ def contact_table(con, substeps=None):
     foot_sand_presence and foot_sand_params (after set_terrain; docs/terrain.md "Sand elements"). substeps: None infers
     it from the width. As torch_ffi.contact_table (g1_engine.contact_forces.decode)."""
     import jax.numpy as jnp
-    from nablaengine.g1_engine import contact_forces as _cf
-    out = _cf.decode(con, init(), substeps, _STATE.get("terrain_sand"))
-    out["pair"] = out["pair"].astype(jnp.int32)
-    out["valid"] = out["pair"] >= 0
-    return out
+    return _ffi_common.decode_contact_table(con, init(), substeps, _STATE.get("terrain_sand"),
+                                            lambda x: x.astype(jnp.int32))
 
 
 def kinematics_forward(qpos, qvel, com):
@@ -655,7 +617,7 @@ def kinematics(qpos, qvel, com):
     the model with the torso COM offset com added to the torso's body_ipos (as step's); a jax.custom_vjp whose backward
     (dk_kin_bwd) returns the cotangents of qpos (through the quaternion's normalization: its radial part removed) and
     qvel, zeros for com. The same kernels as step(..., kinematics=True): kinematics(q', v', com) of a step's output is
-    bitwise its kinematics outputs. Any B, float32; see the module docstring."""
+    bitwise its kinematics outputs. Accepts any batch size B in float32 (or float64 when DK_FP64=1)."""
     return _kinematics_fn()(qpos, qvel, com)
 
 
@@ -967,7 +929,7 @@ def _make_step(iterations, substeps, clamp_kv, normal, clamp_soft, grad_decay, k
 def step(qpos, qvel, warm, ctrl, friction, com, *, iterations=ITERATIONS, substeps=SUBSTEPS, clamp_kv=CLAMP_KV,
          normal=NORMAL, clamp_soft=None, grad_decay=GRAD_DECAY, kinematics=False, contacts=False, act=None, cone_mu=0.0,
          impulse_clip=None):
-    """One control step, differentiable (see the module docstring): (qpos', qvel', warm'); kinematics=True:
+    """One differentiable control step (analytic VJP; see docs/api.md): (qpos', qvel', warm'); kinematics=True:
     (qpos', qvel', warm', qpos_n, xpos, xquat, cvel, subtree_com), the kinematics of the output state (qpos', qvel')
     computed in the same FFI call after the last substep, their cotangents in the same VJP; contacts=True: the last
     substep's contact table after warm' (forward's; not differentiated: its cotangent is ignored). act: the BAM
@@ -1078,16 +1040,8 @@ def warn_overflow(d, where="nablaengine", maxcon=None, nefc=None):
     capacity (maxcon / nefc, default the loaded library's info["maxcon"] / info["nefc"]): the ones beyond were dropped,
     so those worlds miss support and friction forces. The worlds of a call: info[:, 3] & OVERFLOW_CONTACTS /
     OVERFLOW_ROWS of forward(). init(max_contacts=, max_rows=) raises the capacities."""
-    import warnings
-    nc, nr = d.get("fwd_contact_overflow_worlds", 0), d.get("fwd_row_overflow_worlds", 0)
-    info = _STATE["info"] if _STATE else {}
-    maxcon, nefc = maxcon or info.get("maxcon", 64), nefc or info.get("nefc", 192)
-    if nc or nr:
-        warnings.warn(f"{where}: {nc} world-steps exceeded the contact capacity ({maxcon} per world) and {nr} the "
-                      f"constraint-row capacity ({nefc}); their extra contacts / rows were dropped, so those worlds miss "
-                      f"support and friction forces (e.g. deep interpenetration; init(max_contacts=, max_rows=) raises "
-                      f"the capacities). See docs/api.md, Diagnostics.", RuntimeWarning, stacklevel=3)
-    return nc + nr
+    return _ffi_common.warn_overflow(d, _STATE["info"] if _STATE else {}, where=where, maxcon=maxcon, nefc=nefc,
+                                     doc="docs/api.md")
 
 
 def capacity_counts(info):
@@ -1097,10 +1051,7 @@ def capacity_counts(info):
     equality and contact rows, the dropped contacts' rows included), to size max_contacts / max_rows. Where they
     exceed info["maxcon"] / info["nefc"] the extra contacts / rows were dropped (OVERFLOW_CONTACTS / OVERFLOW_ROWS).
     Traceable; ValueError for the (B, 4) info of a build without the option (forest_engine.capacity_diag)."""
-    if len(info.shape) != 2 or info.shape[1] != 6:
-        raise ValueError(f"nablaengine.jax_ffi.capacity_counts: info of shape {tuple(info.shape)}; the counts need a "
-                         "build with init(capacity_diag=True), whose forward info is (B, 6)")
-    return info[:, 4], info[:, 5]
+    return _ffi_common.capacity_counts(info, "nablaengine.jax_ffi.capacity_counts")
 
 
 def set_overflow_warnings(enabled):
@@ -1221,7 +1172,7 @@ class EnginePhysics:
     njmax), .nconmax / .njmax (the engine's per-world contact and constraint-row capacities) and .diagnostics() (the
     cumulative counters). nworld is the batch size stats() reports (the library serves any B); iterations default to
     mjm.opt.iterations; clamp_kv, normal, clamp_soft, grad_decay and kinematics as make_step's (grad_decay: the
-    physics-only form of the gradient decay, see the module docstring; kinematics=True: .step also returns the output
+    physics-only form of the gradient decay, see docs/api.md; kinematics=True: .step also returns the output
     state's qpos_n, xpos, xquat, cvel, subtree_com). The model constants come from the fixtures (init()), and mjm (with
     foot_pairs and torso_id) must then be the same model (check_model, else ValueError), unless use_model=True: then
     from mjm, for either engine (nablaengine.engines: the G1 engine or the forest engine, info["engine"]; torso_id is

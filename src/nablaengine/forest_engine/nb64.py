@@ -100,7 +100,7 @@ SURROGATE = (
      "      const unsigned long long m1 = c_ancmask[c1], m2 = c_ancmask[c2];  // (nb64: NB > 32)\n", 1),
 )
 
-from nablaengine.g1_engine.model_hooks import ADJ_DEBUG_NB64 as ADJ_DEBUG
+from nablaengine.engine_common.hooks import ADJ_DEBUG_NB64 as ADJ_DEBUG
 
 RED_SETUP = "  const bool body = lane >= 1 && lane < NB;\n"
 RED_SETUP_END = "  int ntri = 0, nquad = 0;"
@@ -152,7 +152,7 @@ def apply(src, m, part="engine"):
     if part == "kinematics":
         if not needed(m):
             return src
-        from nablaengine.g1_engine import model_hooks as g1_hooks
+        from nablaengine.engine_common import hooks as g1_hooks
         return _apply(src, g1_hooks.kin_nb64_hooks())
     if m.nbody < 32:
         return src

@@ -5,7 +5,7 @@ plus MASS_GUARD for light-subtree COM fallback (mj_comPos)."""
 
 from nablaengine import _patch
 from nablaengine._shared import shapes  # noqa: F401
-from nablaengine.g1_engine import kinematics as _g1_kin
+from nablaengine.engine_common import kinematics as _g1_kin
 
 KIN_WPB = _g1_kin.KIN_WPB
 OUTPUTS = _g1_kin.OUTPUTS

@@ -1,10 +1,9 @@
 """NablaEngine through its JAX FFI (nablaengine.jax_ffi), float32: H calls of jax_ffi.step (one substep each) in a
 lax.scan; the gradient through the engine's own adjoint (its custom VJP). The MJCF goes through the engine's converter
 (nablaengine.envs.convert.to_engine: the arm's base and the hand welded to link 7 fused into their parents, the
-contype / conaffinity contacts written as explicit pairs; the same physics, the same joint and actuator order). Run in
-the parity environment (parity/clariden/env.sh) with DK_FP64=0. NABLA_CLAMP_KV=1: the exact adjoint for servos at
-their force limit (jax_ffi's clamp_kv=1, built as a second adjoint variant); the default, clamp_kv=0, keeps their
--kv term, as MuJoCo Warp's adjoint does (docs/api.md)."""
+contype / conaffinity contacts written as explicit pairs; the same physics, the same joint and actuator order). Run
+with DK_FP64=0. NABLA_CLAMP_KV=1: the exact adjoint for servos at their force limit (jax_ffi's clamp_kv=1, built as a
+second adjoint variant); the default, clamp_kv=0, keeps their -kv term, as MuJoCo Warp's adjoint does (docs/api.md)."""
 import os
 import sys
 import time

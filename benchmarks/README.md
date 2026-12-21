@@ -6,7 +6,7 @@ differentiable-simulation rollout repeats. It times the forward step and every d
 and it scores forward outputs and gradients against an engine-independent MuJoCo C float64 truth. It is not part of
 the `nablaengine` package; each engine runs in its own Python environment (`envs/`).
 
-The timing tables of the paper come from `scripts/paper_bench` (one job per target GPU; see its README). The accuracy
+The timing tables of the paper come from `benchmarks/paper_bench` (one job per target GPU; see its README). The accuracy
 tables of the paper come from this harness: the `accuracy` part's dumps (plus MuJoCo C FD dumps at the step chosen by
 `bench/accuracy/fd_sweep.py`), scored against `data/truth/` with `bench/accuracy/` and written as one JSON with its
 markdown tables by `python -m benchmarks.bench.report.paper_accuracy` (its docstring lists the sources and options);

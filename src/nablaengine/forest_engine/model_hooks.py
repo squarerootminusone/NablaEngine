@@ -132,7 +132,7 @@ def capbox_source():
     import re
     from nablaengine.dual import RF_DEVICE
     from nablaengine.forest_engine import step
-    from nablaengine.g1_engine import step as g1_step
+    from nablaengine.engine_common import helpers as g1_step
     src = step.STEP_DEVICE
     a = re.search(r"__device__ void sphere_box\(", src).start()
     body = src[a:src.index("\n}\n", a) + 3] + g1_step.capbox_segs_source(src)
@@ -312,7 +312,7 @@ def plane_mesh_hooks(part="engine"):
     instance of the older mesh collision (CV_ROUNDED) is left out: the mesh pairs are MuJoCo Warp 3.17's ports
     (convex_mj_hooks)."""
     from nablaengine.dual import RF_DEVICE
-    from nablaengine.g1_engine import mesh
+    from nablaengine.engine_common import mesh
     head = ("// box-box (MuJoCo Warp's box_box, margin 0): separating-axis test, then face-vertex or edge-edge clipping\n"
             "#define BB_MAXPT 24\n")
     rf = "#ifndef DK_RF_DEVICE\n#define DK_RF_DEVICE\n" + RF_DEVICE + "#endif\n"
@@ -773,7 +773,7 @@ def apply(src, m, part="engine", damped=False):
     if mesh and part in ("engine", "forward"):
         hooks += plane_mesh_hooks(part)
     capbox = has_sphere_box(m) or has_capsule_box(m)
-    from nablaengine.g1_engine import model_hooks as g1_hooks
+    from nablaengine.engine_common import hooks as g1_hooks
     if capbox and part in ("engine", "forward"):
         hooks += capbox_hooks(m)
     if capbox and part == "engine":
@@ -804,7 +804,7 @@ def apply(src, m, part="engine", damped=False):
     from nablaengine import ccd
     src = _patch.apply(src, hooks)
     if part == "engine" and (any(ccd_pairs(m)) or cylinder.ccd_pairs(m) or ellipsoid.ccd_pairs(m)):
-        from nablaengine.g1_engine import cylccd
+        from nablaengine.engine_common import cylccd
         src = cylccd.apply_rec(src)
         if ccd_pairs(m)[1] and not sbb_boxbox(m):
             from nablaengine.forest_engine import ccd_coop
@@ -813,7 +813,7 @@ def apply(src, m, part="engine", damped=False):
         from nablaengine.forest_engine import contact_coop
         src = contact_coop.apply(src, box_prim(m), cylinder.ccd_pairs(m))
     if part == "forward":
-        from nablaengine.g1_engine import exact_replay
+        from nablaengine.engine_common import exact_replay
         src = exact_replay.apply(src, m)
     return src
 
@@ -938,7 +938,7 @@ def convex_mj_hooks(m, part):
     forest_engine.convex (CV_PAIR) and step.py's native-CCD box_box: the device code ahead of box_pair, CV_PAIR,
     box_pair's box-box, and (part "engine") the contact adjoint's branch ADJ_CCD with cyc_adj."""
     import re
-    from nablaengine.g1_engine import cylccd
+    from nablaengine.engine_common import cylccd
     from nablaengine.forest_engine import cylinder
     meshes, boxbox = ccd_pairs(m)
     cyl = cylinder.ccd_pairs(m)
@@ -1035,7 +1035,7 @@ def sbb_device(m):
     (ccd.header) and the separating-axis prefilter boxes_separated (g1_engine.model_hooks.box_box_hook)."""
     import re as _re
     from nablaengine import ccd
-    from nablaengine.g1_engine import model_hooks as g1_hooks
+    from nablaengine.engine_common import hooks as g1_hooks
     dev, n = _re.subn(r"#define SINK_MAX 8\nstruct CSink \{.*?\};\n", "", ccd.DEVICE, count=1, flags=_re.S)
     if n != 1:
         raise RuntimeError("sbb_device: no CSink struct in nablaengine.ccd's text")

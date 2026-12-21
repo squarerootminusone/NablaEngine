@@ -182,7 +182,7 @@ def keep_sections(res, sources):
 
 
 def provenance():
-    """The provenance block of a result JSON (see the module docstring)."""
+    """Return the provenance metadata dict (commit, GPU, toolchain, packages, env) for a result JSON."""
     from nablaengine import cuda, fixtures
     import nablaengine
     commit, dirty = source_commit()

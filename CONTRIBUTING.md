@@ -6,26 +6,17 @@ of this repo.
 
 ## Branches
 
-- `main`: NablaEngine 1.0.5 (8050a65) and the three MuJoCo C parity changes, the same as squarerootminusone/NablaMimic
-  `patches/nablaengine/0001-0003` and the draft PRs sailab-ai/NablaMimic #1-#3. Tag `mimic-v1`.
-- `feat/<name>`: one change per branch, off `main`. It goes into `main` only after the parity chain (`parity/`) shows no
-  scene getting worse, in float64 on Clariden.
-- `legacy/*` (tags; branches until 15 Dec): frozen, never merged. They rebuild the engines that past results used, patch by patch:
-  - `legacy/p2p-repro`: e1ec350 + play2perfect 0001-0007. Clariden `p2p-bptt-20261210/NablaEngine` (wmsim results
-    11-12 Dec) and Lyra `nabla-hoi-20261209/NablaEngine`.
-  - `legacy/p2p`: e1ec350 + 0001-0018 + 0101 (per-world step). Clariden `p2p-adapt-20261212/engines/NablaEngine-hs`
-    (contact-adapt a1-a20, GRAB k1-k3, goal-chain gc1/gc2 without anchors), Lyra `p2p-time-20261213/NablaEngine`.
-  - `legacy/p2p-anchor`: `legacy/p2p` + 0102 friction anchor (`DK_ANCHOR`). Clariden `engines/NablaEngine-anc-26c8c908`.
-  - `legacy/p2p-objects`: `legacy/p2p` + 0102-0110 (per-world objects). Clariden `p2p-obj-20261214/NablaEngine`.
-  The trees equal those dirs except the `.patched` marker file that `setup.sh` wrote.
-- `snap/<cluster>/<root>/<dir>` (tags; branches until 15 Dec): an exact copy of every engine dir found on 14 Dec 2026 (tracked changes and untracked
-  files, one commit on the upstream base), including probes and candidates that have no patch file.
+- `main`: Extended NablaEngine (`m0`, `m1`, ... merge tags; see `CHANGELOG.md`).
+- `feat/<name>`: one change per branch, off `main`. Merged into `main` once the parity chain (`parity/`) shows no
+  scene getting worse in float64.
+- `legacy/*` (tags): frozen historical snapshots for reproducing earlier experiments (`legacy/p2p-repro`,
+  `legacy/p2p`, `legacy/p2p-anchor`, `legacy/p2p-objects`).
 
-e1ec350 is 1.0.5 plus six upstream commits (Metal and MLX fixes, README), not an older engine.
+e1ec350 is 1.0.5 plus six upstream commits, not an older engine.
 
 ## Rules
 
-1. Never edit an engine dir on a cluster by hand. Make a branch here, commit, push, push the mirror, build by SHA.
+1. Never edit a deployed engine checkout by hand. Make a branch here, commit, push, and build by SHA.
 2. Pin a full commit SHA in env scripts, not a branch name. Build with `tools/build_ref.sh SHA DEST`.
 3. The kernel cache key covers the final generated source (`compiler._build`), so engine commits can share a
    `DK_CACHE_DIR`. A separate one per commit still keeps old libraries easy to delete.
@@ -62,10 +53,5 @@ Every `DK_*` variable the engine reads is listed in `docs/configuration.md` and 
 
 ## Mirrors
 
-Each cluster has a bare mirror (no GitHub keys on the clusters, and builds don't depend on GitHub being reachable): an exact copy of GitHub's branches and tags,
-refreshed from a machine with GitHub access by `tools/push_mirrors.sh` (safe for anyone to run: it never force-pushes
-to GitHub, and the mirrors copy GitHub, not the local clone). By hand:
-
-```bash
-bash tools/push_mirrors.sh     # Clariden $SCRATCH/NablaEngine.git, Lyra /scratch/$USER/NablaEngine.git
-```
+If running on an offline cluster without GitHub access, point `NABLAENGINE_MIRROR` at a local bare clone when running
+`tools/build_ref.sh`.

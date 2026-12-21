@@ -234,7 +234,7 @@ def pair_constants(m, foot_pairs):
     assert not m.jnt_margin.any()
     fd = floss_dof0(m)
     if m.opt.cone != mujoco.mjtCone.mjCONE_PYRAMIDAL:
-        from nablaengine.g1_engine import elliptic as _ell
+        from nablaengine.engine_common import elliptic as _ell
         ok, why = _ell.supported(m)
         assert ok, f"elliptic cone: {why}"
     out += [m.body_invweight0[:, 0], m.dof_invweight0, m.dof_frictionloss, jr, jlim, m.jnt_solref[lj[0]],
@@ -482,7 +482,6 @@ PWORD_WIDE = (
 
 
 def step_header(m, max_contacts=None, max_rows=None):
-    from nablaengine.g1_engine import step as g1_step
     p, g, kdof = m.npair, len(collision_geoms(m)), max(max_support(m), 1)
     hs = hess_columns(kdof)
     hcol = [a | b << 8 | thr << 16 for _, _, tab in hs for row in tab for a, b, thr in row]
@@ -568,6 +567,9 @@ struct Sim {
   float com[3], fric;
   float fixq[NFIX > 0 ? NFIX : 1][4], fixx[NFIX > 0 ? NFIX : 1][3];  // the fixtures' placements (com words)
   float gx[NGEOMC][3], gq[NGEOMC][4];  // world poses of the collision geoms
+#if FEAT_CAPACITY_DIAG
+  int cap_con, cap_rows, cap_xrows;  // (capacity_diag) contacts found, rows needed, dropped contacts' rows
+#endif
   int ncon, nefc, unsupported;
   int min_nu_bits;  // tape: smallest centre / axis distance (before the radii) of a sphere or capsule self contact, as
                     // float bits (non-negative: the integer order is the float order, so atomicMin works); +inf if none
@@ -695,11 +697,25 @@ __device__ __forceinline__ void make_frame(const float* n, float* fr) {
 // slot: which contact of the pair this is (the tape's contact table, tape.py): the end e of a plane-capsule pair
 // (0: +axis, 1: -axis), the candidate e = 0..3 of a parallel capsule-capsule pair, a box corner / clip point; else 0.
 // (The atomicAdd's result in divergent code: see UNIFORM)
+#if FEAT_CAPACITY_DIAG
+#ifdef ELLIPTIC
+#define CAP_ROWS(d) ((d) >= 3 ? ((d) == 4 ? 4 : 3) : 1)
+#else
+#define CAP_ROWS(d) ((d) >= 3 ? ((d) == 4 ? 6 : 4) : 1)
+#endif
+#endif
 template <class S>
 __device__ __forceinline__ bool add_contact(S& s, int pair, int slot, float dist, const float* pos,
                                             const float* frame) {
   int c = atomicAdd(&s.ncon, 1);
+#if FEAT_CAPACITY_DIAG
+  if (c >= MAXCON) {
+    atomicAdd(&s.cap_xrows, CAP_ROWS(PDIM(pair)));
+    return false;
+  }
+#else
   if (c >= MAXCON) return false;
+#endif
   s.con_pair[c] = pair;
   s.con_slot[c] = (unsigned char)slot;
   s.con_dim[c] = PDIM(pair);
@@ -1737,6 +1753,9 @@ __device__ void substep_pre(S& s, const float* ctrl, int lane, float* rec) {
     s.nefc = 0;  // s.unsupported accumulates over substeps; the caller clears it
     if (PHASE != 2) {  // (PHASE 2: the caller loaded the collision's contacts)
       s.ncon = 0;
+#if FEAT_CAPACITY_DIAG
+      s.cap_xrows = 0;
+#endif
       s.min_nu_bits = 0x7f800000;  // +inf
     }
   }
@@ -2148,6 +2167,10 @@ __device__ void substep_pre(S& s, const float* ctrl, int lane, float* rec) {
   if (lane == 0) {
     int need = ndof + ncon + 3 * ntri + 2 * nquad;
     if (need > NEFC) s.unsupported |= 16;  // constraint rows beyond capacity are dropped
+#if FEAT_CAPACITY_DIAG
+    s.cap_con = max(s.cap_con, s.ncon);
+    s.cap_rows = max(s.cap_rows, need + s.cap_xrows);
+#endif
     s.nefc = min(need, NEFC);
     s.nefc_dof = ndof;  // dof rows (frictionloss, limits) come first; contact rows follow
   }
@@ -2424,18 +2447,10 @@ __device__ __forceinline__ void substep(S& s, const float* ctrl, int iterations,
   substep_post(s, iterations, lane, niter_out, rec);
 }
 
-// The split forward (host.py: k_pre, k_post, dk_forward_split): substep_pre and substep_post as two kernels, each
-// with its own state (SimP, SimN: only what that half uses, so more worlds fit an SM, and each kernel's code is about
-// half of k_substep's). Their members have struct Sim's names, so the device code above runs unchanged on all three;
-// arrays that live in global memory are pointers there (struct Hand, one per world: what substep_pre hands to
-// substep_post).
-// substep_post runs on SimNT<SPLIT_NCON, SPLIT_NEFC> in shared memory when the world's contacts and rows fit (corpora:
-// at most 31 contacts and 122 rows), else on a full-capacity SimN in Hand (global memory, the same code).
-// Beyond 64 contacts (tabletop scenes: some 90 contacts at rest), the full capacity (SimN of 17 KB at 128 contacts).
-// At a capacity of 64 (65 to 4096 pairs: the hand-on-arm scenes) 64 contacts and 256 rows: P2P's capsule-handle
-// objects overflow 32 / 128 in some worlds, and the overflow path made k_post 9% slower (Clariden GH200, 1,024 worlds:
-// 0.410 ms per launch at 32 / 128, 0.376 at 64 / 256, 0.446 with every world on the global-memory path; the cube
-// 0.305 / 0.309; same results to the bit). DK_FP32_DEFINES="CV_EPA_C=1 SPLIT_NCON=32 SPLIT_NEFC=128" restores 32 / 128.
+// The split forward (host.py: k_pre, k_post, dk_forward_split): substep_pre (SimP) and substep_post (SimN) run as
+// separate kernels communicating via per-world Hand in global memory. substep_post uses shared-memory SimNT<SPLIT_NCON,
+// SPLIT_NEFC> when a world's contacts/rows fit and falls back to global SimN otherwise.
+// Override via DK_FP32_DEFINES="CV_EPA_C=1 SPLIT_NCON=32 SPLIT_NEFC=128" if tighter shared memory is needed.
 #ifndef SPLIT_NCON
 #define SPLIT_NCON (MAXCON >= 64 ? MAXCON : MAXCON < 32 ? MAXCON : 32)  // k_post's shared-memory capacity: contacts
 #endif
@@ -2491,6 +2506,9 @@ struct Hand {
   float con_mu[MAXCON];
   int con_pair[MAXCON], con_dim[MAXCON], con_row[MAXCON], con_nrow[MAXCON], con_nd[MAXCON];
   int ncon, nefc, nefc_dof, unsupported, min_nu_bits;
+#if FEAT_CAPACITY_DIAG
+  int cap_con, cap_rows, cap_xrows;
+#endif
   unsigned char efc_kind[NEFC], efc_a[NEFC];
   signed char efc_b[NEFC];
   alignas(16) unsigned char con_dof[MAXCON][KDOF];
@@ -2521,6 +2539,9 @@ struct SimP {  // substep_pre: smooth dynamics, qacc_smooth, collision, contact 
   int con_pair[MAXCON], con_dim[MAXCON], con_row[MAXCON], con_nrow[MAXCON], con_nd[MAXCON];
   float con_mu[MAXCON];
   unsigned char con_slot[MAXCON];
+#if FEAT_CAPACITY_DIAG
+  int cap_con, cap_rows, cap_xrows;
+#endif
   float *con_dist, (*con_pos)[3], (*con_frame)[9];  // in Hand
   float (*con_J)[CD][KDOF];
   unsigned char (*con_dof)[KDOF];

@@ -245,7 +245,7 @@ def _strip(args, drop_code):
 
 
 class Toolchain:
-    """The compilers and tools of this machine for one real architecture (see the module docstring)."""
+    """The compilers and tools (nvcc, cuobjdump, host C++ compiler) on this machine for one target architecture."""
 
     def __init__(self, nvcc_path=None, cuobjdump=None):
         from nablaengine import cuda

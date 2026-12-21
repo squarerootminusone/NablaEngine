@@ -7,6 +7,7 @@ copied). After the Newton solve, with the Newton forces f* of every row:"""
 import mujoco
 import numpy as np
 from nablaengine import _patch
+from nablaengine.engine_common.elliptic import cone_hessian_c as _cone_hessian_c
 
 NS_FLAG_NONCONV = 1 << 8
 NS_FLAG_OVERFLOW = 1 << 9
@@ -765,57 +766,6 @@ def apply_forward(src, m, max_contacts=None, pairs=None):
     return src
 
 
-
-ADJ_DOC = """
-The adjoint of a noslip substep (implicit function theorem at the converged point, the active set frozen: the Newton
-rows' zones as the engine's adjoint, and the pyramid pairs' statuses of the noslip pass: free, at +m, at -m).
-
-Unknowns: the Newton acceleration a* (Newton's stationarity r_N(a*) = M a* - tau - J' f*(a*) = 0, f* = -D x on the
-quadratic zones) and the noslip acceleration a with the free pairs' y_S:
-  R1 = M a - tau - J' f_ns = 0,   f_ns = f* on the other rows, (m + y, m - y) on the pairs (m = (f*_0 + f*_1) / 2,
-       y = y_S free, y = +-m bound),
-  R2 = g_k . (a + b v) = 0 for the free pairs (g_k = J_0 - J_1 = 2 mu T_k; aref_0 - aref_1 = -b g_k v).
-Given a bar (from the integrator: a enters implicitfast), the KKT adjoint [M G_S'; G_S 0] [lam1; lam2] = [a bar; 0]
-gives lam1 = L^-T (I - Q Q') L^-1 a bar and lam2 = R^-1 Q' L^-1 a bar from the CGS2 QR Z = Q R of the free directions
-Z = L^-1 G_S' (L = chol(M) from the tape; directions with |z| <= 1e-3 |z0| after the projection are dependent and get
-lam2 = 0: the step is consistent for any lam2 of the redundant set). A dependent direction (or the Q capacity) sets the world's info bit
-ADJ_NOSLIP_DEPENDENT (counted as jax_ffi DIAG noslip_dependent_worlds): lam2 is then not unique, the pass-B terms
-weighted by kappa differ with the choice, and MuJoCo's Gauss-Seidel sweeps settle on a split that depends on their
-path, so that world's gradient is not the noslip map's (step 42: free noslip rows > rank J in grasps). The gradient is
-returned unchanged; callers drop or mask the flagged worlds. f* enters R1 through the mids and the fixed rows:
-f*_bar_e = phi_e = l_n + sigma_t mu_t l_t on the rows of pair t (sigma 0 free, +-1 bound, l = J lam1), J_e lam1 on
-every other row (limits, frictionless contacts, untouched pairs). With psi_e = phi_e - J_e lam1 (nonzero on pyramid
-rows only), lam_N = H^-1 a*_bar, a*_bar = -sum_zone D_e J_e' phi_e, so lam_N + lam1 = H^-1 (M lam1 - sum_zone D_e J_e'
-psi_e) (L_H, L_M from the tape).
-
-The explicit partials, without the cancellation of two large terms (with pairs at the cone's bound lam1 and lamN
-can be 100x the gradient and opposite): lam1 (R1 at a_ns) + lamN (r_N at a*) = lam_tot (r_N at a*) + lam1 (R1 at a_ns
-minus r_N at a*), the latter's bias, actuator and Jacobian-value terms cancelling exactly:
-  pass A  the engine's residual VJP at (a*, lam_tot, -y): RNE and actuator terms, the integrator's M(q) term at
-          a_ns - a_adv (channel 2), the limit rows with lam_tot, the contacts' Psi = sum_zone D x_e (u_e . V_lam_tot +
-          psi_e) (psi_e = phi_e - J_e lam1: the noslip cotangent beyond lam1's own);
-  pass B  lam1' M(q) (a_ns - a*) (channel 2 with seed lam1, no channel 1), the contacts' geometry terms
-          Psi = -sum_e (f_ns,e - f*_e) (u_e . V_lam1) + sum_t kappa_t T_t . (V_a + b V_v) (V_a of a_ns; kappa_t = 2 mu_t
-          lam2_t); no actuator, damping or limit terms.
-The elliptic cone and frictionloss rows: ELL_ADJ_DOC. Equality rows (joint, connect; within one kinematic tree each)
-keep their Newton forces: psi 0, pass A's lam_tot. Refused (forest_engine.noslip.problems / adjoint.cuda_source):
-condim 6 with the elliptic cone, equalities across trees, tendon constraint rows, per-world parameters, the surrogates
-with the elliptic cone or frictionloss rows, terrain.
-"""
-
-ELL_ADJ_DOC = """
-The elliptic cone (adjoint of the elliptic pass, frozen statuses; W = diag(1 / mu_t^2), x a contact's friction forces,
-fN its normal force, fixed at the Newton value): an interior contact's friction rows are free directions g = J_t (the
-residual J_t (a + b v) = 0, multiplier lam2, kappa_t = lam2_t); a contact on its ellipse satisfies r + la W x = 0 and
-x' W x = fN^2 (la the QCQP multiplier, taped). Eliminating x and la gives the KKT system with the metric
-M~ = M + sum J_c' P_c J_c, P_c = (W^-1 - x x' / fN^2) / la (positive semidefinite, rank dim - 2), and per such contact
-kappa = P_c J_c lam1 on its residual and (x . J_c lam1) / fN on its normal force; a zero contact (fN = 0) is constant.
-The Newton forces' cotangents: the normal row phi = J_n lam1 (+ the term above), the friction rows 0 (the pass replaces
-them): psi = phi - J lam1, and H lam_tot = M lam1 - sum J_c' C_c psi_c with C_c the contact's Hessian block at the
-Newton point. Frictionloss rows (both cones): free (|f| < its bound) a direction g = e_i (kappa lam2: P_v += b kappa),
-bound constant; psi = -lam1_i (pass A's P_v += D b (lam_tot - lam1) on the quadratic zone).
-"""
-
 ELL_ADJ_DEVICE = r"""
 // ---------------------------------------------------------------- noslip adjoint, elliptic cone (forest_engine.noslip)
 // a contact's status for the adjoint: the tape's (0 interior, 1 on the ellipse, 2 zero, 3 untouched); on the ellipse
@@ -844,14 +794,7 @@ __device__ __forceinline__ void ns_ell_C(const float* jar, int nr, int dim, floa
   const float mu2 = mu * mu, dm = D0 / (mu2 * (1.f + mu2));
   if (dm == 0.f) return;
   const float t = fmaxf(T, 1e-15f), it = 1.f / t, w1 = u1 * it, w2 = u2 * it, w3 = u3 * it;
-  const float mnt = mu * N * it, td = mu2 - mnt, ff = f * f;
-  C[0] = dm * mu2; C[1] = -dm * mu2 * f * w1; C[3] = -dm * mu2 * f * w2;
-  C[2] = dm * ff * (mnt * w1 * w1 + td); C[4] = dm * ff * (mnt * w2 * w2 + td); C[5] = dm * ff * mnt * w1 * w2;
-  if (nr > 3) {
-    C[6] = -dm * mu2 * f3 * w3; C[7] = dm * f3 * f3 * (mnt * w3 * w3 + td);
-    C[8] = dm * f * f3 * mnt * w1 * w3; C[9] = dm * f * f3 * mnt * w2 * w3;
-  }
-}
+""" + _cone_hessian_c(n_expr="N", guard_ell_nt=False) + r"""}
 
 // M~ = M + sum over the contacts on their ellipse of J_c' P_c J_c, factored into s.L (s.L holds chol(M) on entry, and
 // keeps it when no contact is on its ellipse)
@@ -1222,7 +1165,7 @@ __device__ __noinline__ void ns_bwd_solve(const float* L, float* b, int lane) {
 }
 
 // the noslip stage after adj_solves (s.abar = a bar of the noslip acceleration): lam1 (s.ns_l1), lamN (s.ns_lN), and
-// per contact ns_fns, ns_phi, ns_kap (noslip.ADJ_DOC)
+// per contact ns_fns, ns_phi, ns_kap (noslip elliptic adjoint)
 __device__ __noinline__ void adj_noslip(Adj& s, const float* rec, int lane) {
   LANE_BOUND(lane);
   const int ncon = s.hdr & 255, nlim = ((unsigned)s.hdr >> 18) & 63;

@@ -70,8 +70,8 @@ def apply(src, m, geoms):
 def fill(src, m):
     """The field for a model m made from the model src by fusing jointless bodies into their parents (fusestatic; m's
     bodies and geoms carry src's names, the fused bodies are absent from m): (field (m.ngeom,), values (m.ngeom,)) or
-    None when no geom's value would differ from its body's in float32 (also when nothing was fused). field: src's
-    body_invweight0[:, 0] for"""
+    None when no geom's value would differ from its body's in float32 (also when nothing was fused). field holds src's
+    body_invweight0[:, 0] for each geom on a fused body (-1.0 elsewhere)."""
     present = {m.body(b).name for b in range(m.nbody)}
     touched = set()
     for b0 in range(1, src.nbody):

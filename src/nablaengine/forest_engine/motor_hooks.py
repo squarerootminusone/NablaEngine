@@ -1,7 +1,7 @@
 """Text edits of the forest engine for actuator torque-speed limits (nablaengine.motor; init(motor_limits=...))."""
 
-from nablaengine.g1_engine import motor_hooks as g1_motor_hooks
-from nablaengine.g1_engine.motor_hooks import _lit
+from nablaengine.engine_common import motor_hooks as g1_motor_hooks
+from nablaengine.engine_common.motor_hooks import _lit
 
 def hooks(m, motor):
     """The (anchor, replacement) edits for motor (a nablaengine.motor.MotorLimits, or None: ())."""

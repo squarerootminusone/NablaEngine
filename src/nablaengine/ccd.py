@@ -6,11 +6,16 @@ MuJoCo Warp's up to float rounding). Used by the G1 engine for models with box-b
 
 def header(m):
     """#defines of the box-box CCD (the model's ccd_iterations and ccd_tolerance; MuJoCo Warp's EPA runs 16 iterations
-    when every convex pair is box-box, else ccd_iterations: g1_engine.cylccd's pairs)."""
-    from nablaengine.g1_engine import cylccd
+    when every convex pair is box-box, else ccd_iterations: engine_common.cylccd's pairs)."""
+    from nablaengine.engine_common import cylccd
     epa = int(m.opt.ccd_iterations) if cylccd.pairs(m) else 16
     return (f"#define GJK_ITERATIONS {int(m.opt.ccd_iterations)}\n#define EPA_ITERATIONS {epa}\n"
             f"#define CCD_TOLERANCE {float(m.opt.ccd_tolerance):.9g}f\n#define NPOLYMAX 4\n#define NMESHDEG 3\n")
+
+
+def core_body():
+    """Return the shared GJK / polytope / EPA / epa_witness core of DEVICE (up to multicontact)."""
+    return DEVICE[:DEVICE.index("// ------------------------------------------------------------------------------------- multicontact")]
 
 
 DEVICE = r"""

@@ -6,7 +6,7 @@ table declarations, f3 vector helpers, OBB broad-phase cull, and the cvd:: dual 
 import mujoco
 
 MESH = 4
-from nablaengine.g1_engine.mesh_tables import MESH_LAYOUT, constants, layout, mesh_tables  # noqa: F401 (convex.constants / layout: callers use them here)
+from nablaengine.engine_common.mesh_tables import MESH_LAYOUT, constants, layout, mesh_tables  # noqa: F401 (convex.constants / layout: callers use them here)
 
 
 def header(m, geoms):

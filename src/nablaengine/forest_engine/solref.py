@@ -65,7 +65,7 @@ def apply(src, m):
         raise ValueError(f"forest engine solref ({CODE}): {bad[:4]}")
     if not needed(m):
         return src
-    from nablaengine.g1_engine import world_params as G
+    from nablaengine.engine_common import world_params as G
     (old, new, _), = G.DIRECT_SOLREF
     if src.count(new) == 1 and old not in src:
         return src

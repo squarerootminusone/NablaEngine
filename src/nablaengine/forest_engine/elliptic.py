@@ -5,7 +5,7 @@ contacts per lane, the adjoint's r0x / nr lines, and the same rows in contact_co
 adjoint.cuda_source after model_hooks, only for a model with opt.cone = elliptic (the pyramidal text unchanged). MuJoCo Warp 3.17's semantics as g1_engine.elliptic's docstring.
 step.pair_param_sets floors the friction values at MJ_MINMU = 1e-5 for elliptic models (as MuJoCo Warp's contacts are)."""
 import numpy as np
-from nablaengine.g1_engine import elliptic as E
+from nablaengine.engine_common import elliptic as E
 LS_START = "    constexpr int RT = (NEFC + 31) / 32;\n    typedef typename ZWord<(RT <= 16)>::T ZT;  // 2 bits per row\n"
 LS_END = "    zsame = !__any_sync(0xffffffffu, chg);  // then the next H is this one\n"
 
@@ -24,12 +24,12 @@ LS_NEW = r"""    constexpr int RT = (NEFC + 31) / 32;
       if (v && s.efc_kind[r] == 4) ellm |= 1u << t;
     }
     const int ncon_e = min(s.ncon, MAXCON);
-    EllLs el[CPL];  // the lane's contacts lane + 32 h (forest: up to 8 per lane at MAXCON 255)
+    EllLs el[CPL];  // the lane's contacts lane + 32 h (up to 8 per lane at MAXCON 255, 16 at MAXCON 511 under con512)
 #pragma unroll
     for (int h2 = 0; h2 < CPL; h2++) ell_ls_load(s, lane + 32 * h2, ncon_e, el[h2]);
     float alpha = 0.f, lo = 0.f, hi = 1e30f, d0 = 0.f;
     ZT zprev = 0u;
-    unsigned zeprev = 0u;  // the contacts' zones, 2 bits each (CPL <= 8)
+    unsigned zeprev = 0u;  // the contacts' zones, 2 bits each (CPL <= 16)
     bool newton = false;
     for (int k = 0; k <= 40; k++) {
       float fd = 0.f, fdd = 0.f;

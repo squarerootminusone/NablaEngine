@@ -2,6 +2,7 @@
 
 Optional features edit the engine's source text: each edit names a search string and how many times it must occur,
 so a base text that changed under a feature fails at build time instead of silently building without the edit.
+Features whose code has moved into the kernel text under #if use feature() and slot() instead (below).
 """
 
 import sys
@@ -31,3 +32,26 @@ def apply(src, hooks, what=""):
             raise PatchError(f"{where}: {what + ': ' if what else ''}{old[:80]!r}: found {k} times, expected {n}")
         src = src.replace(old, new)
     return src
+
+
+# --- features in the kernel text (no search strings) -------------------------------------------------------------
+# A feature's fixed code sits in the kernel text under `#if FEAT_<NAME>`; the feature switches it on with feature()
+# (the macro is undefined otherwise, and #if reads an undefined macro as 0). Code generated for the model goes into a
+# named slot, a `// @slot <name>` line the kernel text keeps for it.
+
+def feature(src, name):
+    """src with the feature `name` switched on: `#define FEAT_<name> 1` as its first line."""
+    line = f"#define FEAT_{name} 1\n"
+    if line in src:
+        raise PatchError(f"feature {name}: switched on twice")
+    return line + src
+
+
+def slot(src, name, text):
+    """src with text inserted before the line `// @slot <name>` (which stays, for more text)."""
+    mark = f"// @slot {name}\n"
+    k = src.count(mark)
+    if k != 1:
+        where = sys._getframe(1).f_globals.get("__name__", "?")
+        raise PatchError(f"{where}: slot {name}: found {k} times, expected 1")
+    return src.replace(mark, text + mark)

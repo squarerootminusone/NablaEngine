@@ -43,26 +43,10 @@ def stages(m):
     return {"mass": True, "newton": md == "1" and hessian_ok(m)}
 
 
-ANCHOR_M = ("#if CHOL_TREES\n#define CHOL_M_SOLVE(A, L, b, lane, cb) chol_solve_trees(A, L, b, lane)\n#else\n"
-            "#define CHOL_M_SOLVE(A, L, b, lane, cb) CHOL_SOLVE(A, L, b, lane, cb)\n#endif\n")
-WRAP = """__device__ __forceinline__ void chol_solve_tc(const float* A, float* L, float* b, int lane) {
-  chol_tree_factor(A, L, A != L, lane);
-  chol_tree_solve(L, b, lane);
-}
-#undef CHOL_M_SOLVE
-#define CHOL_M_SOLVE(A, L, b, lane, cb) chol_solve_tc(A, L, b, lane)
-"""
-WRAP_H = "#undef CHOL_H_SOLVE\n#define CHOL_H_SOLVE(A, L, b, lane, cb) chol_solve_tc(A, L, b, lane)\n"
-ANCHOR_REUSE = ("#if NEWTON_REUSE || NEWTON_REUSE_WIDE\n    if (zsame && !refact) {  // no row changed its zone in the last "
-                "step: H and its factor in s.L are the same\n      for (int i = lane; i < NV; i += 32) s.p[i] = -s.grad[i];\n"
-                "      __syncwarp();\n      chol_resolve(s.L, s.p, lane, s.cbuf);\n")
-ADJ_LQ = "  tri_solve_packed(s.L, s.y, lane);\n"
-ADJ_LH = "  tri_solve_packed(s.L, s.lam, lane);\n"
-
-
 def apply(src, m):
-    """adjoint.cuda_source's text with the tree-sparse factors where stages(m); else src (a warning when the switch is
-    set but the model does not qualify)."""
+    """adjoint.cuda_source's text with the tree-sparse factors where stages(m) (FEAT_TREE_CHOL, and FEAT_TREE_CHOL_NEWTON
+    for the Newton Hessian: their code is in forest_engine.source, step and adjoint); else src (a warning when the switch
+    is set but the model does not qualify)."""
     md = mode()
     if md == "0":
         return src
@@ -72,16 +56,8 @@ def apply(src, m):
         return src
     st = stages(m)
     from nablaengine.g1_engine import source as gsrc
-    dev = "// (DK_FOREST_TREE_CHOL: forest_engine.tree_chol)\n" + gsrc.tree_chol_device(m) + WRAP
-    if st["newton"]:
-        dev += WRAP_H
-    src = _patch.sub(src, ANCHOR_M, ANCHOR_M + dev)
-    src = _patch.sub(src, ADJ_LQ, "  chol_tree_solve(s.L, s.y, lane);  // (DK_FOREST_TREE_CHOL: L_Q is R)\n")
+    src = _patch.slot(src, "tree_chol", "// (DK_FOREST_TREE_CHOL: forest_engine.tree_chol)\n" + gsrc.tree_chol_device(m))
+    # (also the calls an earlier edit added, BAM's: not a fixed site in the kernel text)
     src = src.replace("tri_mul_llt(s.L, ", "tri_mul_rtr(s.L, ")
-    if st["newton"]:
-        src = _patch.sub(src, ANCHOR_REUSE, ANCHOR_REUSE.replace(
-            "#if NEWTON_REUSE || NEWTON_REUSE_WIDE\n",
-            "#ifndef NEWTON_REUSE_TC  // (DK_FOREST_TREE_CHOL)\n#define NEWTON_REUSE_TC 1\n#endif\n#if NEWTON_REUSE_TC\n").replace(
-            "chol_resolve(s.L, s.p, lane, s.cbuf);", "chol_tree_solve(s.L, s.p, lane);"))
-        src = _patch.sub(src, ADJ_LH, "  chol_tree_solve(s.L, s.lam, lane);  // (DK_FOREST_TREE_CHOL: L_H is R)\n")
-    return src
+    src = _patch.feature(src, "TREE_CHOL")
+    return _patch.feature(src, "TREE_CHOL_NEWTON") if st["newton"] else src

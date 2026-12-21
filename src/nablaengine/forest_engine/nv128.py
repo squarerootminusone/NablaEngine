@@ -773,7 +773,7 @@ def apply_sparse(src, m, st=None):
         anchor = "__device__ __noinline__ void adj_solves(Adj& s, const float* rec, int lane) {\n"
         solve = tree_solve_t(par) + tri_mul_rtr_t(par) if st["lq"] else tree_solve(par) + TRI_MUL_RTR
         src = _patch.apply(src, ((anchor, solve + anchor, 1),
-                           ("  tri_solve_packed(s.L, s.y, lane);\n",
+                           ("  ADJ_LQ_SOLVE(s.L, s.y, lane);\n",
                             "  tree_solve_packed(s.L, s.y, lane);  // (nv128 stage 3: L_Q = R, Q = R' R)\n", 1),
                            ("    tri_mul_llt(s.L, s.a, s.tmp, s.did, lane);\n",
                             "    tri_mul_rtr(s.L, s.a, s.tmp, s.did, lane);  // (nv128 stage 3: L_Q = R)\n", 1)))
@@ -1520,7 +1520,8 @@ __device__ __noinline__ void hp_newton_dir(S& s, int ncon, int md, int lane) {
 
 H_CALL = ("      hessian(s, ncon, world, grp, lane);\n      PROF(7);\n"
           "      for (int i = lane; i < NV; i += 32) s.p[i] = -s.grad[i];\n      __syncwarp();\n"
-          "      CHOL_H_SOLVE(s.L, s.L, s.p, lane, s.cbuf);\n")
+          "#if NEWTON_REUSE_SMALL\n      hinv = chol_solve_small_r(s.L, s.L, s.p, lane, s.cbuf);  // (DK_FOREST_REUSE_SMALL)\n#else\n"
+          "      CHOL_H_SOLVE(s.L, s.L, s.p, lane, s.cbuf);\n#endif\n")
 H_CALL_NEW = ("      hst = hp_mode(s, ncon, refact, hst, lane);  // (nv128 stage 4: the factor's form, hp_mode)\n"
               "      hessian(s, ncon, world, grp, lane, (hst & 1) != 0);  // (forms 1, 3: H_P)\n      PROF(7);\n"
               "      hp_newton_dir(s, ncon, hst & 3, lane);\n")
@@ -1624,7 +1625,7 @@ def apply_hsparse(src, m, info, st=None):
         if "__global__ void k_adjoint(" in src:
             anchor = "__device__ __noinline__ void adj_solves(Adj& s, const float* rec, int lane) {\n"
             src = _patch.apply(src, ((anchor, perm_solve_loop(kpar, perm, "hp_solve_packed", cl=cl) + anchor, 1),
-                               ("  tri_solve_packed(s.L, s.lam, lane);\n}\n",
+                               ("  ADJ_LH_SOLVE(s.L, s.lam, lane);\n}\n",
                                 "  hp_solve_packed(s.L, s.lam, lane);  // (nv128 stage 4: L_H = R, H = R' R)\n}\n", 1)))
         if cl:
             src = _patch.apply(src, S5_LH)
@@ -1647,7 +1648,7 @@ def apply_hsparse(src, m, info, st=None):
                         1)))
     if "__global__ void k_adjoint(" in src:
         anchor = "__device__ __noinline__ void adj_solves(Adj& s, const float* rec, int lane) {\n"
-        call = "  tri_solve_packed(s.L, s.lam, lane);\n}\n"
+        call = "  ADJ_LH_SOLVE(s.L, s.lam, lane);\n}\n"
         src = _patch.apply(src, ((anchor, perm_solve_loop(kpar, perm, "hp_solve_packed") + anchor, 1),
                            (call, f"  if (__any_sync(0xffffffffu, (__float_as_uint(__ldcs(rec + OFF_FLAGS)) & {FLAG_LH_SPARSE}u) "
                             "!= 0u))  // (nv128 stage 4: the record's form of L_H)\n"

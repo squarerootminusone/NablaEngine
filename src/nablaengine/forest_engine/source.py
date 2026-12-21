@@ -746,7 +746,11 @@ __device__ __noinline__ void chol_solve_compact(const float* A, float* L, float*
 // qacc_smooth phase went from 44.8k to 10.8k cycles.
 // CHOL_BCAST_WIDE: chol_solve_bcast_wide (below) for 36 <= NV <= 48; with it chol_back32 / chol_resolve (NEWTON_REUSE_WIDE)
 #ifndef CHOL_BCAST_WIDE
+#if FEAT_CHOL_BLK && NV <= 48
+#define CHOL_BCAST_WIDE 0  // (DK_FOREST_CHOL_BLK)
+#else
 #define CHOL_BCAST_WIDE (NV >= 36 && NV <= 48)
+#endif
 #endif
 #if NV > 32 && NV <= 35 || CHOL_BCAST_WIDE
 #define CHOL_NT (NV - 32)  // tail rows
@@ -1174,6 +1178,75 @@ __device__ __noinline__ void chol_solve_small(const float* A, float* L, float* b
   if (own) b[r] = y;
   __syncwarp();
 }
+#if FEAT_REUSE_SMALL  // (DK_FOREST_REUSE_SMALL: forest_engine.reuse_small)
+// chol_solve_small returning lane k's inv_k: its text, which reuse_small checks at build time
+__device__ __noinline__ float chol_solve_small_r(const float* A, float* L, float* b, int lane, float* cb) {
+  const int r = lane;
+  const bool own = r < NV;
+  float a[32];  // a[m] = A[r][k + m] at step k (entries right of the diagonal: bounded garbage, never read as L)
+#pragma unroll
+  for (int j = 0; j < 32; j++) a[j] = (own && j <= r && j < NV) ? A[TRI(r, j)] : 0.f;
+  float y = own ? b[r] : 0.f, myinv = 0.f;
+  __syncwarp();
+  float dn = a[0];  // the next pivot (lane k at step k)
+#pragma unroll 2
+  for (int k = 0; k < NV; k++) {
+    float* buf = cb + (k & 1) * 36;  // [0]: y_k; [1 + (j - k - 1)]: L[j][k], k < j < 32
+    float dkk = fmaxf(__shfl_sync(0xffffffffu, dn, k), 1e-30f);
+    float inv;
+    asm("rsqrt.approx.ftz.f32 %0, %1;" : "=f"(inv) : "f"(dkk));
+    inv = SMUL(inv, SFMS(SMUL(SMUL(0.5f, dkk), inv), inv, 1.5f));  // one Newton step
+    float d = SMUL(dkk, inv);
+    float l = r > k ? SMUL(a[0], inv) : (r == k ? d : 0.f);
+    if (own && r >= k) L[TRI(r, k)] = l;
+    if (r == k) {
+      myinv = inv;
+      y = SMUL(y, inv);
+      buf[0] = y;
+      l = 0.f;  // the pivot row takes no part in the trailing update
+    }
+    if (r > k) buf[r - k] = l;
+    dn = SFMS(l, l, a[1]);
+    __syncwarp();
+    y = SFMS(l, buf[0], y);
+#pragma unroll
+    for (int g = 1; g < 32; g++) a[g - 1] = SFMS(l, buf[g], a[g]);  // (buf[g] past the rows: zeros from those lanes)
+  }
+  __syncwarp();
+#pragma unroll 4
+  for (int k = NV - 1; k >= 0; k--) {  // backward: L' x = y
+    float xk = __shfl_sync(0xffffffffu, SMUL(y, myinv), k);
+    float lk = (r < k) ? L[TRI(k, r)] : 0.f;
+    y = r == k ? xk : SFMS(lk, xk, y);
+  }
+  if (own) b[r] = y;
+  __syncwarp();
+  return myinv;
+}
+// x = (L L')^-1 b with chol_solve_small_r's factor L and its inv (lane k: inv_k), bitwise its solve (forest_engine.reuse_small)
+__device__ __noinline__ void chol_resolve_small(const float* L, float* b, int lane, float myinv) {
+  const int r = lane;
+  const bool own = r < NV;
+  float y = own ? b[r] : 0.f;
+  __syncwarp();
+#pragma unroll 2
+  for (int k = 0; k < NV; k++) {
+    const float l = own && r > k ? L[TRI(r, k)] : 0.f;
+    const float yk = __shfl_sync(0xffffffffu, r == k ? SMUL(y, myinv) : y, k);
+    if (r == k) y = yk;
+    y = SFMS(l, yk, y);
+  }
+  __syncwarp();
+#pragma unroll 4
+  for (int k = NV - 1; k >= 0; k--) {
+    float xk = __shfl_sync(0xffffffffu, SMUL(y, myinv), k);
+    float lk = (r < k) ? L[TRI(k, r)] : 0.f;
+    y = r == k ? xk : SFMS(lk, xk, y);
+  }
+  if (own) b[r] = y;
+  __syncwarp();
+}
+#endif
 #undef SFMS
 #undef SMUL
 #endif
@@ -1273,6 +1346,8 @@ __device__ __noinline__ void chol_solve_trees(const float* A, float* L, float* b
 #define CHOL_SMALL (NV <= 32)
 #endif
 #endif
+// (DK_FOREST_CHOL_BLK: chol_solve_blk, chol_resolve_blk for this NV, forest_engine.chol_blk)
+// @slot chol_blk
 #if CHOL_BCAST
 #define CHOL_SOLVE(A, L, b, lane, cb) chol_solve_bcast(A, L, b, lane, cb)
 #elif CHOL_BCAST_WIDE
@@ -1335,7 +1410,11 @@ __device__ __noinline__ void chol_solve_comps(const float* A, float* L, float* b
     if (rep && ((cm >> t) & 1u)) n += k;
   }
   if (__any_sync(0xffffffffu, n > CB)) {  // a large component: the dense factorization
+#if FEAT_CHOL_BLK
+    chol_solve_blk(A, L, b, lane);  // (DK_FOREST_CHOL_BLK)
+#else
     CHOL_SOLVE(A, L, b, lane, cb);
+#endif
     return;
   }
   int idx[CB];  // the component's dofs, ascending (trees are contiguous ascending dof ranges)
@@ -1425,10 +1504,40 @@ __device__ __noinline__ void chol_solve_comps(const float* A, float* L, float* b
 #else
 #define CHOL_H_SOLVE(A, L, b, lane, cb) CHOL_SOLVE(A, L, b, lane, cb)
 #endif
+#if !FEAT_REUSE_SMALL
+#undef NEWTON_REUSE_SMALL
+#define NEWTON_REUSE_SMALL 0
+#elif !defined(NEWTON_REUSE_SMALL)  // (DK_FOREST_REUSE_SMALL)
+#define NEWTON_REUSE_SMALL (CHOL_SMALL && NV <= 32 && !CHOL_COMPS)
+#endif
 #if CHOL_TREES
 #define CHOL_M_SOLVE(A, L, b, lane, cb) chol_solve_trees(A, L, b, lane)
 #else
 #define CHOL_M_SOLVE(A, L, b, lane, cb) CHOL_SOLVE(A, L, b, lane, cb)
+#endif
+// (DK_FOREST_TREE_CHOL: the tree factor of this model, forest_engine.tree_chol)
+// @slot tree_chol
+#if FEAT_TREE_CHOL
+__device__ __forceinline__ void chol_solve_tc(const float* A, float* L, float* b, int lane) {
+  chol_tree_factor(A, L, A != L, lane);
+  chol_tree_solve(L, b, lane);
+}
+#undef CHOL_M_SOLVE
+#define CHOL_M_SOLVE(A, L, b, lane, cb) chol_solve_tc(A, L, b, lane)
+#endif
+#if FEAT_TREE_CHOL_NEWTON
+#undef CHOL_H_SOLVE
+#define CHOL_H_SOLVE(A, L, b, lane, cb) chol_solve_tc(A, L, b, lane)
+#endif
+#if FEAT_CHOL_BLK  // (DK_FOREST_CHOL_BLK)
+#if !CHOL_COMPS
+#undef CHOL_H_SOLVE
+#define CHOL_H_SOLVE(A, L, b, lane, cb) chol_solve_blk(A, L, b, lane)
+#endif
+#if !CHOL_TREES
+#undef CHOL_M_SOLVE
+#define CHOL_M_SOLVE(A, L, b, lane, cb) chol_solve_blk(A, L, b, lane)
+#endif
 #endif
 
 // solve L L^T x = b in place (b in shared memory) with the factor from chol_warp

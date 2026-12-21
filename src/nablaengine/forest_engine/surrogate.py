@@ -125,7 +125,7 @@ DECL = ("#if DK_ADJ_STAGE >= 2 && DK_ADJ_CONTACTS\n__device__ __noinline__ void 
         "// (surrogate.py)\n#endif\n")
 SOLVE = ("  for (int e = lane; e < NTRI; e += 32) s.L[e] = __ldcs(rec + OFF_LH + e);\n"
          "  for (int i = lane; i < NV; i += 32) s.lam[i] = s.abar[i];\n"
-         "  tri_solve_packed(s.L, s.lam, lane);\n}\n")
+         "  ADJ_LH_SOLVE(s.L, s.lam, lane);\n}\n")
 SOLVE_SUR = ("  for (int e = lane; e < NTRI; e += 32) s.L[e] = __ldcs(rec + OFF_LH + e);\n"
              "  for (int i = lane; i < NV; i += 32) s.lam[i] = s.abar[i];\n"
              "#if DK_ADJ_STAGE >= 2 && DK_ADJ_CONTACTS\n"
@@ -136,7 +136,7 @@ SOLVE_SUR = ("  for (int e = lane; e < NTRI; e += 32) s.L[e] = __ldcs(rec + OFF_
              "    return;\n"
              "  }\n"
              "#endif\n"
-             "  tri_solve_packed(s.L, s.lam, lane);\n}\n")
+             "  ADJ_LH_SOLVE(s.L, s.lam, lane);\n}\n")
 
 HESSIAN_ANCHOR = "\n#ifdef DK_ADJ_DEBUG\n__device__ void dbg_put(float* dst, const float* src, int n, float sg, int lane) {\n"
 HESSIAN = r"""

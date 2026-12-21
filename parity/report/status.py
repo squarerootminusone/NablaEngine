@@ -295,18 +295,19 @@ def diffsim(w):
     def get(sim, mode, n, **kw):
         return next((r for r in runs if r["sim"] == sim and r["mode"] == mode and r["worlds"] == n
                      and "steps_per_s" in r and all(r.get(k) == v for k, v in kw.items())), None)
-    rows = [("NablaEngine", "m28 · jax_ffi, its own adjoint", {}, None),
+    rows = [("NablaEngine", "this fork, m28 · P2P speed switches · its own adjoint", {}, None),
+            ("NablaEngine 1.0.5 (upstream)", "upstream (sailab-ai), job 4253108", {}, None),
             ("MuJoCo Warp", "4.2 · one CUDA graph per rollout", {}, "no gradient: step has no adjoint"),
+            ("MuJoCo Warp #1535", "open pull request · analytic backward, checkpointed per step", {"cone": "pyramidal"},
+             None),
             ("MuJoCo C (CPU, FD)", "4.2 · 288 Grace cores, float64 · gradient by finite differences", {}, None),
             ("Genesis", "1.7 · gradient with its approximate integrator", {"integrator": "implicitfast"}, None),
             ("MJX", "MuJoCo 4.2 · solver loop as a scan for the gradient", {"matmul_precision": "highest"}, None),
-            ("DiffMJX", "MJX fork on MuJoCo 3.3.1 · contacts from distance, fixed step", {"variant": "cfd"},
-             "gradient at 4,096 over the 7-minute limit (1,024 worlds: {g1})")]
-    g1 = get("DiffMJX", "grad", 1024, variant="cfd")
+            ("DiffMJX", "MJX fork on MuJoCo 3.3.1 · contacts from distance, fixed step", {"variant": "cfd"}, None)]
     fmt = lambda v: f"{v / 1e6:.2f} M" if v >= 5e5 else f"{v / 1e3:.0f}k" if v >= 1e4 else f"{v / 1e3:.1f}k"
-    mx = max(r["steps_per_s"] for r in runs if r.get("worlds") == 4096 and "steps_per_s" in r)
+    mx = max(r["steps_per_s"] for r in runs if r.get("worlds") == 1024 and "steps_per_s" in r)
     w('<section class="stack" aria-labelledby="h-diffsim"><h2 id="h-diffsim">Against other differentiable simulators</h2>')
-    w('<p class="meta">steps per second · 4,096 worlds · float32 on one GH200 per simulator, MuJoCo C in float64 on '
+    w('<p class="meta">steps per second · 1,024 worlds · float32 on one GH200 per simulator, MuJoCo C in float64 on '
       'the node\'s CPUs (Clariden) · '
       "Play2Perfect's Sharpa hand and KUKA arm on a tool, 6.67 ms steps, 16-step rollouts · "
       '<code>parity/bench_diffsim</code></p>')
@@ -316,7 +317,7 @@ def diffsim(w):
     for name, detail, kw, nograd in rows:
         w(f'<div class="tr"><div class="tl"><code>{esc(name.split(" (")[0])}</code><span>{esc(detail)}</span></div><div>')
         for mode, col in (("fwd", "var(--accent)"), ("grad", "var(--eng)")):
-            r = get(name, mode, 4096, **(kw if mode == "fwd" or "variant" in kw else {}))
+            r = get(name, mode, 1024, **{k: v for k, v in kw.items() if mode == "fwd" or k != "integrator"})
             if r:
                 v = r["steps_per_s"]
                 w(f'<div class="tb" title="{"forward" if mode == "fwd" else "forward + backward"}: {v:,.0f} steps/s, '
@@ -325,19 +326,32 @@ def diffsim(w):
                   f'<b>{fmt(v)}</b></i></div>')
             else:
                 w(f'<div class="tb"><span style="font-size:12.5px;color:var(--muted);align-self:center">'
-                  f'{esc((nograd or "not run").format(g1=fmt(g1["steps_per_s"]) if g1 else "none"))}</span></div>')
+                  f'{esc(nograd or "not run")}</span></div>')
         w("</div></div>")
     w("</div>")
     w('<p class="meta">Left out because they could not hold the scene: Newton 1.9 (its penalty contacts let the tool '
       "fall through the table at 8 and 32 substeps), JaxSim 0.10 (the arm and hand as SDF against a ground plane; its "
       "explicit integrator cannot take the wrist servo's damping at 6.67 ms and the states go non-finite) and Rewarped "
-      "1.3.3 (warp.sim; its import of the scene goes non-finite even at rest without contacts). DiffMJX's adaptive "
-      "integrator gave no result within 7 minutes a run. Brax's generalized pipeline refuses the scene's integrator.</p>")
+      "1.3.3 (warp.sim; its import of the scene goes non-finite even at rest without contacts). MuJoCo Warp with pull "
+      "request #1423 (closed) runs forward, but under its tape the step goes non-finite once contacts are on. "
+      "DiffMJX's adaptive integrator and its gradient at 4,096 worlds gave no result within 7 minutes a run. Brax's "
+      "generalized pipeline refuses the scene's integrator.</p>")
+    gc = DIFFSIM.parent / "gradcheck_4253328.json"
+    if gc.exists():
+        G = json.loads(gc.read_text())["sims"]
+        part = lambda k, n: (f"{n} median cosine {G[k]['fd_cos_median']:.3f}, relative error "
+                             f"{100 * G[k]['fd_rel_err_median']:.1f}%") if k in G and G[k].get("fd_cos_median") else ""
+        w('<p class="meta">Gradient check on 16 worlds against central differences of the rollout in MuJoCo C '
+          f'(the 12 where they are well defined): {part("mjw1535", "MuJoCo Warp #1535")}; '
+          f'{part("nablaengine", "NablaEngine")}; #1423 no finite gradient '
+          '(<code>parity/bench_diffsim/gradcheck.py</code>).</p>')
     w('<details class="older"><summary>Every run: both world counts, time to the first result, GPU memory</summary>'
       '<div class="scroll"><table><thead><tr><th>Simulator</th><th>Mode</th><th>Worlds</th><th>Steps/s</th>'
       "<th>First result</th><th>GPU memory</th><th>Note</th></tr></thead><tbody>")
     for r in runs:
         note = r.get("error") or ", ".join(str(r[k]) for k in ("integrator", "matmul_precision", "variant") if r.get(k))
+        if r.get("cone") == "elliptic":
+            note = "elliptic cone (side note)" + (f"; {note}" if note else "")
         if r.get("procs"):
             note = f'{r["procs"]} CPU processes, {r.get("precision", "")}'
         if r.get("sphere_points"):

@@ -5,7 +5,6 @@ tokens are in TOKENS/<its hash>. Every unit that differs is diffed by tokens; th
 counted over units. Review the list: each hunk should be one of the change's intended folds."""
 import argparse
 import collections
-import difflib
 import json
 import zlib
 from pathlib import Path

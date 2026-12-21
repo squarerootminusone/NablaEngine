@@ -368,10 +368,9 @@ __device__ __forceinline__ void fwd_body(int b, const float* Qp, const float* Xp
     qrot_rn(Q, c_axis + 3 * b, aw);
     for (int k = 0; k < 3; k++) { X[k] = RFMA(aw[k], qj, X[k]); r[k] = RSUB(X[k], Xp[k]); awd[k] = RMUL(aw[k], qd); }
     for (int k = 0; k < 3; k++) { W[k] = Wp[k]; AL[k] = ALp[k]; }
-    cross_rn(Wp, r, u);
-    for (int k = 0; k < 3; k++) V[k] = RADD(RADD(Vp[k], u[k]), awd[k]);
-    cross_rn(ALp, r, u);
     cross_rn(Wp, r, wr);
+    for (int k = 0; k < 3; k++) V[k] = RADD(RADD(Vp[k], wr[k]), awd[k]);
+    cross_rn(ALp, r, u);
     cross_rn(Wp, wr, u2);
     cross_rn(Wp, awd, c2);
     for (int k = 0; k < 3; k++)

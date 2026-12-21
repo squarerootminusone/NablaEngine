@@ -154,15 +154,20 @@ __device__ __noinline__ float bb_dir(const float (*gx)[3], const float (*gq)[4],
     P1[k] = D1(p1[k], !rot && b == 0 && k == a ? 1.f : 0.f);
     P2[k] = D1(p2[k], !rot && b == 1 && k == a ? 1.f : 0.f);
   }
-  for (int r = 0; r < 3; r++)
-    for (int c = 0; c < 3; c++) {  // ([e_a] R)_rc = (e_a x R_col c)_r
-      const float* R = b ? R2 : R1;
-      float e[3] = {0.f, 0.f, 0.f}, col[3] = {R[c], R[3 + c], R[6 + c]}, x[3];
-      e[a] = 1.f;
+  const float* R = b ? R2 : R1;
+  float e[3] = {0.f, 0.f, 0.f};
+  e[a] = 1.f;
+  for (int c = 0; c < 3; c++) {  // ([e_a] R)_rc = (e_a x R_col c)_r
+    float x[3] = {0.f, 0.f, 0.f};
+    if (rot) {
+      float col[3] = {R[c], R[3 + c], R[6 + c]};
       cross(e, col, x);
-      Q1[3 * r + c] = D1(R1[3 * r + c], rot && b == 0 ? x[r] : 0.f);
-      Q2[3 * r + c] = D1(R2[3 * r + c], rot && b == 1 ? x[r] : 0.f);
     }
+    for (int r = 0; r < 3; r++) {
+      Q1[3 * r + c] = D1(R1[3 * r + c], b == 0 ? x[r] : 0.f);
+      Q2[3 * r + c] = D1(R2[3 * r + c], b == 1 ? x[r] : 0.f);
+    }
+  }
   bb_slot_t<D1>(P1, Q1, sz1, P2, Q2, sz2, slot, &dd, pp, nn);
   float g = cot[0] * dd.d;
   for (int k = 0; k < 3; k++) g += cot[1 + k] * pp[k].d + nbar[k] * nn[k].d;

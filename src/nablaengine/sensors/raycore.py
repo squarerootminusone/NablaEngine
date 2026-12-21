@@ -84,7 +84,7 @@ struct Scene {
   const float* tri;
   const float *xpos, *xquat;  // (B, nbody, 3 / 4)
   float* mpose;  // work: (B, nmesh, MP) each mesh geom's world position, quaternion, its bounding sphere's centre
-                 // from the sensor origin and the cosine of its angular radius from there (k_mesh_cull)
+                 // from the sensor origin and the angular-cone dot threshold sqrt(|c|^2 - ri^2) (k_mesh_cull)
   unsigned* mmask;  // work: (B, 2) the mesh geoms that can meet the sensor's ray cone (bit g)
 };
 
@@ -360,17 +360,16 @@ __global__ void k_mesh_cull(Scene S, int B, const float* pos, const float* rot, 
   for (int k = 0; k < 4; k++) o[3 + k] = gq[k];
   qrot(gq, mg + 8, t);
   for (int k = 0; k < 3; k++) c[k] = gp[k] + t[k] - pos[3 * w + k];  // the sphere centre from the apex
-  {  // the angular test of the rays: a unit direction v can meet the (inflated) sphere only if v . c >= cos |c|
-    const float ri = mg[11] + offmax, dc = sqrtf(dot3(c, c));
-    for (int k = 0; k < 3; k++) o[8 + k] = c[k];
-    o[11] = dc > ri ? sqrtf(fmaxf(dc * dc - ri * ri, 0.f)) / dc : -2.f;  // cos of the angular radius; inside: always
-  }
+  const float d2 = dot3(c, c), ri = mg[11] + offmax;
+  for (int k = 0; k < 3; k++) o[8 + k] = c[k];
+  // the angular test of the rays: a unit direction v can meet the (inflated) sphere only if v . c >= sqrt(|c|^2 - ri^2)
+  o[11] = d2 > ri * ri ? sqrtf(d2 - ri * ri) : -TR_INF;  // inside: always passes
   const float ax[3] = {rot[9 * w], rot[9 * w + 3], rot[9 * w + 6]}, rad = mg[11];
-  const float along = dot3(c, ax), d2 = dot3(c, c), perp = sqrtf(fmaxf(d2 - along * along, 0.f));
+  const float along = dot3(c, ax), perp = sqrtf(fmaxf(d2 - along * along, 0.f));
   // sphere vs cone: the distance from the centre to the cone surface (Eberly) below the radius, or the centre inside
   bool keep = d2 <= rad * rad || (along * ch + perp * sh >= -rad && perp * ch - along * sh <= rad);
-  keep = keep && along <= maxd + rad && sqrtf(d2) <= maxd + rad;
-  if (dot3(c, c) > (maxd + rad) * (maxd + rad)) keep = false;
+  const float lim = maxd + rad;
+  keep = keep && along <= lim && d2 <= lim * lim;
   if (body == S.exclude_body) keep = false;
   if (keep) atomicOr(S.mmask + 2 * w + (g >> 5), 1u << (g & 31));
 }
@@ -387,8 +386,7 @@ __device__ void cast_robot(const Scene& S, int w, const float* p, const float* v
       const float* mp = S.mpose + ((size_t)w * S.nmesh + g) * MP;
       {  // the angular test (k_mesh_cull): the direction against the sphere's cone from the sensor origin
         const float vc = v[0] * mp[8] + v[1] * mp[9] + v[2] * mp[10];
-        const float cc = sqrtf(mp[8] * mp[8] + mp[9] * mp[9] + mp[10] * mp[10]);
-        if (vc < mp[11] * cc) continue;
+        if (vc < mp[11]) continue;
       }
       const float gq[4] = {mp[3], mp[4], mp[5], mp[6]};
       float dif[3] = {p[0] - mp[0], p[1] - mp[1], p[2] - mp[2]}, lp[3], lv[3];

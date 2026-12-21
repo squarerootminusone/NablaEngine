@@ -120,9 +120,9 @@ __device__ __forceinline__ bool add_contact(DSink& o, int, int slot, real dist, 
 }
 __device__ __forceinline__ void flag_unsupported(DSink& o, int bits) { o.unsupported |= bits; }
 __device__ __forceinline__ void make_frame(const real* n, real* fr) {  // (as step.py's, without explicit roundings)
-  real b[3] = {0.f, 0.f, 0.f};
-  if (-0.5f < n[1] && n[1] < 0.5f) b[1] = 1.f; else b[2] = 1.f;
-  real d = n[0] * b[0] + n[1] * b[1] + n[2] * b[2];
+  const bool uy = -0.5f < n[1] && n[1] < 0.5f;
+  real b[3] = {0.f, uy ? 1.f : 0.f, uy ? 0.f : 1.f};
+  const real d = uy ? n[1] : n[2];
   for (int k = 0; k < 3; k++) b[k] = b[k] - n[k] * d;
   real bn = t_sqrt(b[0] * b[0] + b[1] * b[1] + b[2] * b[2]);
   for (int k = 0; k < 3; k++) b[k] = b[k] / bn;

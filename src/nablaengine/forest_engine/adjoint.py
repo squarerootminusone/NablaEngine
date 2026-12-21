@@ -149,12 +149,6 @@ static_assert(NAPROF <= 32, "one profile counter per lane");
 // Body 0's entries of the union arrays are never read (the root's recursions do not read their parent's). A caller
 // that runs adj_tree_down again after adj_contacts needs A again, and P across adj_tree_down: -DDK_ADJ_DEBUG keeps A,
 // zr, P_q, P_v outside UB (its pass by source does that); the U11 unit test (docs/verification.md) reruns adj_poses
-#ifndef DK_ADJ_WARPS  // the latency mode (jax_ffi.latency_mode): 2 warps per world, warp 1 the poses (adj_poses)
-#define DK_ADJ_WARPS 1  // while warp 0 runs the integrator VJP and the two solves (adj_substep); the same bits
-#endif
-#if DK_ADJ_WARPS == 2 && (defined(DK_ADJ_DEBUG) || defined(DK_PROFILE))
-#error "DK_ADJ_WARPS=2: no debug or profile build"
-#endif
 struct Adj {
   // the substep (A0: from the record) and the adjoint's vectors, dof (NV) or qpos (NQ) indexed
   float q[NQ], v[NV], a[NV], at[NV];  // input state, a*, a~ = a* - a_adv
@@ -176,17 +170,12 @@ struct Adj {
   float W[NB][3], AL[NB][3];  // channel 1 (fwd_body): angular velocity W of v, angular acceleration AL at a*
   float AL2[NB][3];  // channel 2: angular acceleration at a~ with v = 0, no gravity (the twist recursion of a~)
   float Wl[NB][3], Wy[NB][3];  // angular parts of the twists of lambda, -y
-#if DK_ADJ_WARPS == 2
-  float V[NB][3];  // channel 1's linear velocity of the origin (adj_poses)
-#endif
 #ifdef DK_ADJ_DEBUG  // outside UB: the debug build's pass by source runs adj_tree_down after adj_contacts
   float A[NB][3], Pq[NV], Pv[NV];
 #endif
   union {  // UA
     struct {  // A0 .. A1
-#if DK_ADJ_WARPS == 1  // (2 warps: outside the union, adj_poses runs alongside adj_solves' L)
       float V[NB][3];  // channel 1's linear velocity of the origin: only adj_poses' recursion reads it
-#endif
       float aadv[NV];  // a_adv (the record's): adj_integrator
     };
     struct {  // A1, A2 (adj_solves)
@@ -1446,9 +1435,8 @@ __device__ void adj_init(Adj& s, int lane) {
 // s.ubar accumulates. rec: its tape record. dbg, ctrl: -DDK_ADJ_DEBUG (this world's debug record of the substep, the
 // world's ctrl); null otherwise
 __device__ void adj_substep(Adj& s, const float* rec, int lane, float* dbg, const float* ctrl) {
-  const int wid = DK_ADJ_WARPS == 2 ? (int)(threadIdx.x >> 5) : 0;  // (2 warps: warp 1 the poses, then it returns)
   // A0
-  if (wid == 0) {
+  {
   for (int i = lane; i < NQ; i += 32) s.q[i] = __ldcs(rec + OFF_QPOS + i);
   for (int i = lane; i < NV; i += 32) {
     float a = __ldcs(rec + OFF_QACC + i), aadv = __ldcs(rec + OFF_QADV + i);
@@ -1468,19 +1456,7 @@ __device__ void adj_substep(Adj& s, const float* rec, int lane, float* dbg, cons
     if (DK_ADJ_STAGE < 2 && (hd & 0x3FFFFu)) s.flags |= ADJ_ROWS_SKIPPED;  // contacts (ncon) or rows (nefc)
     if (!DK_ADJ_CONTACTS && (hd & 0xFFu)) s.flags |= ADJ_ROWS_SKIPPED;  // contacts frozen (adj_contacts: per contact)
   }
-  }  // wid 0
-#if DK_ADJ_WARPS == 2
-  __syncthreads();
-  if (wid == 1) {
-    adj_poses(s, lane);  // A3: poses and channel 1, alongside A1 / A2 on warp 0
-    __threadfence_block();
-    asm volatile("bar.arrive 1, 64;" ::: "memory");
-    return;
   }
-  adj_integrator(s, lane);  // A1
-  adj_solves(s, rec, lane);  // A1, A2
-  asm volatile("bar.sync 1, 64;" ::: "memory");  // warp 1's poses
-#else
   __syncwarp();
   APROF(APROF_RECORD);
   adj_poses(s, lane);  // A3: poses and channel 1
@@ -1499,7 +1475,6 @@ __device__ void adj_substep(Adj& s, const float* rec, int lane, float* dbg, cons
 #endif
   adj_solves(s, rec, lane);  // A1, A2 (marks solve_Q inside)
   APROF(APROF_SOLVE_H);
-#endif  // DK_ADJ_WARPS
 #ifdef DK_ADJ_DEBUG
   if (dbg) {  // the split of P by source: the RNE's channel 1 (lambda) and 2 (-y) alone, then the actuator
     dbg_put(dbg + DBG_Y, s.y, NV, 1.f, lane); dbg_put(dbg + DBG_ADJ_QACC, s.abar, NV, 1.f, lane);
@@ -1590,7 +1565,7 @@ __global__ void k_adjoint(int nw, int nsub, const float* tape, const float* fric
   if (lane < NAPROF) s.aprof[lane] = 0;
 #endif
   APROF_START();
-  if (threadIdx.x < 32) {  // (DK_ADJ_WARPS 2: warp 0 loads and stores; both run the substeps)
+  {
   adj_init(s, lane);
   for (int i = lane; i < NQ; i += 32) s.qbar[i] = gq_out[(size_t)w * NQ + i];
   for (int i = lane; i < NV; i += 32) s.vbar[i] = gv_out[(size_t)w * NV + i];
@@ -1610,7 +1585,7 @@ __global__ void k_adjoint(int nw, int nsub, const float* tape, const float* fric
   if (lane == 0) s.soft = clamp_soft;
 #endif
   }
-  if (DK_ADJ_WARPS == 2) __syncthreads(); else __syncwarp();
+  __syncwarp();
   APROF(APROF_IO);
   for (int k = nsub - 1; k >= 0; k--) {
     const size_t r = (size_t)w * nsub + k;

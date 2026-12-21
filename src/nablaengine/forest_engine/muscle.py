@@ -428,8 +428,8 @@ def _host_items():
     items[1] = (a1, a1 + load, 1)
     a2 = T.HOST[2][0]
     items[2] = (a2, a2 + store, 1)
-    pre = "  if (DK_PRE2W) __syncthreads(); else __syncwarp();\n#if CV_DEFER\n"
-    items[3] = (pre, "  if (DK_PRE2W) __syncthreads(); else __syncwarp();\n"
+    pre = "  __syncwarp();\n#if CV_DEFER\n"
+    items[3] = (pre, "  __syncwarp();\n"
                 "  if (k == 0) {  // the activation state in, into Hand's tendon storage (forest_engine.muscle)\n"
                 "    float* T_ = ts_base(g);\n"
                 "    for (int i = lane; i < NMACT; i += 32) T_[TS_ACT + i] = bam[(size_t)w * NMACT + i];\n"

@@ -122,13 +122,8 @@ __global__ void k_substep(int nw, const float* qpos, const float* qvel, const fl
 #ifndef SPLIT_POST_MINB
 #define SPLIT_POST_MINB SPLIT_MINB_DEFAULT
 #endif
-#ifndef DK_PRE2W
-#define DK_PRE2W 0  // the latency mode's k_pre: two warps per world (step.py substep_pre)
-#endif
-#define PRE_THREADS (DK_PRE2W ? 64 : 32)
-#if DK_PRE2W  // (a few worlds per SM: no occupancy target, the registers the code wants)
-#define SPLIT_PRE_BOUNDS __launch_bounds__(64)
-#elif SPLIT_PRE_MINB > 0
+#define PRE_THREADS 32
+#if SPLIT_PRE_MINB > 0
 #define SPLIT_PRE_BOUNDS __launch_bounds__(32, SPLIT_PRE_MINB)
 #else
 #define SPLIT_PRE_BOUNDS
@@ -167,14 +162,11 @@ __device__ __forceinline__ bool cv_defer(SimP& s, int pair) {
 #define CV_DEFER 0
 #endif
 
-#if DK_PRE2W && CV_DEFER
-#error "DK_PRE2W: not with the deferred pairs (k_pre_a / k_ccd)"
-#endif
 // the pre half of substep k for world w
 __device__ __forceinline__ void pre_world(SimP& s, Hand& g, int w, int lane, const float* qpos, const float* qvel,
                                           const float* ctrl, const float* fric, const float* com, int k, int nsub,
                                           float* ocon, float* tape) {
-  if (threadIdx.x < 32) {  // (DK_PRE2W: warp 0 loads; both warps run substep_pre; warp 0 stores)
+  {
   for (int i = lane; i < NQ; i += 32) s.qpos[i] = qpos[(size_t)w * NQ + i];
   for (int i = lane; i < NV; i += 32) s.qvel[i] = qvel[(size_t)w * NV + i];
   if (lane < 3) s.com[lane] = com[(size_t)w * COM_WORDS + lane];
@@ -196,7 +188,7 @@ __device__ __forceinline__ void pre_world(SimP& s, Hand& g, int w, int lane, con
   if (lane < NPROF) s.prof[lane] = 0;
 #endif
   }
-  if (DK_PRE2W) __syncthreads(); else __syncwarp();
+  __syncwarp();
 #if CV_DEFER
   {  // the contacts of k_pre_a and k_ccd
     const int n = min(g.ncon, MAXCON);

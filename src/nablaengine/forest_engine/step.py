@@ -1180,12 +1180,6 @@ __device__ __forceinline__ float contact_invw(int pr, float mu) {
 // a row's D = 1 / max(R, 1e-15), R = invw (1 - imp) / imp
 __device__ __forceinline__ float efc_D(float iw, float imp) { return 1.f / fmaxf(RMUL(iw, RSUB(1.f, imp)) / imp, 1e-15f); }
 
-#ifndef DK_PRE2W  // the latency mode's k_pre (host.py): two warps per world, warp 0 the kinematics and the smooth
-#define DK_PRE2W 0  // dynamics, warp 1 the collision, Jacobians and rows (substep_pre); for small batches
-#endif
-#if DK_PRE2W && defined(DK_PROFILE)
-#error "DK_PRE2W: no phase profile (two warps would share the counters)"
-#endif
 template <class T> struct dk_is_ptr { static constexpr bool value = false; };
 template <class T> struct dk_is_ptr<T*> { static constexpr bool value = true; };
 
@@ -1753,12 +1747,7 @@ template <int PHASE = 0, class S>
 __device__ void substep_pre(S& s, const float* ctrl, int lane, float* rec) {
   const float h = c_misc[0];
   int b = lane, d = (b < NB) ? c_depth[b] : -1, p = (b < NB) ? c_parent[b] : 0;
-  // DK_PRE2W (k_pre of the latency mode, SimP: M in Hand): warp 0 the kinematics, then the smooth dynamics and
-  // qacc_smooth; warp 1 the collision, then (after warp 0's hinge subspaces W, V: named barrier 1) the contact
-  // Jacobians and rows. The two branches share no arrays (SimP's unions split), so the results are the same bits
-  constexpr bool TWO = DK_PRE2W && PHASE == 0 && dk_is_ptr<decltype(s.M)>::value;
-  const int warp = TWO ? (int)(threadIdx.x >> 5) : 0;
-  if (warp == 0) {
+  {
   if (rec) {  // tape: the substep's input state
     tape_put(rec + OFF_QPOS, s.qpos, NQ, NQ, lane);
     tape_put(rec + OFF_QVEL, s.qvel, NV, NV, lane);
@@ -1801,10 +1790,9 @@ __device__ void substep_pre(S& s, const float* ctrl, int lane, float* rec) {
     __syncwarp();
   }
   SUBPROF(14);
-  }  // warp 0
-  if constexpr (TWO) __syncthreads();
+  }
   if constexpr (PHASE != 1) {  // (PHASE 1: kinematics and collision only)
-  if (warp == 0) {
+  {
   const int rt = (b >= 1 && b < NB) ? c_root[b] : 1;  // the body's tree root, whose origin is the tree's point O
   const float O[3] = {s.X[rt][0], s.X[rt][1], s.X[rt][2]};
   if (b >= 1 && b < NB) {
@@ -1824,7 +1812,6 @@ __device__ void substep_pre(S& s, const float* ctrl, int lane, float* rec) {
   }
   __syncwarp();
   SUBPROF(15);
-  if constexpr (TWO) { __threadfence_block(); asm volatile("bar.arrive 1, 64;" ::: "memory"); }  // W, V for warp 1
   for (int L = MAXD - 1; L >= 1; L--) {
     if (d == L && c_nchild[b] > 0) {
       int nch = c_nchild[b];
@@ -1941,11 +1928,11 @@ __device__ void substep_pre(S& s, const float* ctrl, int lane, float* rec) {
   __syncwarp();
   CHOL_M_SOLVE(s.M, s.L, s.qacc0, lane, s.cbuf);
   PROF(1);
-  }  // warp 0
+  }
 
   }  // PHASE != 1
 
-  if (!TWO || warp == 1) {
+  {
   // collision
   if constexpr (PHASE == 2) {  // the contacts of k_pre_a and k_ccd (the caller loaded them), in canonical order
     __syncwarp();
@@ -2048,7 +2035,6 @@ __device__ void substep_pre(S& s, const float* ctrl, int lane, float* rec) {
 #endif
   }  // PHASE != 2
   PROF(2);
-  if constexpr (TWO) asm volatile("bar.sync 1, 64;" ::: "memory");  // warp 0's hinge subspaces W, V
   if (lane == 0 && s.ncon > MAXCON) s.unsupported |= 4;
   int ncon = uniform_int(min(s.ncon, MAXCON), CON_BITS);
   {  // contact Jacobians: frame rows of J(body2, pos) - J(body1, pos) on the dofs on exactly one chain, packed in
@@ -2209,7 +2195,6 @@ __device__ void substep_pre(S& s, const float* ctrl, int lane, float* rec) {
       __stcs(rec + OFF_CON + i, __uint_as_float(e));
     }
   }  // warp 1 (or the only warp)
-  if constexpr (TWO) __syncthreads();
 }
 
 template <bool NARROW> struct ZWord { typedef unsigned T; };  // the line search's row piece codes
@@ -2598,10 +2583,6 @@ struct SimP {  // substep_pre: smooth dynamics, qacc_smooth, collision, contact 
   union {  // the smooth phase's body quantities, then qacc_smooth's factor, then the collision's geoms and candidates
     struct { float AL[NB][3], A[NB][3], F[NB][3], N[NB][3], J[NB][10]; };
     struct { float L[NTRI]; alignas(16) float cbuf[CHOL_CB]; };  // CHOL_SOLVE's scratch
-#if DK_PRE2W  // the collision runs on warp 1 concurrently with the smooth phase: its arrays are not shared
-  };
-  union {
-#endif
 #if BROAD_GROUPS
     struct { float gx[NGEOMC][3], gq[NGEOMC][4], con_dot[MAXCON][CD]; unsigned short cand[NCAND], gcand[NGRP]; };
 #else

@@ -699,7 +699,7 @@ ADJ_TOP_NEW = ("  const int cyp_k = (nsub >> 17) & 1 ? (int)(blockIdx.x % (nsub 
 ADJ_LOOP = "  APROF(APROF_IO);\n  for (int k = nsub - 1; k >= 0; k--) {\n"
 ADJ_PRE = ("#if CY_POOL_ON\n"
            "  if (cyp_k >= 0) {  // (contact_coop cy_pool) the pre pass of record (w, cyp_k)\n"
-           "    if (DK_ADJ_WARPS == 2) __syncthreads(); else __syncwarp();\n"
+           "    __syncwarp();\n"
            "    if (threadIdx.x >= 32) return;\n"
            "    const int ns = nsub & 0xFFFF;\n"
            "    cyp_pre(s, tape + ((size_t)w * ns + cyp_k) * REC_WORDS, lane, w * ns + cyp_k);\n"
@@ -762,9 +762,8 @@ def pool_unit(t):
     """A variant unit's text (jax_ffi.VARIANT_UNIT after its edits) with cy_pool's launch; also exports
     <unit>_cyp_bytes(nw, nsub)."""
     launch, head = LAUNCH, LAUNCH_HEAD
-    if t.count(launch) != 1:  # (the two-warp adjoint of DK_FOREST_LATENCY=1: its VJPs differ with the pool, job 4202028)
-        raise RuntimeError("contact_coop.pool_unit: k_adjoint's one-warp launch not found (DK_CY_POOL=1 is not "
-                           "supported with DK_FOREST_LATENCY=1)")
+    if t.count(launch) != 1:
+        raise RuntimeError("contact_coop.pool_unit: k_adjoint's launch not found")
     i = t.index(launch)
     j = t.index(";\n", i) + 2
     t = t[:i] + head + t[i + len(launch):j] + "  }\n" + t[j:]

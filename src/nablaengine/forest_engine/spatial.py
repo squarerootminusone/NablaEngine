@@ -206,9 +206,6 @@ def tables(m, ts, kten, acts):
 
 DEVICE = r"""
 // ---------------------------------------------------------------- spatial tendons (forest_engine.spatial)
-#if DK_PRE2W
-#error "spatial tendons: not with DK_PRE2W (the latency mode)"
-#endif
 #define SP_MINVAL 1e-15f
 // the per-world storage (sp_compute): L[NTEN], J[NTEN][KTEN] (over the tendon's support), the tendon actuators'
 // force[NTACT] and flags[NTACT] (bit 0 force at its forcerange, bit 1 ctrl at its ctrlrange); dk_tsp points at it
@@ -703,9 +700,6 @@ __device__ void sp_tact_implicit(S& s, float h, int lane) {
 """
 
 ADJ_DEVICE = r"""
-#if DK_ADJ_WARPS == 2
-#error "spatial tendons: not with DK_ADJ_WARPS=2 (the latency mode)"
-#endif
 // the limit row's weight on J (forest_engine.spatial): W += D (J lam) (a + b v) + sg D x lam on the support
 __device__ __forceinline__ void sp_row_w(Adj& s, int t, float D, float cl, float x, float b, float sg) {
   if (c_tsgn[t] == 0) return;

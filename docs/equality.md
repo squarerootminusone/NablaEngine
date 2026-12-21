@@ -95,7 +95,6 @@ Limits (H25, T5):
 - no armature on a spatial tendon;
 - the per-world tendon storage (lengths, Jacobians, two words per tendon actuator, activations) is at most 6144 words;
 - any number of tendon actuators (no carrier dof needed);
-- not with `DK_FOREST_LATENCY`.
 
 ### Packed storage (experimental)
 

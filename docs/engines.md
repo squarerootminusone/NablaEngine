@@ -174,11 +174,6 @@ most 32 build as before.
 For models with 44 <= nv <= 64, factor M and the Newton Hessian with the register-blocked dense factor used beyond 64
 dofs. Faster on V100 from 44 dofs (forward 0.85x at 48 dofs, 0.21x at 64); results equal to float rounding.
 
-### `DK_FOREST_LATENCY=1` (experimental)
-
-Two warps per world for small batches (a few worlds: search, evaluation of one robot). Faster at 1 to 64 worlds, slower
-from a few hundred. Not for models with mesh pairs. Results are bitwise those of the default build.
-
 ### Capacity diagnostics (experimental)
 
 `init(..., capacity_diag=True)`, then `contacts_found, rows_needed = jax_ffi.capacity_counts(info)` gives per world the

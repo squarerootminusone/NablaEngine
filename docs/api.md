@@ -340,8 +340,7 @@ Notes per field:
 - **`body_inertial`**: `PhysicsParams(..., inertial_bodies=(...))`, per body mass, moments and COM offset added to
   `body_ipos`. A body cannot be both an inertial body and the torso fields' body.
 - **`sole_thickness`**: `PhysicsParams(..., sole_geoms=(...), sole_normal=(0, 0, -1))` (default geoms: the moving geoms
-  of `foot_pairs`). Moves each sole geom by t along its normal; negative values thin the sole. Not with terrain or the
-  collision mid-phase.
+  of `foot_pairs`). Moves each sole geom by t along its normal; negative values thin the sole. Not with terrain.
 - **`actuator_kp`, `actuator_kv`**: each position servo's kp and kv per world (PD-gain randomization, servo
   identification), as MuJoCo with `gainprm[0] = kp`, `biasprm[1] = -kp`, `biasprm[2] = -kv`: f = kp (u - q) - kv qdot,
   then the actuator's forcerange and the joint's actfrcrange. Under implicitfast kv is also in the matrix, as the

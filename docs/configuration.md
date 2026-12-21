@@ -42,7 +42,6 @@ knobs. There are two kinds of `DK_*` knobs:
 | `DK_DEFER_BOX` | `0` | forest: `1` computes box-box and capsule-box pairs in the deferred collision kernel | yes (contact order) |
 | `DK_ENVS_FK` | `auto` | PyTorch envs kinematics form: `batched`, `bodies`, `auto` | rounding |
 | `DK_CCD_NT` | `4` | tangents per pass in the native-CCD contact VJP: 1, 2, 3, 4, 6 or 12; larger is faster and uses more local memory | n > 1: rounding |
-| `DK_MIDPHASE` (experimental) | `auto` | forest collision mid-phase: `auto` (models naming groups), `0`, `1` (node level), `2` (node and group level) | rounding (contact order) |
 | `DK_TREE_CHOL_EMIT` (experimental) | `straight` | form of the tree engine's `DK_TREE_CHOL` code: `straight`, or `recip` (reciprocal pivots; set by the Metal build) | `straight`: no; `recip`: rounding |
 | `DK_FOREST_CHOL_BLK` (experimental) | `0` | `1`: register-blocked Cholesky for forest models with 44-64 dofs (faster from 44 dofs on V100) | 49-64 dofs on V100: no; otherwise rounding |
 | `DK_FP64` | `0` | `1`: the whole engine in float64 (`forest_engine.fp64`; the JAX side needs `jax_enable_x64`). Set it explicitly: older engines (`legacy/p2p*`) default to float64 | yes |
@@ -93,13 +92,12 @@ knobs. There are two kinds of `DK_*` knobs:
 | `DK_SM90_FOREST_ADJ_CAP` | `0` | sm_90: apply the terrain adjoint cap to forest terrain builds | no |
 | `DK_FOREST_POST_CAP` | target default | forest forward `k_post` register cap: unset, `0`, `1` | no |
 | `DK_CONTACT_ROLL` | `0` | box-box and capsule-box contact loops rolled, the box clip out of line (smaller code): `1` the adjoint's dual-number copies only, `3` those and the forward's `RF` copies (explicit rounding: bitwise, `k_pre`'s instruction cache) | no |
-| `DK_SORT_CONTACTS` | `0` | `1`: the fused forward sorts its contact table into the canonical (pair, slot) order of the split forward and the mid-phase. Without it the order is that in which the collision lanes arrive, which the compiled collision code decides, so any change of that code (`DK_CONTACT_ROLL=3`, a new narrow phase) permutes the solver's rows; with it the results do not depend on that code, and `DK_DEFER_BOX=1` computes the same contacts in the same order | yes (row order, once) |
+| `DK_SORT_CONTACTS` | `0` | `1`: the fused forward sorts its contact table into the canonical (pair, slot) order of the split forward. Without it the order is that in which the collision lanes arrive, which the compiled collision code decides, so any change of that code (`DK_CONTACT_ROLL=3`, a new narrow phase) permutes the solver's rows; with it the results do not depend on that code, and `DK_DEFER_BOX=1` computes the same contacts in the same order | yes (row order, once) |
 | `DK_RF_DIV_OOL` | `0` | `1`: `RF` division (the forward's explicitly rounded contact code) through one out-of-line function per unit instead of inline `__fdiv_rn` (smaller code) | no |
 | `DK_FOREST_CHOL_WIDE` | `0` | sm_90: `chol_solve_bcast_wide` for forest models with 36-48 dofs | rounding |
 | `DK_FOREST_CCD_COOP` | `0` | sm_90: cooperative box-box CCD VJP pass | rounding (gradients) |
 | `DK_FOREST_FREE_GYRO` | `0` | sm_90: gyroscopic implicit block for standalone free bodies | yes (those bodies) |
 | `DK_NV128_HCHOL` | `auto` | Newton Hessian factor beyond 64 dofs: `auto`, `dense` | rounding |
-| `DK_NV128_REUSE` | `0` | `1`: reuse the Hessian factor when no row changed zone (beyond 64 dofs) | rounding |
 | `DK_NV128_DCHOL_W` | `8` (<= 72 dofs), else `12` | block width (1-32) of the dense factor | no |
 | `DK_NV128_PRE_WPSM`, `DK_NV128_POST_WPSM` | `0` | cap on resident worlds per SM of `k_pre` / `k_post` beyond 64 dofs | no |
 
@@ -139,6 +137,8 @@ Setting one to anything but the value of the code that was kept makes `init()` r
 | `DK_NV128_MCHOL`, `DK_NV128_DCHOL` | the straight and dense M factors, the crout dense factor (the defaults stay) |
 | `DK_GJK_MJ4`, `DK_CCD_FLOAT`, `DK_CCD_DOUBLE_TOL` | GJK termination of MuJoCo Warp 4.0, float convex forward, the double routine's float32 tolerances |
 | `DK_FOREST_HESS_UNROLL`, `DK_FOREST_CHOL_REG` | per-run overrides of the sm_90 defaults (the defaults stay) |
+| `DK_MIDPHASE` | the collision mid-phase (bounding spheres per body and group in front of the broad phase; experimental, nothing enabled it) |
+| `DK_NV128_REUSE` | Newton factor re-use beyond 64 dofs (never measured faster) |
 | `DK_CONTACT_ROLL=2`, `DK_TREE_CHOL_EMIT=tables` | the rounding-changing roll of every copy; the table form of the tree factor |
 
 ## Build options

@@ -998,11 +998,7 @@ def perm_solve_loop(kpar, perm, name, div="div_fast(y_, d, rcp_step(d))", pfx=No
         o.append(f"    if ({pfx}_desc[q * {ndl} + {t}] & bit) y[{t}] -= {ent} * x;")
     o.append("  }")
     o.append("}")
-    if name == "chol_resolve_hp":
-        o += ["#if NV128_REUSE", f"__device__ __forceinline__ void {name}(const float* L, float* b, int lane) {{", "#else"]
     o.append(f"__device__ __noinline__ void {name}(const float* L, float* b, int lane) {{")
-    if name == "chol_resolve_hp":
-        o.append("#endif")
     o.append(f"  float y[{ndl}];")
     o.append("  __syncwarp();")
     for t in range(ndl):
@@ -1022,21 +1018,10 @@ H_REUSE = ("#if NEWTON_REUSE || NEWTON_REUSE_WIDE\n"
            "      chol_resolve(s.L, s.p, lane, s.cbuf);\n    } else\n#endif\n")
 
 
-def hreuse():
-    """$DK_NV128_REUSE at source generation (the sparse Newton factor builds): 1 re-uses the last Newton factor when no row changed its
-    zone in the last step (NEWTON_REUSE's analog: chol_resolve_hp), 0 (default) refactors."""
-    import os
-    raw = config.env.get("DK_NV128_REUSE", "") or "0"
-    if raw not in ("0", "1"):
-        raise ValueError(f"DK_NV128_REUSE={raw!r}: 0 or 1")
-    return int(raw)
-
-
 def apply_hsparse(src, m, info, st=None):
     """the sparse Newton factor's edits (hsparse(m): every contact pair on P_H): the Newton Hessian factored by
     chol_solve_hp (perm_chol_loop on P_H's elimination tree), the record's L_H in that form (tape.FLAG_LH_SPARSE), the
-    adjoint's lam solve by hp_solve_packed; NV128_REUSE (NEWTON_REUSE's
-    analog, $DK_NV128_REUSE). the pattern storage (st["lh"]): the factor stored on the closure (clayout) in
+    adjoint's lam solve by hp_solve_packed; no factor re-use (the H_REUSE block goes). the pattern storage (st["lh"]): the factor stored on the closure (clayout) in
     SimN / Sim (struct HL), k_post's factor of M + h kv there too (chol_solve_tree_c), the record's L_H and the adjoint's
     copy as stored (S5_LH)."""
     from nablaengine.forest_engine.tape import FLAG_LH_SPARSE, FLAG_LQ_TREE
@@ -1049,14 +1034,8 @@ def apply_hsparse(src, m, info, st=None):
         raise RuntimeError("nv128: CHOL_M_SOLVE's tree-factor definition not found once")
     assert not info["npair_dyn"], "nv128.apply_hsparse: every contact pair on P_H (hsparse)"
     flag = f"                    | {FLAG_LQ_TREE}u;  // (nv128 stage 3: L_Q in tree form, Q = R' R)\n"
-    dev = (f"#ifndef NV128_REUSE  // (nv128 stage 4) re-use the last Newton factor when no row changed its zone\n"
-           f"#define NV128_REUSE {hreuse()}\n#endif\n" + perm_chol_loop(kpar, perm, cl=cl)
-           + perm_solve_loop(kpar, perm, "chol_resolve_hp", "__fdiv_rn(y_, d)", cl=cl))
-    reuse = ("#if NV128_REUSE\n"
-             "    if (zsame && !refact) {  // (nv128 stage 4) no row changed its zone: the same H, its factor in s.L\n"
-             "      for (int i = lane; i < NV; i += 32) s.p[i] = -s.grad[i];\n      __syncwarp();\n"
-             f"      chol_resolve_hp(s.L{v}, s.p, lane);\n    }} else\n#endif\n")
-    src = _patch.apply(src, ((anchor, dev + anchor, 1), (H_REUSE, reuse, 1),
+    dev = perm_chol_loop(kpar, perm, cl=cl)
+    src = _patch.apply(src, ((anchor, dev + anchor, 1), (H_REUSE, "", 1),
                        ("      CHOL_H_SOLVE(s.L, s.L, s.p, lane, s.cbuf);\n",
                         f"      chol_solve_hp(s.L{v}, s.L{v}, s.p, lane);  // (nv128 stage 4: H = R' R on P_H's elimination tree)\n",
                         1),

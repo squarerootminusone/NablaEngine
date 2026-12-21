@@ -57,12 +57,6 @@ and the generated text of the conventions' opt-ins.
               library has the free box's implicit gyroscopic block (forest_engine.free_gyro; -DDK_FREE_GYRO=0 from
               cuda.forest_hold_defines on sm_90, not on sm_86), the forest G1's none
 
-  midphase    the forest engine's collision mid-phase (forest_engine.midphase, docs/engines.md): unset / auto /
-              0 build the text of a model without it (no MIDPHASE), 1 the node level with the contact sort, 2 the group
-              level; a model naming groups (text element nablaengine_midphase) gets them under auto; the run table
-              covers every pair once in pair order; on 64 random poses of the arm scene (float64, mj_kinematics)
-              every pair that passes the per-pair bound test lies in a run whose node spheres overlap (conservative)
-
   sass        (opt-in: --sections ...,sass) an audit of the generated SASS that needs a module outside this release;
               without it the section reports itself unavailable (not passed)
 
@@ -616,97 +610,6 @@ def sec_text():
     return ok, res
 
 
-def _mp_conservative(f, nposes, spread):
-    import numpy as np
-    from nablaengine.forest_engine import midphase as MP, step
-    t = MP.tables(f)
-    rs = t["rstart"]
-    cg = step.collision_geoms(f)
-    d = mujoco.MjData(f)
-    rng = np.random.default_rng(0)
-    bad, kept = 0, 0
-    order = [step.pair_order(f, int(f.pair_geom1[p]), int(f.pair_geom2[p])) for p in range(f.npair)]
-    for _ in range(nposes):
-        d.qpos[:] = f.qpos0
-        for j in range(f.njnt):
-            a = f.jnt_qposadr[j]
-            if f.jnt_type[j] in (mujoco.mjtJoint.mjJNT_HINGE, mujoco.mjtJoint.mjJNT_SLIDE):
-                lo, hi = f.jnt_range[j] if f.jnt_limited[j] else (-3.0, 3.0)
-                d.qpos[a] = rng.uniform(lo, hi)
-            elif f.jnt_type[j] == mujoco.mjtJoint.mjJNT_FREE:
-                d.qpos[a:a + 3] += rng.normal(0, spread, 3)
-                q = rng.normal(size=4)
-                d.qpos[a + 3:a + 7] = q / np.linalg.norm(q)
-        mujoco.mj_kinematics(f, d)
-        gx, gR = d.geom_xpos[cg], d.geom_xmat[cg].reshape(-1, 3, 3)
-        cen = np.asarray([gx[w & 255] + gR[w & 255] @ np.asarray(o[:3]) for w, o in zip(t["nodes"], t["off"])])
-        rad = np.asarray([o[3] for o in t["off"]])
-        for r, e in enumerate(t["runs"]):
-            n1, n2 = e & 255, (e >> 8) & 255
-            if (e >> 16) & 1:
-                over = (cen[n2] - gx[e >> 17]) @ gR[e >> 17][:, 2] <= rad[n2]
-            else:
-                over = np.linalg.norm(cen[n2] - cen[n1]) <= rad[n1] + rad[n2]
-            for p in range(rs[r], rs[r + 1]):
-                g1, g2 = order[p]
-                a, b = cg.index(g1), cg.index(g2)
-                if f.geom_type[g1] == mujoco.mjtGeom.mjGEOM_PLANE:
-                    hit = (gx[b] - gx[a]) @ gR[a][:, 2] <= f.geom_rbound[g2]
-                else:
-                    hit = np.linalg.norm(gx[b] - gx[a]) <= f.geom_rbound[g1] + f.geom_rbound[g2]
-                kept += bool(hit)
-                bad += bool(hit and not over)
-    return kept, bad
-
-
-def sec_midphase():
-    from nablaengine.forest_engine import adjoint, midphase as MP
-    f = arm()
-    old = os.environ.pop("DK_MIDPHASE", None)
-    res = {}
-    try:
-        base = adjoint.cuda_source(f)
-        texts = {}
-        for v in ("auto", "0", "1", "2"):
-            os.environ["DK_MIDPHASE"] = v
-            texts[v] = adjoint.cuda_source(f)
-        os.environ.pop("DK_MIDPHASE")
-        res["off_same"] = texts["auto"] == texts["0"] == base and "MIDPHASE" not in base
-        res["on_1"] = ("#define MIDPHASE 1" in texts["1"] and "#define MP_GROUPS 0" in texts["1"]
-                       and "#if HAS_DEFER || MIDPHASE" in texts["1"])
-        res["on_2"] = "#define MP_GROUPS 1" in texts["2"]
-        xml = """<mujoco><worldbody><geom name="floor" type="plane" size="2 2 0.1"/>
-          <body name="a" pos="0 0 0.5"><freejoint/><geom name="ga" type="box" size="0.1 0.1 0.1"/>
-            <body name="a1" pos="0.2 0 0"><joint type="hinge"/><geom name="ga1" type="capsule" size="0.03 0.1"/></body>
-            <body name="a2" pos="-0.2 0 0"><joint type="hinge"/><geom name="ga2" type="capsule" size="0.03 0.1"/></body>
-          </body>
-          <body name="b" pos="1 0 0.5"><freejoint/><geom name="gb" type="sphere" size="0.1"/></body></worldbody>
-          <contact><pair geom1="floor" geom2="ga"/><pair geom1="floor" geom2="ga1"/><pair geom1="floor" geom2="ga2"/>
-            <pair geom1="floor" geom2="gb"/><pair geom1="ga1" geom2="gb"/><pair geom1="ga2" geom2="gb"/>
-            <pair geom1="ga" geom2="gb"/></contact>
-          <custom><text name="nablaengine_midphase" data='[["a", "a1", "a2"]]'/></custom></mujoco>"""
-        g = mujoco.MjModel.from_xml_string(xml)
-        tg = MP.tables(g)
-        res["explicit"] = dict(enabled=MP.enabled(g), group_level=MP.group_level(tg),
-                               group=["a", "a1", "a2"] in [n for _, n in MP.describe(g)],
-                               text="#define MP_GROUPS 1" in adjoint.cuda_source(g))
-        rs = MP.tables(f)["rstart"]
-        res["runs_cover"] = (rs[0] == 0 and rs[-1] == f.npair and all(a < b for a, b in zip(rs, rs[1:])))
-        kept = bad = 0
-        for mm, n, spread in ((f, 64, 0.1), (g, 256, 0.3)):
-            k, b_ = _mp_conservative(mm, n, spread)
-            kept, bad = kept + k, bad + b_
-        res["conservative"] = dict(pairs_passing=int(kept), outside_their_run=int(bad))
-    finally:
-        os.environ.pop("DK_MIDPHASE", None)
-        if old is not None:
-            os.environ["DK_MIDPHASE"] = old
-    ok = (res["off_same"] and res["on_1"] and res["on_2"] and res["runs_cover"]
-          and res["conservative"]["outside_their_run"] == 0 and res["conservative"]["pairs_passing"] > 0
-          and all(res["explicit"].values()))
-    return ok, res
-
-
 PTXAS = []
 
 
@@ -721,8 +624,8 @@ def sec_sass():
 
 
 SECTIONS = {"routing": sec_routing, "switch": sec_switch, "forest": sec_forest, "text": sec_text,
-            "midphase": sec_midphase, "sass": sec_sass}
-DEFAULT = ("routing", "switch", "forest", "text", "midphase")
+            "sass": sec_sass}
+DEFAULT = ("routing", "switch", "forest", "text")
 
 
 def main():

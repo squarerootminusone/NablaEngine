@@ -138,7 +138,7 @@ forward and gradients. Per-world inertials on such a body are not used in this t
 
 MuJoCo's pair margin and gap: a contact is a constraint while dist < margin. Supported on the analytic pairs (plane
 against sphere, capsule, ellipsoid, cylinder or box; sphere-sphere, sphere-capsule, capsule-capsule, sphere-cylinder).
-Refused (T10): margins with a terrain build, the mid-phase, noslip or `contact_surrogate`, and two pairs of the same
+Refused (T10): margins with a terrain build, noslip or `contact_surrogate`, and two pairs of the same
 geoms with different margins.
 
 ### Convex-pair margins (experimental)
@@ -195,29 +195,13 @@ against float64 MuJoCo C, median relative error 1.1e-5.
 
 Terrain builds (`init(terrain=)`, `set_terrain`, `raycast`, object slots, `nablaengine.sensors`) run on both engines. On
 the forest engine they take single-tree models (route a G1-class model with `engines.prefer_forest(m)` or
-`DK_ENGINE=forest`), with fixtures, the mid-phase and the model's own sphere-box / capsule-box pairs. Moving object
+`DK_ENGINE=forest`), with fixtures and the model's own sphere-box / capsule-box pairs. Moving object
 slots, slot and terrain materials and sand are forest-only ([terrain.md](terrain.md), [sensors.md](sensors.md)).
 Measured against the G1 engine on the same inputs: the same contact sets, qvel median relative difference 1.5e-7.
 
-## Collision mid-phase (experimental)
-
-`DK_MIDPHASE` adds a mid-phase in front of the per-pair broad phase: bounding spheres per body (and per body group), so
-that only pairs between nearby bodies are tested. It helps scenes with many pairs per body pair (object clutter, objects
-made of many convex pieces), not typical robots.
-
-| `DK_MIDPHASE` | effect |
-|---|---|
-| `auto` / unset | only models that name explicit groups (a text element `nablaengine_midphase` holding a JSON list of lists of body names) |
-| `1` | body-level spheres for every forest model with contact pairs |
-| `2` | body and group levels |
-| `0` | never |
-
-The contact set is unchanged; mid-phase builds sort contacts by (pair, slot), so results can differ from the default
-build by float32 rounding. Refused with contact margins.
-
 ## Environment variables
 
-`DK_DEFER_BOX` and `DK_MIDPHASE` act on the forest engine only. `DK_MAXCON` overrides the default contact capacity on
+`DK_DEFER_BOX` acts on the forest engine only. `DK_MAXCON` overrides the default contact capacity on
 both (the defaults differ). `DK_FIXTURES` sets the G1 engine's default model; the forest engine always needs
 `init(model=...)`. All variables: [configuration.md](configuration.md).
 
@@ -229,5 +213,5 @@ both (the defaults differ). `DK_FIXTURES` sets the G1 engine's default model; th
 - `scripts/velocity_servo_check.py`: velocity servos against float64 MuJoCo C.
 - `scripts/forest/`: the forest engine's feature checks (frictionloss, solref forms, margins, free bodies, large models,
   contact supports).
-- `scripts/collision/`: cylinder and ellipsoid pairs, the mid-phase.
+- `scripts/collision/`: cylinder and ellipsoid pairs.
 - `scripts/forest_terrain_check.py`: terrain builds on the forest engine against the G1 engine.

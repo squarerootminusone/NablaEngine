@@ -59,12 +59,10 @@ KNOBS = frozenset((
     "DK_METAL_RUNTIME",
     "DK_METAL_SPLIT_ORDER",
     "DK_METAL_WPT",
-    "DK_MIDPHASE",
     "DK_NV128_DCHOL_W",
     "DK_NV128_HCHOL",
     "DK_NV128_POST_WPSM",
     "DK_NV128_PRE_WPSM",
-    "DK_NV128_REUSE",
     "DK_NVCC_EXTRA",
     "DK_OVERFLOW_WARN",
     "DK_RAYS_FLAGS",
@@ -136,7 +134,7 @@ REMOVED = {
     "DK_FOREST_REUSE_SMALL": ("0",), "DK_FOREST_TREE_CHOL": ("0",), "DK_FOREST_BAM_C2": ("0",),
     "DK_NV128_HFORCE": (), "DK_NV128_HWCOLS": (), "DK_NV128_MCHOL": ("loop",), "DK_NV128_DCHOL": ("blk",),
     "DK_GJK_MJ4": ("0",), "DK_CCD_FLOAT": ("0",), "DK_CCD_DOUBLE_TOL": ("1",), "DK_FOREST_HESS_UNROLL": (),
-    "DK_FOREST_CHOL_REG": ("0",),
+    "DK_FOREST_CHOL_REG": ("0",), "DK_MIDPHASE": ("auto", "0"), "DK_NV128_REUSE": ("0",),
 }
 
 

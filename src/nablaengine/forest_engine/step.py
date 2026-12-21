@@ -136,7 +136,7 @@ NARROW_GEOMS = 256  # (feat/geoms-4096) up to this many collision geoms the pair
 
 def wide(m):
     """More collision geoms than the 8-bit pair word holds: two words per pair (g1 | g2 << 16; then pset, condim and
-    flags as in the narrow word) and 16-bit geom indices in the broad-phase group words; the mid-phase off."""
+    flags as in the narrow word) and 16-bit geom indices in the broad-phase group words."""
     return len(collision_geoms(m)) > NARROW_GEOMS
 
 
@@ -375,7 +375,7 @@ def defer_boxes():
 
 def sort_contacts_on():
     """$DK_SORT_CONTACTS (default 0): 1 sorts the fused forward's contact table into the canonical order (pair, slot)
-    that the split forward (k_ccd) and the mid-phase use. Without it the order is that in which collide_pair's lanes
+    that the split forward (k_ccd) uses. Without it the order is that in which collide_pair's lanes
     arrive at add_contact, which the compiled code decides (box_pair's branches, the lanes' return from it): any change
     of that code permutes the contacts and with them the solver's rows (rounding). With it the results do not depend on
     the collision code's layout, and the split forward ($DK_DEFER_BOX=1) computes the same contacts in the same order."""
@@ -448,9 +448,6 @@ def _fixtures_header(m):
 
 
 def _groups_header(m):
-    from nablaengine.forest_engine import midphase
-    if midphase.enabled(m):
-        return midphase.header(m)
     bg = broad_groups(m)
     if bg is None:
         return "#define BROAD_GROUPS 0  // the broad phase over every pair (step.broad_groups)\n"
@@ -1996,7 +1993,7 @@ __device__ void substep_pre(S& s, const float* ctrl, int lane, float* rec) {
 #if HAS_DEFER
   sort_contacts(s, lane);  // (the order of the split forward's, whose k_ccd appends in no fixed order)
 #endif
-#if SORT_CONTACTS && !HAS_DEFER && !MIDPHASE
+#if SORT_CONTACTS && !HAS_DEFER
   sort_contacts(s, lane);  // ($DK_SORT_CONTACTS: the same canonical order in the fused forward, step.sort_contacts_on)
 #endif
   }  // PHASE != 2

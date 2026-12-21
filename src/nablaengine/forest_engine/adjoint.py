@@ -1647,16 +1647,16 @@ def cuda_source(m, max_contacts=None, terrain=None, max_rows=None, params=None, 
     for a terrain build (forest_engine.terrain; None: the text unchanged). bam: a nablaengine.actuators.Bam (the BAM servo
     model: forest_engine.bam_hooks; None: the text unchanged)."""
     step.check_capacity(m, max_contacts, max_rows, terrain)
-    from nablaengine.forest_engine import margin, midphase as _mid, noslip as _ns
+    from nablaengine.forest_engine import margin, noslip as _ns
     from nablaengine.forest_engine import con512
     _mc = max_contacts or step.maxcon(m)
     con512.check(m, _mc, terrain, _ns.enabled(m), step.nefc(_mc, m, max_rows))
     from nablaengine.forest_engine import rows4095
     _nefc = step.nefc(_mc, m, max_rows)
     rows4095.check(m, _mc, terrain, _ns.enabled(m), _nefc)
-    margin.check(m, terrain, bool(surrogate), _ns.enabled(m), _mid.enabled(m))
+    margin.check(m, terrain, bool(surrogate), _ns.enabled(m))
     from nablaengine.forest_engine import dent
-    dent.check(m, terrain, bool(surrogate), _ns.enabled(m), _mid.enabled(m))
+    dent.check(m, terrain, bool(surrogate), _ns.enabled(m))
     maxd = source.max_depth(m)
     from nablaengine.forest_engine import elliptic
     from nablaengine.model import invweight
@@ -1674,8 +1674,6 @@ def cuda_source(m, max_contacts=None, terrain=None, max_rows=None, params=None, 
                              **({"motor": True} if motor is not None else {}))
                + header(m) + source.DEVICE + _ter.step_source(step.STEP_DEVICE + step.STEP_KERNEL, terrain, m)
                + _ter.adjoint_source(adjoint_contact.source(m) + ADJ_DEVICE + ADJ_KERNEL, terrain))
-    from nablaengine.forest_engine import midphase
-    src = midphase.apply(src, m)
     for a, b in motor_hooks.hooks(m, motor):
         assert src.count(a) == 1, f"motor hook anchor found {src.count(a)} times: {a[:70]!r}"
         src = src.replace(a, b)

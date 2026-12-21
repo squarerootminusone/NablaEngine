@@ -114,10 +114,6 @@ def check(m, params, foot_pairs, com_body, terrain=None, surrogate=False):
         sole_ids(m, params, foot_pairs)
         if terrain is not None:
             raise ValueError("PhysicsParams sole_thickness: not in a terrain build yet")
-        from nablaengine.forest_engine import midphase
-        if midphase.enabled(m):
-            raise ValueError("PhysicsParams sole_thickness: not with the collision mid-phase (its bounds are the model's "
-                             "geom positions)")
     if iw_active(params) and surrogate:
         raise ValueError("PhysicsParams invweight0='per_world' with contact_surrogate: not supported (the invweight0 "
                          "derivative takes the exact rows' active set, the surrogates relax it)")

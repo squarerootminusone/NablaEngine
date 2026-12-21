@@ -67,7 +67,7 @@ def problems(m):
     return out + margin_convex.problems(m)
 
 
-def check(m, terrain=None, surrogate=False, noslip=False, midphase=False):
+def check(m, terrain=None, surrogate=False, noslip=False):
     """ValueError where the margins of model m do not fit the forest build (no margins: nothing)."""
     if not active(m) and not problems(m):
         return
@@ -76,7 +76,7 @@ def check(m, terrain=None, surrogate=False, noslip=False, midphase=False):
         raise ValueError(f"contact margins the forest engine does not take: {bad[:6]}{' ...' if len(bad) > 6 else ''}")
     from nablaengine.forest_engine import step
     opts = [k for k, v in (("a terrain build", terrain is not None), ("contact_surrogate", surrogate),
-                           ("noslip (opt.noslip_iterations > 0)", noslip), ("the collision mid-phase", midphase),
+                           ("noslip (opt.noslip_iterations > 0)", noslip),
                            (f"more than {step.GROUP_PAIRS} pairs (the two-level broad phase)",
                             m.npair > step.GROUP_PAIRS)) if v]
     if opts:

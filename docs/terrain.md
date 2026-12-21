@@ -29,7 +29,7 @@ bitwise the same steps and gradients.
 coordinates. `Terrain.add_to_spec(spec)` writes a terrain into an `MjSpec`, e.g. to build a MuJoCo reference scene.
 
 Both engines build terrain. On the forest engine a G1-class model is routed there by default or with
-`engines.prefer_forest(m)`; it can also have fixtures, the collision mid-phase and its own sphere-box / capsule-box
+`engines.prefer_forest(m)`; it can also have fixtures and its own sphere-box / capsule-box
 pairs ([engines.md](engines.md)). Materials, sand and moving object slots are forest-only.
 
 ## Options (`TerrainConfig`)

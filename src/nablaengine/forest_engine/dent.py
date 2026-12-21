@@ -30,7 +30,7 @@ a contact the modes may close (forest_engine.margin's culls and tests); a dent p
 
 The model: custom numeric "dent_modes:<geom>" = [kind] (1: sphere, 6 modes) or [2, b] (a tube's ring, 2 modes; b the
 bore's ring amplitude over the outer side's). Off (the text and constants unchanged)
-without such numerics. Not with terrain, contact_surrogate, noslip, the mid-phase, elliptic cones on a law pair, or
+without such numerics. Not with terrain, contact_surrogate, noslip, elliptic cones on a law pair, or
 contact_vjp's contact_grad.
 """
 import re
@@ -220,13 +220,13 @@ def pair_laws_end(m):
     return out, gax
 
 
-def check(m, terrain=None, surrogate=False, noslip=False, midphase=False):
+def check(m, terrain=None, surrogate=False, noslip=False):
     """ValueError where the dent geoms or laws do not fit the build (none: nothing)."""
     if not active(m):
         return
     mg = mode_geoms(m)
     opts = [k for k, v in (("a terrain build", terrain is not None), ("contact_surrogate", surrogate),
-                           ("noslip", noslip), ("the collision mid-phase", midphase)) if v]
+                           ("noslip", noslip)) if v]
     if opts:
         raise ValueError(f"forest_engine.dent: not with {', '.join(opts)}")
     tubes = tube_geoms(m)

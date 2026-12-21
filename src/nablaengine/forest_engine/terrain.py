@@ -761,9 +761,8 @@ def step_source(src, terrain, m=None):
 
 def sorted_build(m):
     """Whether the forest build of m sorts its contacts by (pair, slot) after the collision (step.sort_contacts: the
-    split forward's deferred pairs, step.has_defer; the collision mid-phase, midphase.enabled)."""
-    from nablaengine.forest_engine import midphase
-    return step.has_defer(m) or midphase.enabled(m)
+    split forward's deferred pairs, step.has_defer)."""
+    return step.has_defer(m)
 
 
 SORT_ELEM_HOOKS = (

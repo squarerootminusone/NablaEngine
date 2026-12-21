@@ -1,6 +1,6 @@
 <!-- A 7-joint capsule arm with a two-finger slide gripper and a free box on the floor (a generic grasping test
      scene): position servos (gear 1), joint limits, explicit contact pairs of the kinds plane-box, plane-capsule,
-     box-box and capsule-box, pyramidal cone, implicitfast. Used by scripts/collision/midphase_check.py (arm, clutter),
+     box-box and capsule-box, pyramidal cone, implicitfast. Used by
      scripts/engines_check.py and scripts/motor_forest_check.py. Keyframe "home": the hand above the box, the fingers open. -->
 <mujoco model="arm_box">
   <compiler angle="radian"/>

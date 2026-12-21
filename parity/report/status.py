@@ -255,8 +255,8 @@ HAZARDS = [
      "solimp d0 = 0; forces at a distance in the backward only (DiffMJX CFD); mixing with zeroth-order estimates"),
     ("Solves that run out of iterations", "the gradient is taken at the solver's last iterate; a substep that "
      "stops at its iteration limit before converging is differentiated at a point that is not the solution",
-     "about 1% of P2P contact onsets hit the 10-iteration limit, and there the gradient changes by 70-170% once the "
-     "solve converges", "more iterations where contact starts; drop or clip the gradient of capped substeps"),
+     "about 4% of P2P contact onsets hit the 10-iteration limit; there the gradient moves by a few percent "
+     "typically and by up to 170% once the solve converges", "more iterations where contact starts; drop or clip the gradient of capped substeps"),
     ("Near-tied collision features", "when the witness face, edge or vertex of a GJK/EPA or box-box contact is about "
      "to change, the contact point and normal jump, and the replayed derivative is one-sided",
      "curved shapes on bumps fail the gradient check (steps 32–34); f64 differences in piles with near-tied contacts",

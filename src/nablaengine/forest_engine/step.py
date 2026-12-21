@@ -234,7 +234,7 @@ def pair_constants(m, foot_pairs):
     assert not m.jnt_margin.any()
     fd = floss_dof0(m)
     if m.opt.cone != mujoco.mjtCone.mjCONE_PYRAMIDAL:
-        from nablaengine.g1_engine import elliptic as _ell
+        from nablaengine.engine_common import elliptic as _ell
         ok, why = _ell.supported(m)
         assert ok, f"elliptic cone: {why}"
     out += [m.body_invweight0[:, 0], m.dof_invweight0, m.dof_frictionloss, jr, jlim, m.jnt_solref[lj[0]],
@@ -482,7 +482,6 @@ PWORD_WIDE = (
 
 
 def step_header(m, max_contacts=None, max_rows=None):
-    from nablaengine.g1_engine import step as g1_step
     p, g, kdof = m.npair, len(collision_geoms(m)), max(max_support(m), 1)
     hs = hess_columns(kdof)
     hcol = [a | b << 8 | thr << 16 for _, _, tab in hs for row in tab for a, b, thr in row]

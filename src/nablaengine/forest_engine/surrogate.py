@@ -319,7 +319,7 @@ PARAM_CALL_TAIL = ("  }\n  cot[1] = cot[2] = cot[3] = 0.f;\n  contact_pbar_motio
 
 
 def _param_device(src):
-    from nablaengine.g1_engine import world_params as G
+    from nablaengine.engine_common import world_params as G
     out = ""
     for dev, edits, n in ((G.PARTIALS_DEVICE, PARAM_EDITS3, 1), (G.PARTIALS4_DEVICE, PARAM_EDITS4, 2)):
         if dev not in src:
@@ -380,7 +380,7 @@ def apply(src, m, params=None):
     from nablaengine.forest_engine import adjoint
     hess = HESSIAN.replace("@MVID@", mt.group(2)).replace("@ROW0@", adjoint.contact_row_line(src))
     if params:
-        from nablaengine.g1_engine import world_params as G
+        from nablaengine.engine_common import world_params as G
         hess = _patch.sub(hess, G.FOOT[2][0], G.FOOT[2][1])
         if tors:
             hess = _patch.sub(hess, "const float wv = dot3(fr, Ov), wa = dot3(fr, Oa), mus = PMUS(pair);", f"const float wv = dot3(fr, Ov), wa = dot3(fr, Oa), mus = {mus};")

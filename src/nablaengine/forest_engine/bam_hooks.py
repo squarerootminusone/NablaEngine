@@ -1,7 +1,7 @@
 """The BAM servo model (nablaengine.actuators.bam; init(actuator="bam")) on the forest engine: g1_engine.bam_hooks' text
 re-anchored onto the forest's actuator code, its split forward and its adjoint. Without BAM no edits are made (the text
 unchanged)."""
-from nablaengine.g1_engine import bam_hooks as T
+from nablaengine.engine_common import bam_hooks as T
 from nablaengine import _patch
 
 ACT_OLD = "        act = c_kp[i] * u - c_kq[i] * s.qpos[DQADR(i)] - c_kv[i] * s.qvel[i];\n"

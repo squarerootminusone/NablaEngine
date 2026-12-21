@@ -25,9 +25,7 @@ def child_width(m):
     return max(3, max(len(c) for c in children_of(m)[1:]))
 
 
-def has_damping(m):
-    """True where a dof has joint damping (model_hooks.py: c_damp; the G1 has none)."""
-    return bool((m.dof_damping != 0).any())
+from nablaengine.engine_common.helpers import has_damping  # noqa: F401
 
 
 def const_layout(m):

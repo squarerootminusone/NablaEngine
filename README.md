@@ -125,6 +125,7 @@ NablaEngine/
 ├── src/nablaengine/          the package
 │   ├── forest_engine/        code generator for general MuJoCo models (the default engine)
 │   ├── g1_engine/            code generator for one free tree: the G1 and other legged robots
+│   ├── engine_common/        shared collision, kinematics, solver, terrain, and hook builders
 │   ├── jax_ffi.py            JAX interface (XLA FFI)
 │   ├── torch_ffi.py          PyTorch interface
 │   ├── sources.py            CUDA source generation

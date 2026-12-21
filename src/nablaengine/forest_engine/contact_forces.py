@@ -2,7 +2,7 @@
 (a table per substep), foot_wrench (per substep the summed force and moment on given bodies, any bodies of any tree),
 contact_frame (the frame's first tangent t1). The Spec, the output layout (width), decode and pair_geoms are the tree
 engine's (g1_engine.contact_forces), so init() / contact_table() are the same on both engines."""
-from nablaengine.g1_engine import contact_forces as _g1
+from nablaengine.engine_common import contact_forces as _g1
 from nablaengine import _patch
 
 Spec, width, decode, pair_geoms, as_spec = _g1.Spec, _g1.width, _g1.decode, _g1.pair_geoms, _g1.as_spec

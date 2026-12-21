@@ -2,7 +2,7 @@
 (adjoint.cuda_source), the host kernels (host.KERNEL) and the kinematics (kinematics.KIN_DEVICE) of a build with
 parameters; a build without them is unchanged. The device code and most anchors are the G1 engine's
 (g1_engine.world_params); this module holds the forest engine's differences:"""
-from nablaengine.g1_engine import world_params as G
+from nablaengine.engine_common import world_params as G
 from nablaengine import _patch
 
 FOREST_FIELDS = ("foot_solref", "foot_solimp", "dof_damping", "dof_armature", "dof_frictionloss", "frictionloss_solref",

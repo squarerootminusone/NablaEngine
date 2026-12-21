@@ -1700,7 +1700,7 @@ def cuda_source(m, max_contacts=None, terrain=None, max_rows=None, params=None, 
         fbam = load("nablaengine.forest_engine", BAM, "bam_hooks")
         fbam.check(m)
         src = fbam.engine(src, bam, m.nv)
-    from nablaengine.g1_engine import exact_replay
+    from nablaengine.engine_common import exact_replay
     src = exact_replay.apply(src, m)
     from nablaengine.forest_engine import replay_guard
     src = replay_guard.apply(src, m, terrain is not None)

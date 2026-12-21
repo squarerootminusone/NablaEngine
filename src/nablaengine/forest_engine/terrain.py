@@ -265,11 +265,11 @@ STEP_NATIVE_HOOKS = (
      """  unsigned short con_elem[MAXCON];  // terrain builds: the contact's terrain element (add_contact's slot >> 8)
   unsigned con_aux[MAXCON];  // native heightfield contacts: the candidate id (HfCand.pid), else 0
 """),
-    ("""  unsigned short con_elem[MAXCON];
-  float *con_dist""",
-     """  unsigned short con_elem[MAXCON];
-  unsigned con_aux[MAXCON];
-  float *con_dist"""),
+    ("""  unsigned char con_slot[MAXCON];
+  unsigned short con_elem[MAXCON];""",
+     """  unsigned char con_slot[MAXCON];
+  unsigned short con_elem[MAXCON];
+  unsigned con_aux[MAXCON];"""),
     ("""  s.con_elem[c] = (unsigned short)(slot >> 8);
   s.con_dim[c] = PDIM(pair);
   s.con_dist[c] = dist;

@@ -257,7 +257,6 @@ def _build(arch, model_dir=None, model=None, foot_pairs=None, set_current=True, 
                 actuator=act.key(m) if act is not None else None, **sources._act_info(m, bam),
                 tree_chol=sources._tree_chol_info(E, m),
                 tree_chol_mode=config.env.get("DK_TREE_CHOL") or "0",
-                forest_tree_chol_mode=config.env.get("DK_FOREST_TREE_CHOL") or "0",
                 con_words=sources.con_words(m, contact_forces), contact_forces=sources.contact_info(m, cspec),
                 contact_surrogate=bool(contact_surrogate), contact_grad=bool(contact_grad), noslip_pairs=list(nsp) if nsp is not None else None,
                 capacity_diag=bool(capacity_diag), info_words=6 if capacity_diag else 4,
@@ -309,11 +308,9 @@ def _stale(js, arch):
         return f"built for the {meta['engine']} engine, $DK_ENGINE selects the {want} engine"
     if meta.get("tree_chol_mode", "0") != (config.env.get("DK_TREE_CHOL") or "0"):
         return f"built with DK_TREE_CHOL={meta.get('tree_chol_mode', '0')}, the environment has another value"
-    if meta.get("forest_fused_mode", "0") != "0":
-        return "built with DK_FOREST_FUSED=1 (the fused forward, since removed): rebuild"
-    if meta.get("forest_tree_chol_mode", "0") != (config.env.get("DK_FOREST_TREE_CHOL") or "0"):
-        return (f"built with DK_FOREST_TREE_CHOL={meta.get('forest_tree_chol_mode', '0')}, the environment has another "
-                "value")
+    for k, what in (("forest_fused_mode", "DK_FOREST_FUSED"), ("forest_tree_chol_mode", "DK_FOREST_TREE_CHOL")):
+        if meta.get(k, "0") != "0":  # (switches since removed)
+            return f"built with {what}={meta[k]}, which this version no longer has: rebuild"
     return None
 
 

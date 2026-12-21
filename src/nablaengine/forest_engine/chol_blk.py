@@ -17,8 +17,7 @@ def on():
 
 
 def enabled(m):
-    from nablaengine.forest_engine import tree_chol
-    return on() and NV_MIN <= m.nv <= NV_MAX and tree_chol.stages(m) is None
+    return on() and NV_MIN <= m.nv <= NV_MAX
 
 
 def functions(nv, W):

@@ -276,7 +276,7 @@ def tree_chol():
     """The tree-sparse Cholesky mode from $DK_TREE_CHOL at source generation (docs/configuration.md; experimental):
       0 (default)  the dense factorizations (CHOL_SOLVE): the source text unchanged
       mass         the mass-matrix factorizations (substep_pre's qacc_smooth: M; implicitfast: M + h diag(kv),
-                   the tape's L_Q) and the adjoint's L_Q solve as A = R' R on the tree pattern (source.tree_tables)
+                   the tape's L_Q) and the adjoint's L_Q solve as A = R' R on the tree pattern (source.tree_chol_device)
       1            those, and where tree_hessian(m) holds: the Newton factorization, its re-use
                    (NEWTON_REUSE: chol_resolve) and the adjoint's L_H solve too (the tape's L_H = R)
     Not bitwise against the dense path (rounding)."""

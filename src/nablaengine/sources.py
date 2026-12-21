@@ -750,10 +750,7 @@ def _tag(v):
 
 
 def _tree_chol_info(E, m):
-    if E.forest:
-        from nablaengine._optional import FOREST, load
-        return load("nablaengine.forest_engine", FOREST, "tree_chol").stages(m)
-    return E.step.tree_chol_stages(m)
+    return None if E.forest else E.step.tree_chol_stages(m)
 
 
 def adj_stage_default(E):

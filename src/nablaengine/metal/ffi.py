@@ -126,16 +126,11 @@ def _gu_words(src, nu):
 def metal_defaults(forest):
     """The engines' source-generation switches the Metal builds default to (each overridable by setting it): the tree
     engine's tree-sparse Cholesky with reciprocal pivots (DK_TREE_CHOL=1, DK_TREE_CHOL_EMIT=recip; NEWTON_REUSE, on for
-    every tree-engine Metal build, needs its re-solve below 33 dofs); the forest engine's DK_FOREST_TREE_CHOL=1 (single-tree
-    models: M, and the Newton factor where every contact pair is with the world or within one chain), DK_FOREST_REUSE_SMALL=1
-    (the Newton factor's re-use below 33 dofs where the tree Cholesky does not take it), DK_FOREST_BAM_C2=1 (BAM's
-    adjoint), DK_ADJ_STAGE=auto (this part, bitwise the tree factor's gradients, where no contact pair joins two moving bodies).
+    every tree-engine Metal build, needs its re-solve below 33 dofs); the forest engine's DK_ADJ_STAGE=auto (this part, bitwise the tree factor's gradients, where no contact pair joins two moving bodies).
     docs/configuration.md."""
     os.environ.setdefault("DK_TREE_CHOL_EMIT", "recip")
     if forest:
-        for k, v in (("DK_FOREST_TREE_CHOL", "1"), ("DK_FOREST_REUSE_SMALL", "1"), ("DK_FOREST_BAM_C2", "1"),
-                     ("DK_ADJ_STAGE", "auto")):
-            os.environ.setdefault(k, v)
+        os.environ.setdefault("DK_ADJ_STAGE", "auto")
     else:
         os.environ.setdefault("DK_TREE_CHOL", "1")
 
@@ -147,10 +142,7 @@ def build(m, foot_pairs=None, com_body=None, clamp_kv=0, normal=3, **options):
     from nablaengine.metal.ffi_source import metal_source
     from nablaengine import engines
     metal_defaults(engines.is_forest(m))
-    import warnings
-    with warnings.catch_warnings():
-        warnings.filterwarnings("ignore", message=r"\$DK_FOREST_REUSE_SMALL=1: no effect")
-        src, consts, defs, meta = metal_source(m, foot_pairs if foot_pairs is not None else [], com_body, **options)
+    src, consts, defs, meta = metal_source(m, foot_pairs if foot_pairs is not None else [], com_body, **options)
     defines = " ".join([f"DK_ADJ_CLAMP_KV={int(clamp_kv)}", f"DK_ADJ_NORMAL={int(normal)}"] + [d[2:] for d in defs]
                        + config.env.get("DK_METAL_FFI_DEFINES", "").split())
     key = hashlib.sha256((src + defines + (HERE / "to_metal.py").read_text() + (HERE / "prelude.metal").read_text()

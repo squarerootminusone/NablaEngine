@@ -746,16 +746,6 @@ __device__ void adj_integrator(Adj& s, int lane) {
 // diag(kv) and Q y = a_adv bar; exact to rounding, unlike the product form L_Q (L_Q' y) - h kv y, whose float32 error
 // grows with cond(Q) ~ 4e3), ny = -y, lam = H^-1 a* bar (L_H). rec: the substep's record
 // (the factors, read once: streaming loads)
-#if FEAT_TREE_CHOL
-#define ADJ_LQ_SOLVE chol_tree_solve  // (DK_FOREST_TREE_CHOL: L_Q is R)
-#else
-#define ADJ_LQ_SOLVE tri_solve_packed
-#endif
-#if FEAT_TREE_CHOL_NEWTON
-#define ADJ_LH_SOLVE chol_tree_solve  // (DK_FOREST_TREE_CHOL: L_H is R)
-#else
-#define ADJ_LH_SOLVE tri_solve_packed
-#endif
 #if FEAT_SURROGATE  // the backward-only contact-gradient surrogates (forest_engine.surrogate)
 
 // ---------------------------------------------------------------- contact-gradient surrogates (surrogate.py)
@@ -831,7 +821,7 @@ __device__ __noinline__ void adj_solves(Adj& s, const float* rec, int lane) {
   const float h = c_misc[0];
   for (int e = lane; e < NTRI; e += 32) s.L[e] = __ldcs(rec + OFF_LQ + e);
   for (int i = lane; i < NV; i += 32) s.y[i] = s.abar[i];
-  ADJ_LQ_SOLVE(s.L, s.y, lane);
+  tri_solve_packed(s.L, s.y, lane);
   for (int i = lane; i < NV; i += 32) {  // Q = M + h (kv + damping), kv off at the actuator forcerange (the record's)
     const float kv = ((s.kvoff[i >> 5] >> (i & 31)) & 1u) ? 0.f : c_kv[i];
     s.abar[i] -= h * (kv + c_damp[i]) * s.y[i];
@@ -861,7 +851,7 @@ __device__ __noinline__ void adj_solves(Adj& s, const float* rec, int lane) {
   }
 #endif
 #endif
-  ADJ_LH_SOLVE(s.L, s.lam, lane);
+  tri_solve_packed(s.L, s.lam, lane);
 }
 
 // lam on the dofs whose actuator force is not clamped (the record's mask; MuJoCo Warp's actuator_lam), 0 elsewhere
@@ -1735,10 +1725,6 @@ def cuda_source(m, max_contacts=None, terrain=None, max_rows=None, params=None, 
     src = kdof64.apply(src, m)
     from nablaengine.forest_engine import chol_blk
     src = chol_blk.apply(src, m)
-    from nablaengine.forest_engine import tree_chol
-    src = tree_chol.apply(src, m)
-    from nablaengine.forest_engine import reuse_small
-    src = reuse_small.apply(src, m)
     from nablaengine.forest_engine import world_forces
     src = world_forces.engine(src, m, params)
     from nablaengine.forest_engine import body_params

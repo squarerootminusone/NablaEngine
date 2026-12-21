@@ -137,7 +137,7 @@ NablaEngine/
 │   └── actuators/            the BAM servo model
 ├── parity/                   checks against MuJoCo C in float64
 │   ├── hoi/                  the ladder of scenes
-│   ├── clariden/             Slurm scripts: parity chain and speed bench
+│   ├── run_parity.sh         portable CUDA parity runner
 │   ├── results/              one summary per engine commit
 │   └── report/               the status board (status.py)
 ├── scripts/                  setup_env.sh, verify.sh and the checks it runs
@@ -145,7 +145,7 @@ NablaEngine/
 ├── examples/                 train_bptt.py
 ├── fixtures/                 the G1 model and the other robots
 ├── docs/                     documentation
-└── tools/                    build a pinned engine, publish the board, sync upstream and cluster mirrors
+└── tools/                    build a pinned engine, sync upstream
 ```
 
 ## Documentation

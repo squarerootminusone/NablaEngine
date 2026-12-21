@@ -32,9 +32,9 @@ Links: `#step-N`, `#cat-<key>`, `#sc-<scene>` open the rows above them; `#perfor
 
 | input | made by | holds |
 |---|---|---|
-| `parity/results/<sha12>-fp1-w16[-q4]-<mode>.json` | `parity/clariden/chain.sbatch`, then `parity/summarize.py` on Clariden, then `parity/collect.py` | per step and scene: verdict, pass, gradient cosines, run times |
-| `parity/results/bench-<sha12>.json` | `parity/clariden/bench.sbatch` (`parity/bench.py`), then `collect.py` | ms per control step at 256, 1,024, 4,096 worlds, float64 and float32, and MuJoCo C's time |
-| `parity/report/tracker.json` | the nabla session's tracker (`nabla/report/tracker.json` on supermimic branch nablamimic-contacts), copied by `tools/sync_tracker.sh <commit>` | every scene: verdicts in float64 and float32, error against floors, contacts, free run, gradient blocks, clip info; groups, steps, categories, notes |
+| `parity/results/<sha12>-fp1-w16[-q4]-<mode>.json` | `parity/run_parity.sh` (`parity/summarize.py`) | per step and scene: verdict, pass, gradient cosines, run times |
+| `parity/results/bench-<sha12>.json` | `parity/bench.py` | ms per control step at 256, 1,024, 4,096 worlds, float64 and float32, and MuJoCo C's time |
+| `parity/report/tracker.json` | validation tracker data | every scene: verdicts in float64 and float32, error against floors, contacts, free run, gradient blocks, clip info; groups, steps, categories, notes |
 | clips (`vid/<scene>.f64.mp4`, `.f32.mp4`) | the nabla session's renders (`nabla/report/preview_site/vid`) | copied to `gh-pages` only, never to `main` |
 | git | the repo | merge tags, dates, and the `src/` tree of each commit |
 
@@ -47,25 +47,21 @@ a step ran twice, the run with the newer scene set (parity commit) wins. Files w
 
 | you did | update | how |
 |---|---|---|
-| ran the parity chain or a bench on Clariden | tiles, Check on main, Speed | `parity/collect.py`, commit `parity/results/` |
-| new tracker data (nabla session) | Results, Scenes and clips, How the engine got here | `tools/sync_tracker.sh <commit>`; new clips: `--clips DIR` |
+| ran the parity chain or a bench | tiles, Check on main, Speed | copy summary JSON into `parity/results/`, commit |
+| new tracker data | Results, Scenes and clips, How the engine got here | update `parity/report/tracker.json` |
 | merged an engine change into main | `CHANGES` row (+ `NEEDS` if it opens new cases) | edit `status.py` |
 | found, fixed or parked an engine problem | `OPEN` row (direction, measured value, status, next) | edit `status.py`; take the number from a run, never guess |
 | opened or closed an upstream PR | `CHANGES` upstream column | edit `status.py` |
 | learned what makes training through the engine harder | `HAZARDS` row (what, why, seen, what helps) | edit `status.py`; cite the run or paper |
 | changed the Play2Perfect settings | P2P settings tab, p2p_results.md | in play2perfect-timing run `python3 timing/oscillation/report/build.py`, copy its `index.html` to `parity/report/p2p_audit.html` and `results.md` to `parity/report/p2p_results.md` |
 
-Then `bash tools/publish_status.sh`. Any session may publish: the lease makes a clash fail instead of overwriting,
-so just rerun. Check the page renders (headless Chrome) before publishing a layout change.
+Then run `python3 parity/report/status.py` to rebuild `parity/report/site/index.html` and `badges/`. Check the page
+renders (headless Chrome) before publishing a layout change.
 
-## How to update it
+## How to rebuild it
 
 ```bash
-python3 parity/collect.py --cscs <ssh wrapper for Clariden>   # this repo's new summaries and benches into parity/results/
-git add parity/results && git commit -m "results: ..."
-tools/sync_tracker.sh <supermimic commit>                     # the nabla session's new tracker.json
-bash tools/publish_status.sh                                  # rebuild index.html, keep the clips on gh-pages
-bash tools/publish_status.sh --clips <dir of clips>           # also replace vid/ (only clips tracker.json names)
+python3 parity/report/status.py   # rebuild parity/report/site/index.html and badges/
 ```
 
 `gh-pages` is always one commit, so clips do not pile up in history. The script starts from what `gh-pages` holds,

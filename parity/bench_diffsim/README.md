@@ -102,15 +102,15 @@ Plausibility, the share of worlds whose tool moved more than 1 cm in the 16 step
 
 ## Running it
 
-`clariden/diffsim.sbatch` (debug partition, one node, about 5 minutes) with `PLAN=smoke` or `PLAN=full`, then
-`clariden/diffsim_extra.sbatch` for DiffMJX, JaxSim and MuJoCo C (about 17 minutes, most of it DiffMJX compiling and
-its adaptive runs reaching the 7-minute limit; it needs DiffMJX's environment from its `uv.lock`, `$DMJX`, and
-`venv-jaxsim` with `jaxsim`). Rewarped's check: `bench_rewarped.py` with `--worlds 2` in `venv-rw` (warp-lang 1.3.3,
-`rewarped` with `--no-deps`, trimesh, pycollada, mujoco), plain and with `REWARPED_NO_CONTACT=1` or
-`REWARPED_SUBSTEPS=128`. The first job expects
-`$SCRATCH/diffsim-bench-20261221` with this folder in `code/`, the venvs `venv-dsim` (`jax[cuda12] mujoco mujoco-mjx
-mujoco-warp warp-lang newton brax`) and `venv-gs` (`torch` from the cu128 index, `genesis-world`), and the engine
-checkout from `tools/build_ref.sh`. Results are from jobs 4248630 (full), 4248588 and 4248610 (smoke; their first
-processes met empty caches, for the cold start times; the first smoke ran on an earlier set of start states), and
-4249010 (DiffMJX, JaxSim, MuJoCo C; JaxSim's 8-point rerun ran as an extra step in that job, and the runs that hit the
-time limit are added from its log).
+Each simulator has a standalone script (`bench_nabla.py`, `bench_mjx.py`, `bench_mjwarp.py`, `bench_genesis.py`,
+`bench_newton.py`, `bench_diffmjx.py`, `bench_jaxsim.py`, `bench_mjc_fd.py`, `bench_rewarped.py`) accepting
+`<out.jsonl> --worlds <B> --mode fwd|grad`. For NablaEngine:
+
+```bash
+DK_FP64=0 python parity/bench_diffsim/bench_nabla.py out.jsonl --worlds 1024 --mode fwd
+DK_FP64=0 python parity/bench_diffsim/bench_nabla.py out.jsonl --worlds 1024 --mode grad
+```
+
+Aggregate raw `.jsonl` files with `python parity/bench_diffsim/summarize.py` and regenerate the SVG chart with
+`python parity/bench_diffsim/chart.py`. The reference numbers in `results/clariden_gh200.json` were recorded on a
+GH200 node (one GPU per simulator; MuJoCo C on 288 Grace CPU cores).

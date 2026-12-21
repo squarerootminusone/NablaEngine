@@ -1,8 +1,8 @@
 """NablaEngine through its JAX FFI (nablaengine.jax_ffi), float32: H calls of jax_ffi.step (one substep each) in a
 lax.scan; the gradient through the engine's own adjoint (its custom VJP). The MJCF goes through the engine's converter
 (nablaengine.envs.convert.to_engine: the arm's base and the hand welded to link 7 fused into their parents, the
-contype / conaffinity contacts written as explicit pairs; the same physics, the same joint and actuator order). Run in
-the parity environment (parity/clariden/env.sh) with DK_FP64=0."""
+contype / conaffinity contacts written as explicit pairs; the same physics, the same joint and actuator order). Run
+with DK_FP64=0."""
 import os
 import sys
 import time

@@ -41,15 +41,12 @@ knobs. There are two kinds of `DK_*` knobs:
 | `DK_ALLOW_UNSUPPORTED` | unset | comma-separated capability codes (or `all`) turned into warnings; the result is no longer MuJoCo's physics | yes, for the models it lets through |
 | `DK_DEFER_BOX` | `0` | forest: `1` computes box-box and capsule-box pairs in the deferred collision kernel | yes (contact order) |
 | `DK_ENVS_FK` | `auto` | PyTorch envs kinematics form: `batched`, `bodies`, `auto` | rounding |
-| `DK_GJK_MJ4` | `0` | `1`: MuJoCo Warp's newer GJK termination rule | only in degenerate GJK cases |
 | `DK_CCD_NT` | `4` | tangents per pass in the native-CCD contact VJP: 1, 2, 3, 4, 6 or 12; larger is faster and uses more local memory | n > 1: rounding |
 | `DK_MIDPHASE` (experimental) | `auto` | forest collision mid-phase: `auto` (models naming groups), `0`, `1` (node level), `2` (node and group level) | rounding (contact order) |
 | `DK_TREE_CHOL_EMIT` (experimental) | `straight` | form of the tree engine's `DK_TREE_CHOL` code: `straight`, or `recip` (reciprocal pivots; set by the Metal build) | `straight`: no; `recip`: rounding |
 | `DK_FOREST_CHOL_BLK` (experimental) | `0` | `1`: register-blocked Cholesky for forest models with 44-64 dofs (faster from 44 dofs on V100) | 49-64 dofs on V100: no; otherwise rounding |
 | `DK_FP64` | `0` | `1`: the whole engine in float64 (`forest_engine.fp64`; the JAX side needs `jax_enable_x64`). Set it explicitly: older engines (`legacy/p2p*`) default to float64 | yes |
 | `DK_CCD_DOUBLE` | `0` | `1`: the convex collision routine (GJK / EPA) in float64 inside a float32 build | rounding (contacts near ties) |
-| `DK_CCD_DOUBLE_TOL` | `1` | with `DK_CCD_DOUBLE=1` in a float64 build: the double routine's tolerances; `0` keeps the float32 ones | rounding |
-| `DK_CCD_FLOAT` | `0` | `1`: the float forward experiment for the convex routine (no contact margins) | yes |
 | `DK_ANCHOR` | unset | stiffness k > 0: friction anchors (a position term on tangential and torsional rows, `forest_engine.anchor`); needs an elliptic-cone float32 build | yes |
 | `DK_ANCHOR_SPIN` | unset | `kappa[,f0]` with `DK_ANCHOR`: a soft fingertip's load-dependent twist; kappa (m/rad): the spin spring is kappa x the normal force; f0 (N): torsional friction x cbrt(f_n / f0), clamped to [1/4, 4] x | yes |
 | `DK_SOFT_JOINT` | unset | `1`: hinge / slide joints read `user` = (k3, eta): a hardening spring k q + k3 q^3, and a frictionloss bound frictionloss + eta |k q + k3 q^3| from the substep's position (foam, paper) | yes |
@@ -95,11 +92,9 @@ knobs. There are two kinds of `DK_*` knobs:
 | `DK_SM90_ADJ_CAP` | `1` | sm_90: G1-engine adjoint cap for terrain builds: `1`, `0`, `N` (64-255) | no |
 | `DK_SM90_FOREST_ADJ_CAP` | `0` | sm_90: apply the terrain adjoint cap to forest terrain builds | no |
 | `DK_FOREST_POST_CAP` | target default | forest forward `k_post` register cap: unset, `0`, `1` | no |
-| `DK_FOREST_HESS_UNROLL` | unset (unrolled except sm_90) | forest Hessian mask loop: `1` unrolled everywhere, `0` loops everywhere | no |
-| `DK_CONTACT_ROLL` | `0` | box-box and capsule-box contact loops rolled, the box clip out of line (smaller code): `1` the adjoint's dual-number copies only, `3` those and the forward's `RF` copies (explicit rounding: bitwise, `k_pre`'s instruction cache), `2` every copy, plain float too | rounding (`2`) |
+| `DK_CONTACT_ROLL` | `0` | box-box and capsule-box contact loops rolled, the box clip out of line (smaller code): `1` the adjoint's dual-number copies only, `3` those and the forward's `RF` copies (explicit rounding: bitwise, `k_pre`'s instruction cache) | no |
 | `DK_SORT_CONTACTS` | `0` | `1`: the fused forward sorts its contact table into the canonical (pair, slot) order of the split forward and the mid-phase. Without it the order is that in which the collision lanes arrive, which the compiled collision code decides, so any change of that code (`DK_CONTACT_ROLL=3`, a new narrow phase) permutes the solver's rows; with it the results do not depend on that code, and `DK_DEFER_BOX=1` computes the same contacts in the same order | yes (row order, once) |
 | `DK_RF_DIV_OOL` | `0` | `1`: `RF` division (the forward's explicitly rounded contact code) through one out-of-line function per unit instead of inline `__fdiv_rn` (smaller code) | no |
-| `DK_FOREST_CHOL_REG` | `0` | sm_90: `chol_solve_reg` for forest models with nv <= 32 | rounding |
 | `DK_FOREST_CHOL_WIDE` | `0` | sm_90: `chol_solve_bcast_wide` for forest models with 36-48 dofs | rounding |
 | `DK_FOREST_CCD_COOP` | `0` | sm_90: cooperative box-box CCD VJP pass | rounding (gradients) |
 | `DK_FOREST_FREE_GYRO` | `0` | sm_90: gyroscopic implicit block for standalone free bodies | yes (those bodies) |

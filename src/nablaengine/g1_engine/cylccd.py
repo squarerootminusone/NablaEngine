@@ -1163,19 +1163,13 @@ __device__ __noinline__ int cyc_adj(int t1, const float* p1, const float* q1, co
     for (int k = 0; k < 9; k++) fr[k] = rec->fr[k];
   } else {
     CSink o;
-#if CY_REC
     cyc_pair_x(t1, g1, p1, q1, s1, t2, g2, p2, q2, s2, o, rec, false);
-#else
-    cyc_pair_r(t1, g1, p1, q1, s1, t2, g2, p2, q2, s2, o);
-    rec->kind = 0;
-#endif
     int c = -1;
     for (int i = 0; i < o.n; i++) if (o.slot[i] == slot) c = i;
     if (c < 0) { rec->kind = -1; return -1; }
     *dist = o.dist[c];
     for (int k = 0; k < 3; k++) pos[k] = o.pos[c][k];
     for (int k = 0; k < 9; k++) fr[k] = o.fr[c][k];
-#if CY_REC
     if (rec->kind > 0) {  // the record's contact `slot` over RF: the forward's bits, else the full replay
       cyc_pair_x(t1, g1, p1, q1, s1, t2, g2, p2, q2, s2, o, rec, true);
       c = -1;
@@ -1185,7 +1179,6 @@ __device__ __noinline__ int cyc_adj(int t1, const float* p1, const float* q1, co
       for (int k = 0; k < 9; k++) same = same && __float_as_int(o.fr[c][k]) == __float_as_int(fr[k]);
       if (!same) rec->kind = 0;
     }
-#endif
     rec->dist = *dist;
     for (int k = 0; k < 3; k++) rec->pos[k] = pos[k];
     for (int k = 0; k < 9; k++) rec->fr[k] = fr[k];
@@ -1307,9 +1300,6 @@ NT_HEAD = """#ifndef CY_NT
 CYREC = r"""
 #ifndef CY_SMOOTH_IFT
 #define CY_SMOOTH_IFT 1  // (NablaMimic 0022) an ellipsoid against a sphere, capsule or ellipsoid: sp_ift, not the D1 replay
-#endif
-#ifndef CY_REC
-#define CY_REC 1  // (0: cyc_adj without its record, model_hooks' DK_CCD_FLOAT experiment)
 #endif
 // a convex contact's record in the adjoint (g1_engine.cylccd, cy_pair, cyc_adj): kind -1 none, 0 the full replay,
 // 1 the final EPA face of discrete supports (v1, v2: its vertices' features on geom 1 and 2, fv: their polytope

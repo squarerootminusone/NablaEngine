@@ -1,4 +1,4 @@
-"""Cooperative VJP passes of the forest engine's adjoint for the costly contact replays (DK_CONTACT_COOP, default 1).
+"""Cooperative VJP passes of the forest engine's adjoint for the costly contact replays.
 
 adj_contacts runs one lane per contact, and adj_contact_one replays each contact's collision over duals on its own lane:
 a box-box contact of the separating-axis primitive (model_hooks.ADJ_BOX_BOX_PRIM) once per pose direction (12 D1 runs
@@ -22,15 +22,12 @@ VAR = "DK_FOREST_CONTACT_COOP"
 
 CYL_T = "((t1) == 2 && (t2) == 5) || ((t1) == 5 && ((t2) == 5 || (t2) == 3))"  # forest_engine.cylinder.CCD_COND
 
-HEAD = r"""#ifndef DK_CONTACT_COOP
-#define DK_CONTACT_COOP 1  // (forest_engine.contact_coop)
-#endif
-#if DK_CONTACT_COOP && @BB@ && !BOX_BOX_CCD
+HEAD = r"""#if @BB@ && !BOX_BOX_CCD
 #define BB_COOP_ON 1  // box-box contacts of the separating-axis primitive: bb_coop
 #else
 #define BB_COOP_ON 0
 #endif
-#if DK_CONTACT_COOP && @CY@
+#if @CY@
 #define CY_COOP_ON 1  // convex pairs with a cylinder: cy_coop
 #else
 #define CY_COOP_ON 0

@@ -915,5 +915,4 @@ def apply(src, m, part="engine"):
         src = src.replace("#define NTRI (NV * (NV + 1) / 2)\n",
                           f"#define NTRI (NV * (NV + 1) / 2)\n#define NCH {source.child_width(m)}  // (model_hooks)\n"
                           + extra, 1)
-    from nablaengine import ccd
-    return ccd.apply_gjk_mj4(src)
+    return src

@@ -46,7 +46,7 @@ def check(m):
 
 def fwd_ccd(fn="cyc_pair_r"):
     """The forward's branch for CCD_COND (collide_pair): past the OBB test (forest_engine.convex), the contacts of
-    cylccd's forward (fn: its RF wrapper, or model_hooks' DK_CCD_FLOAT experiment's)."""
+    cylccd's forward (fn: its RF wrapper)."""
     return ("  if " + CCD_COND + " {  // capsule-, cylinder-, box-cylinder (forest_engine.cylinder: g1_engine.cylccd's "
             "MuJoCo Warp 3.17\n    // CCD), past the OBB test\n"
             "    if (obb_separated(g1, p1, q1, g2, p2, q2)) return;\n"

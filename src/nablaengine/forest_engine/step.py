@@ -2544,11 +2544,6 @@ struct SimP {  // substep_pre: smooth dynamics, qacc_smooth, collision, contact 
 };
 """
 
-_v = (config.env.get("DK_FOREST_HESS_UNROLL") or "").strip()
-if _v not in ("", "0", "1"):
-    raise ValueError(f"$DK_FOREST_HESS_UNROLL={_v!r}: must be 0 or 1 (or unset)")
-if _v:
-    STEP_KERNEL = f"#define DK_FOREST_HESS_UNROLL {_v}\n" + STEP_KERNEL
 
 
 def extra_constants(m):

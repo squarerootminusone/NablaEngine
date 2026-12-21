@@ -815,7 +815,7 @@ def apply(src, m, part="engine", damped=False):
     if part == "forward":
         from nablaengine.g1_engine import exact_replay
         src = exact_replay.apply(src, m)
-    return ccd.apply_gjk_mj4(src)
+    return src
 
 
 def ccd_pairs(m):
@@ -867,11 +867,6 @@ ADJ_CCD = """  if ((t2 == 4 && t1 != 0) || (BOX_BOX_CCD && t1 == 3 && t2 == 3)) 
 """
 
 
-def _ccd_float():
-    import os
-    return config.env.get("DK_CCD_FLOAT", "0") not in ("", "0")
-
-
 def _ccd_double():
     """$DK_CCD_DOUBLE: the forward's convex pairs (GJK, EPA, multicontact) in double precision, as MuJoCo C runs them.
     In float32 the search loses contacts a few micrometres deep between flat features (a mesh face on a box face) and
@@ -886,16 +881,15 @@ def _ccd_c_thresholds():
     """$DK_CCD_DOUBLE in the double build (DK_FP64, forest_engine.fp64): every instance already computes in double, so
     no second instance; the RF forward and the adjoint's D1 replay both take MuJoCo C's thresholds
     (CCD_DOUBLE_THRESHOLDS). With a second instance the adjoint replayed the port's float32 thresholds, found another
-    polygon clip (a mesh face on a box face) and gave those contacts no gradient. DK_CCD_DOUBLE_TOL=0 keeps the port's."""
+    polygon clip (a mesh face on a box face) and gave those contacts no gradient."""
     import os
     from nablaengine.forest_engine import fp64
-    return (config.env.get("DK_CCD_DOUBLE", "0") not in ("", "0") and fp64.enabled()
-            and config.env.get("DK_CCD_DOUBLE_TOL", "1") not in ("", "0"))
+    return config.env.get("DK_CCD_DOUBLE", "0") not in ("", "0") and fp64.enabled()
 
 
 def _ccd_fwd():
     """The forward's convex pair function."""
-    return "cyc_pair_f" if _ccd_float() else "cyc_pair_b" if _ccd_double() else "cyc_pair_r"
+    return "cyc_pair_b" if _ccd_double() else "cyc_pair_r"
 
 
 CCD_DOUBLE_MATH = r"""
@@ -966,17 +960,7 @@ def convex_mj_hooks(m, part):
     wrap, adj_fn = CONVEX_MJ_WRAP, cylccd.ADJ_FN
     if _ccd_c_thresholds():   # the double build: the RF and D1 instances with MuJoCo C's thresholds (no cycb)
         dev = ccd_double_thresholds(dev)
-    if _ccd_float():
-        fdev = cylccd.instantiate("cycf", "float")
-        i = cylccd.GLOBAL.index("// the forward's contacts of the pair")
-        dev = "#define CY_REC 0\n" + dev
-        fwd = cylccd.GLOBAL[i:].replace("cyc_pair_r", "cyc_pair_f").replace("cyc_pair_x", "cyc_pair_xf")
-        fwd = fwd.replace("RF P1[3]", "float P1[3]")
-        fwd = fwd.replace("cyc_geom<RF>", "cyc_geom<float>").replace("cycr::", "cycf::").replace(", RF>(", ", float>(")
-        fwd = fwd.replace("d.dist[i].v", "d.dist[i]").replace("d.pos[i][k].v", "d.pos[i][k]").replace("d.fr[i][k].v", "d.fr[i][k]")
-        dev += fdev + fwd
-        wrap, adj_fn = wrap.replace("cyc_pair_r(", "cyc_pair_f("), adj_fn.replace("cyc_pair_r(", "cyc_pair_f(")
-    elif _ccd_double():
+    if _ccd_double():
         i = cylccd.GLOBAL.index("// the forward's contacts of the pair")
         fwd = cylccd.GLOBAL[i:].replace("cyc_pair_r", "cyc_pair_b").replace("cyc_pair_x", "cyc_pair_xb")
         fwd = fwd.replace("RF P1[3]", "double P1[3]")
@@ -986,9 +970,7 @@ def convex_mj_hooks(m, part):
                 raise RuntimeError("convex_mj_hooks: the forward's sink copy not found in cylccd.GLOBAL")
             fwd = fwd.replace(f + ".v", "(float)" + f)
         ddev = cylccd.instantiate("cycb", "double")
-        import os as _os
-        if config.env.get("DK_CCD_DOUBLE_TOL", "1") not in ("", "0"):   # 0: the port's float32 thresholds (A/B)
-            ddev = ccd_double_thresholds(ddev)
+        ddev = ccd_double_thresholds(ddev)
         if ellipsoid.has_ellipsoid(m):
             ddev = ellipsoid.support_text(ddev)
         if ddev.count(old) != 1:

@@ -33,8 +33,6 @@ TREE_ADJ_CAPS = {"sm_90": ("ADJ_MAXNREG=168",), "sm_90a": ("ADJ_MAXNREG=168",)}
 TREE_ADJ_VAR = "DK_SM90_ADJ_CAP"
 FOREST_TER_CAP_VAR = "DK_SM90_FOREST_ADJ_CAP"
 FOREST_HOLD_TARGETS = ("sm_90", "sm_90a")
-FOREST_HESS_VAR = "DK_FOREST_HESS_UNROLL"
-FOREST_CHOL_VAR = "DK_FOREST_CHOL_REG"
 FOREST_WIDE_VAR = "DK_FOREST_CHOL_WIDE"
 FOREST_CCD_COOP_VAR = "DK_FOREST_CCD_COOP"
 FOREST_FREE_GYRO_VAR = "DK_FOREST_FREE_GYRO"
@@ -309,10 +307,9 @@ def unit_defines(unit=None, target=None, options=(), nvcc_path=None, forest=Fals
 def forest_hold_defines(target=None, text="", options=()):
     """The -D options of a forest-engine unit (its text) on a build target of FOREST_HOLD_TARGETS (sm_90 / sm_90a),
     decided by the target (not __CUDA_ARCH__: sm_120's and sm_103's units from compute_90 PTX see 900 too):
-    ['-DDK_FOREST_HESS_UNROLL=0'] for a text with the forest hessian()'s unrolled contact-mask loops (DK_HESS_UNROLLED)
-    unless $DK_FOREST_HESS_UNROLL is set (forest_engine.step then defines it in the text, every target); and
+    ['-DDK_FOREST_HESS_UNROLL=0'] for a text with the forest hessian()'s unrolled contact-mask loops (DK_HESS_UNROLLED);
     ['-DDK_FOREST_SM90_SMALL=1'] (the earlier chol_solve_small for NV <= 32 instead of chol_solve_reg) for a
-    text with CHOL_SMALL's choice unless $DK_FOREST_CHOL_REG is 1; ['-DCHOL_BCAST_WIDE=0'] (36 <= NV <= 48: the
+    text with CHOL_SMALL's choice; ['-DCHOL_BCAST_WIDE=0'] (36 <= NV <= 48: the
     previous CHOL_SOLVE instead of chol_solve_bcast_wide, and with it no NEWTON_REUSE for those sizes) for a text with
     chol_solve_bcast_wide unless $DK_FOREST_CHOL_WIDE is 1; ['-DDK_CCD_COOP=0'] (native-CCD box-box contacts: their VJP
     passes on the contact's lane as before, forest_engine.ccd_coop) for a text with that pass unless $DK_FOREST_CCD_COOP
@@ -324,13 +321,9 @@ def forest_hold_defines(target=None, text="", options=()):
         return []
     out = []
     own = lambda name: any(o == f"-D{name}" or o.startswith(f"-D{name}=") for o in options)
-    if "DK_HESS_UNROLLED" in text and not (config.env.get(FOREST_HESS_VAR) or "").strip() \
-            and not own("DK_FOREST_HESS_UNROLL"):
+    if "DK_HESS_UNROLLED" in text and not own("DK_FOREST_HESS_UNROLL"):
         out.append("-DDK_FOREST_HESS_UNROLL=0")
-    v = (config.env.get(FOREST_CHOL_VAR) or "0").strip()
-    if v not in ("0", "1"):
-        raise ValueError(f"${FOREST_CHOL_VAR}={v!r}: must be 0 or 1")
-    if "DK_FOREST_SM90_SMALL" in text and v == "0" and not own("DK_FOREST_SM90_SMALL") and not own("CHOL_SMALL"):
+    if "DK_FOREST_SM90_SMALL" in text and not own("DK_FOREST_SM90_SMALL") and not own("CHOL_SMALL"):
         out.append("-DDK_FOREST_SM90_SMALL=1")
     w = (config.env.get(FOREST_WIDE_VAR) or "0").strip()
     if w not in ("0", "1"):

@@ -7,6 +7,13 @@ import numpy as np
 
 KQ_WPB = 4
 
+
+def wpb():
+    """Worlds per block of the query kernels. Their shared memory is static (48 KB at most); the double build
+    (forest_engine.fp64) at most doubles a world's bytes, so it takes half as many worlds as the float32 build."""
+    from nablaengine.forest_engine import fp64
+    return KQ_WPB // 2 if fp64.enabled() else KQ_WPB
+
 _DEVICE_END = "\n// in-place Cholesky"
 
 
@@ -81,7 +88,7 @@ def constants(m, com_body=None):
 def header(m, maxd, params=None, pw_off=3):
     """The model header (source.header with this unit's extra tables) and the parameters' offsets (-1: absent)."""
     from nablaengine.forest_engine import source
-    h = source.header(m, maxd, KQ_WPB)
+    h = source.header(m, maxd, wpb())
     w = source.anc_width(m)
     if w != 12:
         a = "    c_anc[NB * 12];\n"
@@ -93,7 +100,7 @@ def header(m, maxd, params=None, pw_off=3):
     h += ("DKC int c_dofbody[NV], c_doft[NV];  // (dyn_query) dof -> body, dof -> index in its joint\n"
           + ("DKC float c_tarm[NV * NV];  // the fixed tendons' armature\n#define TARM(i) (c_tarm[i])\n"
              if tendon_armature(m) is not None else "#define TARM(i) 0.f\n")
-          + f"#define KQ_WPB {KQ_WPB}\n#define PW_OFF {pw_off}\n#define NPARAM {npw}\n"
+          + f"#define KQ_WPB {wpb()}\n#define PW_OFF {pw_off}\n#define NPARAM {npw}\n"
           f"#define COMW (PW_OFF + NPARAM)  // floats per world of the com input\n"
           f"#define PW_ARM {off('dof_armature')}\n#define PW_TMASS {off('torso_mass')}\n"
           f"#define PW_TINERT {off('torso_inertia')}\n#define PW_GRAV {off('gravity')}  // the world's gravity\n"

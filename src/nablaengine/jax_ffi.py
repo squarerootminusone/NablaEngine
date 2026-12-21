@@ -773,24 +773,25 @@ def backward(tape, friction, com, g_qpos, g_qvel, *, substeps=SUBSTEPS, clamp_kv
         _check("ctrl", ctrl, (B, nu))
         call = jax.ffi.ffi_call(_STATE["targets"]["bwd_con" + sfx], outs)
         r = tuple(call(tape, friction, com, ctrl, *kin, g_contacts, substeps=np.int32(substeps),
-                       clamp_kv=np.int32(clamp_kv), normal=np.int32(normal), clamp_soft=np.float32(soft or 0.0)))
+                       clamp_kv=np.int32(clamp_kv), normal=np.int32(normal), clamp_soft=real_dtype()(soft or 0.0)))
     elif sur is not None:
         if soft is not None and ctrl is None:
             raise ValueError("nablaengine.jax_ffi: clamp_kv=2 (the soft clamp) needs the step's ctrl")
         if ctrl is None:
             ctrl = jnp.zeros((B, nu), f32)
         _check("ctrl", ctrl, (B, nu))
+        # (float attributes in the engine's floating type: a DK_FP64 build's handlers take them as F64)
         call = jax.ffi.ffi_call(_STATE["targets"]["bwd_sur" + sfx], outs)
         r = tuple(call(tape, friction, com, ctrl, *kin, substeps=np.int32(substeps), clamp_kv=np.int32(clamp_kv),
-                       normal=np.int32(normal), clamp_soft=np.float32(soft or 0.0), cone_mu=np.float32(sur[0]),
-                       impulse_clip=np.float32(sur[1])))
+                       normal=np.int32(normal), clamp_soft=real_dtype()(soft or 0.0), cone_mu=real_dtype()(sur[0]),
+                       impulse_clip=real_dtype()(sur[1])))
     elif soft is not None:
         if ctrl is None:
             raise ValueError("nablaengine.jax_ffi: clamp_kv=2 (the soft clamp) needs the step's ctrl")
         _check("ctrl", ctrl, (B, nu))
         call = jax.ffi.ffi_call(_STATE["targets"]["bwd_soft" + sfx], outs)
         r = tuple(call(tape, friction, com, ctrl, *kin, substeps=np.int32(substeps), normal=np.int32(normal),
-                       clamp_soft=np.float32(soft)))
+                       clamp_soft=real_dtype()(soft)))
     else:
         # (DK_IW_HOIST: param_grad False skips the invweight0 path's parameter cotangents: bit 16 of substeps)
         sflag = (1 << 16) if (not param_grad and lib.get("iw_hoist") and not kinematics) else 0

@@ -27,6 +27,13 @@ def walk(x, path=""):
         yield path, x
 
 
+def same(x, y):
+    """Equal JSON leaves, NaN equal to NaN (a field that is NaN in both runs is the same result)."""
+    if isinstance(x, float) and isinstance(y, float) and x != x and y != y:
+        return True
+    return x == y
+
+
 def same_npz(a, b):
     A, B = np.load(a, allow_pickle=False), np.load(b, allow_pickle=False)
     diff = []
@@ -53,7 +60,7 @@ def main():
     for s in common:
         ja, jb = json.loads(sa[s].read_text()), json.loads(sb[s].read_text())
         da, db = dict(walk(ja)), dict(walk(jb))
-        jd = [k for k in sorted(set(da) | set(db)) if da.get(k) != db.get(k)]
+        jd = [k for k in sorted(set(da) | set(db)) if not same(da.get(k), db.get(k))]
         na, nb = sa[s].with_suffix(".npz"), sb[s].with_suffix(".npz")
         nd = same_npz(na, nb) if na.exists() and nb.exists() else ([] if not na.exists() and not nb.exists() else ["npz missing in one"])
         if jd or nd:

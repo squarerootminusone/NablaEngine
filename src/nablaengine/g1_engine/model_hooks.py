@@ -188,7 +188,7 @@ def terrain_box_geom_hooks(m):
     if box_pairs(m)[2]:
         return TERRAIN_BOX_GEOMS
     from nablaengine import ccd
-    orig, fn = box_box_hook()
+    orig, fn = box_box_hook(step.STEP_DEVICE)
     return ((orig, fn, 1),
             ("__device__ __noinline__ int adj_contact_geom(", ccd.ADJ_DEVICE + "__device__ __noinline__ int adj_contact_geom(",
              1),
@@ -358,7 +358,7 @@ def apply(src, m, part="engine"):
             raise ValueError("box contacts with planes, spheres, capsules and boxes only")
         hooks += ENGINE_PLANE_BOX
     if boxbox and part == "engine":
-        orig, fn = box_box_hook()
+        orig, fn = box_box_hook(step.STEP_DEVICE)
         from nablaengine import ccd
         hooks += ((orig, fn, 1), ("  if (t1 != 2 || t2 != 2) return -1;\n",
                                   ADJ_BOX_BOX + "  if (t1 != 2 || t2 != 2) return -1;\n", 1),

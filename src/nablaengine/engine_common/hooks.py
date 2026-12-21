@@ -21,16 +21,10 @@ ENGINE_DAMPING = (
 )
 
 
-def box_box_hook():
+def box_box_hook(step_device=None):
     """(the text of step.py's box_box, its replacement): MuJoCo Warp's native CCD for box-box (nablaengine.ccd,
     ccd_box_box: up to 4 contacts by multicontact) through a CSink into the world's contacts."""
     from nablaengine import ccd
-    from nablaengine._cuda_shared import PRIM_COLLIDE_DEVICE
-    src = PRIM_COLLIDE_DEVICE
-    head = ("template <class S>\n__device__ void box_box(S& s, int pair, const float* p1, const float* R1, "
-            "const float* s1, const float* p2,\n                        const float* R2, const float* s2) {\n")
-    i = src.index(head)
-    k = src.index("#else\n  for (int i = 0; i < n; i++) {\n    if (!(depth[i] < 0.f)) continue;", i)
     wrapper = """
 // two boxes (centres p, rotations R row major, half sizes h) are separated: a separating-axis test on the 15 axes
 // with a slack of 1e-6 (+1e-6 on |R|: parallel edges), conservative, so a pair it drops has no contact at zero margin
@@ -69,7 +63,13 @@ __device__ void box_box(S& s, int pair, const float* p1, const float* R1, const 
   if (o.unsupported) atomicOr(&s.unsupported, o.unsupported);
 }
 """
-    return src[i:src.index("\n}\n", k) + 3], ccd.DEVICE + wrapper
+    if step_device is None:
+        return "", ccd.DEVICE + wrapper
+    head = ("template <class S>\n__device__ void box_box(S& s, int pair, const float* p1, const float* R1, "
+            "const float* s1, const float* p2,\n                        const float* R2, const float* s2) {\n")
+    i = step_device.index(head)
+    k = step_device.index("#else\n  for (int i = 0; i < n; i++) {\n    if (!(depth[i] < 0.f)) continue;", i)
+    return step_device[i:step_device.index("\n}\n", k) + 3], ccd.DEVICE + wrapper
 
 
 ADJ_DEBUG_NB64 = (

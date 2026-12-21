@@ -85,7 +85,7 @@ Float32 on one GH200 per simulator; MuJoCo C in float64 on the node's 288 Grace 
 
 | | forward, 1,024 | forward, 4,096 | gradient, 1,024 | gradient, 4,096 | GPU memory, gradient 4,096 |
 |---|---|---|---|---|---|
-| NablaEngine | 2.30 | 3.01 | 1.39 | 1.41 | 1.8 GB |
+| NablaEngine (gradient: clamp_kv=0; clamp_kv=1 below) | 2.30 | 3.01 | 1.39 | 1.41 | 1.8 GB |
 | MuJoCo Warp | 1.18 | 2.28 | none | none | (forward: 1.3 GB) |
 | MuJoCo Warp #1535 (pull request) | 0.90 | 1.92 | 0.34 | 0.75 | 3.0 GB |
 | MuJoCo C, finite differences | 0.51 | 1.58 | 0.061 | 0.073 | none (CPU) |
@@ -166,12 +166,23 @@ well defined, so the figures below are over the 12. Per world, the cosine with t
 |---|---|---|---|---|
 | #1535, pyramidal | 1.000 | 0.88 | 0.3% | 16 |
 | #1535, elliptic (against an elliptic-cone reference) | 1.000 | 0.96 | 0.8% | 16 |
-| NablaEngine (this fork, m28) | 0.991 | 0.64 | 9.5% | 16 |
+| NablaEngine m28, clamp_kv=1 (exact servo adjoint; job 4253635) | 1.000 | 0.89 | 0.09% | 16 |
+| NablaEngine m28, clamp_kv=0 (the default: MuJoCo Warp's surrogate) | 0.991 | 0.64 | 9.5% | 16 |
+| NablaEngine 1.0.5 upstream, clamp_kv=1 / clamp_kv=0 | 1.000 / 0.991 | 0.89 / 0.64 | 0.04% / 9.5% | 16 |
 | MuJoCo C, `mjd_transitionFD` chained (as `bench_mjc_fd.py`) | 1.000 | 0.02 | 0.1% | 16 |
 | #1423 | | | | 0 |
 
 The pyramidal-cone bug a reviewer reports in #1535's backward does not block it here: with the scene's pyramidal cone
-its gradient matches MuJoCo C's derivative to a median cosine of 1.000 and 0.3%. Its two lowest worlds (0.88 and 0.89)
-sit below the elliptic run's lowest (0.96), which may be that bug or the contacts of those two worlds; 16 worlds cannot
-tell. NablaEngine's adjoint departs from the derivative by about 10% (one world down to a cosine of 0.64). Between
-them, #1535 against NablaEngine: median cosine 0.96, relative error 29%.
+its gradient matches MuJoCo C's derivative to a median cosine of 1.000 and 0.3%. Of its two lowest worlds, one (0.89)
+is as low for NablaEngine's exact adjoint (fork and upstream), so that world is rough for every adjoint; the other
+(0.88, where NablaEngine's exact adjoint gives 1.000) may be that bug.
+
+NablaEngine's default adjoint, `clamp_kv=0`, is MuJoCo Warp's surrogate (docs/api.md, docs/configuration.md): on a
+position servo whose force sits at its force range it keeps the -kv damping term, which the clamped force does not
+have. The Sharpa's servos have kv and saturate often, so the default departs from the derivative by about 10% here
+(median cosine 0.991, one world at 0.64). `clamp_kv=1` drops the term and is exact: median cosine 1.000 and 0.09%,
+closer than #1535. It costs nothing in speed: on one node, 1.390 M steps/s with `clamp_kv=1` and 1.383 M with
+`clamp_kv=0` at 1,024 worlds; 1.391 M with `clamp_kv=1` at 4,096. Upstream 1.0.5 gives the same picture (0.994 M steps/s
+with `clamp_kv=1` at 1,024). The README chart's gradient bars for both NablaEngine rows are `clamp_kv=1`;
+`bench_nabla.py` takes it as `NABLA_CLAMP_KV=1`, building that adjoint variant beside the forward's
+(`clariden/diffsim_kv.sbatch`, job 4253635, 52 s; results/kv_4253635.jsonl, results/gradcheck_4253635.json).

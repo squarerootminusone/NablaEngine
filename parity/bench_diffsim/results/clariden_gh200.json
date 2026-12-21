@@ -843,6 +843,78 @@
    "pr": 1423,
    "cone": "pyramidal",
    "versions": {}
+  },
+  {
+   "sim": "NablaEngine",
+   "mode": "grad",
+   "worlds": 1024,
+   "steps_per_s": 1382720.0003273431,
+   "s_per_call": 0.011849108999740565,
+   "reps": 421,
+   "gpu_mem_mb": 986.0,
+   "finite": true,
+   "grad_abs_mean": 0.003432752098888159,
+   "iterations": 10,
+   "clamp_kv": 0,
+   "first_result_s": 18.65,
+   "versions": {
+    "jax": "0.12.0.1",
+    "engine_commit": "4df7d60c0af9"
+   }
+  },
+  {
+   "sim": "NablaEngine",
+   "mode": "grad",
+   "worlds": 4096,
+   "steps_per_s": 1391264.799100967,
+   "s_per_call": 0.0471053389996996,
+   "reps": 107,
+   "gpu_mem_mb": 1810.0,
+   "finite": true,
+   "grad_abs_mean": 0.004551271442323923,
+   "iterations": 10,
+   "clamp_kv": 1,
+   "first_result_s": 18.94,
+   "versions": {
+    "jax": "0.12.0.1",
+    "engine_commit": "4df7d60c0af9"
+   }
+  },
+  {
+   "sim": "NablaEngine 1.0.5 (upstream)",
+   "mode": "grad",
+   "worlds": 1024,
+   "steps_per_s": 994324.9920811497,
+   "s_per_call": 0.01647750999973141,
+   "reps": 303,
+   "gpu_mem_mb": 1060.0,
+   "finite": true,
+   "grad_abs_mean": 0.004311272408813238,
+   "iterations": 10,
+   "clamp_kv": 1,
+   "first_result_s": 3.48,
+   "versions": {
+    "jax": "0.12.0.1",
+    "engine_commit": "906577d9da71"
+   }
+  },
+  {
+   "sim": "NablaEngine",
+   "mode": "grad",
+   "worlds": 1024,
+   "steps_per_s": 1390262.7133523028,
+   "s_per_call": 0.011784822999743483,
+   "reps": 423,
+   "gpu_mem_mb": 986.0,
+   "finite": true,
+   "grad_abs_mean": 0.004297784995287657,
+   "iterations": 10,
+   "clamp_kv": 1,
+   "first_result_s": 3.51,
+   "versions": {
+    "jax": "0.12.0.1",
+    "engine_commit": "4df7d60c0af9"
+   }
   }
  ],
  "cold_start": [

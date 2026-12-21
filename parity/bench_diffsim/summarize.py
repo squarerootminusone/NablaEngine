@@ -1,7 +1,7 @@
 """Summary of the runs (results/*.jsonl, one line per process) as results/clariden_gh200.json.
 
   python summarize.py results/full_4248630.jsonl results/extra_4249010.jsonl results/upstream_4253108.jsonl \
-      results/mjwpr_4253328.jsonl --cold results/smoke_*.jsonl
+      results/mjwpr_4253328.jsonl results/kv_4253635.jsonl --cold results/smoke_*.jsonl
 
 Per simulator, world count and mode: steps/s, the time to the first result (setup: kernel build or model upload, plus
 the first call with its compilation), GPU memory, and the plausibility check. --cold: earlier runs whose first
@@ -33,7 +33,7 @@ def main():
         k = {x: r.get(x) for x in ("sim", "mode", "worlds", "steps_per_s", "s_per_call", "reps", "gpu_mem_mb",
                                    "finite", "tool_z_end_median", "tool_moved_1cm", "grad_abs_mean", "error",
                                    "integrator", "substeps", "matmul_precision", "iterations", "variant", "tol", "procs", "device",
-                                   "precision", "contact", "dofs", "joint_moved_02rad", "sphere_points", "source", "pr", "cone", "backward_graph")
+                                   "precision", "contact", "dofs", "joint_moved_02rad", "sphere_points", "source", "pr", "cone", "backward_graph", "clamp_kv")
              if r.get(x) is not None}
         if "steps_per_s" in r:
             k["first_result_s"] = round(first_result_s(r), 2)

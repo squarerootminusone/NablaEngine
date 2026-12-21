@@ -473,6 +473,7 @@ def run_kin(name, B, nvjp, save):
     import jax
     import jax.numpy as jnp
     from nablaengine import jax_ffi
+    R = lambda x: jnp.asarray(x, jax_ffi.real_dtype())   # (float64 in a DK_FP64=1 process)
     m, fp, com_body = kin_model(name)
     rng = np.random.default_rng({"kin_tree": 10, "kin_g1_forest": 10, "kin_g1_box": 11, "kin_multitree": 12,
                                  "kin_slide_tendon": 13}[name])
@@ -483,7 +484,7 @@ def run_kin(name, B, nvjp, save):
     com = np.zeros((B, info["com_words"]), np.float32)
     if info["com_body"]:
         com[:, :3] = rng.normal(0, 0.02, (B, 3))
-    res = [np.asarray(x) for x in jax_ffi.kinematics(jnp.asarray(q), jnp.asarray(v), jnp.asarray(com))]
+    res = [np.asarray(x) for x in jax_ffi.kinematics(R(q), R(v), R(com))]
     ref = mj_kin(m, q.astype(np.float64), v.astype(np.float64), com, info["com_body"])
     out["vs_mujoco"] = {k: err(x, r) for k, x, r in zip(KIN_OUT, res, ref)}
     ok = max(e["rel"] for e in out["vs_mujoco"].values()) <= TOL
@@ -510,8 +511,8 @@ def run_kin(name, B, nvjp, save):
         kin = dyn_query.kinematics
 
     def loss(qq, vv):
-        return sum(jnp.vdot(g, x) for g, x in zip(G, kin(qq, vv, jnp.asarray(com[:nw]))))
-    gq, gv = (np.asarray(x, np.float64) for x in jax.grad(loss, argnums=(0, 1))(jnp.asarray(q[:nw]), jnp.asarray(v[:nw])))
+        return sum(jnp.vdot(g, x) for g, x in zip(G, kin(qq, vv, R(com[:nw]))))
+    gq, gv = (np.asarray(x, np.float64) for x in jax.grad(loss, argnums=(0, 1))(R(q[:nw]), R(v[:nw])))
     rq, rv = [], []
     for w in range(nw):
         fq, fv = fd_kin(m, q[w], v[w], [g[w].astype(np.float64) for g in G], com[w], info["com_body"])
@@ -522,14 +523,14 @@ def run_kin(name, B, nvjp, save):
     ok &= max(rq + rv) <= TOL_VJP
     if name != "kin_g1_forest":
         n = min(16, B)
-        st = [jnp.asarray(x[:n]) for x in (q, v)]
-        warm = jnp.zeros((n, m.nv), jnp.float32)
-        ctrl = jnp.zeros((n, m.nu), jnp.float32)
-        fr = jnp.ones((n,), jnp.float32)
-        cm = jnp.asarray(com[:n])
+        st = [R(x[:n]) for x in (q, v)]
+        warm = R(np.zeros((n, m.nv)))
+        ctrl = R(np.zeros((n, m.nu)))
+        fr = R(np.ones((n,)))
+        cm = R(com[:n])
         sk = jax_ffi.make_step(iterations=5, substeps=2, kinematics=True)
         s0 = jax_ffi.make_step(iterations=5, substeps=2)
-        Gk = [jnp.asarray(rng.normal(size=x[:n].shape).astype(np.float32)) for x in res]
+        Gk = [R(rng.normal(size=x[:n].shape).astype(np.float32)) for x in res]
         a = sk(*st, warm, ctrl, fr, cm)
         b0 = s0(*st, warm, ctrl, fr, cm)
         bk = jax_ffi.kinematics(b0[0], b0[1], cm)
@@ -566,6 +567,7 @@ def run_terrain(name, B):
     import jax.numpy as jnp
     import mujoco
     from nablaengine import dyn_query, jax_ffi, terrain as T
+    R = lambda x: jnp.asarray(x, jax_ffi.real_dtype())   # (float64 in a DK_FP64=1 process)
     from nablaengine.params import PhysicsParams
     rng = np.random.default_rng(20 if name == "terrain_g1" else 21)
     if name == "terrain_g1":
@@ -594,7 +596,7 @@ def run_terrain(name, B):
     assert com.shape[1] == int(info["com_words"])
     for f, (o, w) in P.layout(m.nv).items():
         assert tuple(lay[f"params.{f}"]) == (3 + (T.OBJ_WORDS + T.OBJ_VEL_WORDS) * K + o, w), (f, lay)
-    res = [np.asarray(x) for x in jax_ffi.kinematics(jnp.asarray(q), jnp.asarray(v), jnp.asarray(com))]
+    res = [np.asarray(x) for x in jax_ffi.kinematics(R(q), R(v), R(com))]
     if "torso_mass" in P.fields:
         ref = [np.zeros_like(x, np.float64) for x in res]
         tb = m.body(com_body).id

@@ -31,11 +31,17 @@ XML = """
       <freejoint/>
       <geom name="obj" type="box" size="0.03 0.03 0.03" mass="0.2"/>
     </body>
-    <body name="tip" pos="-0.06 0 0.03">
+    <body name="tx" pos="-0.06 0 0.03">
       <joint name="px" type="slide" axis="1 0 0" armature="0.01" damping="0.5"/>
-      <joint name="py" type="slide" axis="0 1 0" armature="0.01" damping="0.5"/>
-      <joint name="pz" type="slide" axis="0 0 1" armature="0.01" damping="0.5"/>
-      <geom name="tip" type="sphere" size="0.02" mass="0.1"/>
+      <inertial pos="0 0 0" mass="0.05" diaginertia="1e-5 1e-5 1e-5"/>
+      <body name="ty">
+        <joint name="py" type="slide" axis="0 1 0" armature="0.01" damping="0.5"/>
+        <inertial pos="0 0 0" mass="0.05" diaginertia="1e-5 1e-5 1e-5"/>
+        <body name="tip">
+          <joint name="pz" type="slide" axis="0 0 1" armature="0.01" damping="0.5"/>
+          <geom name="tip" type="sphere" size="0.02" mass="0.1"/>
+        </body>
+      </body>
     </body>
   </worldbody>
   <contact>

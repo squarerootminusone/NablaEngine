@@ -289,8 +289,9 @@ def capture_key(jax_ffi, units, defines, arch, consts, unit_arch, prefix):
     raise RuntimeError("_build returned without reaching the cache key")
 
 
-def run_case(loader, opt_builder, env, target, pp_units=None):
-    """One case -> record dict (status ok / refused / patch / error, unit hashes, key hash), plus the DK_* read."""
+def run_case(loader, opt_builder, env, target, pp_units=None, keep=None):
+    """One case -> record dict (status ok / refused / patch / error, unit hashes, key hash), plus the DK_* read. keep: a
+    dict that receives the build's units, defines, common flags and unit_arch (scripts/sass_check.py)."""
     import numpy as np
     from nablaengine import jax_ffi
     saved = os.environ
@@ -319,6 +320,9 @@ def run_case(loader, opt_builder, env, target, pp_units=None):
         ffi = units.pop("dk_ffi.cu", None)
         kd, lib = capture_key(jax_ffi, units, plan["defines"], target, plan["consts"], plan["unit_arch"] or None,
                               "libdk_g1")
+        if keep is not None:
+            keep.update(units=dict(kd["units"]), defines=dict(kd.get("defines") or plan["defines"]),
+                        common=list(kd.get("common") or []), unit_arch=dict(kd.get("unit_arch") or {}))
         u = {n: sha(t) for n, t in sorted(kd["units"].items())}
         if ffi is not None:
             u["dk_ffi.cu"] = sha(ffi)

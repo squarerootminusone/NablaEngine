@@ -220,8 +220,8 @@ struct XState {
   std::vector<OptixTraversableHandle> meshes;
   OptixTraversableHandle* d_meshes = nullptr;
   std::vector<void*> keep;  // device buffers of the GASes
-  void *inst_buf = nullptr, *ias_buf = nullptr, *tmp_buf = nullptr, *res_buf = nullptr;
-  size_t inst_cap = 0, ias_cap = 0, tmp_cap = 0, res_cap = 0;
+  void *inst_buf = nullptr, *ias_buf = nullptr, *tmp_buf = nullptr;
+  size_t inst_cap = 0, ias_cap = 0, tmp_cap = 0;
 };
 struct __align__(OPTIX_SBT_RECORD_ALIGNMENT) SbtRec { char header[OPTIX_SBT_RECORD_HEADER_SIZE]; };
 

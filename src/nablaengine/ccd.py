@@ -334,11 +334,8 @@ __device__ void cv_gjk(float tol, int iters, CGeom& g1, CGeom& g2, f3 x1_0, f3 x
   for (int it = 0; it < iters; it++) {
     if (xnorm < min_norm || fabsf(xnorm_prev - xnorm) < CV_MINVAL) break;
     f3 dir_neg = x_k / xnorm;  // (_gjk_support: direction tuning for discrete geoms)
-#if CV_EPA_C && CV_GJK_HERE
-    if (false) {  // (MuJoCo C has no such tuning)
-#else
+#if !(CV_EPA_C && CV_GJK_HERE)  // (MuJoCo C has no such discrete-geom tuning)
     if (disc && xnorm < 1e-4f) {
-#endif
       if (n == 2) {
         f3 edge = simplex[1] - simplex[0];
         float e2 = dt3(edge, edge);
@@ -354,6 +351,7 @@ __device__ void cv_gjk(float tol, int iters, CGeom& g1, CGeom& g2, f3 x1_0, f3 x
         if (nn > CV_MINVAL) dir_neg = cvsign(dt3(dir_neg, nrm)) * nrm / nn;
       }
     }
+#endif
     SupportPoint sp1 = cv_support(g1, -dir_neg), sp2 = cv_support(g2, dir_neg);
     simplex1[n] = sp1.point; g1.index = sp1.cached; si1[n] = sp1.vidx;
     simplex2[n] = sp2.point; g2.index = sp2.cached; si2[n] = sp2.vidx;
@@ -733,7 +731,7 @@ __device__ int epa_c_horizon(Polytope& pt, int face, f3 w) {
       const int r = sret[t];
       if (--sp == 0) return r;
       const int p = sp - 1;
-      if (r < 0 || (!r && !epa_c_add_edge(pt, pt.adj[sf[p]][si[p]], sedge[p]))) sret[p] = -1;
+      if (r < 0) sret[p] = -1;
       spos[p]++;
       continue;
     }

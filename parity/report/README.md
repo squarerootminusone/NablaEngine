@@ -36,7 +36,6 @@ Links: `#step-N`, `#cat-<key>`, `#sc-<scene>` open the rows above them; `#perfor
 | `parity/results/bench-<sha12>.json` | `parity/clariden/bench.sbatch` (`parity/bench.py`), then `collect.py` | ms per control step at 256, 1,024, 4,096 worlds, float64 and float32, and MuJoCo C's time |
 | `parity/report/tracker.json` | the nabla session's tracker (`nabla/report/tracker.json` on supermimic branch nablamimic-contacts), copied by `tools/sync_tracker.sh <commit>` | every scene: verdicts in float64 and float32, error against floors, contacts, free run, gradient blocks, clip info; groups, steps, categories, notes |
 | clips (`vid/<scene>.f64.mp4`, `.f32.mp4`) | the nabla session's renders (`nabla/report/preview_site/vid`) | copied to `gh-pages` only, never to `main` |
-| `parity/report/steps.json` | copied from the nabla session's `nabla/report/preview.py` (`STEPS`) | step titles for the progress section |
 | git | the repo | merge tags, dates, and the `src/` tree of each commit |
 
 Results attach to an engine by the git tree of `src/`, not by commit: a commit that changes only `parity/` or
@@ -73,11 +72,4 @@ bash tools/publish_status.sh --clips <dir of clips>           # also replace vid
 replaces what it is given, and force-pushes with a lease on the commit it started from: two publishes at once cannot
 drop each other's part, the later one fails and is rerun. Pages rebuilds within a minute.
 
-Text that is not computed lives in `status.py`: `CHANGES` (an entry per merged change: tag, name, applies, before, now, and grad / note where they apply), `AIM` and `NOTE` (one
-entry per new merge tag), `OPEN`, `NEEDS`, `EARLY`. A new step's title and scenes come with the tracker; its title also
-goes into `steps.json` for the progress section.
-
-## Not on the page
-
-Branch and consumer bookkeeping (`consumers.json`) is kept in the repo but left off the page on purpose: the page
-tracks the engine, not who uses which build.
+Text that is not computed lives in `status.py`: `CHANGES` (an entry per merged change: tag, name, applies, before, now, and grad / note where they apply), `OPEN`, `NEEDS`, `EARLY`. A new step's title and scenes come with the tracker.

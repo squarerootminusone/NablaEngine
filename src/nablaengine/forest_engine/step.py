@@ -2023,12 +2023,6 @@ __device__ DK_INL_MATVEC void matvec(const float* A, const float* v, float* out,
   __syncwarp();
 }
 
-__device__ __forceinline__ float vdot(const float* a, const float* b, int lane) {
-  float acc = 0.f;
-  for (int i = lane; i < NV; i += 32) acc += a[i] * b[i];
-  return warp_sum(acc);
-}
-
 // total cost at the current qacc (needs Ma and efc_jar)
 template <class S>
 __device__ DK_INL_COST float total_cost(S& s, int lane) {
@@ -2069,7 +2063,7 @@ __device__ __noinline__ void integrate_root(float* qpos, const float* qvel, floa
 }
 """
 
-STEP_DEVICE = STEP_DEVICE.replace("@@OBB_DEVICE@@", convex.COMMON).replace("@@CONVEX_DEVICE@@", convex.DEVICE + convex.rounded_source())
+STEP_DEVICE = STEP_DEVICE.replace("@@OBB_DEVICE@@", convex.COMMON).replace("@@CONVEX_DEVICE@@", convex.DEVICE)
 
 STEP_KERNEL = r"""
 // a contact's support as dof bits (con_mask) from x = the body mask of its two chains' symmetric difference (bit b:

@@ -277,9 +277,7 @@ def check(m, foot_pairs=None, com_body=COM_BODY, scope="engine"):
                  for p in range(m.npair) if 3 in _pair_codes(m, p))
     cyl_ok = all(_pair_codes(m, p) in ((0, 5), (1, 5), (2, 5), (5, 5), (3, 5), (5, 6)) for p in range(m.npair)
                  if 5 in _pair_codes(m, p))
-    mesh_ok = True
     add("H14b", types - {3, 5, 6} <= ADJOINT_TYPES and (3 not in types or box_ok) and (5 not in types or cyl_ok)
-        and (6 not in types or mesh_ok)
         and not planes_off_world, "error",
         "contact pair geoms are planes (on the world body), spheres or capsules in the adjoint, boxes in pairs "
         "with planes, spheres, capsules or boxes (model_hooks.py), cylinders (g1_engine.cylinder, cylccd) and meshes "
@@ -479,7 +477,6 @@ def check_forest(m, foot_pairs=None, com_body=None):
     add("T4", na_max <= _src.MAX_ANC, f"at most {_src.MAX_ANC} hinge / slide ancestors per body (c_anc)", na_max)
 
     bad, seen = [], set()
-    from nablaengine._optional import FOREST, load
     _ten = load("nablaengine.forest_engine", FOREST, "tendon")
     tbad_act = {n for n, why in _ten.check_actuators(m)}
     _mus = load("nablaengine.forest_engine", FOREST, "muscle")
@@ -491,9 +488,9 @@ def check_forest(m, foot_pairs=None, com_body=None):
         j = int(m.actuator_trnid[a, 0])
         affine = int(m.actuator_biastype[a]) == int(mujoco.mjtBias.mjBIAS_AFFINE)
         if m.actuator_trntype[a] == T.mjTRN_TENDON:
-            if _name(m, mujoco.mjtObj.mjOBJ_ACTUATOR, a) in tbad_act or \
-                    (mujoco.mj_id2name(m, mujoco.mjtObj.mjOBJ_ACTUATOR, a) or str(a)) in tbad_act:
-                bad.append(_name(m, mujoco.mjtObj.mjOBJ_ACTUATOR, a))
+            aname = _name(m, mujoco.mjtObj.mjOBJ_ACTUATOR, a)
+            if aname in tbad_act:
+                bad.append(aname)
             continue
         joint = m.actuator_trntype[a] == T.mjTRN_JOINT and 0 <= j < m.njnt
         dof = int(m.jnt_dofadr[j]) if joint else -1

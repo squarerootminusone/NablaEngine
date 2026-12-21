@@ -1668,12 +1668,6 @@ __device__ DK_INL_MATVEC void matvec(const float* A, const float* v, float* out,
   __syncwarp();
 }
 
-__device__ __forceinline__ float vdot(const float* a, const float* b, int lane) {
-  float acc = 0.f;
-  for (int i = lane; i < NV; i += 32) acc += a[i] * b[i];
-  return warp_sum(acc);
-}
-
 // total cost at the current qacc (needs Ma and efc_jar)
 template <class S>
 __device__ DK_INL_COST float total_cost(S& s, int lane) {
@@ -2718,7 +2712,6 @@ __device__ __noinline__ bool terrain_hfield_point(int j, int gt, const float* sz
 #define HF_FACE 0
 #define HF_POINT 1
 #define HF_DEEP 2
-#define HF_MIN_NEXT 1e-3f  // MuJoCo Warp's MIN_DIST_TO_NEXT_CONTACT (here a candidate below it is never taken)
 
 struct HfCand {  // a candidate (hfield frame): the core point x = a + t d, its prism point x - (dist + r) n
   float dist, n[3], t;  // t: the core parameter (0 .. 1 from axis end -1 to +1)
@@ -2949,52 +2942,6 @@ __device__ __forceinline__ bool hf_tri(const float (*k)[3], int i, float zmin, f
   return !(v[0][2] < zmin && v[1][2] < zmin && v[2][2] < zmin);
 }
 
-// distance from p to triangle (a, b, c) (Ericson, Real-Time Collision Detection 5.1.5)
-__device__ float hf_pt_tri(const float* p, const float* a, const float* b, const float* c);
-
-// distance from p to the heightfield surface where it is below reach: the top triangles of cells rmin .. rmax - 1,
-// cmin .. cmax - 1 (cell (r, c) between columns c, c + 1) within reach of p horizontally (a triangle nearer than reach
-// is in one of them; the others are not visited), hfield frame; >= reach if none is nearer
-__device__ float hf_surf_dist(const float* p, float reach, int rmin, int rmax, int cmin, int cmax, float dx, float dy,
-                              const float* hs, const float* hd, int ncol) {
-  float best = 3.4e38f;
-  const float pad = reach + 1e-4f;
-  const int c0 = max(cmin, int(floorf((p[0] - pad + hs[0]) / dx))), c1 = min(cmax - 1, int(floorf((p[0] + pad + hs[0]) / dx)));
-  const int r0 = max(rmin, int(floorf((p[1] - pad + hs[1]) / dy))), r1 = min(rmax - 1, int(floorf((p[1] + pad + hs[1]) / dy)));
-  for (int rr = r0; rr <= r1; rr++)
-    for (int cc = c0; cc <= c1; cc++) {
-      float k[4][3];
-      hf_cell(hs, hd, ncol, dx, dy, rr, cc + 1, k);  // (the prisms' own vertices)
-      best = fminf(best, fminf(hf_pt_tri(p, k[0], k[3], k[2]), hf_pt_tri(p, k[0], k[1], k[3])));  // (hf_tri's split)
-    }
-  return best;
-}
-
-__device__ float hf_pt_tri(const float* p, const float* a, const float* b, const float* c) {
-  float ab[3], ac[3], ap[3], q[3];
-  for (int k = 0; k < 3; k++) { ab[k] = b[k] - a[k]; ac[k] = c[k] - a[k]; ap[k] = p[k] - a[k]; }
-  float d1 = dot3(ab, ap), d2 = dot3(ac, ap);
-  if (d1 <= 0.f && d2 <= 0.f) { for (int k = 0; k < 3; k++) q[k] = a[k]; }
-  else {
-    float bp[3] = {p[0] - b[0], p[1] - b[1], p[2] - b[2]}, d3 = dot3(ab, bp), d4 = dot3(ac, bp);
-    float cp[3] = {p[0] - c[0], p[1] - c[1], p[2] - c[2]}, d5 = dot3(ab, cp), d6 = dot3(ac, cp);
-    float vc = d1 * d4 - d3 * d2, vb = d5 * d2 - d1 * d6, va = d3 * d6 - d5 * d4;
-    if (d3 >= 0.f && d4 <= d3) { for (int k = 0; k < 3; k++) q[k] = b[k]; }
-    else if (d6 >= 0.f && d5 <= d6) { for (int k = 0; k < 3; k++) q[k] = c[k]; }
-    else if (vc <= 0.f && d1 >= 0.f && d3 <= 0.f) { float v = d1 / (d1 - d3); for (int k = 0; k < 3; k++) q[k] = a[k] + v * ab[k]; }
-    else if (vb <= 0.f && d2 >= 0.f && d6 <= 0.f) { float w = d2 / (d2 - d6); for (int k = 0; k < 3; k++) q[k] = a[k] + w * ac[k]; }
-    else if (va <= 0.f && (d4 - d3) >= 0.f && (d5 - d6) >= 0.f) {
-      float w = (d4 - d3) / ((d4 - d3) + (d5 - d6));
-      for (int k = 0; k < 3; k++) q[k] = b[k] + w * (c[k] - b[k]);
-    } else {
-      float den = 1.f / (va + vb + vc), v = vb * den, w = vc * den;
-      for (int k = 0; k < 3; k++) q[k] = a[k] + v * ab[k] + w * ac[k];
-    }
-  }
-  float w[3] = {p[0] - q[0], p[1] - q[1], p[2] - q[2]};
-  return sqrtf(dot3(w, w));
-}
-
 // add_contact (step.py) returning the contact's index (-1 beyond MAXCON): the native contacts tape their candidate
 template <class S>
 __device__ __forceinline__ int add_contact_aux(S& s, int pair, int slot, float dist, const float* pos,
@@ -3038,12 +2985,6 @@ __device__ __forceinline__ void hf_con_of(const HfCand& c, const float* a, const
     const float x = RFMA(c.t, d[q], a[q]);
     o->pos[q] = RFMS(s, c.n[q], x); o->n[q] = c.n[q]; o->q[q] = RFMS(h, c.n[q], x);
   }
-}
-// a candidate's contact position (hfield frame): midway between its prism point and the geom's surface (hf_con_of's)
-__device__ __forceinline__ void hf_pos(const HfCand& c, const float* a, const float* d, float r, float* pos) {
-  const float s = RFMA(0.5f, c.dist, r);
-#pragma unroll
-  for (int q = 0; q < 3; q++) pos[q] = RFMS(s, c.n[q], RFMA(c.t, d[q], a[q]));
 }
 // a contact's point (hfield frame) in the world: R p + pos of heightfield hh
 __device__ __forceinline__ void hf_world_point(const float* hh, const float* p, float* o) {
@@ -3413,79 +3354,6 @@ __device__ __noinline__ int hfield_native(int j, int gt, const float* sz, const 
   if (nc == 0) return 0;
   for (int q = 0; q < nc; q++) hf_con_of(cand[q], a, d, r, out + q);
   return nc;
-  // keep the candidates whose prism point is a closest point of the heightfield surface (the prisms' top triangles):
-  // a prism's own edge next to a neighbouring triangle (an edge inside a flat or concave part of the surface) gives a
-  // farther point than that triangle and is dropped; convex ridges and peaks stay. A candidate inside the core
-  // (0 < t < 1: a face-region end at a triangle boundary, an edge point) stays only where the core's distance to the
-  // surface has a local minimum: the surface 0.5 mm along the core on either side is not closer (a ridge under the
-  // core; on a plane only the core's ends stay, as the plane's contacts). Penetrating cores (HF_DEEP) stay
-  const float dl = sqrtf(dot3(d, d));
-  int nk = 0;
-  for (int i = 0; i < nc; i++) {
-    const HfCand& ci = cand[i];
-    bool keep = true;
-    if (ci.type != HF_DEEP) {
-      float x[3], h = ci.dist + r;  // the core point and its distance to the candidate's prism
-      for (int k = 0; k < 3; k++) x[k] = a[k] + ci.t * d[k];
-      keep = hf_surf_dist(x, h, rmin, rmax, cmin, cmax, dx, dy, hs, hd, ncol) >= h - 1e-6f;
-      if (keep && ci.t > 0.f && ci.t < 1.f)  // inside the core: a local minimum of the distance along it
-        for (int sg = -1; sg <= 1 && keep; sg += 2) {
-          float tb = fminf(fmaxf(ci.t + float(sg) * 5e-4f / fmaxf(dl, 1e-6f), 0.f), 1.f), xb[3];
-          for (int k = 0; k < 3; k++) xb[k] = a[k] + tb * d[k];
-          keep = hf_surf_dist(xb, h, rmin, rmax, cmin, cmax, dx, dy, hs, hd, ncol) >= h - 1e-8f;
-        }
-    }
-    if (keep) cand[nk++] = cand[i];
-  }
-  nc = nk;
-  if (nc == 0) return 0;
-  // MuJoCo's choice (ccd_hfield_kernel): the deepest, the farthest from it, the farthest from their line, the fourth
-  int id0 = 0;
-  for (int i = 1; i < nc; i++) if (cand[i].dist < cand[id0].dist) id0 = i;
-  float p0[3], p1[3], p2[3], pi[3];
-  hf_pos(cand[id0], a, d, r, p0);
-  int ids[4] = {id0, -1, -1, -1}, n = 1;
-  float best = -1.f;
-  for (int i = 0; i < nc; i++) {
-    if (i == id0) continue;
-    hf_pos(cand[i], a, d, r, pi);
-    float w[3] = {pi[0] - p0[0], pi[1] - p0[1], pi[2] - p0[2]}, l = sqrtf(dot3(w, w));
-    if (l > best) { best = l; ids[1] = i; }
-  }
-  if (ids[1] >= 0 && best >= HF_MIN_NEXT) {
-    n = 2;
-    hf_pos(cand[ids[1]], a, d, r, p1);
-    const float* n0 = cand[id0].n;
-    float l01[3], w01[3] = {p0[0] - p1[0], p0[1] - p1[1], p0[2] - p1[2]};
-    cross(n0, w01, l01);
-    best = -1.f;
-    for (int i = 0; i < nc; i++) {
-      if (i == id0 || i == ids[1]) continue;
-      hf_pos(cand[i], a, d, r, pi);
-      float w[3] = {pi[0] - p0[0], pi[1] - p0[1], pi[2] - p0[2]}, l = fabsf(dot3(w, l01));
-      if (l > best) { best = l; ids[2] = i; }
-    }
-    if (ids[2] >= 0 && best >= HF_MIN_NEXT) {
-      n = 3;
-      hf_pos(cand[ids[2]], a, d, r, p2);
-      float m2[3], m12[3], w02[3] = {p0[0] - p2[0], p0[1] - p2[1], p0[2] - p2[2]},
-                           w12[3] = {p1[0] - p2[0], p1[1] - p2[1], p1[2] - p2[2]};
-      cross(n0, w02, m2);
-      cross(n0, w12, m12);
-      best = -1.f;
-      for (int i = 0; i < nc; i++) {
-        if (i == id0 || i == ids[1] || i == ids[2]) continue;
-        hf_pos(cand[i], a, d, r, pi);
-        float w[3] = {pi[0] - p0[0], pi[1] - p0[1], pi[2] - p0[2]};
-        float u[3] = {p1[0] - pi[0], p1[1] - pi[1], p1[2] - pi[2]};
-        float l = fabsf(dot3(w, m2)) + fabsf(dot3(u, m12));
-        if (l > best) { best = l; ids[3] = i; }
-      }
-      if (ids[3] >= 0 && best >= HF_MIN_NEXT) n = 4;
-    }
-  }
-  for (int k = 0; k < n; k++) hf_con_of(cand[ids[k]], a, d, r, out + k);
-  return n;
 }
 
 // the adjoint's replay of a native contact: the candidate pid of geom (gt, sz, gp, gq) and heightfield j, recomputed

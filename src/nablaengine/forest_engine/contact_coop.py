@@ -45,9 +45,6 @@ HEAD = r"""#ifndef DK_CONTACT_COOP
 #endif
 #define CY_POOL_ON (CY_PRE_ON && CY_POOL)
 #define CY_PRE_R 3  // rounds of 32 jobs cy_pre keeps (a batch with more takes the replay and cy_coop's passes)
-#ifndef CT_TEST_SKIP
-#define CT_TEST_SKIP 0  // (timing tests only: bit 1 skips bb_coop's jobs, bit 2 cy_coop's; their gradients then 0)
-#endif
 #define BB_COOP_T(t1, t2) (BB_COOP_ON && (t1) == 3 && (t2) == 3)
 #define CY_COOP_T(t1, t2) (CY_COOP_ON && (@CYL_T@))
 #define BB_COOP_PAIR(pair) ((pair) < NPAIR && BB_COOP_T(c_gtype[PG1(pair)], c_gtype[PG2(pair)]))
@@ -181,7 +178,7 @@ __device__ __forceinline__ void bb_coop(Adj& s, int lane, bool mine, int pair, i
 #pragma unroll
     for (int k = 0; k < 7; k++) rec[k] = __shfl_sync(0xffffffffu, cw[12 + k], c);
     float g = 0.f;
-    if (t < nt && !(CT_TEST_SKIP & 1)) g = bb_dir(s.gx, s.gq, pr, sl, j, rec);
+    if (t < nt) g = bb_dir(s.gx, s.gq, pr, sl, j, rec);
 #pragma unroll
     for (int k = 0; k < 12; k++) {  // direction k of this lane's contact: job 12 u0 + k
       const int sk = 12 * u0 + k - i0;
@@ -284,7 +281,7 @@ __device__ __forceinline__ void cy_coop(Adj& s, int lane, bool mine, int pair, i
       if (mm) { nm++; mm &= mm - 1u; }
     }
     float out[4][CY_NT];
-    if (t < nj && !(CT_TEST_SKIP & 2)) {
+    if (t < nj) {
       cy_dir(s.gx, s.gq, pr, jj, nm, sl, cr, out);
     } else {
       for (int i = 0; i < 4; i++)

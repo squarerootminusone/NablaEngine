@@ -46,21 +46,13 @@ _CC_HEAD = ("float* dbg CC_REC_PARAM) {", "float* dbg) {", "float* dbg, float* p
 _CC_CALL = ("cw, dbg CC_REC_ARG)", "cw, dbg)", "cw, dbg, pp)", "cw, dbg, pp CC_REC_ARG)")
 
 
-ELLIPTIC_SKIPPED = []   # the edits an elliptic build left out (their anchors are the pyramidal contact adjoint's)
-
-
 def _cone_hooks(m, src, hooks):
     """hooks, less (with the elliptic cone) those whose anchor the elliptic contact adjoint replaced: the foot pairs'
     impedance and the contact-parameter partials, which only the foot fields (refused with the elliptic cone) use."""
     import mujoco
     if int(m.opt.cone) != int(mujoco.mjtCone.mjCONE_ELLIPTIC):
         return hooks
-    keep = []
-    for h in hooks:
-        if src.count(h[0]) == 0:
-            ELLIPTIC_SKIPPED.append(h[0][:70])
-        else:
-            keep.append(h)
+    keep = [h for h in hooks if src.count(h[0]) > 0]
     # the contact-parameter partials' call names sref / simp, which the foot edit declares at the adjoint's impedance
     # line; the elliptic adjoint rewrote that line, and with no foot pairs (refused) they are the pair's own
     keep = [(h[0], h[1].replace(", sref, simp, pp", ", PSOLREF(pair), PSOLIMP(pair), pp"), *h[2:]) for h in keep]

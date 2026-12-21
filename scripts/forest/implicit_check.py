@@ -461,18 +461,35 @@ def run_p2p(args):
     if fp64:
         jax.config.update("jax_enable_x64", True)
     dtype = np.float64 if fp64 else np.float32
-    rec = Path(args.clip)
-    z = np.load(rec / "record.npz")
-    K = args.K
-    Q, V, C = z["qpos"][:, K], z["qvel"][:, K], z["ctrl"][:, K]
-    mjb_path = rec / f"model_e{K}.mjb"
-    if args.xml:
-        m = _load_p2p_model(args.xml, mjb_path if mjb_path.exists() else None)
+    if args.states:
+        z = np.load(args.states)
+        m = _load_p2p_model(args.xml, None)
+        ht_idx = np.nonzero(z["hand_tool"] > 0)[0] if "hand_tool" in z.files else np.arange(len(z["qpos"]))
+        pick = ht_idx[:4]
+        Q_init = z["qpos"][pick].astype(np.float64)
+        V_init = z["qvel"][pick].astype(np.float64)
+        U_init = z["ctrl"][pick].astype(np.float64)
+        if U_init.shape[1] == m.nu + 1 and m.nu == 29:
+            U_init = np.delete(U_init, 22, axis=1)
+        T0s = [int(i) for i in pick]
+        Q = V = C = None
     else:
-        m = mujoco.MjModel.from_binary_path(str(mjb_path))
-    if C.shape[1] == m.nu + 1 and m.nu == 29:
-        # Drop inert pad_ta tendon actuator column (index 22)
-        C = np.delete(C, 22, axis=1)
+        rec = Path(args.clip)
+        z = np.load(rec / "record.npz")
+        K = args.K
+        Q, V, C = z["qpos"][:, K], z["qvel"][:, K], z["ctrl"][:, K]
+        mjb_path = rec / f"model_e{K}.mjb"
+        if args.xml:
+            m = _load_p2p_model(args.xml, mjb_path if mjb_path.exists() else None)
+        else:
+            m = mujoco.MjModel.from_binary_path(str(mjb_path))
+        if C.shape[1] == m.nu + 1 and m.nu == 29:
+            # Drop inert pad_ta tendon actuator column (index 22)
+            C = np.delete(C, 22, axis=1)
+        T0s = [int(x) for x in args.t0.split(",")]
+        Q_init = np.stack([Q[t] for t in T0s]).astype(np.float64)
+        V_init = np.stack([V[t] for t in T0s]).astype(np.float64)
+        U_init = np.stack([C[t] for t in T0s]).astype(np.float64)
     m.opt.timestep = args.dt
     nsub = int(round(0.02 / m.opt.timestep))
     ob = m.body("obj").id
@@ -492,10 +509,9 @@ def run_p2p(args):
     print(f"[p2p] nq={m.nq} nv={m.nv} nu={m.nu} npair={m.npair} dt={m.opt.timestep*1e3:.2f}ms nsub={nsub} "
           f"iters={args.iters} couple={icfg.couple} fp64={fp64} sizeof_sim={info['sizeof_sim']}", flush=True)
 
-    T0s = [int(x) for x in args.t0.split(",")]
     B = len(T0s)
-    q = np.stack([Q[t] for t in T0s]).astype(dtype)
-    v = np.stack([V[t] for t in T0s]).astype(dtype)
+    q = Q_init.astype(dtype)
+    v = V_init.astype(dtype)
     w = np.zeros((B, jax_ffi.warm_words()), dtype=dtype)
     fric = np.full((B,), 0.5, dtype=dtype)
     com = np.zeros((B, info["com_words"]), dtype=dtype)
@@ -503,12 +519,28 @@ def run_p2p(args):
     fwd = jax.jit(lambda q_, v_, w_, u_: jax_ffi.forward(
         q_, v_, w_, u_, jnp.asarray(fric), jnp.asarray(com), iterations=args.iters, substeps=nsub, contacts=True))
 
+    # First verify 5-step GPU parity against CpuImplicitRef on the 36-DOF P2P Sharpa model!
+    if icfg.couple == "lu" and nsub == 1:
+        refs = [CpuImplicitRef(m, icfg) for _ in range(B)]
+        qr_l, vr_l = [Q_init[b].copy() for b in range(B)], [V_init[b].copy() for b in range(B)]
+        qp, vp, wp = q.copy(), v.copy(), w.copy()
+        max_dq, max_dv = 0.0, 0.0
+        for step_i in range(5):
+            u_s = (np.stack([C[t + step_i] for t in T0s]) if C is not None else U_init)
+            qp, vp, wp, _, _ = fwd(jnp.asarray(qp), jnp.asarray(vp), jnp.asarray(wp), jnp.asarray(u_s.astype(dtype)))
+            qp_np, vp_np = np.asarray(qp), np.asarray(vp)
+            for b in range(B):
+                qr_l[b], vr_l[b], _, _ = refs[b].step(qr_l[b], vr_l[b], u_s[b].astype(np.float64), iterations=args.iters)
+                max_dq = max(max_dq, float(np.max(np.abs(qp_np[b] - qr_l[b]))))
+                max_dv = max(max_dv, float(np.max(np.abs(vp_np[b] - vr_l[b]))))
+        print(f"[p2p] 5-step 36-DOF parity vs CpuImplicitRef: max|dq|={max_dq:.3e} max|dv|={max_dv:.3e}", flush=True)
+
     # 50-step replay
     fs = np.zeros((args.N, B))
     spins = np.zeros((args.N, B, 3))
     pens = np.zeros((args.N, B))
     for k in range(args.N):
-        u = np.stack([C[t + k] for t in T0s]).astype(dtype)
+        u = (np.stack([C[t + k] for t in T0s]) if C is not None else U_init).astype(dtype)
         q, v, w, inf, con = fwd(jnp.asarray(q), jnp.asarray(v), jnp.asarray(w), jnp.asarray(u))
         ct = jax_ffi.contact_table(con, substeps=nsub)
         pairs, dists, fns = np.asarray(ct["pair"]), np.asarray(ct["dist"]), np.asarray(ct["force_normal"])
@@ -525,10 +557,10 @@ def run_p2p(args):
           f"grip p50={np.median(fs):.2f} N, pen p95={np.percentile(pens, 95):.2f} mm, spin_flip={spin_flip:.2f}", flush=True)
 
     # 20 s (1,000 control steps) creep test
-    q = np.stack([Q[t] for t in T0s]).astype(dtype)
-    v = np.stack([V[t] for t in T0s]).astype(dtype)
+    q = Q_init.astype(dtype)
+    v = V_init.astype(dtype)
     w = np.zeros((B, jax_ffi.warm_words()), dtype=dtype)
-    u_hold = jnp.asarray(np.stack([C[t] for t in T0s]).astype(dtype))
+    u_hold = jnp.asarray(U_init.astype(dtype))
     d_mj = mujoco.MjData(m)
     rel = np.zeros((1000, B, 3))
     f_end = np.zeros(B)
@@ -598,6 +630,7 @@ def main():
     ap.add_argument("--iters", type=int, default=4)
     ap.add_argument("--steps", type=int, default=20)
     ap.add_argument("--clip", default="")
+    ap.add_argument("--states", default="", help="Optional states.npz matched directly to --xml")
     ap.add_argument("--xml", default="", help="Optional P2P MJCF XML converted via to_engine()")
     ap.add_argument("--K", type=int, default=0)
     ap.add_argument("--N", type=int, default=50)

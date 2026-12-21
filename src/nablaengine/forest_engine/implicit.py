@@ -410,10 +410,17 @@ __device__ __noinline__ void impl_lu_factor(float* H, unsigned char* piv, int la
     const bool m0 = v0 && c0 > k, m1 = v1 && c1 > k;
     int r = k + 1;
     for (; r + 3 < NV; r += 4) {
-      const float l0 = H[(r + 0) * NV + k] * inv;
-      const float l1 = H[(r + 1) * NV + k] * inv;
-      const float l2 = H[(r + 2) * NV + k] * inv;
-      const float l3 = H[(r + 3) * NV + k] * inv;
+      float l0 = 0.f, l1 = 0.f, l2 = 0.f, l3 = 0.f;
+      if (lane == 0) {
+        l0 = H[(r + 0) * NV + k] * inv; H[(r + 0) * NV + k] = l0;
+        l1 = H[(r + 1) * NV + k] * inv; H[(r + 1) * NV + k] = l1;
+        l2 = H[(r + 2) * NV + k] * inv; H[(r + 2) * NV + k] = l2;
+        l3 = H[(r + 3) * NV + k] * inv; H[(r + 3) * NV + k] = l3;
+      }
+      l0 = __shfl_sync(0xffffffffu, l0, 0);
+      l1 = __shfl_sync(0xffffffffu, l1, 0);
+      l2 = __shfl_sync(0xffffffffu, l2, 0);
+      l3 = __shfl_sync(0xffffffffu, l3, 0);
       if (m0) {
         H[(r + 0) * NV + c0] = fmaf(-l0, uk0, H[(r + 0) * NV + c0]);
         H[(r + 1) * NV + c0] = fmaf(-l1, uk0, H[(r + 1) * NV + c0]);
@@ -426,16 +433,13 @@ __device__ __noinline__ void impl_lu_factor(float* H, unsigned char* piv, int la
         H[(r + 2) * NV + c1] = fmaf(-l2, uk1, H[(r + 2) * NV + c1]);
         H[(r + 3) * NV + c1] = fmaf(-l3, uk1, H[(r + 3) * NV + c1]);
       }
-      if (lane == 0) {
-        H[(r + 0) * NV + k] = l0; H[(r + 1) * NV + k] = l1;
-        H[(r + 2) * NV + k] = l2; H[(r + 3) * NV + k] = l3;
-      }
     }
     for (; r < NV; r++) {
-      const float lr = H[r * NV + k] * inv;
+      float lr = 0.f;
+      if (lane == 0) { lr = H[r * NV + k] * inv; H[r * NV + k] = lr; }
+      lr = __shfl_sync(0xffffffffu, lr, 0);
       if (m0) H[r * NV + c0] = fmaf(-lr, uk0, H[r * NV + c0]);
       if (m1) H[r * NV + c1] = fmaf(-lr, uk1, H[r * NV + c1]);
-      if (lane == 0) H[r * NV + k] = lr;
     }
     __syncwarp();
   }
@@ -590,7 +594,7 @@ __device__ void impl_hessian_full(S& s, int ncon, const unsigned (&world)[CPL], 
     const int c = __ffs(m) - 1;
     const unsigned gw = __ballot_sync(0xffffffffu, (grp[q] >> c) & 1u), gm = w ? m & gw : 1u << c;
     m &= ~gm;
-    if (!w) __syncwarp();
+    __syncwarp();
     const int nd = s.con_nd[c0 + c];
     const unsigned char* dof = s.con_dof[c0 + c];
     constexpr int hlo[HSETS] = HSET_LO;
@@ -672,7 +676,7 @@ __device__ void impl_hessian_sym(S& s, int ncon, const unsigned (&world)[CPL], c
     const int c = __ffs(m) - 1;
     const unsigned gw = __ballot_sync(0xffffffffu, (grp[q] >> c) & 1u), gm = w ? m & gw : 1u << c;
     m &= ~gm;
-    if (!w) __syncwarp();
+    __syncwarp();
     const int nd = s.con_nd[c0 + c];
     const unsigned char* dof = s.con_dof[c0 + c];
     constexpr int hlo[HSETS] = HSET_LO;
@@ -931,8 +935,9 @@ __device__ void substep_post_impl(S& s, int iterations, int lane, int* niter_out
         __syncwarp();
       }
       for (int i = NV - 1; i >= 0; i--) {
-        float xk = s.dv[i] / s.L[TRI(i, i)];
-        if (lane == 0) s.dv[i] = xk;
+        float xk = 0.f;
+        if (lane == 0) { xk = s.dv[i] / s.L[TRI(i, i)]; s.dv[i] = xk; }
+        xk = __shfl_sync(0xffffffffu, xk, 0);
         for (int j = lane; j < i; j += 32) s.dv[j] = fmaf(-s.L[TRI(i, j)], xk, s.dv[j]);
         __syncwarp();
       }

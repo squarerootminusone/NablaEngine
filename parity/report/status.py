@@ -270,6 +270,65 @@ HAZARDS = [
 AUDIT = Path(__file__).with_name("p2p_audit.html")
 
 
+
+DIFFSIM = ROOT / "parity" / "bench_diffsim" / "results" / "clariden_gh200.json"
+
+
+def diffsim(w):
+    """Performance tab: NablaEngine against other differentiable simulators on one scene (parity/bench_diffsim)."""
+    if not DIFFSIM.exists():
+        return
+    R = json.loads(DIFFSIM.read_text())
+    runs = R["runs"]
+
+    def get(sim, mode, n, **kw):
+        return next((r for r in runs if r["sim"] == sim and r["mode"] == mode and r["worlds"] == n
+                     and "steps_per_s" in r and all(r.get(k) == v for k, v in kw.items())), None)
+    rows = [("NablaEngine", "m28 · jax_ffi, its own adjoint", {}, None),
+            ("MuJoCo Warp", "4.2 · one CUDA graph per rollout", {}, "no gradient: step has no adjoint"),
+            ("Genesis", "1.7 · gradient with its approximate integrator", {"integrator": "implicitfast"}, None),
+            ("MJX", "MuJoCo 4.2 · solver loop as a scan for the gradient", {"matmul_precision": "highest"}, None)]
+    fmt = lambda v: f"{v / 1e6:.2f} M" if v >= 5e5 else f"{v / 1e3:.0f}k"
+    mx = max(r["steps_per_s"] for r in runs if r.get("worlds") == 4096 and "steps_per_s" in r)
+    w('<section class="stack" aria-labelledby="h-diffsim"><h2 id="h-diffsim">Against other differentiable simulators</h2>')
+    w('<p class="meta">steps per second · 4,096 worlds · float32 · one GH200 per simulator (Clariden) · '
+      "Play2Perfect's Sharpa hand and KUKA arm on a tool, 6.67 ms steps, 16-step rollouts · "
+      '<code>parity/bench_diffsim</code></p>')
+    w('<div class="tkey"><span><i style="background:var(--accent)"></i>forward</span>'
+      '<span><i style="background:var(--eng)"></i>forward + backward (gradient through all 16 steps)</span></div>'
+      '<div class="tchart">')
+    for name, detail, kw, nograd in rows:
+        w(f'<div class="tr"><div class="tl"><code>{esc(name)}</code><span>{esc(detail)}</span></div><div>')
+        for mode, col in (("fwd", "var(--accent)"), ("grad", "var(--eng)")):
+            r = get(name, mode, 4096, **(kw if mode == "fwd" else {}))
+            if r:
+                v = r["steps_per_s"]
+                w(f'<div class="tb" title="{"forward" if mode == "fwd" else "forward + backward"}: {v:,.0f} steps/s, '
+                  f'{r.get("gpu_mem_mb") or 0:,.0f} MB"><i style="width:{100 * v / mx:.1f}%;background:{col}">'
+                  f'<b>{fmt(v)}</b></i></div>')
+            else:
+                w(f'<div class="tb"><span style="font-size:12.5px;color:var(--muted);align-self:center">'
+                  f'{esc(nograd or "not run")}</span></div>')
+        w("</div></div>")
+    w("</div>")
+    w('<p class="meta">Newton 1.9 (Featherstone with differentiable contacts) loads the scene but its penalty contacts '
+      'let the tool fall through the table at 8 and 32 substeps, so it is left out; Brax\'s generalized pipeline '
+      "refuses the scene's integrator.</p>")
+    w('<details class="older"><summary>Every run: both world counts, time to the first result, GPU memory</summary>'
+      '<div class="scroll"><table><thead><tr><th>Simulator</th><th>Mode</th><th>Worlds</th><th>Steps/s</th>'
+      "<th>First result</th><th>GPU memory</th><th>Note</th></tr></thead><tbody>")
+    for r in runs:
+        note = r.get("error") or ", ".join(str(r[k]) for k in ("integrator", "matmul_precision") if r.get(k))
+        if r.get("finite") is False:
+            note = "non-finite states" + (f"; {note}" if note else "")
+        sps = f'{r["steps_per_s"]:,.0f}' if "steps_per_s" in r else "–"
+        fr = f'{r["first_result_s"]:.1f} s' if "first_result_s" in r else "–"
+        mem = f'{r["gpu_mem_mb"] / 1024:.1f} GB' if r.get("gpu_mem_mb") else "–"
+        w(f"<tr><td>{esc(r['sim'])}</td><td>{'forward' if r['mode'] == 'fwd' else 'gradient'}</td>"
+          f"<td>{r['worlds']:,}</td><td>{sps}</td><td>{fr}</td><td>{mem}</td><td>{esc(note)}</td></tr>")
+    w("</tbody></table></div></details></section>")
+
+
 def scope_css(css, root="#tab-p2p"):
     """The audit page's CSS with every rule limited to the tab (:root and body: the tab itself; main: its column)."""
     out, i = [], 0
@@ -580,6 +639,7 @@ def main():
               f"<td>{ms('256')}</td><td>{ms('1024')}</td><td>{ms('4096')}</td><td>{r.get('mujoco_c_ms_per_step', '–')}</td>"
               f"<td>{esc(r['eng'])}, {esc(r['gpu'])}</td></tr>")
         w("</tbody></table></div></details></section>")
+    diffsim(w)
 
     w("</div>")
     w('<div class="panel stack" id="tab-upd" role="tabpanel" aria-labelledby="t-upd" hidden>')

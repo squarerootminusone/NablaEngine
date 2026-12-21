@@ -297,39 +297,53 @@ def diffsim(w):
                      and "steps_per_s" in r and all(r.get(k) == v for k, v in kw.items())), None)
     rows = [("NablaEngine", "m28 · jax_ffi, its own adjoint", {}, None),
             ("MuJoCo Warp", "4.2 · one CUDA graph per rollout", {}, "no gradient: step has no adjoint"),
+            ("MuJoCo C (CPU, FD)", "4.2 · 288 Grace cores, float64 · gradient by finite differences", {}, None),
             ("Genesis", "1.7 · gradient with its approximate integrator", {"integrator": "implicitfast"}, None),
-            ("MJX", "MuJoCo 4.2 · solver loop as a scan for the gradient", {"matmul_precision": "highest"}, None)]
-    fmt = lambda v: f"{v / 1e6:.2f} M" if v >= 5e5 else f"{v / 1e3:.0f}k"
+            ("MJX", "MuJoCo 4.2 · solver loop as a scan for the gradient", {"matmul_precision": "highest"}, None),
+            ("DiffMJX", "MJX fork on MuJoCo 3.3.1 · contacts from distance, fixed step", {"variant": "cfd"},
+             "gradient at 4,096 over the 7-minute limit (1,024 worlds: {g1})")]
+    g1 = get("DiffMJX", "grad", 1024, variant="cfd")
+    fmt = lambda v: f"{v / 1e6:.2f} M" if v >= 5e5 else f"{v / 1e3:.0f}k" if v >= 1e4 else f"{v / 1e3:.1f}k"
     mx = max(r["steps_per_s"] for r in runs if r.get("worlds") == 4096 and "steps_per_s" in r)
     w('<section class="stack" aria-labelledby="h-diffsim"><h2 id="h-diffsim">Against other differentiable simulators</h2>')
-    w('<p class="meta">steps per second · 4,096 worlds · float32 · one GH200 per simulator (Clariden) · '
+    w('<p class="meta">steps per second · 4,096 worlds · float32 on one GH200 per simulator, MuJoCo C in float64 on '
+      'the node\'s CPUs (Clariden) · '
       "Play2Perfect's Sharpa hand and KUKA arm on a tool, 6.67 ms steps, 16-step rollouts · "
       '<code>parity/bench_diffsim</code></p>')
     w('<div class="tkey"><span><i style="background:var(--accent)"></i>forward</span>'
       '<span><i style="background:var(--eng)"></i>forward + backward (gradient through all 16 steps)</span></div>'
       '<div class="tchart">')
     for name, detail, kw, nograd in rows:
-        w(f'<div class="tr"><div class="tl"><code>{esc(name)}</code><span>{esc(detail)}</span></div><div>')
+        w(f'<div class="tr"><div class="tl"><code>{esc(name.split(" (")[0])}</code><span>{esc(detail)}</span></div><div>')
         for mode, col in (("fwd", "var(--accent)"), ("grad", "var(--eng)")):
-            r = get(name, mode, 4096, **(kw if mode == "fwd" else {}))
+            r = get(name, mode, 4096, **(kw if mode == "fwd" or "variant" in kw else {}))
             if r:
                 v = r["steps_per_s"]
                 w(f'<div class="tb" title="{"forward" if mode == "fwd" else "forward + backward"}: {v:,.0f} steps/s, '
-                  f'{r.get("gpu_mem_mb") or 0:,.0f} MB"><i style="width:{100 * v / mx:.1f}%;background:{col}">'
+                  + (f'{r["gpu_mem_mb"]:,.0f} MB' if r.get("gpu_mem_mb") else "CPU")
+                  + f'"><i style="width:{100 * v / mx:.1f}%;background:{col}">'
                   f'<b>{fmt(v)}</b></i></div>')
             else:
                 w(f'<div class="tb"><span style="font-size:12.5px;color:var(--muted);align-self:center">'
-                  f'{esc(nograd or "not run")}</span></div>')
+                  f'{esc((nograd or "not run").format(g1=fmt(g1["steps_per_s"]) if g1 else "none"))}</span></div>')
         w("</div></div>")
     w("</div>")
-    w('<p class="meta">Newton 1.9 (Featherstone with differentiable contacts) loads the scene but its penalty contacts '
-      'let the tool fall through the table at 8 and 32 substeps, so it is left out; Brax\'s generalized pipeline '
-      "refuses the scene's integrator.</p>")
+    w('<p class="meta">Left out because they could not hold the scene: Newton 1.9 (its penalty contacts let the tool '
+      "fall through the table at 8 and 32 substeps), JaxSim 0.10 (the arm and hand as SDF against a ground plane; its "
+      "explicit integrator cannot take the wrist servo's damping at 6.67 ms and the states go non-finite) and Rewarped "
+      "1.3.3 (warp.sim; its import of the scene goes non-finite even at rest without contacts). DiffMJX's adaptive "
+      "integrator gave no result within 7 minutes a run. Brax's generalized pipeline refuses the scene's integrator.</p>")
     w('<details class="older"><summary>Every run: both world counts, time to the first result, GPU memory</summary>'
       '<div class="scroll"><table><thead><tr><th>Simulator</th><th>Mode</th><th>Worlds</th><th>Steps/s</th>'
       "<th>First result</th><th>GPU memory</th><th>Note</th></tr></thead><tbody>")
     for r in runs:
-        note = r.get("error") or ", ".join(str(r[k]) for k in ("integrator", "matmul_precision") if r.get(k))
+        note = r.get("error") or ", ".join(str(r[k]) for k in ("integrator", "matmul_precision", "variant") if r.get(k))
+        if r.get("procs"):
+            note = f'{r["procs"]} CPU processes, {r.get("precision", "")}'
+        if r.get("sphere_points"):
+            note = f'{r["sphere_points"]} points per sphere; {note}'
+        if len(note) > 140:
+            note = note[:137] + "…"
         if r.get("finite") is False:
             note = "non-finite states" + (f"; {note}" if note else "")
         sps = f'{r["steps_per_s"]:,.0f}' if "steps_per_s" in r else "–"

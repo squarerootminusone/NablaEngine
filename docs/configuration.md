@@ -58,8 +58,6 @@ knobs. There are two kinds of `DK_*` knobs:
 | `DK_CY_POOL` | `0` | `1`: cylinder pairs' dual passes pooled over worlds and substeps before `k_adjoint` | no |
 | `DK_DEFER_CYL` | `0` | `1`: cylinder pairs run in the split forward's `k_ccd` queue instead of on their world's lanes | rounding (contact order) |
 | `DK_IW_HOIST` | `0` | `1`: per-world `invweight0` cached once per step (`k_iw`); its gradient skipped without COM cotangents | no |
-| `DK_NV128_HFORCE` | unset | `nv128` Hessian path: `dense`, `sparse_all`, `dense_all`, `lowrank_all`, `hp_only` (diagnosis) | rounding |
-| `DK_NV128_HWCOLS` | `HW_COLS` | `nv128` low-rank Hessian column capacity (a multiple of CD; diagnosis) | no |
 | `DK_TREE_CHOL` | `0` | the tree-sparse Cholesky mode a PyTorch artifact or Metal build was made with (set by the Metal build); a different value at load time is refused | rounding |
 | `DK_FFI_CMDBUF` | `0` | `1`: FFI handlers XLA may record into command buffers (CUDA graphs); constants upload eagerly per device | no |
 | `DK_ENVS_REUSE_FRAMES` | `1` | `nablaengine.envs`: reuse frame buffers between steps; `0` allocates each step | no |
@@ -105,11 +103,9 @@ knobs. There are two kinds of `DK_*` knobs:
 | `DK_FOREST_CHOL_WIDE` | `0` | sm_90: `chol_solve_bcast_wide` for forest models with 36-48 dofs | rounding |
 | `DK_FOREST_CCD_COOP` | `0` | sm_90: cooperative box-box CCD VJP pass | rounding (gradients) |
 | `DK_FOREST_FREE_GYRO` | `0` | sm_90: gyroscopic implicit block for standalone free bodies | yes (those bodies) |
-| `DK_NV128_MCHOL` | `loop` | M factor beyond 64 dofs: `loop`, `straight`, `dense` | rounding |
-| `DK_NV128_HCHOL` | `auto` | Newton Hessian factor beyond 64 dofs: `auto`, `sparse`, `dense` | rounding |
+| `DK_NV128_HCHOL` | `auto` | Newton Hessian factor beyond 64 dofs: `auto`, `dense` | rounding |
 | `DK_NV128_REUSE` | `0` | `1`: reuse the Hessian factor when no row changed zone (beyond 64 dofs) | rounding |
-| `DK_NV128_DCHOL` | `blk` | dense factor form beyond 64 dofs: `blk`, `crout` | no |
-| `DK_NV128_DCHOL_W` | `8` (<= 72 dofs), else `12` | block width (1-32) of the `blk` factor | no |
+| `DK_NV128_DCHOL_W` | `8` (<= 72 dofs), else `12` | block width (1-32) of the dense factor | no |
 | `DK_NV128_PRE_WPSM`, `DK_NV128_POST_WPSM` | `0` | cap on resident worlds per SM of `k_pre` / `k_post` beyond 64 dofs | no |
 
 ### Testing and tooling

@@ -14,106 +14,28 @@ def needed(m):
 DEVICE = r"""
 #define NDL ((NV + 31) / 32)  // (nv128: NV > 64) dofs per lane: lane l holds the dofs l, l + 32, ..
 // (nv128: NV > 64) chol_solve_dense: CHOL_SOLVE's contract (A, L packed lower triangles TRI(i, j) in shared memory, L
-// may alias A; b, a shared NV vector, solved in place; L keeps the true diagonal) for any NV. A left-looking (Crout)
-// factorization in place in L: column k's pivot on every lane from row k (broadcast loads), lane l the entries of rows
-// l, l + 32, .. below it from the finished columns (dot products over shared memory), two __syncwarp() per column;
-// then the forward and backward solves with NDL entries per lane in registers (column k broadcast by __shfl_sync).
-// Explicit roundings: k_substep, k_pre and k_post agree bitwise. The design's stage-1 baseline (~NV^3 / 192 FMAs per
-// lane, NV serial steps): correct, not fast
-#define DFMS(a, b, c) __fmaf_rn(-(a), (b), (c))
-#define DMUL(a, b) __fmul_rn((a), (b))
-__device__ __noinline__ void chol_solve_dense(const float* A, float* L, float* b, int lane) {
-  if (A != L) {
-    __syncwarp();
-    for (int e = lane; e < NTRI; e += 32) L[e] = A[e];
-  }
-  __syncwarp();
-  for (int k = 0; k < NV; k++) {
-    const float* Lk = L + TRI(k, 0);
-    float s = Lk[k];
-    for (int j = 0; j < k; j++) s = DFMS(Lk[j], Lk[j], s);
-    const float dkk = fmaxf(s, 1e-30f);
-    float inv;
-    asm("rsqrt.approx.ftz.f32 %0, %1;" : "=f"(inv) : "f"(dkk));
-    inv = DMUL(inv, DFMS(DMUL(DMUL(0.5f, dkk), inv), inv, 1.5f));  // one Newton step
-    for (int i = k + 1 + lane; i < NV; i += 32) {
-      float* Li = L + TRI(i, 0);
-      float e = Li[k];
-      for (int j = 0; j < k; j++) e = DFMS(Li[j], Lk[j], e);
-      Li[k] = DMUL(e, inv);
-    }
-    __syncwarp();  // (every lane has read L_kk)
-    if (lane == (k & 31)) L[TRI(k, k)] = DMUL(dkk, inv);
-    __syncwarp();
-  }
-  float y[NDL];
-#pragma unroll
-  for (int t = 0; t < NDL; t++) {
-    const int r = lane + 32 * t;
-    y[t] = r < NV ? b[r] : 0.f;
-  }
-  for (int k = 0; k < NV; k++) {  // forward: L y = b, column-wise
-    float v = y[0];
-#pragma unroll
-    for (int t = 1; t < NDL; t++)
-      if ((k >> 5) == t) v = y[t];
-    const float yk = __fdiv_rn(__shfl_sync(0xffffffffu, v, k & 31), L[TRI(k, k)]);
-#pragma unroll
-    for (int t = 0; t < NDL; t++) {
-      const int r = lane + 32 * t;
-      if (r == k) y[t] = yk;
-      else if (r > k && r < NV) y[t] = DFMS(L[TRI(r, k)], yk, y[t]);
-    }
-  }
-  for (int k = NV - 1; k >= 0; k--) {  // backward: L' x = y (row k of L, contiguous)
-    float v = y[0];
-#pragma unroll
-    for (int t = 1; t < NDL; t++)
-      if ((k >> 5) == t) v = y[t];
-    const float xk = __fdiv_rn(__shfl_sync(0xffffffffu, v, k & 31), L[TRI(k, k)]);
-#pragma unroll
-    for (int t = 0; t < NDL; t++) {
-      const int r = lane + 32 * t;
-      if (r == k) y[t] = xk;
-      else if (r < k) y[t] = DFMS(L[TRI(k, r)], xk, y[t]);
-    }
-  }
-  __syncwarp();
-#pragma unroll
-  for (int t = 0; t < NDL; t++) {
-    const int r = lane + 32 * t;
-    if (r < NV) b[r] = y[t];
-  }
-  __syncwarp();
-}
-#undef DFMS
-#undef DMUL
+// may alias A; b, a shared NV vector, solved in place; L keeps the true diagonal) for any NV (nv128.dense_blk)
+// @slot nv128_dense
 """
 
 DENSE_FN = "__device__ __noinline__ void chol_solve_dense(const float* A, float* L, float* b, int lane) {\n"
 
 
 def dchol(nv):
-    """$DK_NV128_DCHOL at source generation (more than 64 dofs): the form of chol_solve_dense, the dense Newton
-    factor (and the dense CHOL_SOLVE / surrogate H_mu uses): blk (default: dense_blk, block columns of
-    $DK_NV128_DCHOL_W dofs, default 8 up to 72 dofs and 12 beyond) or crout (the dense factor's left-looking loop). Both do the
-    same operations in the same order: the factor and the solution are bitwise equal. Microbenchmark (V100, cycles per
-    factor + solve, W = 8 / 12 / 16): nv 65 42k / 41k / 48k, 77 46k / 45k / 43k, 89 57k / 53k / 51k, 101 71k / 67k /
-    65k, 113 87k / 81k / 84k, 128 106k / 100k / 110k; in the engine (k_post, forward call) S1 107 / 97 ms (W 8 / 12),
-    S3 19.1 / 21.2 ms (W 8 / 16)."""
-    import os
-    raw = config.env.get("DK_NV128_DCHOL", "") or "blk"
-    if raw not in ("blk", "crout"):
-        raise ValueError(f"DK_NV128_DCHOL={raw!r}: blk or crout")
+    """$DK_NV128_DCHOL_W at source generation (more than 64 dofs): the block width of chol_solve_dense (dense_blk), the
+    dense Newton factor (and the dense CHOL_SOLVE / surrogate H_mu uses); default 8 up to 72 dofs and 12 beyond.
+    Microbenchmark (V100, cycles per factor + solve, W = 8 / 12 / 16): nv 65 42k / 41k / 48k, 77 46k / 45k / 43k, 89
+    57k / 53k / 51k, 101 71k / 67k / 65k, 113 87k / 81k / 84k, 128 106k / 100k / 110k; in the engine (k_post, forward
+    call) S1 107 / 97 ms (W 8 / 12), S3 19.1 / 21.2 ms (W 8 / 16)."""
     w = int(config.env.get("DK_NV128_DCHOL_W", "") or (8 if nv <= 72 else 12))
     if not 1 <= w <= 32:
         raise ValueError(f"DK_NV128_DCHOL_W={w}: 1 .. 32")
-    return raw, w
-
+    return w
 
 def dense_blk(nv, W):
-    """chol_solve_dense as a register-blocked factor (the register-blocked factor) with chol_solve_dense's contract and its operations in
-    the same order (bitwise the same L and x). Block columns of W dofs, left-looking: the rows j0 .. NV - 1 of block
+    """chol_solve_dense as a register-blocked factor with chol_solve_dense's contract and the operations of the
+    left-looking (Crout) factor it replaced, in the same order (bitwise the same L and x). Block columns of W dofs,
+    left-looking: the rows j0 .. NV - 1 of block
     column [j0, j0 + W) in registers (lane l: rows j0 + l + 32 t, a<t>_<c>: column j0 + c), first the update by the
     finished columns 0 .. j0 - 1 (a loop over p: the lane's L[i][p], the broadcast L[j0 + c][p], one FMA per register,
     p ascending as the Crout dot products), then right-looking inside the block with shuffles (the pivot from lane c,
@@ -201,17 +123,7 @@ def dense_blk(nv, W):
 
 
 def _dense_swap(src, nv):
-    form, w = dchol(nv)
-    if form != "blk":
-        return src
-    if src.count(DENSE_FN) != 1:
-        raise RuntimeError("nv128: chol_solve_dense not found once")
-    i = src.index(DENSE_FN)
-    end = "\n#undef DFMS\n#undef DMUL\n"
-    j = src.index(end, i)
-    assert src[j - 1] == "}"
-    return (src[:i] + "#undef DFMS\n#undef DMUL\n" + dense_blk(nv, w) + "#define DFMS(a, b, c) __fmaf_rn(-(a), (b), (c))\n"
-            "#define DMUL(a, b) __fmul_rn((a), (b))" + src[j:])
+    return _patch.slot(src, "nv128_dense", dense_blk(nv, dchol(nv)))
 
 
 COPY_DEV = r"""// (nv128 stage 6) L = M (NTRI entries; entry e by lane e mod 32, as the plain loop) with 8 loads in flight per lane:
@@ -385,7 +297,6 @@ SURROGATE = (
 )
 
 
-
 HOST = (
     ("  for (int i = lane; i < NTRI; i += 32) s.M[i] = g.M[i];\n",
      "  if (lane == 0) s.M = g.M;  // (nv128: M stays in Hand)\n", 1),
@@ -549,139 +460,6 @@ def tree(par):
                 root_first=sorted(range(nv), key=lambda k: (depth[k], k)))
 
 
-def tree_chol(par, name="chol_solve_tree"):
-    """chol_solve_tree(A, L, b, lane) for the dof tree par as straight-line code: A = R' R with R lower triangular on
-    the tree pattern (row i: the columns of i's ancestors and i), eliminated leaves first, so there is no fill (MuJoCo's
-    mj_factorM order, as the tree engine's DK_TREE_CHOL); b := A^-1 b in place. Contract as CHOL_SOLVE (A, L packed
-    lower triangles in shared or global memory, L may alias A; b a shared NV vector) except that L receives R, and only
-    on the pattern: entries off the pattern are left as they are (zero when L aliases A and A is on the pattern)."""
-    T = tree(par)
-    nv, anc, depth, desc = T["nv"], T["anc"], T["depth"], T["desc"]
-    ndl = (nv + 31) // 32
-    rows = lambda t: [r for r in range(32 * t, min(32 * t + 32, nv))]
-    D = [max(depth[r] for r in rows(t)) for t in range(ndl)]
-    base = [sum(D[u] + 1 for u in range(t)) for t in range(ndl)]
-    ntab = base[-1] + D[-1] + 1
-    off = [0] * (ntab * 32)
-    for t in range(ndl):
-        for r in rows(t):
-            ra = list(reversed(anc[r])) + [r]
-            for e, c in enumerate(ra):
-                off[(base[t] + e) * 32 + (r & 31)] = _tri(r, c)
-
-    def mask(rs, t):
-        return sum(1 << (r & 31) for r in rs if r >> 5 == t)
-
-    def has(t, e):
-        return mask([r for r in rows(t) if depth[r] >= e], t)
-
-    F = "0xffffffffu"
-    o = [f"// (nv128 stage 3) {name}: see forest_engine.nv128.tree_chol",
-         f"__device__ const unsigned short nvt_off[{ntab * 32}] = {{{', '.join(map(str, off))}}};",
-         f"__device__ __noinline__ void {name}(const float* A, float* L, float* b, int lane) {{",
-         "  const unsigned bit = 1u << lane;",
-         "  const unsigned short* off = nvt_off + lane;",
-         "  __syncwarp();"]
-    for t in range(ndl):
-        regs = []
-        for e in range(D[t] + 1):
-            mk = has(t, e)
-            regs.append(f"a{t}_{e} = (0x{mk:08x}u & bit) ? A[off[{(base[t] + e) * 32}]] : 0.f" if mk else f"a{t}_{e} = 0.f")
-        o.append("  float " + ", ".join(regs) + ";")
-        o.append(f"  float y{t} = lane + {32 * t} < NV ? b[lane + {32 * t}] : 0.f, v{t} = 0.f;  // v: 1 / R_rr")
-    for k in T["leaves_first"]:
-        sk, sl, dk = k >> 5, k & 31, depth[k]
-        a = anc[k]
-        o.append(f"  {{  // pivot {k}")
-        o.append(f"    const float dkk = fmaxf(__shfl_sync({F}, a{sk}_{dk}, {sl}), 1e-30f);")
-        o.append("    float inv;")
-        o.append('    asm("rsqrt.approx.ftz.f32 %0, %1;" : "=f"(inv) : "f"(dkk));')
-        o.append("    inv = TMUL(inv, TFMS(TMUL(TMUL(0.5f, dkk), inv), inv, 1.5f));")
-        for e in range(dk):
-            o.append(f"    const float r{e} = TMUL(__shfl_sync({F}, a{sk}_{e}, {sl}), inv);")
-        o.append(f"    const float z = TMUL(__shfl_sync({F}, y{sk}, {sl}), inv);")
-        st = "".join(f" a{sk}_{e} = r{e};" for e in range(dk))
-        o.append(f"    if (lane == {sl}) {{{st} a{sk}_{dk} = TMUL(dkk, inv); y{sk} = z; v{sk} = inv; }}")
-        for t in range(ndl):
-            at = [i for i in a if i >> 5 == t]
-            if not at:
-                continue
-            o.append(f"    if (0x{mask(at, t):08x}u & bit) {{")
-            o.append("      float c = 0.f;" + "".join(f" if (lane == {i & 31}) c = r{depth[i]};" for i in at))
-            for e in range(min(dk, D[t] + 1)):
-                o.append(f"      a{t}_{e} = TFMS(c, r{e}, a{t}_{e});")
-            o.append(f"      y{t} = TFMS(c, z, y{t});")
-            o.append("    }")
-        o.append("  }")
-    for i in T["root_first"]:
-        si, li = i >> 5, i & 31
-        o.append(f"  {{ const float x = __shfl_sync({F}, TMUL(y{si}, v{si}), {li});  // x_{i}")
-        o.append(f"    if (lane == {li}) y{si} = x;")
-        for t in range(ndl):
-            mk = mask(desc[i], t)
-            if mk:
-                o.append(f"    if (0x{mk:08x}u & bit) y{t} = TFMS(a{t}_{depth[i]}, x, y{t});")
-        o.append("  }")
-    o.append("  __syncwarp();  // (every lane has read A and b)")
-    for t in range(ndl):
-        o.append(f"  if (lane + {32 * t} < NV) b[lane + {32 * t}] = y{t};")
-        for e in range(D[t] + 1):
-            mk = has(t, e)
-            if mk:
-                o.append(f"  if (0x{mk:08x}u & bit) L[off[{(base[t] + e) * 32}]] = a{t}_{e};")
-    o.append("  __syncwarp();")
-    o.append("}")
-    return ("#define TFMS(a, b, c) __fmaf_rn(-(a), (b), (c))\n#define TMUL(a, b) __fmul_rn((a), (b))\n"
-            + "\n".join(o) + "\n#undef TFMS\n#undef TMUL\n")
-
-
-def tree_solve(par, name="tree_solve_packed"):
-    """tree_solve_packed(L, b, lane): b := (R' R)^-1 b for a factor R of tree_chol in the packed triangle L (shared
-    memory; the tape's L_Q), straight-line: lane c holds b_c, b_{c + 32}, .. in registers; R' z = b leaves first (z_k
-    by one shuffle and a division, the ancestors' lanes subtract R[k][c] z_k from their own entry of row k), then
-    R x = z root first (the descendants' lanes subtract R[r][i] x_i). Divisions as tri_solve_packed (div_fast)."""
-    T = tree(par)
-    nv, anc, desc = T["nv"], T["anc"], T["desc"]
-    ndl = (nv + 31) // 32
-
-    def mask(rs, t):
-        return sum(1 << (r & 31) for r in rs if r >> 5 == t)
-
-    F = "0xffffffffu"
-    o = [f"// (nv128 stage 3) {name}: see forest_engine.nv128.tree_solve",
-         f"__device__ __noinline__ void {name}(const float* L, float* b, int lane) {{",
-         "  const unsigned bit = 1u << lane;",
-         "  __syncwarp();"]
-    for t in range(ndl):
-        o.append(f"  float y{t} = lane + {32 * t} < NV ? b[lane + {32 * t}] : 0.f;")
-    for k in T["leaves_first"]:
-        sk, sl = k >> 5, k & 31
-        o.append(f"  {{ const float d = L[{_tri(k, k)}];")
-        o.append(f"    const float z = div_fast(__shfl_sync({F}, y{sk}, {sl}), d, rcp_step(d));")
-        o.append(f"    if (lane == {sl}) y{sk} = z;")
-        for t in range(ndl):
-            mk = mask(anc[k], t)
-            if mk:
-                o.append(f"    if (0x{mk:08x}u & bit) y{t} -= L[{_tri(k, 0)} + lane + {32 * t}] * z;")
-        o.append("  }")
-    for i in T["root_first"]:
-        si, li = i >> 5, i & 31
-        o.append(f"  {{ const float d = L[{_tri(i, i)}];")
-        o.append(f"    const float x = div_fast(__shfl_sync({F}, y{si}, {li}), d, rcp_step(d));")
-        o.append(f"    if (lane == {li}) y{si} = x;")
-        for t in range(ndl):
-            mk = mask(desc[i], t)
-            if mk:
-                o.append(f"    if (0x{mk:08x}u & bit) y{t} -= L[TRI(lane + {32 * t}, {i})] * x;")
-        o.append("  }")
-    o.append("  __syncwarp();")
-    for t in range(ndl):
-        o.append(f"  if (lane + {32 * t} < NV) b[lane + {32 * t}] = y{t};")
-    o.append("  __syncwarp();")
-    o.append("}")
-    return "\n".join(o) + "\n"
-
-
 def tree_ok(m):
     """Whether M (and M + h kv) of model m stays on the tree pattern, so the tree factor's tree factor applies: no noslip
     (its L_M and its adjoint's solves keep the dense form), and every fixed tendon that adds to M or to M + h kv (armature,
@@ -702,46 +480,14 @@ def tree_ok(m):
     return True
 
 
-def mchol():
-    """$DK_NV128_MCHOL at source generation (more than 64 dofs only): loop (default: tree_chol_loop), straight
-    (tree_chol: the same factor as straight-line code, other pivot order) or dense (the dense factor's chol_solve_dense,
-    L_Q dense). V100, 4096 worlds, one control step: S3 (nv 65) forward 48.0 / 52.0 / 49.0-52.0 ms, forward +
-    backward 105.8 / 109.3 / 105.4; S1 (nv 113) forward 283 / 284 / 344, forward + backward 455 / 455 / 518
-    (the tree factor): the straight-line code is the fastest alone
-    but its size (~100 KB of SASS per copy at nv 65) slows the rest of k_post."""
-    import os
-    raw = config.env.get("DK_NV128_MCHOL", "") or "loop"
-    if raw not in ("straight", "loop", "dense"):
-        raise ValueError(f"DK_NV128_MCHOL={raw!r}: straight, loop or dense")
-    return raw
-
-
 def sparse(m):
     """the tree factor's tree-sparse factor of M and M + h kv (CHOL_M_SOLVE = chol_solve_tree, L_Q in tree form): more than
-    64 dofs, tree_ok and $DK_NV128_MCHOL not dense."""
-    return needed(m) and tree_ok(m) and mchol() != "dense"
-
+    64 dofs and tree_ok."""
+    return needed(m) and tree_ok(m)
 
 
 M_SOLVE = ("#if CHOL_TREES\n#define CHOL_M_SOLVE(A, L, b, lane, cb) chol_solve_trees(A, L, b, lane)\n#else\n"
            "#define CHOL_M_SOLVE(A, L, b, lane, cb) CHOL_SOLVE(A, L, b, lane, cb)\n#endif\n")
-
-TRI_MUL_RTR = r"""// (nv128 stage 3) out = R' (R x) for L_Q = R (-DDK_ADJ_DEBUG's |M a*|); tmp: NV scratch; all shared
-__device__ void tri_mul_rtr(const float* L, const float* x, float* tmp, float* out, int lane) {
-  for (int i = lane; i < NV; i += 32) {  // tmp = R x, row i
-    float acc = 0.f;
-    for (int j = 0; j <= i; j++) acc += L[TRI(i, j)] * x[j];
-    tmp[i] = acc;
-  }
-  __syncwarp();
-  for (int j = lane; j < NV; j += 32) {  // out = R' tmp, column j
-    float acc = 0.f;
-    for (int i = j; i < NV; i++) acc += L[TRI(i, j)] * tmp[i];
-    out[j] = acc;
-  }
-  __syncwarp();
-}
-"""
 
 
 def apply_sparse(src, m, st=None):
@@ -754,12 +500,10 @@ def apply_sparse(src, m, st=None):
     from nablaengine.forest_engine.tape import FLAG_LQ_TREE
     st = st or storage(m)
     par = [int(p) for p in m.dof_parentid]
-    emit = tree_chol if mchol() == "straight" else tree_chol_loop
-    dev = emit(par)
-    if st["lq"]:
-        dev += tree_chol_loop(par, "chol_solve_tree_m", lidx=st["tl"]["idx"], pfx="nvm")
-        if st["lh"]:
-            dev += tree_chol_loop(par, "chol_solve_tree_c", aidx=st["cl"]["idx"], lidx=st["cl"]["idx"], pfx="nvc")
+    assert st["lq"], "nv128.apply_sparse: L_Q on M's tree pattern (lq_compact)"
+    dev = tree_chol_loop(par) + tree_chol_loop(par, "chol_solve_tree_m", lidx=st["tl"]["idx"], pfx="nvm")
+    if st["lh"]:
+        dev += tree_chol_loop(par, "chol_solve_tree_c", aidx=st["cl"]["idx"], lidx=st["cl"]["idx"], pfx="nvc")
     src = _patch.apply(src, ((M_SOLVE, dev + "#define CHOL_M_SOLVE(A, L, b, lane, cb) chol_solve_tree(A, L, b, "
                                  "lane)  // (nv128 stage 3: M on its tree pattern)\n", 1),
                        ("                    | (nu < TAPE_SINGULAR_NU ? TAPE_SINGULAR : 0u);\n",
@@ -771,15 +515,12 @@ def apply_sparse(src, m, st=None):
                             f"    s.flags |= (int)(__float_as_uint(__ldcs(rec + OFF_FLAGS)) & ~{FLAG_LQ_TREE | FLAG_LH_SPARSE | FLAG_H_LOWRANK | FLAG_H_DENSE}u);"
                             "  // (nv128: not the factor forms)\n", 1),))
         anchor = "__device__ __noinline__ void adj_solves(Adj& s, const float* rec, int lane) {\n"
-        solve = tree_solve_t(par) + tri_mul_rtr_t(par) if st["lq"] else tree_solve(par) + TRI_MUL_RTR
-        src = _patch.apply(src, ((anchor, solve + anchor, 1),
+        src = _patch.apply(src, ((anchor, tree_solve_t(par) + tri_mul_rtr_t(par) + anchor, 1),
                            ("  tri_solve_packed(s.L, s.y, lane);\n",
                             "  tree_solve_packed(s.L, s.y, lane);  // (nv128 stage 3: L_Q = R, Q = R' R)\n", 1),
                            ("    tri_mul_llt(s.L, s.a, s.tmp, s.did, lane);\n",
                             "    tri_mul_rtr(s.L, s.a, s.tmp, s.did, lane);  // (nv128 stage 3: L_Q = R)\n", 1)))
-    if st["lq"]:
-        src = apply_lq(src, m, st)
-    return src
+    return apply_lq(src, m, st)
 
 
 S5_LQ = (
@@ -1025,29 +766,22 @@ def _hpattern(m, extra):
 
 
 HREG_BUDGET = 96
-HW_COLS = 12
-
-
 def hchol():
     """$DK_NV128_HCHOL at source generation (more than 64 dofs only): auto (default: the Newton Hessian factored on its
-    static pattern P_H by chol_solve_hp when every contact pair of the model is on P_H, else dense), sparse (P_H with
-    hp_lowrank's correction in the worlds with contacts off the pattern, the dense factor beyond HW_COLS columns) or
-    dense (chol_solve_dense for every world). V100, S3 (929 of 1544 pairs off P_H; 36 % of world-substeps of random-
-    control rollouts with such a contact in H): dense 48.4-51.8 ms forward / 105.5-107.0 forward + backward, sparse
-    54.1-56.9 / 115.1-115.4 (a per-world choice between two factor codes costs more than either alone: measured with
-    forced forms in the same code); every world on P_H (s3noself: S3 without its off-pattern
-    pairs) auto 40.5-41.2 / 94.5-95.5 against dense 45.4-48.4 / 102.5-103.0."""
+    static pattern P_H by chol_solve_hp when every contact pair of the model is on P_H, else dense) or dense
+    (chol_solve_dense for every world). V100, every world on P_H (s3noself: S3 without its off-pattern pairs): auto
+    40.5-41.2 ms forward / 94.5-95.5 forward + backward against dense 45.4-48.4 / 102.5-103.0. (A low-rank correction
+    for the worlds with contacts off P_H was slower than dense on S3, 54.1-56.9 against 48.4-51.8 ms: removed.)"""
     import os
     raw = config.env.get("DK_NV128_HCHOL", "") or "auto"
-    if raw not in ("auto", "sparse", "dense"):
-        raise ValueError(f"DK_NV128_HCHOL={raw!r}: auto, sparse or dense")
+    if raw not in ("auto", "dense"):
+        raise ValueError(f"DK_NV128_HCHOL={raw!r}: auto or dense")
     return raw
 
 
 def hsparse(m, src=None, info=None):
-    """the sparse Newton factor's sparse Newton factor applies: the tree factor on (sparse(m)), $DK_NV128_HCHOL sparse, or auto and no contact
-    pair off P_H, the pyramidal cone (the elliptic cone's Hessian blocks are not hp_lowrank's C), no contact surrogate
-    in the text (its H_mu rebuilds H = L L' from a dense L_H), the elimination tree at most 64 deep and its rows within
+    """the sparse Newton factor applies: the tree factor on (sparse(m)), $DK_NV128_HCHOL auto, no contact pair off P_H,
+    the pyramidal cone only, no contact surrogate in the text (its H_mu rebuilds H = L L' from a dense L_H), the elimination tree at most 64 deep and its rows within
     HREG_BUDGET registers (S1 / S2: P_H is 70-77 % of dense, the tree 72-81 deep: the dense factor stays)."""
     import mujoco
     if not sparse(m) or hchol() == "dense" or int(m.opt.cone) != int(mujoco.mjtCone.mjCONE_PYRAMIDAL):
@@ -1055,7 +789,7 @@ def hsparse(m, src=None, info=None):
     if src is not None and _patch.is_on(src, "SURROGATE"):
         return False
     info = info or hpattern(m)
-    if hchol() == "auto" and info["npair_dyn"]:
+    if info["npair_dyn"]:
         return False
     return info["depth"] <= 64 and sum(info["slots"]) <= HREG_BUDGET
 
@@ -1194,7 +928,7 @@ def perm_chol_loop(kpar, perm, name="chol_solve_hp", pfx="nvh", cl=False):
             + "\n".join(o) + "\n#undef TFMS\n#undef TMUL\n")
 
 
-def perm_solve_loop(kpar, perm, name, div="div_fast(y_, d, rcp_step(d))", pfx=None, multi=False, cl=False):
+def perm_solve_loop(kpar, perm, name, div="div_fast(y_, d, rcp_step(d))", pfx=None, cl=False):
     """name(L, b, lane): b := (R' R)^-1 b for a factor R of perm_chol_loop(kpar, perm) in the packed triangle L
     (shared memory; the tape's L_H), as loops (a straight-line form made the adjoint ~2 ms slower on S3): the vector in
     registers, lane l holding the kernel rows l, l + 32, .. (dofs perm[row]); R' z = b over the pivots by increasing
@@ -1205,7 +939,6 @@ def perm_solve_loop(kpar, perm, name, div="div_fast(y_, d, rcp_step(d))", pfx=No
     closure (clayout) instead of the packed triangle (as perm_chol_loop's cl)."""
     T = ktree(kpar)
     nv, anc, desc = T["nv"], T["anc"], T["desc"]
-    assert not (cl and multi), "nv128 perm_solve_loop: the closure storage has no low-rank form"
     cb = _cbase(T["depth"])
     ndl = (nv + 31) // 32
     pfx = pfx or name
@@ -1265,8 +998,6 @@ def perm_solve_loop(kpar, perm, name, div="div_fast(y_, d, rcp_step(d))", pfx=No
         o.append(f"    if ({pfx}_desc[q * {ndl} + {t}] & bit) y[{t}] -= {ent} * x;")
     o.append("  }")
     o.append("}")
-    if multi:
-        o += _fsolve_back(nv, ndl, pfx, div, F, ysel)
     if name == "chol_resolve_hp":
         o += ["#if NV128_REUSE", f"__device__ __forceinline__ void {name}(const float* L, float* b, int lane) {{", "#else"]
     o.append(f"__device__ __noinline__ void {name}(const float* L, float* b, int lane) {{")
@@ -1285,274 +1016,15 @@ def perm_solve_loop(kpar, perm, name, div="div_fast(y_, d, rcp_step(d))", pfx=No
     return "\n".join(o) + "\n"
 
 
-def _fsolve_back(nv, ndl, pfx, div, F, ysel):
-    o = []
-    o.append(f"__device__ __forceinline__ void {pfx}_fsolve_m(const float* L, float (&V)[HW_COLS][{ndl}], int nc, int lane) {{")
-    o.append("  const unsigned bit = 1u << lane;")
-    for t in range(ndl):
-        o.append(f"  const int p{t} = {pfx}_pv[lane + {32 * t}], o{t} = p{t} * (p{t} + 1) / 2;")
-    for t in range(ndl):
-        o.append(f"  for (int k = {32 * t}; k <= {min(32 * t + 31, nv - 1)}; k++) {{  // the pivots of slot {t}")
-        o.append(f"    const int pk = {pfx}_pk[k], tk = pk * (pk + 1) / 2;")
-        o.append("    const float inv = __frcp_rn(L[tk + pk]);")
-        o.append("    float zz[HW_COLS];")
-        o.append("#pragma unroll")
-        o.append("    for (int a = 0; a < HW_COLS; a++) {")
-        o.append(f"      zz[a] = a < nc ? __shfl_sync({F}, V[a][{t}], k & 31) * inv : 0.f;")
-        o.append(f"      if (lane == (k & 31)) V[a][{t}] = zz[a];")
-        o.append("    }")
-        for u in range(t, ndl):
-            o.append(f"    if ({pfx}_anc[k * {ndl} + {u}] & bit) {{")
-            o.append(f"      const float l = L[pk > p{u} ? tk + p{u} : o{u} + pk];")
-            o.append("#pragma unroll")
-            o.append(f"      for (int a = 0; a < HW_COLS; a++) if (a < nc) V[a][{u}] -= l * zz[a];")
-            o.append("    }")
-        o.append("  }")
-    o.append("}")
-    o.append(f"__device__ __noinline__ void {pfx}_back(const float* L, float* b, int lane) {{")
-    o.append("  const unsigned bit = 1u << lane;")
-    o.append(f"  float y[{ndl}];")
-    o.append("  __syncwarp();")
-    for t in range(ndl):
-        o.append(f"  const int p{t} = {pfx}_pv[lane + {32 * t}], o{t} = p{t} * (p{t} + 1) / 2;")
-        o.append(f"  y[{t}] = lane + {32 * t} < NV ? b[p{t}] : 0.f;")
-    o.append("  for (int q = 0; q < NV; q++) {")
-    o.append(f"    const int i = {pfx}_rf[q], li = i & 31, si = i >> 5, pi = {pfx}_pk[i], ti = pi * (pi + 1) / 2;")
-    o.append(f"    const float d = L[ti + pi], y_ = __shfl_sync({F}, {ysel}, li);")
-    o.append(f"    const float x = {div};")
-    for t in range(ndl):
-        o.append(f"    if (lane == li && si == {t}) y[{t}] = x;")
-        o.append(f"    if ({pfx}_desc[q * {ndl} + {t}] & bit) y[{t}] -= L[p{t} > pi ? o{t} + pi : ti + p{t}] * x;")
-    o.append("  }")
-    o.append("  __syncwarp();")
-    for t in range(ndl):
-        o.append(f"  if (lane + {32 * t} < NV) b[p{t}] = y[{t}];")
-    o.append("  __syncwarp();")
-    o.append("}")
-    return o
-
-
-CHOL_RESOLVE_DENSE = r"""// (nv128 stage 4) chol_resolve_dense(L, b, lane): b := (L L')^-1 b with chol_solve_dense's factor in L (its two
-// triangular solves, the same text: NEWTON_REUSE's analog for the dense worlds)
-// NV128_REUSE: chol_resolve_dense and chol_resolve_hp inlined. k_post calls them from its SimN and its Hand::big path;
-// as calls, the pattern ptxas miscompiled in chol_resolve could not be ruled out for every
-// target (forest_engine.chol_blk: chol_resolve_blk)
-#define DFMS(a, b, c) __fmaf_rn(-(a), (b), (c))
-#if NV128_REUSE
-__device__ __forceinline__ void chol_resolve_dense(const float* L, float* b, int lane) {
-#else
-__device__ __noinline__ void chol_resolve_dense(const float* L, float* b, int lane) {
-#endif
-  __syncwarp();
-""" + DEVICE[DEVICE.index("  float y[NDL];\n"):DEVICE.index("#undef DFMS")] + "#undef DFMS\n"
-
-WOODBURY = r"""
-// (nv128 stage 4) the Newton Hessian of a world with contacts of dynamic pairs (pairs whose support is not a clique of
-// P_H, nvh_pdyn): H = R' R + sum_c U_c C_c U_c', R' R = H_P assembled without them (hessian(.., hskip)) and factored by
-// chol_solve_hp, U_c = the contact's frame rows (normal, tangents[, spin]) as dof vectors, C_c its CD x CD block of
-// con_C (positive semidefinite). hp_lowrank (between chol_solve_hp's two triangular solves): H = R' (I + V C V') R,
-// V = R'^-1 U, so H^-1 g = R^-1 (w - V (I + C W)^-1 C V' w) with w = R'^-1 g, W = V' V (the Sherman-Morrison-Woodbury
-// identity; I + C W is nonsingular). At most HW_COLS columns (hp_count * CD); beyond, the dense factor of the full H.
-template <class S>
-__device__ __forceinline__ bool hp_dyn_on(const S& s, int c) {  // a contact of a dynamic pair with a quadratic row
-  const int pr = s.con_pair[c];
-  if (pr >= NPAIR || !((nvh_pdyn[pr >> 5] >> (pr & 31)) & 1u)) return false;
-  const int r0 = s.con_row[c], nr = s.con_nrow[c];
-  bool on = false;
-  for (int k = 0; k < nr; k++) on |= s.efc_jar[r0 + k] < 0.f && s.efc_D[r0 + k] != 0.f;
-  return on;
-}
-template <class S>
-__device__ __forceinline__ int hp_count(const S& s, int ncon, int lane) {  // (uniform)
-  int n = 0;
-  for (int c0 = 0; c0 < ncon; c0 += 32) n += __popc(__ballot_sync(0xffffffffu, c0 + lane < ncon && hp_dyn_on(s, c0 + lane)));
-  return n;
-}
-template <class S>
-__device__ __forceinline__ void hp_ucol(const S& s, int c, int j, float (&u)[NDL], int lane) {
-  // column j of contact c's frame rows in the vsolve layout (lane l: the dofs of kernel rows l, l + 32, ..)
-  const DofMask mk = s.con_mask[c];
-#pragma unroll
-  for (int t = 0; t < NDL; t++) {
-    const int d = chol_resolve_hp_pv[lane + 32 * t];
-    u[t] = 0.f;
-    if (lane + 32 * t < NV && ((mk.w[d >> 5] >> (d & 31)) & 1u)) {
-      int k = __popc(mk.w[d >> 5] & ((1u << (d & 31)) - 1u));
-#pragma unroll
-      for (int w = 0; w < NDL; w++) if (w < (d >> 5)) k += __popc(mk.w[w]);
-      u[t] = s.con_J[c][j][k];
-    }
-  }
-}
-template <class S>
-__device__ __noinline__ void hp_lowrank(S& s, int ncon, int lane) {
-  // H = R' R + U C U' = R' (I + V C V') R with V = R'^-1 U: on entry s.p = w = R'^-1 g (chol_solve_hp without its back
-  // solve); y = (I + V C V')^-1 w = w - V (I + C W)^-1 C V' w with W = V' V (Woodbury), to s.p; the caller's R x = y
-  // finishes p = H^-1 g. One forward pass for all columns (fsolve_m), W symmetric by construction
-  constexpr int NW = HW_COLS / CD;  // contacts
-  int cid[NW];
-  int n = 0;
-  for (int c0 = 0; c0 < ncon; c0 += 32)
-    for (unsigned b = __ballot_sync(0xffffffffu, c0 + lane < ncon && hp_dyn_on(s, c0 + lane)); b; b &= b - 1u)
-      if (n < NW) cid[n++] = c0 + __ffs(b) - 1;
-  const int nc = n * CD;
-  float V[HW_COLS][NDL], w[NDL];
-#pragma unroll
-  for (int a = 0; a < HW_COLS; a++) {
-    if (a < nc) hp_ucol(s, cid[a / CD], a % CD, V[a], lane);
-    else {
-#pragma unroll
-      for (int t = 0; t < NDL; t++) V[a][t] = 0.f;
-    }
-  }
-  chol_resolve_hp_fsolve_m(s.L, V, nc, lane);
-  __syncwarp();
-#pragma unroll
-  for (int t = 0; t < NDL; t++) w[t] = lane + 32 * t < NV ? s.p[chol_resolve_hp_pv[lane + 32 * t]] : 0.f;
-  // this lane's row r of (I + C W | C V' w) (lanes < nc; C = the row's contact block: [C0 C1 C3 (C5); C1 C2 0 (0);
-  // C3 0 C4 (0); (C5 0 0 C6)]), accumulated as the entries of W and V' w arrive (warp sums)
-  float cr[CD];
-  {
-    const int q = lane % CD;
-    const float* C = s.con_C[nc ? cid[min(lane, nc - 1) / CD] : 0];
-    cr[0] = q == 0 ? C[0] : q == 1 ? C[1] : q == 2 ? C[3] : C[CC - 2];
-    cr[1] = q == 0 ? C[1] : q == 1 ? C[2] : 0.f;
-    cr[2] = q == 0 ? C[3] : q == 2 ? C[4] : 0.f;
-#if HAS_CONDIM4
-    cr[3] = q == 0 ? C[5] : q == 3 ? C[6] : 0.f;
-#endif
-  }
-  const int blk = lane / CD;
-  float Ar[HW_COLS + 1];
-#pragma unroll
-  for (int b = 0; b <= HW_COLS; b++) Ar[b] = b == lane ? 1.f : 0.f;
-#pragma unroll
-  for (int a = 0; a < HW_COLS; a++) {
-    if (a >= nc) break;
-    float acc = 0.f;
-#pragma unroll
-    for (int t = 0; t < NDL; t++) acc += V[a][t] * w[t];
-    acc = warp_sum(acc);
-    if (blk == a / CD) Ar[HW_COLS] += cr[a % CD] * acc;  // (C V' w)_r
-#pragma unroll
-    for (int b = 0; b <= a; b++) {  // W_ab = W_ba
-      float wab = 0.f;
-#pragma unroll
-      for (int t = 0; t < NDL; t++) wab += V[a][t] * V[b][t];
-      wab = warp_sum(wab);
-      if (blk == a / CD) Ar[b] += cr[a % CD] * wab;
-      if (b != a && blk == b / CD) Ar[a] += cr[b % CD] * wab;
-    }
-  }
-#pragma unroll
-  for (int b = 0; b <= HW_COLS; b++) Ar[b] = lane < nc ? Ar[b] : 0.f;
-  // Gaussian elimination with partial pivoting, row r on lane r
-#pragma unroll
-  for (int k = 0; k < HW_COLS; k++) {
-    if (k >= nc) break;
-    float v = lane >= k && lane < nc ? fabsf(Ar[k]) : -1.f;
-    int piv = lane;
-#pragma unroll
-    for (int o = 16; o > 0; o >>= 1) {  // argmax (the smaller lane on ties: the same on every lane)
-      const float v2 = __shfl_xor_sync(0xffffffffu, v, o);
-      const int p2 = __shfl_xor_sync(0xffffffffu, piv, o);
-      if (v2 > v || (v2 == v && p2 < piv)) { v = v2; piv = p2; }
-    }
-    const int src = lane == k ? piv : lane == piv ? k : lane;
-#pragma unroll
-    for (int j = k; j <= HW_COLS; j++) Ar[j] = __shfl_sync(0xffffffffu, Ar[j], src);
-    const float pv = __shfl_sync(0xffffffffu, Ar[k], k);  // (every lane: a shuffle inside the select hung the warp)
-    const float f = lane > k && lane < nc ? Ar[k] / pv : 0.f;
-#pragma unroll
-    for (int j = k; j <= HW_COLS; j++) Ar[j] -= f * __shfl_sync(0xffffffffu, Ar[j], k);
-  }
-  float x[HW_COLS];
-#pragma unroll
-  for (int k = HW_COLS - 1; k >= 0; k--) {
-    x[k] = 0.f;
-    if (k >= nc) continue;
-    float acc = __shfl_sync(0xffffffffu, Ar[HW_COLS], k);
-#pragma unroll
-    for (int j = k + 1; j < HW_COLS; j++) acc -= __shfl_sync(0xffffffffu, Ar[j], k) * x[j];
-    x[k] = acc / __shfl_sync(0xffffffffu, Ar[k], k);
-  }
-#pragma unroll
-  for (int t = 0; t < NDL; t++) {
-    float v = w[t];
-#pragma unroll
-    for (int a = 0; a < HW_COLS; a++) v -= V[a][t] * x[a];
-    if (lane + 32 * t < NV) s.p[chol_resolve_hp_pv[lane + 32 * t]] = v;
-  }
-  __syncwarp();
-}
-// the per-world state of the Newton loop in one int (k_post sits at its register cap: no further live values there):
-// bits 0-1 the form of the last factor (0 P_H, 1 P_H + the low-rank correction, 2 dense), bit 2 a low-rank iteration
-// with columns happened, bit 3 a dense one (outside the tape's re-factorization), bit 4 the last factor has correction
-// columns (then the tape's final factor is re-assembled: the full H, dense). The form: dense for the tape's
-// re-factorization of a world with contacts of dynamic pairs (refact) and beyond HW_COLS correction columns
-template <class S>
-__device__ __noinline__ int hp_mode(const S& s, int ncon, bool refact, int hst, int lane) {
-  const int nd = hp_count(s, ncon, lane);
-  int md = nd == 0 ? 0 : (nd * CD <= HW_COLS && !refact && NV128_HFORCE != 1) ? 1 : 2;
-  if (NV128_HFORCE == 2) md = 0;  // (diagnosis: every world on P_H, H wrong where contacts are off it)
-  if (NV128_HFORCE == 3) md = 2;  // (diagnosis: every world dense)
-  if (NV128_HFORCE == 4 && md == 0) md = 1;  // (every world through hp_lowrank, no columns where none is needed)
-  if (NV128_HFORCE == 5 && nd > 0 && !refact) md = 3;  // (H_P's direction, the contacts off P_H left out: a
-                                                        // preconditioned step; the tape's factor stays the full H's)
-  const bool cols = (md == 1 && nd > 0) || md == 3;  // (this factor is not the full H's: the tape needs it)
-  return (hst & 12) | md | (cols ? 4 | 16 : 0) | (md == 2 && !refact ? 8 : 0);
-}
-// the Newton direction p = -H^-1 grad in the form md (one call site in the loop, as CHOL_H_SOLVE)
-template <class S>
-__device__ __noinline__ void hp_newton_dir(S& s, int ncon, int md, int lane) {
-  md = uniform_int(md, 2);  // (a vote: the branches below are uniform; md 0 .. 3)
-  for (int i = lane; i < NV; i += 32) s.p[i] = -s.grad[i];
-  __syncwarp();
-  if (md == 2) chol_solve_dense(s.L, s.L, s.p, lane);
-  else if (md != 1) chol_solve_hp(s.L, s.L, s.p, lane);  // (H (form 0) or H_P (3) = R' R on P_H's elimination tree)
-  else {  // H = R' R + U C U': R'^-1 g, the low-rank step, R^-1
-    chol_solve_hp(s.L, s.L, s.p, lane, false);
-    hp_lowrank(s, ncon, lane);
-    chol_resolve_hp_back(s.L, s.p, lane);
-  }
-}
-"""
-
-H_CALL = ("      hessian(s, ncon, world, grp, lane);\n      PROF(7);\n"
-          "      for (int i = lane; i < NV; i += 32) s.p[i] = -s.grad[i];\n      __syncwarp();\n"
-          "      CHOL_H_SOLVE(s.L, s.L, s.p, lane, s.cbuf);\n")
-H_CALL_NEW = ("      hst = hp_mode(s, ncon, refact, hst, lane);  // (nv128 stage 4: the factor's form, hp_mode)\n"
-              "      hessian(s, ncon, world, grp, lane, (hst & 1) != 0);  // (forms 1, 3: H_P)\n      PROF(7);\n"
-              "      hp_newton_dir(s, ncon, hst & 3, lane);\n")
 H_REUSE = ("#if NEWTON_REUSE || NEWTON_REUSE_WIDE\n"
            "    if (zsame && !refact) {  // no row changed its zone in the last step: H and its factor in s.L are the same\n"
            "      for (int i = lane; i < NV; i += 32) s.p[i] = -s.grad[i];\n      __syncwarp();\n"
            "      chol_resolve(s.L, s.p, lane, s.cbuf);\n    } else\n#endif\n")
-H_REUSE_NEW = ("#if NV128_REUSE\n"
-               "    if (zsame && !refact && UNIFORM((hst & 3) != 1)) {  // (nv128 stage 4) no row changed its zone: the same H, its\n"
-               "      for (int i = lane; i < NV; i += 32) s.p[i] = -s.grad[i];  // factor in s.L (not with the low-rank\n"
-               "      __syncwarp();                                             // correction: con_C is gone)\n"
-               "      if (UNIFORM((hst & 3) == 2)) chol_resolve_dense(s.L, s.p, lane);\n      else chol_resolve_hp(s.L, s.p, lane);\n"
-               "    } else\n#endif\n")
-H_LOOP = "  bool conv = false, zchanged = rec && iterations <= 0, refact = zchanged, zsame = false;\n"
-H_LOOP_NEW = H_LOOP + "  int hst = 2;  // (nv128 stage 4) the factor's form and the forms used (hp_mode)\n"
-H_REFACT = "        refact = zchanged;\n"
-H_REFACT_NEW = ("        refact = zchanged || UNIFORM((hst & 16) != 0);  // (nv128 stage 4: L_H of the full H for the tape: the low-rank\n"
-                "        // correction's world is re-assembled and factored densely)\n")
-H_SIG = ("__device__ __forceinline__ void hessian(S& s, int ncon, const unsigned (&world)[CPL], const unsigned (&grp)[CPL],\n"
-         "                                        int lane) {\n")
-H_SIG_NEW = ("__device__ __forceinline__ void hessian(S& s, int ncon, const unsigned (&world)[CPL], const unsigned (&grp)[CPL],\n"
-             "                                        int lane, bool hskip = false) {  // (nv128 stage 4: hskip, the\n"
-             "  // contacts of dynamic pairs left out: H_P for hp_lowrank)\n")
-H_ON = "      on = s.con_C[c][0] != 0.f;  // C_nn is the sum of the curvatures\n"
-H_ON_NEW = ("      on = s.con_C[c][0] != 0.f && !(hskip && s.con_pair[c] < NPAIR\n"
-            "                                     && ((nvh_pdyn[s.con_pair[c] >> 5] >> (s.con_pair[c] & 31)) & 1u));\n")
 
 
 def hreuse():
     """$DK_NV128_REUSE at source generation (the sparse Newton factor builds): 1 re-uses the last Newton factor when no row changed its
-    zone in the last step (NEWTON_REUSE's analog: chol_resolve_hp / chol_resolve_dense; not after the low-rank
-    correction), 0 (default) refactors."""
+    zone in the last step (NEWTON_REUSE's analog: chol_resolve_hp), 0 (default) refactors."""
     import os
     raw = config.env.get("DK_NV128_REUSE", "") or "0"
     if raw not in ("0", "1"):
@@ -1560,45 +1032,14 @@ def hreuse():
     return int(raw)
 
 
-def hw_cols():
-    """hp_lowrank's column capacity: HW_COLS, or $DK_NV128_HWCOLS (a multiple of CD; diagnosis)."""
-    import os
-    return int(config.env.get("DK_NV128_HWCOLS", "") or HW_COLS)
-
-
-HFORCE = {"": 0, "dense": 1, "sparse_all": 2, "dense_all": 3, "lowrank_all": 4, "hp_only": 5}
-
-
-def hforce():
-    """$DK_NV128_HFORCE (timing diagnosis of DK_NV128_HCHOL=sparse builds only; the sparse Newton factor):
-    dense (a world with a contact of a dynamic pair takes the dense factor instead of the low-rank correction),
-    sparse_all (every world on P_H: H wrong where contacts are off it), dense_all (every world dense), lowrank_all
-    (every world through hp_lowrank), hp_only (H_P's direction without the correction: inexact); unset: hp_mode's
-    choice."""
-    import os
-    return HFORCE[config.env.get("DK_NV128_HFORCE", "")]
-
-
-def pdyn_table(pdyn, npair):
-    words = [sum(1 << (b & 31) for b in range(32 * w, min(32 * w + 32, npair)) if pdyn[b]) for w in range((npair + 31) // 32)]
-    return (f"// (nv128 stage 4) the pairs whose support is not a clique of P_H (forest_engine.nv128.hpattern)\n"
-            f"__constant__ unsigned nvh_pdyn[{max(len(words), 1)}] = {{{', '.join(map(str, words or [0]))}}};\n"
-            "#ifndef NV128_REUSE  // (nv128 stage 4) re-use the last Newton factor when no row changed its zone\n"
-            f"#define NV128_REUSE {hreuse()}\n#endif\n"
-            f"#define NV128_HFORCE {hforce()}  // (diagnosis: 1 the dense factor instead of the low-rank correction)\n"
-            f"#define HW_COLS {hw_cols()}  // hp_lowrank's columns at most (nv128.hw_cols)\n")
-
-
 def apply_hsparse(src, m, info, st=None):
-    """the sparse Newton factor's edits (hsparse(m)): the Newton Hessian factored by chol_solve_hp (perm_chol_loop on P_H's elimination
-    tree); a world with contacts of dynamic pairs in H gets H_P (hessian's hskip) and hp_lowrank's low-rank correction
-    (up to HW_COLS columns; beyond, chol_solve_dense of the full H); the tape's final factor is on P_H or (such a world)
-    dense, its form in the record (tape.FLAG_LH_SPARSE), the forms the iterations used in FLAG_H_LOWRANK / FLAG_H_DENSE;
-    the adjoint's lam solve by the record's form (hp_solve_packed or tri_solve_packed); NV128_REUSE (NEWTON_REUSE's
-    analog, $DK_NV128_REUSE). the pattern storage (st["lh"]: no dynamic pair): the factor stored on the closure (clayout) in
+    """the sparse Newton factor's edits (hsparse(m): every contact pair on P_H): the Newton Hessian factored by
+    chol_solve_hp (perm_chol_loop on P_H's elimination tree), the record's L_H in that form (tape.FLAG_LH_SPARSE), the
+    adjoint's lam solve by hp_solve_packed; NV128_REUSE (NEWTON_REUSE's
+    analog, $DK_NV128_REUSE). the pattern storage (st["lh"]): the factor stored on the closure (clayout) in
     SimN / Sim (struct HL), k_post's factor of M + h kv there too (chol_solve_tree_c), the record's L_H and the adjoint's
     copy as stored (S5_LH)."""
-    from nablaengine.forest_engine.tape import FLAG_H_DENSE, FLAG_H_LOWRANK, FLAG_LH_SPARSE, FLAG_LQ_TREE
+    from nablaengine.forest_engine.tape import FLAG_LH_SPARSE, FLAG_LQ_TREE
     st = st or storage(m)
     cl = st["lh"]
     v = ".v" if cl else ""
@@ -1606,53 +1047,32 @@ def apply_hsparse(src, m, info, st=None):
     anchor = "#define CHOL_M_SOLVE(A, L, b, lane, cb) chol_solve_tree(A, L, b, lane)"
     if src.count(anchor) != 1:
         raise RuntimeError("nv128: CHOL_M_SOLVE's tree-factor definition not found once")
-    if not info["npair_dyn"]:
-        flag = f"                    | {FLAG_LQ_TREE}u;  // (nv128 stage 3: L_Q in tree form, Q = R' R)\n"
-        dev = (f"#ifndef NV128_REUSE  // (nv128 stage 4) re-use the last Newton factor when no row changed its zone\n"
-               f"#define NV128_REUSE {hreuse()}\n#endif\n" + perm_chol_loop(kpar, perm, cl=cl)
-               + perm_solve_loop(kpar, perm, "chol_resolve_hp", "__fdiv_rn(y_, d)", cl=cl))
-        reuse = ("#if NV128_REUSE\n"
-                 "    if (zsame && !refact) {  // (nv128 stage 4) no row changed its zone: the same H, its factor in s.L\n"
-                 "      for (int i = lane; i < NV; i += 32) s.p[i] = -s.grad[i];\n      __syncwarp();\n"
-                 f"      chol_resolve_hp(s.L{v}, s.p, lane);\n    }} else\n#endif\n")
-        src = _patch.apply(src, ((anchor, dev + anchor, 1), (H_REUSE, reuse, 1),
-                           ("      CHOL_H_SOLVE(s.L, s.L, s.p, lane, s.cbuf);\n",
-                            f"      chol_solve_hp(s.L{v}, s.L{v}, s.p, lane);  // (nv128 stage 4: H = R' R on P_H's elimination tree)\n",
-                            1),
-                           (flag, f"                    | {FLAG_LQ_TREE}u | {FLAG_LH_SPARSE}u;  // (nv128 stages 3, 4: L_Q, L_H "
-                            "in tree form)\n", 1)))
-        if "__global__ void k_adjoint(" in src:
-            anchor = "__device__ __noinline__ void adj_solves(Adj& s, const float* rec, int lane) {\n"
-            src = _patch.apply(src, ((anchor, perm_solve_loop(kpar, perm, "hp_solve_packed", cl=cl) + anchor, 1),
-                               ("  tri_solve_packed(s.L, s.lam, lane);\n}\n",
-                                "  hp_solve_packed(s.L, s.lam, lane);  // (nv128 stage 4: L_H = R, H = R' R)\n}\n", 1)))
-        if cl:
-            src = _patch.apply(src, S5_LH)
-            ten = "__device__ __forceinline__ void ten_outer(float* A, "
-            if ten in src:
-                src = _patch.apply(src, ((ten, "template <class LA>  // (nv128 stage 5: float* or HL&)\n"
-                                         "__device__ __forceinline__ void ten_outer(LA&& A, ", 1),))
-        return src
-    dev = (pdyn_table(info["pdyn"], int(m.npair)) + perm_chol_loop(kpar, perm)
-           + perm_solve_loop(kpar, perm, "chol_resolve_hp", "__fdiv_rn(y_, d)", multi=True) + CHOL_RESOLVE_DENSE
-           + WOODBURY)
-    hanchor = "// the Newton Hessian into s.L (see below); world, grp:"
+    assert not info["npair_dyn"], "nv128.apply_hsparse: every contact pair on P_H (hsparse)"
     flag = f"                    | {FLAG_LQ_TREE}u;  // (nv128 stage 3: L_Q in tree form, Q = R' R)\n"
-    src = _patch.apply(src, ((hanchor, dev + hanchor, 1), (H_SIG, H_SIG_NEW, 1), (H_ON, H_ON_NEW, 1),
-                       (H_CALL, H_CALL_NEW, 1),
-                       (H_REUSE, H_REUSE_NEW, 1), (H_LOOP, H_LOOP_NEW, 1), (H_REFACT, H_REFACT_NEW, 1),
-                       (flag, f"                    | {FLAG_LQ_TREE}u  // (nv128 stage 3: L_Q in tree form, Q = R' R)\n"
-                        f"                    | ((hst & 3) == 2 ? 0u : {FLAG_LH_SPARSE}u) | ((hst & 4) ? {FLAG_H_LOWRANK}u : 0u)\n"
-                        f"                    | ((hst & 8) ? {FLAG_H_DENSE}u : 0u);  // (nv128 stage 4: L_H's form, the forms used)\n",
-                        1)))
+    dev = (f"#ifndef NV128_REUSE  // (nv128 stage 4) re-use the last Newton factor when no row changed its zone\n"
+           f"#define NV128_REUSE {hreuse()}\n#endif\n" + perm_chol_loop(kpar, perm, cl=cl)
+           + perm_solve_loop(kpar, perm, "chol_resolve_hp", "__fdiv_rn(y_, d)", cl=cl))
+    reuse = ("#if NV128_REUSE\n"
+             "    if (zsame && !refact) {  // (nv128 stage 4) no row changed its zone: the same H, its factor in s.L\n"
+             "      for (int i = lane; i < NV; i += 32) s.p[i] = -s.grad[i];\n      __syncwarp();\n"
+             f"      chol_resolve_hp(s.L{v}, s.p, lane);\n    }} else\n#endif\n")
+    src = _patch.apply(src, ((anchor, dev + anchor, 1), (H_REUSE, reuse, 1),
+                       ("      CHOL_H_SOLVE(s.L, s.L, s.p, lane, s.cbuf);\n",
+                        f"      chol_solve_hp(s.L{v}, s.L{v}, s.p, lane);  // (nv128 stage 4: H = R' R on P_H's elimination tree)\n",
+                        1),
+                       (flag, f"                    | {FLAG_LQ_TREE}u | {FLAG_LH_SPARSE}u;  // (nv128 stages 3, 4: L_Q, L_H "
+                        "in tree form)\n", 1)))
     if "__global__ void k_adjoint(" in src:
         anchor = "__device__ __noinline__ void adj_solves(Adj& s, const float* rec, int lane) {\n"
-        call = "  tri_solve_packed(s.L, s.lam, lane);\n}\n"
-        src = _patch.apply(src, ((anchor, perm_solve_loop(kpar, perm, "hp_solve_packed") + anchor, 1),
-                           (call, f"  if (__any_sync(0xffffffffu, (__float_as_uint(__ldcs(rec + OFF_FLAGS)) & {FLAG_LH_SPARSE}u) "
-                            "!= 0u))  // (nv128 stage 4: the record's form of L_H)\n"
-                            "    hp_solve_packed(s.L, s.lam, lane);\n  else\n    tri_solve_packed(s.L, s.lam, lane);\n}\n",
-                            1)))
+        src = _patch.apply(src, ((anchor, perm_solve_loop(kpar, perm, "hp_solve_packed", cl=cl) + anchor, 1),
+                           ("  tri_solve_packed(s.L, s.lam, lane);\n}\n",
+                            "  hp_solve_packed(s.L, s.lam, lane);  // (nv128 stage 4: L_H = R, H = R' R)\n}\n", 1)))
+    if cl:
+        src = _patch.apply(src, S5_LH)
+        ten = "__device__ __forceinline__ void ten_outer(float* A, "
+        if ten in src:
+            src = _patch.apply(src, ((ten, "template <class LA>  // (nv128 stage 5: float* or HL&)\n"
+                                     "__device__ __forceinline__ void ten_outer(LA&& A, ", 1),))
     return src
 
 
@@ -1706,19 +1126,15 @@ def clayout(info):
 
 def lq_compact(m):
     """the pattern storage: L_Q (the record's, k_pre's factor of M, the adjoint's copy) stored on M's tree pattern (tlayout):
-    the tree factor's loop factor (sparse(m), $DK_NV128_MCHOL loop). The straight-line form (diagnosis) keeps the triangle."""
-    return sparse(m) and mchol() == "loop"
+    the tree factor's loop factor (sparse(m))."""
+    return sparse(m)
 
 
 def lh_compact(m):
     """the pattern storage: the Newton factor stored on the closure of P_H (clayout) in SimN / Sim / Adj and the record's L_H sized
-    to it, for the builds where no world can leave P_H: the sparse Newton factor's P_H factor (hsparse) on a model whose every contact
-    pair is on P_H (no dynamic pair: one factor code for every world, $DK_NV128_HCHOL auto or sparse). Builds with a
-    dense fallback ($DK_NV128_HCHOL=sparse with dynamic pairs) or the dense factor keep the packed triangle: their
-    records hold a world's dense L_H. (The contact surrogate's builds refuse such models: apply.)"""
-    if not lq_compact(m) or hchol() == "dense":
-        return False
-    return hsparse(m) and not hpattern(m)["npair_dyn"]
+    to it, for the sparse Newton factor's builds (hsparse: every contact pair on P_H). Builds with the dense factor keep
+    the packed triangle. (The contact surrogate's builds refuse such models: apply.)"""
+    return lq_compact(m) and hsparse(m)
 
 
 def storage(m):
@@ -1825,8 +1241,9 @@ def _tree_chol_loop_map(par, name, aidx, lidx, pfx):
 
 
 def tree_solve_t(par, name="tree_solve_packed"):
-    """tree_solve with L stored on M's tree pattern (the pattern storage: the record's L_Q in tlayout): the same straight-line
-    solve, the same operations; the entry (k, the lane's row c) of R' z = b at tbase[k] + depth[c] (dl<t>: the lane's
+    """tree_solve_packed(L, b, lane): b := (R' R)^-1 b for the tree factor R of M stored on M's tree pattern (the pattern
+    storage: the record's L_Q in tlayout), straight-line: lane c holds b_c, b_{c + 32}, .. in registers; R' z = b leaves
+    first, then R x = z root first; the entry (k, the lane's row c) of R' z = b at tbase[k] + depth[c] (dl<t>: the lane's
     row's depth), the entry (the lane's row r, i) of R x = z at tbase[r] + depth[i] (tb<t>: the lane's row start)."""
     T = tree(par)
     nv, anc, desc, depth = T["nv"], T["anc"], T["desc"], T["depth"]

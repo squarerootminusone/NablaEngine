@@ -325,7 +325,7 @@ def _stale(js, arch):
 def init(device=None, artifact=None, model_dir=None, model=None, foot_pairs=None, terrain=None, com_body=None,
          params=None, max_contacts=None, max_rows=None, motor_limits=None, contact_forces=False, actuator=None,
          contact_surrogate=False, foot_wrench=None, contact_frame=False, contact_grad=False, noslip_pairs=None,
-         foot_normal=False, capacity_diag=False):
+         foot_normal=False, capacity_diag=False, contact="mujoco"):
     """Load the library and upload the model constants to device (default torch's current CUDA device); idempotent
     per device, one library per process. The library comes from an artifact (build()): artifact (a .json path),
     else $DK_TORCH_ARTIFACT, else the cache's current artifact for the GPU's architecture. Loading an artifact needs
@@ -347,17 +347,19 @@ def init(device=None, artifact=None, model_dir=None, model=None, foot_pairs=None
     the foot / toe-weight contact words and contact_table()'s foot_normal (as jax_ffi.init). capacity_diag: the forward
     info's capacity counts, info (B, 6) (as jax_ffi.init; capacity_counts())."""
     import torch
+    from nablaengine.implicit import as_contact
+    icfg = as_contact(contact)
     dev = _device_index(device)
     with _LOCK:
         if not _STATE:
             _load(torch, dev, artifact, model_dir, model, foot_pairs, terrain, com_body, params, max_contacts, max_rows,
                   motor_limits, contact_forces, actuator, contact_surrogate, foot_wrench, contact_frame, contact_grad, noslip_pairs,
-                  foot_normal, capacity_diag)
+                  foot_normal, capacity_diag, contact=icfg)
         elif (artifact is not None or model_dir is not None or model is not None or terrain is not None
               or params is not None or max_contacts is not None or max_rows is not None
               or motor_limits is not None or actuator is not None or contact_forces or contact_surrogate
               or foot_wrench not in (None, False) or contact_frame or contact_grad
-              or noslip_pairs is not None or foot_normal or capacity_diag):
+              or noslip_pairs is not None or foot_normal or capacity_diag or icfg is not None):
             raise _err("init(artifact / model ...) after the library is loaded: one library per process", RuntimeError)
         cc = torch.cuda.get_device_capability(dev)
         if f"sm_{cc[0]}{cc[1]}" != _STATE["info"]["arch"]:
@@ -371,19 +373,22 @@ def init(device=None, artifact=None, model_dir=None, model=None, foot_pairs=None
 def _load(torch, dev, artifact, model_dir, model, foot_pairs, terrain=None, com_body=None, params=None,
           max_contacts=None, max_rows=None, motor_limits=None, contact_forces=False, actuator=None,
           contact_surrogate=False, foot_wrench=None, contact_frame=False, contact_grad=False, noslip_pairs=None,
-          foot_normal=False, capacity_diag=False):
+          foot_normal=False, capacity_diag=False, contact="mujoco"):
+    from nablaengine.implicit import as_contact
+    icfg = as_contact(contact)
     cc = torch.cuda.get_device_capability(dev)
     arch = config.env.get("DK_ARCH") or f"sm_{cc[0]}{cc[1]}"
     if (model_dir is not None or model is not None or terrain is not None or params or max_contacts is not None
             or max_rows is not None or motor_limits is not None or actuator is not None or contact_forces
             or contact_surrogate or foot_wrench not in (None, False) or contact_frame or contact_grad
-            or noslip_pairs is not None or foot_normal or capacity_diag):
+            or noslip_pairs is not None or foot_normal or capacity_diag or icfg is not None):
         js = build(arch, model_dir, model, foot_pairs, set_current=False, terrain=terrain, com_body=com_body,
                    params=params, max_contacts=max_contacts, max_rows=max_rows, motor_limits=motor_limits,
                    contact_forces=contact_forces, actuator=actuator, contact_surrogate=contact_surrogate,
                    foot_wrench=foot_wrench, contact_frame=contact_frame, contact_grad=contact_grad,
                    noslip_pairs=noslip_pairs, **({"foot_normal": True} if foot_normal else {}),
-                   **({"capacity_diag": True} if capacity_diag else {}))
+                   **({"capacity_diag": True} if capacity_diag else {}),
+                   **({"contact": icfg} if icfg is not None else {}))
     else:
         js = _artifact_path(arch, artifact)
         why = _stale(js, arch)

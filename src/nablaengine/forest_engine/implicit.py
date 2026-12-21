@@ -911,7 +911,11 @@ __device__ void substep_post_impl(S& s, int iterations, int lane, int* niter_out
     }
     __syncwarp();
     const float n0 = impl_res_norm(s.r, s.dn, lane);
+#if IMPL_COUPLE == 1
+    CHOL_SOLVE(s.L, s.L, s.dv, lane, s.cbuf);
+#else
     CHOL_H_SOLVE(s.L, s.L, s.dv, lane, s.cbuf);
+#endif
 #if IMPL_COUPLE == 1
     if (ncon > 0) {
       // 1-step normal-to-tangent defect correction: delta_r = H_couple * dv0, resolve L L^T dv = -(r + delta_r)

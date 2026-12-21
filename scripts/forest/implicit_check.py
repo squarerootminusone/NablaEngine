@@ -275,9 +275,9 @@ def make_pinch_states(m):
     v_onset = np.zeros(m.nv); v_onset[5] = -0.15; v_onset[1] = 0.5; v_onset[2] = -0.5
     u_onset = np.array([0.0, 0.45, -0.45])
     # State 2: STICK/PINCH (fingers firmly pinching box above table)
-    q_stick = q0.copy(); q_stick[0] = 0.04; q_stick[5] = 0.12; q_stick[1] = 0.33; q_stick[2] = -0.33
-    v_stick = np.zeros(m.nv)
-    u_stick = np.array([0.04, 0.55, -0.55])
+    q_stick = q0.copy(); q_stick[0] = 0.04; q_stick[5] = 0.12; q_stick[1] = 0.45; q_stick[2] = -0.45
+    v_stick = np.zeros(m.nv); v_stick[5] = -0.10
+    u_stick = np.array([0.04, 0.58, -0.58])
     # State 3: SLIDE (box on floor with lateral velocity + fingers lightly brushing)
     q_slide = q0.copy(); q_slide[5] = 0.039; q_slide[1] = 0.30; q_slide[2] = -0.30
     v_slide = np.zeros(m.nv); v_slide[3] = 0.35; v_slide[4] = -0.20; v_slide[8] = 1.5

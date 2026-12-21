@@ -22,10 +22,9 @@ def get(sim, mode, n, **kw):
 M = lambda r: r["steps_per_s"] / 1e6
 fmt = lambda x: f"{x:.2f} M" if x >= 0.5 else f"{x * 1e3:.0f}k"
 ROWS = [  # (name, detail, forward run, gradient run or the reason there is none)
-    ("NablaEngine", "this fork, m28 · P2P speed switches", get("NablaEngine", "fwd", 1024), get("NablaEngine", "grad", 1024)),
+    ("NablaEngine m28", "", get("NablaEngine", "fwd", 1024), get("NablaEngine", "grad", 1024)),
     ("NablaEngine 1.0.5", "upstream (sailab-ai)", get("NablaEngine 1.0.5 (upstream)", "fwd", 1024),
      get("NablaEngine 1.0.5 (upstream)", "grad", 1024)),
-    ("MuJoCo Warp", "4.2 · CUDA graph", get("MuJoCo Warp", "fwd", 1024), "no gradient: step has no adjoint"),
     ("MuJoCo Warp #1535", "open PR · analytic backward", get("MuJoCo Warp #1535", "fwd", 1024, cone="pyramidal"),
      get("MuJoCo Warp #1535", "grad", 1024, cone="pyramidal")),
     ("MuJoCo C", "4.2 · 288 Grace cores, float64", get("MuJoCo C (CPU, FD)", "fwd", 1024),
@@ -63,7 +62,8 @@ for s in range(nt + 1):
 for i, (name, detail, f, g) in enumerate(ROWS):
     cy = t0 + i * RH
     o.append(f'<text x="{PAD}" y="{cy + 13}" font-size="14" font-weight="600" fill="#e6edf3">{name}</text>')
-    o.append(f'<text x="{PAD}" y="{cy + 31}" font-size="12" fill="#8b949e">{detail}</text>')
+    if detail:
+        o.append(f'<text x="{PAD}" y="{cy + 31}" font-size="12" fill="#8b949e">{detail}</text>')
     for j, (r, col) in enumerate(((f, COLS[0]), (g, COLS[1]))):
         by = cy + j * (BH + 6)
         if isinstance(r, dict):

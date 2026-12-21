@@ -12,6 +12,15 @@ import re
 import subprocess
 import sys
 
+
+def _anon(v):
+    """A recorded environment value with the user's own paths written as $SCRATCH / $HOME (no user names in results)."""
+    for k in ("SCRATCH", "HOME"):
+        p = os.environ.get(k)
+        if p and len(p) > 1:
+            v = v.replace(p, "$" + k)
+    return v
+
 DEFAULT = "s1_push_cube,s2_rod_cube,s3_shadow_poke_cube,s4_g1_smallbox,s5_grab_phone,s17_g1_largebox_rubble,s21_g1_largebox_artic"
 
 
@@ -50,7 +59,7 @@ def main():
             row["error"] = r.stderr[-1500:]
         rows.append(row)
         print(json.dumps(row)[:300], flush=True)
-    res = dict(flags={k: v for k, v in os.environ.items() if k.startswith("DK_")},
+    res = dict(flags={k: _anon(v) for k, v in os.environ.items() if k.startswith("DK_")},
                gpu=subprocess.run(["nvidia-smi", "--query-gpu=name", "--format=csv,noheader", "-i", "0"],
                                   capture_output=True, text=True).stdout.strip(), scenes=rows)
     with open(a.out, "w") as f:

@@ -13,6 +13,15 @@ from pathlib import Path
 from hoi import scenes
 from subset import install
 
+
+def _anon(v):
+    """A recorded environment value with the user's own paths written as $SCRATCH / $HOME (no user names in results)."""
+    for k in ("SCRATCH", "HOME"):
+        p = os.environ.get(k)
+        if p and len(p) > 1:
+            v = v.replace(p, "$" + k)
+    return v
+
 install()
 
 
@@ -46,7 +55,7 @@ def main():
     if not sha or not fp.startswith("fp") or not w.startswith("w"):
         raise SystemExit(f"summarize.py: invalid run directory name {run!r} (expected <sha>-fp<0|1>-w<worlds>)")
     res = dict(subset=int(os.environ.get("PARITY_SUBSET") or 1), engine=sha, parity=sys.argv[2] if len(sys.argv) > 2 else sha, fp64=fp == "fp1", worlds=int(w[1:]), mode=mode, cluster="clariden", steps=steps,
-               flags={k: v for k, v in os.environ.items() if k.startswith("DK_")})
+               flags={k: _anon(v) for k, v in os.environ.items() if k.startswith("DK_")})
     (out / "summary.json").write_text(json.dumps(res, indent=1))
     tot = sum(s["scenes"] for s in steps.values())
     done = sum(s["done"] for s in steps.values())

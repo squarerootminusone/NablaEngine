@@ -147,6 +147,13 @@ CHANGES = [
              "it 5.0 mm across (FE 5.1 mm) at 82 N (FE 87 N); fingers against numpy exact, VJP median 0 in float64; "
              "P2P roll 1.33 / 0.55 M steps/s, gradient p99 24 / 18 (tools 1.37 / 0.64); the geom poses computed in that kernel for dent builds; without the "
              "numerics: unchanged, so MuJoCo C parity is m26's"),
+    dict(tag="m28", name="Elliptic cone with the cylinder job pool", applies="fix (elliptic models with DK_CY_POOL=1)",
+         before="The elliptic edit (m20) patches the backward pass's contact rows once; the cylinder job pool's pre pass "
+                "repeats two of those lines, so P2P's elliptic build stopped (and a pre pass left on the pyramidal rows "
+                "would read other rows than the backward pass)",
+         now="Fixed: the pre pass gets the elliptic rows too. P2P elliptic with its default switches against MuJoCo C in "
+             "float64: tool position p99 2.5e-9 m, gradients the same as without the cooperative pass (norms equal); "
+             "pyramidal P2P bitwise equal to m25; no other build's text changes (0 of 15,836 cases)"),
 ]
 
 # Open upgrade directions: (direction, metric key, metric label, status, next step). Metrics come from tracker.json.
@@ -184,11 +191,10 @@ OPEN = [
     ("Flat plate along a deformable roll", "0.94×", "the roll's plate force at 12 mm (82 N) against the finite-element "
      "roll it is fitted to (87 N); it widens 5.0 mm across (FE 5.1 mm)", "done",
      "m27's ring modes; the bench's column-model curve (11 N) is the soft roll's, not the firm one P2P uses"),
-    ("Elliptic cone in P2P", "2", "copies of the line m20's elliptic edit patches once, with the cooperative contact "
-     "adjoint on (its default): P2P's elliptic build stops", "open",
-     "with DK_FOREST_CONTACT_COOP=0 it builds and matches MuJoCo C to 0.7-2.7 µm per control step with the hand on the "
-     "tool (float64; pyramidal 0.1-0.2 µm) at 4.5 updates/s (pyramidal 4.9, 5.7 with the cooperative pass); patch "
-     "the cooperative copy too"),
+    ("Elliptic cone in P2P", "0", "P2P elliptic builds that stop with its default switches (2 copies of a patched line "
+     "before m28)", "done",
+     "m28 patches the cylinder job pool's copy too; float64 against MuJoCo C: tool position p99 2.5e-9 m (pyramidal "
+     "2e-15), elliptic at 4.5 updates/s against pyramidal's 4.9 without the cooperative pass"),
     ("Two robots in one world", "6.2×", "slower per world with two P2P arms than with one", "open",
      "skip contact checks between far-apart parts; solve each robot on its own"),
     ("Float32 with two robots", "4 of 21", "two-robot P2P scenes that differ in float32 (all match in float64)", "open",

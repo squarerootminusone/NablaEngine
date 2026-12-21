@@ -139,86 +139,67 @@ class G1Sensors:
                     light=jnp.asarray((l / np.linalg.norm(l)).astype(np.float32)), ambient=float(sh.ambient),
                     diffuse=float(sh.diffuse))
 
-    def _shade(self, gid, nrm, vec):
+    def _shade_impl(self, gid, nrm, vec, app=None, parts=False):
         import jax.numpy as jnp
         P = self.palette
         cat, idx = gid >> 24, gid & 0xFFFFFF
         pick = lambda t: t[jnp.clip(idx, 0, t.shape[0] - 1)]
-        base = jnp.where((cat == raycore.ID_ROBOT >> 24)[..., None], pick(P["robot"]),
-                         jnp.where((cat == raycore.ID_OBJECT >> 24)[..., None], pick(P["obj"]),
-                                   jnp.where((cat == raycore.ID_HFIELD >> 24)[..., None], pick(P["hf"]),
-                                             jnp.where((cat == raycore.ID_BOX >> 24)[..., None], pick(P["box"]),
-                                                       P["floor"]))))
-        n = jnp.where((jnp.sum(nrm * vec, -1) > 0)[..., None], -nrm, nrm)
-        lam = jnp.clip(-jnp.sum(n * P["light"], -1), 0.0, 1.0)
-        c = base * (P["ambient"] + P["diffuse"] * lam)[..., None]
-        return jnp.where((gid >= 0)[..., None], jnp.clip(c, 0.0, 1.0), P["sky"])
-
-    APPEARANCE_KEYS = ("object_rgb", "floor_rgb", "robot_gain", "sky_rgb", "light_dir", "ambient", "diffuse")
-
-    def _shade_dr(self, gid, nrm, vec, app):
-        import jax.numpy as jnp
-        bad = set(app) - set(self.APPEARANCE_KEYS)
-        if bad:
-            raise ValueError(f"appearance: unknown keys {sorted(bad)} ({', '.join(self.APPEARANCE_KEYS)})")
-        P = self.palette
-        B = gid.shape[0]
-        f = lambda x: jnp.asarray(x, jnp.float32)
-        cat, idx = gid >> 24, gid & 0xFFFFFF
-        pick = lambda t: t[jnp.clip(idx, 0, t.shape[0] - 1)]
-        robot = pick(P["robot"])
-        if app.get("robot_gain") is not None:
-            robot = robot * f(app["robot_gain"]).reshape(B, 1, -1)
-        if app.get("object_rgb") is not None:
-            tab = f(app["object_rgb"]).reshape(B, -1, 3)
-            obj = jnp.take_along_axis(tab, jnp.clip(idx, 0, tab.shape[1] - 1)[..., None], axis=1)
-        else:
-            obj = pick(P["obj"])
-        floor = f(app["floor_rgb"]).reshape(B, 1, 3) if app.get("floor_rgb") is not None else P["floor"]
+        robot, obj, floor = pick(P["robot"]), pick(P["obj"]), P["floor"]
+        light, amb, dif, sky = P["light"], P["ambient"], P["diffuse"], P["sky"]
+        if app is not None:
+            bad = set(app) - set(self.APPEARANCE_KEYS)
+            if bad:
+                raise ValueError(f"appearance: unknown keys {sorted(bad)} ({', '.join(self.APPEARANCE_KEYS)})")
+            B = gid.shape[0]
+            f = lambda x: jnp.asarray(x, jnp.float32)
+            if app.get("robot_gain") is not None:
+                robot = robot * f(app["robot_gain"]).reshape(B, 1, -1)
+            if app.get("object_rgb") is not None:
+                tab = f(app["object_rgb"]).reshape(B, -1, 3)
+                obj = jnp.take_along_axis(tab, jnp.clip(idx, 0, tab.shape[1] - 1)[..., None], axis=1)
+            if app.get("floor_rgb") is not None:
+                floor = f(app["floor_rgb"]).reshape(B, 1, 3)
+            if app.get("light_dir") is not None:
+                ld = f(app["light_dir"]).reshape(B, 3)
+                light = (ld / jnp.linalg.norm(ld, axis=-1, keepdims=True))[:, None, :]
+            if app.get("ambient") is not None:
+                amb = f(app["ambient"]).reshape(B, 1)
+            if app.get("diffuse") is not None:
+                dif = f(app["diffuse"]).reshape(B, 1)
+            if app.get("sky_rgb") is not None:
+                sky = f(app["sky_rgb"]).reshape(B, 1, 3)
         base = jnp.where((cat == raycore.ID_ROBOT >> 24)[..., None], robot,
                          jnp.where((cat == raycore.ID_OBJECT >> 24)[..., None], obj,
                                    jnp.where((cat == raycore.ID_HFIELD >> 24)[..., None], pick(P["hf"]),
                                              jnp.where((cat == raycore.ID_BOX >> 24)[..., None], pick(P["box"]),
                                                        floor))))
-        if app.get("light_dir") is not None:
-            ld = f(app["light_dir"]).reshape(B, 3)
-            light = (ld / jnp.linalg.norm(ld, axis=-1, keepdims=True))[:, None, :]
-        else:
-            light = P["light"]
-        amb = f(app["ambient"]).reshape(B, 1) if app.get("ambient") is not None else P["ambient"]
-        dif = f(app["diffuse"]).reshape(B, 1) if app.get("diffuse") is not None else P["diffuse"]
-        sky = f(app["sky_rgb"]).reshape(B, 1, 3) if app.get("sky_rgb") is not None else P["sky"]
         n = jnp.where((jnp.sum(nrm * vec, -1) > 0)[..., None], -nrm, nrm)
-        lam = jnp.clip(-jnp.sum(n * light, -1), 0.0, 1.0)
+        lraw = -jnp.sum(n * light, -1)
+        lam = jnp.clip(lraw, 0.0, 1.0)
         c = base * (amb + dif * lam)[..., None]
-        return jnp.where((gid >= 0)[..., None], jnp.clip(c, 0.0, 1.0), sky)
+        rgb = jnp.where((gid >= 0)[..., None], jnp.clip(c, 0.0, 1.0), sky)
+        if not parts:
+            return rgb
+        live = (gid >= 0) & (lraw > 0.0) & (lraw < 1.0)
+        kappa = jnp.where(live[..., None] & (c > 0.0) & (c < 1.0), base * dif, 0.0)
+        return rgb, kappa, n
+
+    def _shade(self, gid, nrm, vec):
+        return self._shade_impl(gid, nrm, vec)
+
+    APPEARANCE_KEYS = ("object_rgb", "floor_rgb", "robot_gain", "sky_rgb", "light_dir", "ambient", "diffuse")
+
+    def _shade_dr(self, gid, nrm, vec, app):
+        return self._shade_impl(gid, nrm, vec, app=app)
 
     def _shade_parts(self, gid, nrm, vec):
-        import jax.numpy as jnp
-        P = self.palette
-        cat, idx = gid >> 24, gid & 0xFFFFFF
-        pick = lambda t: t[jnp.clip(idx, 0, t.shape[0] - 1)]
-        base = jnp.where((cat == raycore.ID_ROBOT >> 24)[..., None], pick(P["robot"]),
-                         jnp.where((cat == raycore.ID_OBJECT >> 24)[..., None], pick(P["obj"]),
-                                   jnp.where((cat == raycore.ID_HFIELD >> 24)[..., None], pick(P["hf"]),
-                                             jnp.where((cat == raycore.ID_BOX >> 24)[..., None], pick(P["box"]),
-                                                       P["floor"]))))
-        n = jnp.where((jnp.sum(nrm * vec, -1) > 0)[..., None], -nrm, nrm)
-        lam = jnp.clip(-jnp.sum(n * P["light"], -1), 0.0, 1.0)
-        c = base * (P["ambient"] + P["diffuse"] * lam)[..., None]
-        rgb = jnp.where((gid >= 0)[..., None], jnp.clip(c, 0.0, 1.0), P["sky"])
-        lraw = -jnp.sum(n * P["light"], -1)
-        live = (gid >= 0) & (lraw > 0.0) & (lraw < 1.0)
-        kappa = jnp.where(live[..., None] & (c > 0.0) & (c < 1.0), base * P["diffuse"], 0.0)
-        return rgb, kappa, n
+        return self._shade_impl(gid, nrm, vec, parts=True)
 
     @staticmethod
     def _qmat(q):
         import jax.numpy as jnp
-        w, x, y, z = q[..., 0], q[..., 1], q[..., 2], q[..., 3]
-        return jnp.stack([jnp.stack([1 - 2 * (y * y + z * z), 2 * (x * y - z * w), 2 * (x * z + y * w)], -1),
-                          jnp.stack([2 * (x * y + z * w), 1 - 2 * (x * x + z * z), 2 * (y * z - x * w)], -1),
-                          jnp.stack([2 * (x * z - y * w), 2 * (y * z + x * w), 1 - 2 * (x * x + y * y)], -1)], -2)
+        from nablaengine._shared import quat_matrix
+        return quat_matrix(jnp, q)
 
     @staticmethod
     def _expmap(r):

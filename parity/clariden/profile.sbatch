@@ -1,10 +1,10 @@
 #!/bin/bash
 #SBATCH --job-name=ne-prof
-#SBATCH --account=ab037
 #SBATCH --partition=debug
 #SBATCH --nodes=1
 #SBATCH --time=00:30:00
-#SBATCH --output=/iopsstor/scratch/cscs/paulmist/nablaengine-parity/logs/prof_%j.out
+#SBATCH --output=logs/prof_%j.out
+# Pass --account=<acct> (or set SBATCH_ACCOUNT) when submitting.
 # Where a parity chain job spends its time: the chain's own layout (4 GPUs, JOBS scenes each, steps walked through
 # lock files) on a sample of steps, with GPU 0's worker under Nsight Systems (CUDA, OS runtime, CPU and Python
 # sampling, child processes such as nvcc) and the whole node's GPU and CPU use logged every 5 s.
@@ -13,9 +13,10 @@
 # (prof/<job>/cache). JOBS: scenes per GPU (default 2). ENVX: extra env for the workers, e.g. XLA_PYTHON_CLIENT_ALLOCATOR=platform
 # Output: $P/prof/<sha12>-<jobid>/ (g0_s<step>.nsys-rep, gpu.log, cpu.log, ps.log, g<k>.log, timeline of scenes).
 set -u
-P=/iopsstor/scratch/cscs/paulmist/nablaengine-parity
-export NABLAENGINE_MIRROR=/iopsstor/scratch/cscs/paulmist/NablaEngine.git
-NSYS=/iopsstor/scratch/cscs/paulmist/nsight/ext/opt/nvidia/nsight-systems/2026.3.2/target-linux-sbsa-armv8/nsys
+SCRATCH_BASE="${SCRATCH:-/iopsstor/scratch/cscs/${USER}}"
+P="${PARITY_ROOT:-$SCRATCH_BASE/nablaengine-parity}"
+export NABLAENGINE_MIRROR="${NABLAENGINE_MIRROR:-$SCRATCH_BASE/NablaEngine.git}"
+NSYS="${NSYS:-nsys}"
 MODE=${MODE:-validate}; STEPS=${STEPS:-2 5 21 39}; WIN=${WIN:-16}; Q=${PARITY_SUBSET:-4}; TLIM=${TLIM:-1380}
 B=$P/engines/${REF:0:12}
 [ -f $B/ENGINE_COMMIT ] || bash <(git --git-dir=$NABLAENGINE_MIRROR show main:tools/build_ref.sh) $REF $B

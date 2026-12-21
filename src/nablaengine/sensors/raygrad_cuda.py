@@ -2,9 +2,6 @@
 the cotangents of the sensor frame (pos 3, rot 9), of each body (position 3, rotation matrix 9) and of each object
 slot (position 3, rotation 9) in shared memory; no per-ray tangent is materialised."""
 import ctypes
-import hashlib
-import os
-import subprocess
 
 from nablaengine.sensors import raycore
 
@@ -163,23 +160,13 @@ class VjpArgs(ctypes.Structure):
 
 
 def build(arch, include=None):
-    """The backward's shared library for arch (sm_XY), cached by source (raycore.cache_dir); include: XLA's FFI
-    headers for the JAX variant (handler DkRayVjp)."""
-    from nablaengine import cuda
-    nvcc = cuda.nvcc()
+    """The backward's shared library for arch (sm_XY), cached by source (raycore.build_cuda_artifact); include: XLA's
+    FFI headers for the JAX variant (handler DkRayVjp)."""
     flags = ["-O3", f"-arch={arch}", "-std=c++17", "-shared", "-Xcompiler", "-fPIC", "-cudart", "static"]
     text = SOURCE + (FFI_SOURCE if include is not None else "")
     if include is not None:
         flags.append(f"-I{include}")
-    key = hashlib.sha256((text + " ".join(flags) + nvcc).encode()).hexdigest()[:20]
-    out = raycore.cache_dir() / f"libdk_rayvjp{'_jax' if include else ''}_{arch}_{key}.so"
-    if not out.exists():
-        src = out.with_suffix(".cu")
-        src.write_text(text)
-        tmp = out.with_suffix(f".tmp{os.getpid()}.so")
-        subprocess.run([nvcc, *flags, "-o", str(tmp), str(src)], check=True)
-        os.replace(tmp, out)
-    return out
+    return raycore.build_cuda_artifact(text, flags, f"libdk_rayvjp{'_jax' if include else ''}_{arch}")
 
 
 def params(spec=None, min_cos=1e-2, light=(0.0, 0.0, 0.0)):

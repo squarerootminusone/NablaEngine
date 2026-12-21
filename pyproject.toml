@@ -60,7 +60,8 @@ checks = [  # the verification scripts: MJX (the kinematics check) and SciPy (st
 # list (see requirements.txt and README.md).
 
 [project.urls]
-Repository = "https://github.com/sailab-ai/NablaEngine"
+Repository = "https://github.com/squarerootminusone/NablaEngine"
+Upstream = "https://github.com/sailab-ai/NablaEngine"
 
 [tool.setuptools.packages.find]
 where = ["src"]
@@ -69,7 +70,7 @@ where = ["src"]
 "nablaengine" = ["_fixtures/README.md"]  # setup.py adds the default fixtures next to it (G1 model, corpus mf_s0)
 "nablaengine.sensors" = ["data/*"]  # the MID-360 scan pattern (Livox, MIT) and its license
 "nablaengine.actuators" = ["bam_params/LICENSE", "bam_params/*/*.json"]  # BAM's XL330 M6 parameters (Rhoban, Apache-2.0)
-"nablaengine.metal" = ["prelude.metal", "engine.swift", "prebuilt/libnabla_metal.dylib", "prebuilt/libnabla_metal.json"]  # the Metal backend's sources and prebuilt host library
+"nablaengine.metal" = ["prelude.metal", "engine.swift"]  # setup.py adds prebuilt/libnabla_metal.{dylib,json} on macOS arm64 only
 
 [tool.setuptools.dynamic]
 version = {attr = "nablaengine.__version__"}

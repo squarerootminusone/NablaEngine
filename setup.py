@@ -1,5 +1,8 @@
-"""Packages the default fixtures into the wheel (the rest of the configuration is in pyproject.toml)."""
+"""Packages default fixtures and platform-specific assets into the wheel (rest of config is in pyproject.toml)."""
+import os
+import platform
 import shutil
+import sys
 from pathlib import Path
 
 from setuptools import setup
@@ -11,8 +14,15 @@ PACKAGED_FIXTURES = {
     "fixtures/mjlab/g1_meta.json": "_fixtures/mjlab/g1_meta.json",
     "fixtures/mjlab/LICENSE": "_fixtures/mjlab/LICENSE",
     "fixtures/mjlab/README.md": "_fixtures/mjlab/README.md",
-    "benchmarks/data/mf_s0.npz": "_fixtures/data/mf_s0.npz",
 }
+# The 5.1 MB mf_s0 benchmark corpus is opt-in for wheels (set NABLA_PACKAGE_CORPUS=1); checkouts use benchmarks/data/.
+if os.environ.get("NABLA_PACKAGE_CORPUS") == "1":
+    PACKAGED_FIXTURES["benchmarks/data/mf_s0.npz"] = "_fixtures/data/mf_s0.npz"
+
+# Only bundle the prebuilt macOS arm64 Metal host dylib into macOS arm64 wheels (never into Linux wheels).
+if sys.platform == "darwin" and platform.machine() == "arm64":
+    PACKAGED_FIXTURES["src/nablaengine/metal/prebuilt/libnabla_metal.dylib"] = "metal/prebuilt/libnabla_metal.dylib"
+    PACKAGED_FIXTURES["src/nablaengine/metal/prebuilt/libnabla_metal.json"] = "metal/prebuilt/libnabla_metal.json"
 
 
 class BuildPyWithFixtures(build_py):

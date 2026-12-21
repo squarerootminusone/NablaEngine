@@ -150,9 +150,9 @@ class _Sim:
 
 
 def mjx_capacity(mjm):
+    """(contacts, constraint rows) per world that MJX pads this model to."""
     from mujoco import mjx
 
-    """(contacts, constraint rows) per world that MJX pads this model to."""
     d = mjx.make_data(mjm)
     return int(d._impl.contact.dist.shape[0]), int(d._impl.efc_J.shape[0])
 

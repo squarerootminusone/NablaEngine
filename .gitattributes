@@ -1,6 +1,10 @@
-# binary data (models, corpora, results): no text diffs or merges, no line-ending conversion
+# binary data (models, corpora, meshes, dylibs, clips): no text diffs or merges, no line-ending conversion
 *.npz binary
+*.npy binary
 *.mjb binary
+*.stl binary
+*.dylib binary
+*.mp4 binary
 # patches must reach their tools byte for byte
 *.patch -text
 *.diff -text

@@ -63,10 +63,6 @@ class JaxOps:
     def at_set(self, x, idx, v):
         return x.at[idx].set(v)
 
-    def clamp_ste(self, x, lo, hi):
-        """x clamped to [lo, hi], gradient zero outside (as MJX's ctrl clamp)."""
-        return self.np.clip(x, lo, hi)
-
 
 class TorchOps:
     name = "torch"
@@ -130,6 +126,3 @@ class TorchOps:
         y = x.clone()
         y[idx] = v
         return y
-
-    def clamp_ste(self, x, lo, hi):
-        return self.torch.clamp(x, lo, hi)

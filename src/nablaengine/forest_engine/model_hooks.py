@@ -341,16 +341,12 @@ __device__ __noinline__ void plane_mesh_mj(const float* pp, const float* n, int 
                "        cvd::real f9[9];\n        cvd::make_frame(nn, f9);\n        o.n = 0; o.unsupported = 0;\n"
                "        cvd::add_contact(o, 0, slot, d4[slot & 3], p4 + 3 * (slot & 3), f9);\n"
                "      }\n")
-    rounded = "#ifndef CV_ROUNDED\n#define CV_ROUNDED 1  // (convex.rounded_source; $DK_CV_ROUNDED=0: the float forward)\n#endif\n"
     mdev = mesh.DEVICE
     for a, b in mesh.SEARCH_ONCE[:5] + mesh.SEARCH_ONCE[6:7]:
         if mdev.count(a) != 1:
             raise RuntimeError(f"plane_mesh_hooks: no {a!r} in g1_engine.mesh's text")
         mdev = mdev.replace(a, b)
     return ((head, "#if HAS_MESH\n" + DUAL_DEVICE + rf + mdev + wrap + "#endif\n" + head, 1),
-            (rounded, "#define CV_ROUNDED 0  // (model_hooks.plane_mesh_hooks: convex.rounded_source's RF instance not needed)\n",
-             1),
-            ("#define CV_PLANE plane_mesh_r\n", "#define CV_PLANE plane_mesh_mj  // (model_hooks.plane_mesh_hooks)\n", 1),
             ("#define CV_PLANE plane_mesh\n", "#define CV_PLANE plane_mesh_mj  // (model_hooks.plane_mesh_hooks)\n", 1)
             ) + (((adj_old, adj_new, 1),) if part == "engine" else ())
 
@@ -385,42 +381,6 @@ def boxbox_fwd_hooks():
 """
     rf = "#ifndef DK_RF_DEVICE\n#define DK_RF_DEVICE\n" + RF_DEVICE + "#endif\n"
     return ((head, rf + boxbox.DEVICE + head, 1), (start, start + body, 1))
-
-
-def box_box_prim_source():
-    """step.py's box_box with the separating-axis primitive (BOX_BOX_CCD 0, NATIVECCD disabled) as a template over the
-    scalar type, generated from its text: box_box_prim_t<T>(p1, R1, s1, p2, R2, s2, slot, &dist, pos, nrm) -> 1 when
-    contact slot (the forward's add_contact slot) exists, its distance, position and normal (the frame is
-    make_frame(nrm)). With T = D1 the adjoint replays it once per pose direction (ADJ_BOX_BOX_PRIM)."""
-    from nablaengine.forest_engine import step
-    src = step.STEP_DEVICE
-    head = ("template <class S>\n__device__ void box_box(S& s, int pair, const float* p1, const float* R1, "
-            "const float* s1, const float* p2,\n                        const float* R2, const float* s2) {\n")
-    i = src.index(head)
-    j = src.index("  float fr[9];\n  make_frame(nrm, fr);\n#if BOX_BOX_CCD", i)
-    body = src[i + len(head):j]
-    import re
-    for a, b in (("flag_unsupported(s, 2);", "(void)0;"), ("return;", "return 0;")):
-        body = body.replace(a, b)
-    body = re.sub(r"\bfloat\b", "T", body)
-    body = re.sub(r"\b(mv3|mtv3|mm3|mmt3|dot3|safe_div|rotmore_of)\(", r"t_\1(", body)
-    body = re.sub(r"\b(fabs|sqrt|fmin|fmax)f\(", r"t_\1(", body)
-    if "atomic" in body or "add_contact" in body:
-        raise RuntimeError("box_box_prim_source: unexpected side effects in the generated text")
-    sig = ("// step.py's box_box (the separating-axis primitive) over a scalar type (model_hooks.box_box_prim_source)\n"
-           "template <class T>\n"
-           "__device__ __noinline__ int box_box_prim_t(const T* p1, const T* R1, const float* s1, const T* p2,\n"
-           "                                           const T* R2, const float* s2, int slot, T* out_dist, T* out_pos,\n"
-           "                                           T* out_nrm) {\n")
-    tail = """  if (slot < 0 || slot >= n || !(depth[slot] < 0.f)) return 0;
-  T pl[3] = {pts[slot][0], pts[slot][1], pts[slot][2] + hz}, pc[3];
-  t_mv3(rw, pl, pc);
-  for (int k = 0; k < 3; k++) { out_pos[k] = pc[k] + pw[k]; out_nrm[k] = nrm[k]; }
-  *out_dist = depth[slot];
-  return 1;
-}
-"""
-    return sig + body + tail
 
 
 ADJ_BOX_BOX_PRIM = """  if (t1 == 3 && t2 == 3) {  // box-box, the separating-axis primitive (nablaengine.boxbox): the contact's distance,
@@ -1055,8 +1015,7 @@ def convex_mj_hooks(m, part):
     anchor = "#if HAS_BOX\n// capsule-box (t1 2) or box-box (t1 3) into o:"
     hooks = ((anchor, dev + anchor, 1),)
     if meshes:
-        hooks += (("#define CV_PAIR convex_pair_r\n", "#define CV_PAIR convex_pair_mj  // (model_hooks.convex_mj_hooks)\n", 1),
-                  ("#define CV_PAIR convex_pair\n", "#define CV_PAIR convex_pair_mj  // (model_hooks.convex_mj_hooks)\n", 1))
+        hooks += (("#define CV_PAIR convex_pair\n", "#define CV_PAIR convex_pair_mj  // (model_hooks.convex_mj_hooks)\n", 1),)
     if sbb:
         old = "    box_box(o, 0, p1, R1, c_gsize + 3 * g1, p2, R2, c_gsize + 3 * g2);\n"
         hooks += ((old, "#if BOX_BOX_CCD  // (model_hooks.sbb_device: nablaengine.ccd's box-box CCD, the tree engine's)\n"

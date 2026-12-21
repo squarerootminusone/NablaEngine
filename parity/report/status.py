@@ -3,7 +3,7 @@
   python3 parity/report/status.py        # from the repo root; then publish parity/report/site
 
 Inputs: parity/results/<sha12>-fp<0|1>-w<worlds>[-q<k>]-<mode>.json (summarize.py output), parity/results/bench-<sha12>.json,
-parity/report/steps.json (step titles), and git (the src/ tree each commit builds). Results attach to commits by the
+and git (the src/ tree each commit builds). Results attach to commits by the
 tree of src/, so a commit that only changes tools or parity/ still shows its engine's results. For each step the page
 takes the newest run on main's first-parent history and says which merge tag that engine is.
 """
@@ -25,7 +25,6 @@ ICON = ('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width
 ROOT = HERE.parents[1]
 RES = ROOT / "parity" / "results"
 esc = html.escape
-STEPS = json.loads((HERE / "steps.json").read_text())
 
 # What main adds to sailab-ai's NablaEngine, in merge order. Each entry: tag, name, when it applies, upstream PR, and
 # what it changed as Before / Now / Gradients / Note (leave out a part that does not apply; numbers from runs only).
@@ -446,7 +445,6 @@ def main():
                     per[int(s)][mode] = (dict(cur[0], rows=rows), cur[1])
     steps = sorted(per)
     tot = defaultdict(int)
-    srows = []
     for s in steps:
         v, vt = per[s].get("validate", (None, ""))
         g, gt = per[s].get("gradcheck", (None, ""))
@@ -463,7 +461,6 @@ def main():
             tot["v" + k2] += vc[k2]
             tot["g" + k2] += gc[k2]
         tot["n"] += n
-        srows.append((s, n, vc, gc, v, g, vt, gt))
     gn = tot["gok"] + tot["gbad"] + tot["gna"]
 
     # speed
@@ -481,18 +478,6 @@ def main():
     w = out.append
     now = datetime.now(ZoneInfo("Europe/Zurich")).strftime("%-d %b %Y, %H:%M %Z")
     T = json.loads((HERE / "tracker.json").read_text())
-    R = T["rows"]
-    f64 = defaultdict(int)
-    for r in R:
-        f64[kind(r.get("dverdict"))] += 1
-    f32rows = [r for r in R if not r.get("f64only") and r.get("verdict") != "not run"]
-    f32 = defaultdict(int)
-    for r in f32rows:
-        f32[kind(r.get("verdict"))] += 1
-    dg = [r for r in R if r.get("dgrad") is not None]
-    nst = len(T["steps"])
-    newest = max(int(s) for s in T["steps"])
-    nr = [r for r in R if r["step"] == newest]
     w('<!--HEADER-->')
     tags = sorted(set(labels.values()) - {"main"}, key=lambda x: int(x[1:]))
     merged = git("describe", "--tags", "--match", "m[0-9]*", "--abbrev=0", "main")   # the newest merge tag on main
@@ -667,9 +652,7 @@ filt();
     (site / "index.html").write_text(
         "<!DOCTYPE html><html lang=en><head><meta charset=utf-8><meta name=viewport content='width=device-width,"
         "initial-scale=1'><title>NablaEngine status</title><link rel='icon' type='image/svg+xml' href='data:image/svg+xml,"
-        + ICON.replace('"', "'").replace("#", "%23").replace("<", "%3C").replace(">", "%3E") + "'><meta name='claude:search' content='NablaEngine fork "
-        "checked against MuJoCo C: a summary, results per step with stacked bars that open into scenes, speed against "
-        "MuJoCo C per scene, the engine changes on main and known gaps. Light dashboard with tables and bar charts.'>"
+        + ICON.replace('"', "'").replace("#", "%23").replace("<", "%3C").replace(">", "%3E") + "'>"
         '<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>'
         '<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">'
         f"<style>{CSS}{audit_css}</style></head><body><main>{''.join(out)}</main><script>{js}</script></body></html>")
@@ -689,69 +672,12 @@ filt();
 EARLY = [("1.0.5, Warp contact search, f32", 145, 148),
          ("+ MuJoCo C contacts (#7, #8), f32", 166, 156),
          ("+ float64 (#9)", 208, 192)]
-# Effects outside the quarter sample (steps 32-37, converged collision), from the runs and the nabla session's checks
-NOTE = {"m4": "steps 27 to 29 (heightfields with spheres, capsules, boxes) run for the first time",
-        "m5": "step 31's cylinders and ellipsoids on heightfields run",
-        "m7": "with both simulators converged, step 31's ellipsoids go from 98.8% to 100% of pose directions right",
-        "m8": "s31_hf_drop_all with converged collision ran into a CUDA crash; it now passes",
-        "m9": "step 35 (two hands at a bumpy table, 3,900 and 4,400 pairs) builds and passes both checks"}
 # The engine change each group of steps needed
 NEEDS = {"basic": "primitive + convex contacts, float64",
          "hands": "EPA, mesh hill climb",
          "clutter": "objects per world, global-memory fallback",
          "artic": "plane vs box",
          "hf": "heightfields, smooth-pair gradient, warp sync, >2,048 pairs"}
-# What each merge was for: tag -> (change, aim)
-AIM = {"m1": ("per-world step and friction anchor", "cases"), "m2": ("plane against box as MuJoCo C", "accuracy"),
-       "m3": ("objects per world", "cases"), "m4": ("heightfields 0005-0015", "accuracy, cases"),
-       "m5": ("heightfields 0016-0018: cylinders, ellipsoids", "cases"), "m6": ("heightfield replay guard 0019", "accuracy"),
-       "m7": ("smooth-pair gradient 0022, shared memory 0023", "accuracy, speed"),
-       "m8": ("warp sync 0024: converged-collision crash", "cases"), "m9": ("heightfields over 2,048 pairs 0025", "cases"),
-       "m10": ("cooperative contact gradients, capsule geoms", "speed"),
-       "m11": ("adjoint workspace off the stack", "cases"),
-       "m12": ("more than 256 collision geoms", "cases"),
-       "m13": ("opt-in speed switches for P2P training", "speed"),
-       "m14": ("noslip on the elliptic cone, frictionloss, equalities", "cases"),
-       "m15": ("k_post shared-memory capacity 64 / 256", "speed"),
-       "m16": ("up to 511 contacts per world", "cases"),
-       "m17": ("up to 4,095 constraint rows per world", "cases"),
-       "m18": ("smaller k_adjoint, DK_CONTACT_ROLL", "speed"),
-       "m19": ("up to 16 child bodies per body", "cases"),
-       "m20": ("per-world parameters on the elliptic cone", "cases"),
-       "m21": ("friction anchors on condim-4 contacts", "cases"),
-       "m22": ("cheaper anchor bookkeeping", "speed"),
-       "m23": ("load-dependent fingertip twist", "cases"),
-       "m24": ("soft joints: hardening spring, load-proportional friction", "cases"),
-       "m25": ("deformable objects: shape modes, contact laws, hollow cylinder", "cases, accuracy"),
-       "m26": ("fixed contact order, smaller forward contact code", "speed"),
-       "m27": ("the roll's ring modes", "accuracy")}
-
-
-def svg_lines(xs, series, ymin, ymax, h=210):
-    """A small line chart: xs labels, series [(name, colour, values or None)]."""
-    W, L, R, T, B = 760, 44, 16, 14, 40
-    pw, ph = W - L - R, h - T - B
-    X = lambda i: L + pw * i / max(len(xs) - 1, 1)
-    Y = lambda v: T + ph * (1 - (v - ymin) / (ymax - ymin))
-    o = [f'<svg viewBox="0 0 {W} {h}" role="img" style="width:100%;max-width:{W}px;height:auto">']
-    for k in range(5):
-        v = ymin + (ymax - ymin) * k / 4
-        o.append(f'<line x1="{L}" x2="{W - R}" y1="{Y(v):.1f}" y2="{Y(v):.1f}" stroke="#e4e7eb"/>'
-                 f'<text x="{L - 6}" y="{Y(v) + 4:.1f}" text-anchor="end" font-size="11" fill="#5d6876">{v:.0f}</text>')
-    for i, x in enumerate(xs):
-        o.append(f'<text x="{X(i):.1f}" y="{h - B + 16}" text-anchor="middle" font-size="11" fill="#5d6876">{esc(x[0])}</text>'
-                 f'<text x="{X(i):.1f}" y="{h - B + 29}" text-anchor="middle" font-size="10" fill="#8a939e">{esc(x[1])}</text>')
-    for name, col, vals in series:
-        pts = [(X(i), Y(v), v) for i, v in enumerate(vals) if v is not None]
-        o.append(f'<polyline fill="none" stroke="{col}" stroke-width="2.2" points="'
-                 + " ".join(f"{a:.1f},{b:.1f}" for a, b, _ in pts) + '"/>')
-        for a, b, v in pts:
-            o.append(f'<circle cx="{a:.1f}" cy="{b:.1f}" r="3.2" fill="{col}"><title>{esc(name)}: {v:g}</title></circle>')
-        if pts:
-            a, b, v = pts[-1]
-            o.append(f'<text x="{a - 4:.1f}" y="{b - 8:.1f}" text-anchor="end" font-size="11.5" fill="{col}" font-weight="600">{v:g}</text>')
-    o.append("</svg>")
-    return "".join(o)
 
 
 def num(x, mm=False):

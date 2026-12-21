@@ -45,9 +45,6 @@ HEAD = r"""#ifndef DK_CONTACT_COOP
 #endif
 #define CY_POOL_ON (CY_PRE_ON && CY_POOL)
 #define CY_PRE_R 3  // rounds of 32 jobs cy_pre keeps (a batch with more takes the replay and cy_coop's passes)
-#ifndef CT_TEST_SKIP
-#define CT_TEST_SKIP 0  // (timing tests only: bit 1 skips bb_coop's jobs, bit 2 cy_coop's; their gradients then 0)
-#endif
 #define BB_COOP_T(t1, t2) (BB_COOP_ON && (t1) == 3 && (t2) == 3)
 #define CY_COOP_T(t1, t2) (CY_COOP_ON && (@CYL_T@))
 #define BB_COOP_PAIR(pair) ((pair) < NPAIR && BB_COOP_T(c_gtype[PG1(pair)], c_gtype[PG2(pair)]))
@@ -117,6 +114,18 @@ ONE_PRE = """#if CY_PRE_ON
 """
 
 DEVICE = r"""#if CT_COOP_ON
+// (forest_engine.contact_coop) index of the u-th set bit in warp mask m (0-indexed)
+__device__ __forceinline__ int ct_nth_lane(unsigned m, int u) {
+#if __CUDA_ARCH__ >= 700
+  return __fns(m, 0, u + 1);
+#else
+  int c = 0;
+#pragma unroll
+  for (int b = 16; b; b >>= 1)
+    if (__popc(m & ((1u << (c + b)) - 1u)) <= u) c += b;
+  return c;
+#endif
+}
 // (forest_engine.contact_coop) adj_contact_one's geom_to_body_vjp of a deferred contact's pose cotangents gb[12] into
 // cw[12..23]
 __device__ __forceinline__ void ct_g2b(Adj& s, int pair, const float* gb, float* cw) {
@@ -172,16 +181,13 @@ __device__ __forceinline__ void bb_coop(Adj& s, int lane, bool mine, int pair, i
 #pragma unroll 1
   for (int i0 = 0; i0 < nt; i0 += 32) {  // (uniform)
     const int t = i0 + lane, u = t < nt ? t / 12 : 0, j = t - 12 * u;
-    int c = 0;  // the lane of contact u: the last lane c with contacts(lanes < c) <= u
-#pragma unroll
-    for (int b = 16; b; b >>= 1)
-      if (__popc(m & ((1u << (c + b)) - 1u)) <= u) c += b;
+    const int c = ct_nth_lane(m, u);  // the lane of contact u
     const int pr = __shfl_sync(0xffffffffu, pair, c), sl = __shfl_sync(0xffffffffu, slot, c);
     float rec[7];
 #pragma unroll
     for (int k = 0; k < 7; k++) rec[k] = __shfl_sync(0xffffffffu, cw[12 + k], c);
     float g = 0.f;
-    if (t < nt && !(CT_TEST_SKIP & 1)) g = bb_dir(s.gx, s.gq, pr, sl, j, rec);
+    if (t < nt) g = bb_dir(s.gx, s.gq, pr, sl, j, rec);
 #pragma unroll
     for (int k = 0; k < 12; k++) {  // direction k of this lane's contact: job 12 u0 + k
       const int sk = 12 * u0 + k - i0;
@@ -203,11 +209,9 @@ __device__ __forceinline__ void bb_coop(Adj&, int, bool, int, int, float*) {}
 #define CY_DUAL D1
 #define CY_D(x, k) ((x).d)
 #endif
-// (forest_engine.contact_coop) job jj of convex cylinder pair `pair`: cyc_adj's dual pass along pose directions
-// CY_NT jj .. CY_NT jj + CY_NT - 1 (the full search: a cylinder pair's record is kind 0); out[i][k] = cyc_adj's
-// gb[CY_NT jj + k] of the pair's contact i < nm (slot sl[i], record cr[i]: cot[0..3], nbar), 0 for i >= nm
-__device__ __noinline__ void cy_dir(const float (*gx)[3], const float (*gq)[4], int pair, int jj, int nm,
-                                    const int* sl, const float (*cr)[7], float (*out)[CY_NT]) {
+// (forest_engine.contact_coop) shared geom-setup + dual-seeding + cycd::cy_pair pass for direction group jj
+__device__ __forceinline__ void cy_eval_pair(const float (*gx)[3], const float (*gq)[4], int pair, int jj,
+                                             cycd::Sink& d) {
   const int g1 = PG1(pair), g2 = PG2(pair), t1 = CYT(c_gtype[g1]), t2 = CYT(c_gtype[g2]);
   const float *p1 = gx[g1], *p2 = gx[g2], *s1 = c_gsize + 3 * g1, *s2 = c_gsize + 3 * g2;
   float R1[9], R2[9];
@@ -232,9 +236,16 @@ __device__ __noinline__ void cy_dir(const float (*gx)[3], const float (*gq)[4], 
         for (int r = 0; r < 3; r++) CY_D(Q[3 * r + cc], k) = dc[r];
       }
   }
-  cycd::Sink d;
   cycd::cy_pair(cyc_cgeom<cycd::CGeom, CY_DUAL>(t1, g1, P1, Q1, S1),
                 cyc_cgeom<cycd::CGeom, CY_DUAL>(t2, g2, P2, Q2, S2), d, nullptr, false);
+}
+// (forest_engine.contact_coop) job jj of convex cylinder pair `pair`: cyc_adj's dual pass along pose directions
+// CY_NT jj .. CY_NT jj + CY_NT - 1 (the full search: a cylinder pair's record is kind 0); out[i][k] = cyc_adj's
+// gb[CY_NT jj + k] of the pair's contact i < nm (slot sl[i], record cr[i]: cot[0..3], nbar), 0 for i >= nm
+__device__ __noinline__ void cy_dir(const float (*gx)[3], const float (*gq)[4], int pair, int jj, int nm,
+                                    const int* sl, const float (*cr)[7], float (*out)[CY_NT]) {
+  cycd::Sink d;
+  cy_eval_pair(gx, gq, pair, jj, d);
 #pragma unroll
   for (int i = 0; i < 4; i++) {  // (CY_SINK_MAX 4)
     int cd = -1;
@@ -266,10 +277,7 @@ __device__ __forceinline__ void cy_coop(Adj& s, int lane, bool mine, int pair, i
 #pragma unroll 1
   for (int i0 = 0; i0 < nj; i0 += 32) {  // (uniform)
     const int t = i0 + lane, u = t < nj ? t / CY_NJ : 0, jj = t - CY_NJ * u;
-    int c = 0;  // the leader lane of pair u: the last lane c with leaders(lanes < c) <= u
-#pragma unroll
-    for (int b = 16; b; b >>= 1)
-      if (__popc(L & ((1u << (c + b)) - 1u)) <= u) c += b;
+    const int c = ct_nth_lane(L, u);  // the leader lane of pair u
     const unsigned gm = __shfl_sync(0xffffffffu, grp, c);
     const int pr = __shfl_sync(0xffffffffu, pair, c);
     int sl[4], nm = 0;
@@ -284,7 +292,7 @@ __device__ __forceinline__ void cy_coop(Adj& s, int lane, bool mine, int pair, i
       if (mm) { nm++; mm &= mm - 1u; }
     }
     float out[4][CY_NT];
-    if (t < nj && !(CT_TEST_SKIP & 2)) {
+    if (t < nj) {
       cy_dir(s.gx, s.gq, pr, jj, nm, sl, cr, out);
     } else {
       for (int i = 0; i < 4; i++)
@@ -307,33 +315,8 @@ __device__ __forceinline__ void cy_coop(Adj& s, int lane, bool mine, int pair, i
 // tangents tan[i] (dist, pos, normal) along directions CY_NT jj .. CY_NT jj + CY_NT - 1
 __device__ __noinline__ void cy_job(const float (*gx)[3], const float (*gq)[4], int pair, int jj, int nm,
                                     const int* sl, float (*val)[14], float (*tan)[7][CY_NT]) {
-  const int g1 = PG1(pair), g2 = PG2(pair), t1 = CYT(c_gtype[g1]), t2 = CYT(c_gtype[g2]);
-  const float *p1 = gx[g1], *p2 = gx[g2], *s1 = c_gsize + 3 * g1, *s2 = c_gsize + 3 * g2;
-  float R1[9], R2[9];
-  quat2mat(gq[g1], R1);
-  quat2mat(gq[g2], R2);
-  const int j0 = CY_NT * jj;
-  CY_DUAL P1[3], Q1[9], S1[3], P2[3], Q2[9], S2[3];
-  cyc_geom<CY_DUAL>(t1, p1, R1, s1, P1, Q1, S1);
-  cyc_geom<CY_DUAL>(t2, p2, R2, s2, P2, Q2, S2);
-  for (int k = 0; k < CY_NT; k++) {
-    const int j = j0 + k, g = j / 6, jd = j % 6;  // geom g, direction jd
-    const float* R = g == 0 ? R1 : R2;
-    float ea[3] = {0.f, 0.f, 0.f};
-    ea[jd % 3] = 1.f;
-    CY_DUAL* P = g == 0 ? P1 : P2;
-    CY_DUAL* Q = g == 0 ? Q1 : Q2;
-    if (jd < 3) CY_D(P[jd], k) = 1.f;
-    else
-      for (int cc = 0; cc < 3; cc++) {  // d col = e x col
-        float col[3] = {R[cc], R[3 + cc], R[6 + cc]}, dc[3];
-        cross(ea, col, dc);
-        for (int r = 0; r < 3; r++) CY_D(Q[3 * r + cc], k) = dc[r];
-      }
-  }
   cycd::Sink d;
-  cycd::cy_pair(cyc_cgeom<cycd::CGeom, CY_DUAL>(t1, g1, P1, Q1, S1),
-                cyc_cgeom<cycd::CGeom, CY_DUAL>(t2, g2, P2, Q2, S2), d, nullptr, false);
+  cy_eval_pair(gx, gq, pair, jj, d);
   for (int i = 0; i < 4; i++) {
     int cd = -1;
     if (i < nm)
@@ -453,10 +436,7 @@ __device__ __forceinline__ bool cy_pre(Adj& s, int lane, bool mine, int pair, in
     const int i0 = 32 * r;
     if (i0 >= nj) break;  // (uniform)
     const int t = i0 + lane, u = t < nj ? t / CY_NJ : 0, jj = t - CY_NJ * u;
-    int c = 0;  // the leader lane of pair u
-#pragma unroll
-    for (int b = 16; b; b >>= 1)
-      if (__popc(L & ((1u << (c + b)) - 1u)) <= u) c += b;
+    const int c = ct_nth_lane(L, u);  // the leader lane of pair u
     const unsigned gm = __shfl_sync(0xffffffffu, grp, c);
     const int pr = __shfl_sync(0xffffffffu, pair, c);
     int sl[4], nm = 0;
@@ -507,10 +487,7 @@ __device__ __forceinline__ void cy_post(Adj& s, int lane, bool mine, int pair, f
     const int i0 = 32 * r;
     if (i0 >= nj) break;  // (uniform)
     const int t = i0 + lane, u = t < nj ? t / CY_NJ : 0;
-    int c = 0;  // the leader lane of pair u
-#pragma unroll
-    for (int b = 16; b; b >>= 1)
-      if (__popc(L & ((1u << (c + b)) - 1u)) <= u) c += b;
+    const int c = ct_nth_lane(L, u);  // the leader lane of pair u
     const unsigned gm = __shfl_sync(0xffffffffu, grp, c);
     float out[4][CY_NT];
     unsigned mm = gm;
@@ -685,10 +662,7 @@ __device__ __noinline__ void cyp_pre(Adj& s, const float* rec, int lane, int wk)
     if (st < 0) continue;
     for (int i0 = 0; i0 < nj; i0 += 32) {  // (uniform) the jobs in cy_pre's order
       const int t = i0 + lane, u = t < nj ? t / CY_NJ : 0, jj = t - CY_NJ * u;
-      int cl = 0;  // the leader lane of pair u
-#pragma unroll
-      for (int b = 16; b; b >>= 1)
-        if (__popc(L & ((1u << (cl + b)) - 1u)) <= u) cl += b;
+      const int cl = ct_nth_lane(L, u);  // the leader lane of pair u
       const unsigned gm = __shfl_sync(0xffffffffu, grp, cl);
       const int pr = __shfl_sync(0xffffffffu, pair, cl);
       int sl[4], nm = 0;

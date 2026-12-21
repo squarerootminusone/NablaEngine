@@ -43,6 +43,8 @@ def main():
                          verdicts=dict(Counter(r.get("verdict") or ("pass" if r["passed"] else "fail") for r in done)),
                          rows=rows)
     sha, fp, w = run.split("-")[:3]
+    if not sha or not fp.startswith("fp") or not w.startswith("w"):
+        raise SystemExit(f"summarize.py: invalid run directory name {run!r} (expected <sha>-fp<0|1>-w<worlds>)")
     res = dict(subset=int(os.environ.get("PARITY_SUBSET") or 1), engine=sha, parity=sys.argv[2] if len(sys.argv) > 2 else sha, fp64=fp == "fp1", worlds=int(w[1:]), mode=mode, cluster="clariden", steps=steps,
                flags={k: v for k, v in os.environ.items() if k.startswith("DK_")})
     (out / "summary.json").write_text(json.dumps(res, indent=1))

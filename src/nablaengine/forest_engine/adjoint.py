@@ -180,7 +180,7 @@ struct Adj {
   float V[NB][3];  // channel 1's linear velocity of the origin (adj_poses)
 #endif
 #ifdef DK_ADJ_DEBUG  // outside UB: the debug build's pass by source runs adj_tree_down after adj_contacts
-  float A[NB][3], zr[3][3], Pq[NV], Pv[NV];
+  float A[NB][3], Pq[NV], Pv[NV];
 #endif
   union {  // UA
     struct {  // A0 .. A1
@@ -210,9 +210,6 @@ struct Adj {
       union {
         struct {  // A5 / A6 (adj_contacts; a batch's per-contact words stay in the registers of the contacts' lanes)
           float gx[NGEOMC][3], gq[NGEOMC][4];  // world poses of the collision geoms (the forward's geom_poses)
-#ifndef DK_ADJ_DEBUG
-          float zr[3][3];  // the root's rotation axes R_1 e_k (the anchor of their Jacobian columns is X_1)
-#endif
         };
         float rb[NB][3];  // A7: r bar_b of r_b = X_b - X_parent (the parent subtracts it from its F)
       };
@@ -1327,7 +1324,12 @@ __device__ void adj_jtf(Adj& s, const float* dbg, int lane) {
       if (!(((m1 ^ m2) >> bi) & 1u)) continue;
       const float sg = (m2 >> bi) & 1u ? 1.f : -1.f, *F = dbg + DBG_CON_FORCE + 3 * c, *p = dbg + DBG_CON_POS + 3 * c;
       if (i < 3) { acc += sg * F[i]; continue; }
-      const float* z = i < 6 ? s.zr[i - 3] : s.z[bi];
+      float zl[3];
+      if (i < 6) {
+        const float e[3] = {i == 3 ? 1.f : 0.f, i == 4 ? 1.f : 0.f, i == 5 ? 1.f : 0.f};
+        qrot(s.Q[bi], e, zl);
+      }
+      const float* z = i < 6 ? zl : s.z[bi];
       float r[3], col[3];
       for (int t = 0; t < 3; t++) r[t] = p[t] - s.X[bi][t];
       cross(z, r, col);

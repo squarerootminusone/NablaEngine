@@ -7,10 +7,12 @@ bench-<sha12>.json (with the precision on every row), the Play2Perfect objects v
 """
 import argparse
 import json
+import os
+import shlex
 import subprocess
 from pathlib import Path
 
-P = "/iopsstor/scratch/cscs/paulmist/nablaengine-parity"
+P = os.environ.get("PARITY_ROOT") or f"/iopsstor/scratch/cscs/{os.environ.get('USER', 'user')}/nablaengine-parity"
 OUT = Path(__file__).parent / "results"
 REMOTE = r'''
 import json, glob, os
@@ -31,9 +33,11 @@ print(json.dumps(r))
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--cscs", default="/private/tmp/claude-501/s/272938530639/scratchpad/cscs.sh")
+    ap.add_argument("--cscs", default=os.environ.get("CSCS_SSH", "ssh clariden"),
+                    help="SSH command or wrapper script to run on Clariden (default: $CSCS_SSH or 'ssh clariden')")
     a = ap.parse_args()
-    o = subprocess.run([a.cscs, "python3 -"], input=REMOTE, capture_output=True, text=True, timeout=180).stdout
+    cmd = shlex.split(a.cscs) + ["python3 -"]
+    o = subprocess.run(cmd, input=REMOTE, capture_output=True, text=True, timeout=180, check=True).stdout
     r = json.loads(o[o.index("{"):])
     OUT.mkdir(exist_ok=True)
     bench, p2p = {}, {}

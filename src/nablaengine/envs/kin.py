@@ -302,12 +302,7 @@ def _unbind(o, x, axis):
     return [o.np.take(x, i, axis=axis) for i in range(x.shape[axis])]
 
 
-def _quat_mat(o, q):
-    w, x, y, z = q[..., 0], q[..., 1], q[..., 2], q[..., 3]
-    r = [1 - 2 * (y * y + z * z), 2 * (x * y - w * z), 2 * (x * z + w * y),
-         2 * (x * y + w * z), 1 - 2 * (x * x + z * z), 2 * (y * z - w * x),
-         2 * (x * z - w * y), 2 * (y * z + w * x), 1 - 2 * (x * x + y * y)]
-    return o.stack(r, -1).reshape(q.shape[:-1] + (3, 3))
+from nablaengine._shared import quat_matrix as _quat_mat  # noqa: E402
 
 
 def _axis_angle(o, axis, ang):

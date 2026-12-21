@@ -9,13 +9,18 @@ physics and exact gradients), extended to hands, arms, tools, assembly, and huma
 change on `main` is checked against MuJoCo C first. Results per scene, speed and open problems are on the
 [status board](https://paulm.ist/NablaEngine/).
 
-<p align="center"><img src="docs/assets/readme/scenes.webp" alt="Nine scenes: a Sharpa hand on a KUKA arm with a marker, a hammer, a screw and a peg; two hands at a cabinet; a hand dragging a cabinet; the G1 carrying boxes over bumps and rubble; a hand lifting a mug off pebbles" width="880"></p>
+<p align="center"><img src="docs/assets/readme/scenes.webp" alt="Nine scenes: a baseball and a tennis ball dented under the fingertips in recorded grasps; a Sharpa hand on a KUKA arm picking up a hammer; a toilet roll squeezed between plates, its stress and shape in section; a peg going into a socket; a hand dragging a cabinet; the G1 carrying a box over bumps; a hand lifting a mug off pebbles; the G1 holding a ball in both hands" width="880"></p>
 
-- **Trained through the engine's gradients** ([Play2Perfect](https://arxiv.org/abs/2606.26428)'s Sharpa hand on a KUKA arm): a marker through chained
-  goals, picking up a hammer, screwing a leg into a box, a peg into a socket with 0.5 mm clearance.
-- **Checked against MuJoCo C** (NablaEngine in green, inside MuJoCo C's orange and blue): two hands at a cabinet of
-  drawers on a bumpy table, dragging a cabinet by its drawer over bumps, the G1 carrying a box over bumps among loose
-  objects, a mug lifted off 380 pebbles, the G1 with a box over 400 rubble slabs.
+- **Trained through the engine's gradients**: [Play2Perfect](https://arxiv.org/abs/2606.26428)'s Sharpa hand on a KUKA arm
+  picking up a hammer and putting a peg into a socket with 0.5 mm clearance; the G1 with two Sharpa hands playing with a
+  24 cm ball.
+- **Deformable objects**: a toilet roll squeezed between plates in the engine, which flattens it along the squeeze and
+  widens it across (the stress and shape through its section come from a finite-element model of the roll under the
+  engine's contact forces, the change of shape drawn three times larger); a baseball and a tennis ball in recorded
+  grasps, with each fingertip's measured force painted where its sensor touches and the dent it makes drawn ten times
+  deeper.
+- **Checked against MuJoCo C** (NablaEngine in green, inside MuJoCo C's orange and blue): dragging a cabinet by its
+  drawer over bumps, the G1 carrying a box over bumps among loose objects, a mug lifted off 380 pebbles.
 
 ## Speed against Isaac Lab
 

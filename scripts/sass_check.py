@@ -19,6 +19,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
+ANON = re.compile(r"_GLOBAL__N__[0-9a-f]+_")
 
 
 def dump(a):
@@ -54,8 +55,8 @@ def sass(cu, args, obj):
     if r.returncode:
         return None, (r.stderr.strip().splitlines() or ["?"])[-1][:300]
     r = subprocess.run(["cuobjdump", "-sass", str(obj)], capture_output=True, text=True)
-    lines = [ln for ln in r.stdout.splitlines() if ln.strip() and not ln.lstrip().startswith(("Fatbin", "code for",
-                                                                                             "host = ", "compile_size"))]
+    lines = [ANON.sub("_GLOBAL__N__", ln) for ln in r.stdout.splitlines()  # (nvcc's anonymous-namespace tag: a hash of
+             if ln.strip() and not ln.lstrip().startswith(("Fatbin", "code for", "host = ", "compile_size"))]  # the text)
     return hashlib.sha256("\n".join(lines).encode()).hexdigest(), len(lines)
 
 

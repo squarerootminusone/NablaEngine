@@ -184,6 +184,11 @@ OPEN = [
     ("Flat plate along a deformable roll", "0.94×", "the roll's plate force at 12 mm (82 N) against the finite-element "
      "roll it is fitted to (87 N); it widens 5.0 mm across (FE 5.1 mm)", "done",
      "m27's ring modes; the bench's column-model curve (11 N) is the soft roll's, not the firm one P2P uses"),
+    ("Elliptic cone in P2P", "2", "copies of the line m20's elliptic edit patches once, with the cooperative contact "
+     "adjoint on (its default): P2P's elliptic build stops", "open",
+     "with DK_FOREST_CONTACT_COOP=0 it builds and matches MuJoCo C to 0.7-2.7 µm per control step with the hand on the "
+     "tool (float64; pyramidal 0.1-0.2 µm) at 4.5 updates/s (pyramidal 4.9, 5.7 with the cooperative pass); patch "
+     "the cooperative copy too"),
     ("Two robots in one world", "6.2×", "slower per world with two P2P arms than with one", "open",
      "skip contact checks between far-apart parts; solve each robot on its own"),
     ("Float32 with two robots", "4 of 21", "two-robot P2P scenes that differ in float32 (all match in float64)", "open",

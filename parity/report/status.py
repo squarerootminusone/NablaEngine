@@ -132,6 +132,12 @@ CHANGES = [
              "-> 7.4); P2P squash ball 1.70 / 0.96 M steps/s, toilet roll 1.41 / 0.72 M steps/s (tools 1.37 / 0.64); without the "
              "numerics: unchanged, apart from two fixed margin-build edits; MuJoCo C parity unchanged (138 / 130 of "
              "147, every 4th scene)"),
+    dict(tag="m26", name="Fixed contact order", applies="opt-in",
+         before="A world's contacts reached the solver in the order the GPU threads found them, which the compiled "
+                "collision code decides, so any edit of that code changed results in the last digits",
+         now="New: contacts sorted by pair, so the collision code can change or move without changing a bit; P2P "
+             "training updates 12% faster with its box contacts batched across worlds; off: unchanged; MuJoCo C "
+             "parity unchanged (138 / 130 of 147, every 4th scene)"),
 ]
 
 # Open upgrade directions: (direction, metric key, metric label, status, next step). Metrics come from tracker.json.
@@ -165,7 +171,7 @@ OPEN = [
     ("Backward kernel size", "71%", "of the backward kernel's stalls wait for instructions", "open",
      "m18 shrank it (1.8% faster); with contacts in a fixed order the rest shrinks too (4% faster)"),
     ("Contact order", "12%", "faster P2P updates with the hand's box contacts batched across worlds", "open",
-     "P2P switched on 20 Dec (learns the same per update); next, a fixed contact order for every scene"),
+     "m26 adds the fixed order (opt-in) and P2P uses it; next, make it the default for every scene"),
     ("Flat plate along a deformable roll", "13×", "the roll's plate force at 12 mm (147 N) against the bench curve (11 N): three "
      "contact points along the line, each with a law fitted to a fingertip-sized patch", "parked",
      "a line-contact law for flat partners along the roll, if a task presses it with a flat"),
@@ -696,7 +702,8 @@ AIM = {"m1": ("per-world step and friction anchor", "cases"), "m2": ("plane agai
        "m22": ("cheaper anchor bookkeeping", "speed"),
        "m23": ("load-dependent fingertip twist", "cases"),
        "m24": ("soft joints: hardening spring, load-proportional friction", "cases"),
-       "m25": ("deformable objects: shape modes, contact laws, hollow cylinder", "cases, accuracy")}
+       "m25": ("deformable objects: shape modes, contact laws, hollow cylinder", "cases, accuracy"),
+       "m26": ("fixed contact order, smaller forward contact code", "speed")}
 
 
 def svg_lines(xs, series, ymin, ymax, h=210):

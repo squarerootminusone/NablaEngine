@@ -984,7 +984,7 @@ def iw_host(src):
     else:
         src = _sub(_sub(src, *IW_KERNEL), IW_LAUNCH[0].replace("\n#if CV_DEFER\n    if (dk_split_only != 2) {", "\n"),
                    IW_LAUNCH[1].replace("\n#if CV_DEFER\n    if (dk_split_only != 2) {", "\n"))
-    return hoist_host(src) if hoist_enabled() else src
+    return hoist_host(src)
 
 
 def engine(src, m, params, foot_pairs=()):
@@ -995,13 +995,11 @@ def engine(src, m, params, foot_pairs=()):
     if sole_active(params):
         src = sole(src)
     if iw_active(params):
-        src = iw_grad(iw(src, m, params), m, params)
-        if hoist_enabled():
-            src = hoist_engine(src, m, params)
+        src = hoist_engine(iw_grad(iw(src, m, params), m, params), m, params)
     return defines(m, params, foot_pairs) + src
 
 
-# ---- DK_IW_HOIST=1 (per_world / per_world_mass): the inverse weights out of the per-step path --------------------------
+# ---- per_world / per_world_mass: the inverse weights out of the per-step path (DK_IW_HOIST, always since 21 Dec) ------
 # - k_iw keeps each world's values in a device cache (g_iwc, by world index up to IWC_CAP) keyed by the world's whole com
 #   row (bitwise): it runs iw0_world only when the row changed (a reset with another object), else it copies.
 # - k_iw writes the values into the first substep's tape record (OFF_IW, NB + NV words): k_adjoint loads them there
@@ -1009,19 +1007,10 @@ def engine(src, m, params, foot_pairs=()):
 # - k_adjoint skips iw0_grad (the invweight0 path's parameter cotangents) when its caller says the parameter
 #   cotangents are not wanted: jax_ffi's step VJP passes that flag in bit 16 of the substeps attribute when com is not
 #   perturbed (custom_vjp symbolic zeros); every other output is unchanged, and with com perturbed nothing changes.
-HOIST_VAR = "DK_IW_HOIST"
-
-
-def hoist_enabled():
-    import os
-    v = (config.env.get(HOIST_VAR) or "1").strip()
-    if v not in ("0", "1"):
-        raise ValueError(f"${HOIST_VAR}={v!r}: 0 or 1")
-    return v == "1"
 
 
 def hoist_active(params):
-    return iw_active(params) and hoist_enabled()
+    return iw_active(params)
 
 
 def iw_tape_words(m, params):

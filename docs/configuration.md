@@ -50,7 +50,6 @@ knobs. There are two kinds of `DK_*` knobs:
 | `DK_SOFT_JOINT` | unset | `1`: hinge / slide joints read `user` = (k3, eta): a hardening spring k q + k3 q^3, and a frictionloss bound frictionloss + eta |k q + k3 q^3| from the substep's position (foam, paper) | yes |
 | `DK_HSCALE` | unset | `1`: a step length per world (`forest_engine.hscale`; the friction input's last word scales the step) | yes (per world) |
 | `DK_FOREST_CONTACT_COOP` | `1` | cooperative VJP passes for box-box and cylinder contacts in the forest adjoint; `0`: the text unchanged | no |
-| `DK_IW_HOIST` | `1` | `1`: per-world `invweight0` cached once per step (`k_iw`); its gradient skipped without COM cotangents | no |
 | `DK_TREE_CHOL` | `0` | the tree-sparse Cholesky mode a PyTorch artifact or Metal build was made with (set by the Metal build); a different value at load time is refused | rounding |
 | `DK_FFI_CMDBUF` | `1` (`0` with `DK_ANCHOR`) | `1`: FFI handlers XLA may record into command buffers (CUDA graphs); constants upload eagerly per device | no |
 | `DK_ENVS_REUSE_FRAMES` | `1` | `nablaengine.envs`: reuse frame buffers between steps; `0` allocates each step | no |
@@ -138,6 +137,7 @@ Setting one to anything but the value of the code that was kept makes `init()` r
 | `DK_CONTACT_ROLL=0`, `=1` | the contact routines' loops unrolled everywhere, or rolled in the adjoint's copies only (now rolled in both, bitwise the same) |
 | `DK_CY_POOL=0` | cylinder pairs' dual passes inside `k_adjoint` (now pooled before it whenever `DK_CCD_NT` >= 2, bitwise the same) |
 | `DK_DEFER_CYL=0` | cylinder pairs on their world's lanes in `k_pre` (now always in the split forward's `k_ccd` queue) |
+| `DK_IW_HOIST=0` | per-world inverse weights recomputed on every step's path (now once per call, cached) |
 
 ## Build options
 

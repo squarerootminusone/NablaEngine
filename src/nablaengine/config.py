@@ -38,7 +38,6 @@ KNOBS = frozenset((
     "DK_FP64",
     "DK_FP64_DEFINES",
     "DK_HSCALE",
-    "DK_IW_HOIST",
     "DK_KEEP_WORK",
     "DK_MAXCON",
     "DK_METAL_ADJ_DEVICE",
@@ -129,7 +128,7 @@ REMOVED = {
     "DK_FOREST_CHOL_REG": ("0",), "DK_MIDPHASE": ("auto", "0"), "DK_NV128_REUSE": ("0",),
     "DK_FOREST_CHOL_WIDE": ("1",), "DK_FOREST_CCD_COOP": ("1",), "DK_FOREST_FREE_GYRO": ("1",),
     "DK_CCD_DOUBLE": ("1",), "DK_SORT_CONTACTS": ("1",), "DK_CONTACT_ROLL": ("3",),
-    "DK_CY_POOL": ("1",), "DK_DEFER_CYL": ("1",),
+    "DK_CY_POOL": ("1",), "DK_DEFER_CYL": ("1",), "DK_IW_HOIST": ("1",),
 }
 
 

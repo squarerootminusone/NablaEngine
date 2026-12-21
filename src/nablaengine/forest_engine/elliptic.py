@@ -1,8 +1,8 @@
 """Elliptic friction cones in the forest engine: g1_engine.elliptic ported (its device code, ROWS3 / ROWS4 and the
 adjoint's contact_psi_vjp_ell / _ell4 verbatim; forest-specific anchors where the forest text differs: the CC / CD
 macros, the condim-4 text the forest has in its base text under HAS_CONDIM4, the ZWord line-search words and up to CPL
-contacts per lane, the adjoint's r0x / nr lines). Applied by adjoint.cuda_source after model_hooks, only for a model with
-opt.cone = elliptic (the pyramidal text unchanged). MuJoCo Warp 3.17's semantics as g1_engine.elliptic's docstring.
+contacts per lane, the adjoint's r0x / nr lines, and the same rows in contact_coop's cy_pool pre pass). Applied by
+adjoint.cuda_source after model_hooks, only for a model with opt.cone = elliptic (the pyramidal text unchanged). MuJoCo Warp 3.17's semantics as g1_engine.elliptic's docstring.
 step.pair_param_sets floors the friction values at MJ_MINMU = 1e-5 for elliptic models (as MuJoCo Warp's contacts are)."""
 import numpy as np
 from nablaengine.g1_engine import elliptic as E
@@ -251,6 +251,24 @@ def applies(m):
     return E.applies(m)
 
 
+# contact_coop's cy_pool pre pass (DK_CY_POOL=1) repeats adj_contacts' row lines (its job mask reads each contact's zone
+# bits): the elliptic rows go there too, or its jobs and adj_contacts' would read different rows
+PRE_HDR = "__device__ __noinline__ void cyp_pre(Adj& s, const float* rec, int lane, int wk) {"
+PRE_MARK = "// (forest_engine.elliptic: the cy_pool pre pass goes back here)\n"
+PRE_ROW = ("c + 3 * (ntri + __popc(b3 & below));", "c + 2 * (ntri + __popc(b3 & below));  // (elliptic: 3 rows)")
+
+
+def _pre_rows(pre, rows):
+    """the pre pass's text with the elliptic contact rows: its first-row line (adjoint.contact_row_line, without
+    adj_contacts' comment) and adj_hooks' r0x / nr lines (rows), each found once."""
+    for a, b in (PRE_ROW,) + tuple(rows):
+        k = pre.count(a)
+        if k != 1:
+            raise RuntimeError(f"forest elliptic: cy_pool pre pass anchor found {k} times, expected 1: {a[:100]!r}")
+        pre = pre.replace(a, b)
+    return pre
+
+
 def apply(src, m):
     """src (adjoint.cuda_source's unit, after model_hooks) with the elliptic edits (m elliptic), else src unchanged."""
     if not E.applies(m):
@@ -258,7 +276,14 @@ def apply(src, m):
     ok, why = E.supported(m)
     if not ok:
         raise ValueError(f"elliptic cone: {why}")
-    for a, b in hooks(m) + adj_hooks(m, src):
+    pre = None
+    if PRE_HDR in src:  # the pre pass aside while the edits below look for adj_contacts' lines
+        assert src.count(PRE_HDR) == 1 and PRE_MARK not in src, "cy_pool's pre pass"
+        i = src.index(PRE_HDR)
+        j = src.index("\n}\n", i) + len("\n}\n")
+        pre, src = src[i:j], src[:i] + PRE_MARK + src[j:]
+    ah = adj_hooks(m, src)
+    for a, b in hooks(m) + ah:
         if a == "LS":
             assert src.count(LS_START) == 1 and src.count(LS_END) == 1, "the line search's span"
             i = src.index(LS_START)
@@ -269,4 +294,6 @@ def apply(src, m):
         if k != 1:
             raise RuntimeError(f"forest elliptic: anchor found {k} times, expected 1: {a[:100]!r}")
         src = src.replace(a, b)
+    if pre is not None:
+        src = src.replace(PRE_MARK, _pre_rows(pre, [h for h in ah if "r0x" in h[0]]))
     return src

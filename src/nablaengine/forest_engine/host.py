@@ -176,9 +176,6 @@ __device__ __forceinline__ void pre_world(SimP& s, Hand& g, int w, int lane, con
     s.unsupported = k ? g.unsupported : 0;  // accumulated over the substeps (the post half does not change it)
     s.M = g.M; s.con_dist = g.con_dist; s.con_pos = g.con_pos; s.con_frame = g.con_frame;
     s.con_J = g.con_J; s.con_dof = g.con_dof; s.con_mask = g.con_mask; s.kvoff = g.kvoff;
-#if DK_CLAMP_IMPLICIT == 2
-    s.kvw = g.kvw;
-#endif
     s.efc_kind = g.efc_kind; s.efc_a = g.efc_a; s.efc_b = g.efc_b; s.efc_D = g.efc_D; s.efc_aref = g.efc_aref;
 #if HAS_DEFER
     s.cvq = nullptr;
@@ -254,9 +251,6 @@ __device__ __forceinline__ void post_world_on(S& s, const Hand& g, int w, int la
     s.qpos = q; s.qvel = v; s.qsm = g.qsm; s.qacc0 = g.qacc0; s.con_mu = g.con_mu; s.efc_aref = g.efc_aref;
     s.con_pair = g.con_pair; s.con_J = g.con_J; s.con_dof = g.con_dof; s.con_mask = g.con_mask;
     s.kvoff = g.kvoff;
-#if DK_CLAMP_IMPLICIT == 2
-    s.kvw = g.kvw;
-#endif
     s.oforce = k == nsub - 1 ? fo : nullptr;  // the contact forces of the last substep (Hand::con_force)
   }
 #ifdef DK_PROFILE
@@ -354,9 +348,6 @@ __global__ void SPLIT_PRE_BOUNDS k_pre_a(int nw, const float* qpos, const float*
     s.fric = fric[w];
     s.unsupported = k ? g.unsupported : 0;
     s.M = g.M; s.con_dist = g.con_dist; s.con_pos = g.con_pos; s.con_frame = g.con_frame; s.kvoff = g.kvoff;
-#if DK_CLAMP_IMPLICIT == 2
-    s.kvw = g.kvw;
-#endif
     s.cvq = cvq; s.cvn = cvn; s.cvcap = nw * CVQ_PER_WORLD; s.world = w;
   }
   __syncwarp();

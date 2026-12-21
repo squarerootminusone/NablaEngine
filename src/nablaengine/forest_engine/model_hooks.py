@@ -559,29 +559,17 @@ def integrator(m):
     return "euler" if damp else "explicit"
 
 
-_L_IMPLICIT = """#if DK_CLAMP_IMPLICIT == 2
-    s.L[TRI(i, i)] += h * ((off ? 0.f : c_kv[i] * fabsf(s.kvw[i])) + c_damp[i]);
-#else
-    s.L[TRI(i, i)] += h * ((off ? 0.f : c_kv[i]) + c_damp[i]);
-#endif
+_L_IMPLICIT = """    s.L[TRI(i, i)] += h * ((off ? 0.f : c_kv[i]) + c_damp[i]);
 """
-_Q_IMPLICIT = """#if DK_CLAMP_IMPLICIT == 2
-    const float kv = ((s.kvoff[i >> 5] >> (i & 31)) & 1u) ? 0.f : c_kv[i] * fabsf(s.kvw[i]);
-#else
-    const float kv = ((s.kvoff[i >> 5] >> (i & 31)) & 1u) ? 0.f : c_kv[i];
-#endif
+_Q_IMPLICIT = """    const float kv = ((s.kvoff[i >> 5] >> (i & 31)) & 1u) ? 0.f : c_kv[i];
     s.abar[i] -= h * (kv + c_damp[i]) * s.y[i];
 """
-_NO_SOFT_KV = """#if DK_CLAMP_IMPLICIT == 2
-#error "DK_CLAMP_IMPLICIT=2 (the implicit kv's fading weight) needs implicitfast"
-#endif
-"""
 ENGINE_EULER = (
-    (_L_IMPLICIT, _NO_SOFT_KV + "    (void)off;\n    s.L[TRI(i, i)] += h * c_damp[i];  // Euler, eulerdamp (model_hooks)\n", 1),
+    (_L_IMPLICIT, "    (void)off;\n    s.L[TRI(i, i)] += h * c_damp[i];  // Euler, eulerdamp (model_hooks)\n", 1),
     (_Q_IMPLICIT, "    s.abar[i] -= h * c_damp[i] * s.y[i];  // Euler, eulerdamp: Q = M + h damping (model_hooks)\n", 1),
 )
 ENGINE_EXPLICIT = (
-    (_L_IMPLICIT, _NO_SOFT_KV + "    (void)off;  // explicit Euler (model_hooks): qacc' = qacc after the solve\n", 1),
+    (_L_IMPLICIT, "    (void)off;  // explicit Euler (model_hooks): qacc' = qacc after the solve\n", 1),
     ("  CHOL_M_SOLVE(s.L, s.L, s.tmp, lane, s.cbuf);\n",
      "  CHOL_M_SOLVE(s.L, s.L, s.tmp, lane, s.cbuf);\n"
      "  for (int i = lane; i < NV; i += 32) s.tmp[i] = s.qacc[i];  // explicit Euler (model_hooks)\n  __syncwarp();\n", 1),

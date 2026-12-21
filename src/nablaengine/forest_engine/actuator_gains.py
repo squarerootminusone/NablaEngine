@@ -36,11 +36,7 @@ ADJ_P_NEW = ADJ_P + """    {  // the world's gains (forest_engine.actuator_gains
         float g = -s.v[i] * (DK_ADJ_CLAMP_KV ? lt : s.lam[i]);
 #if PW_AKV_Q
         if (!((s.kvoff[i >> 5] >> (i & 31)) & 1u))
-#if DK_CLAMP_IMPLICIT == 2
-          g -= c_misc[0] * (-s.ny[i]) * (s.a[i] - s.at[i]) * fabsf(s.kvw[i]);
-#else
           g -= c_misc[0] * (-s.ny[i]) * (s.a[i] - s.at[i]);
-#endif
 #endif
         s.gpw[(PW_AKV >= 0 ? PW_AKV : 0) + a] += g;
       }

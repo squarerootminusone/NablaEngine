@@ -416,7 +416,7 @@ The model defines the actuators (MuJoCo semantics). `actuator=` adds a model on 
   MotorCurve}` dict, or `actuators.Actuators((joint_regex, actuators.TorqueSpeed(curve)), ...)`. Each force is limited
   by |f| <= min(peak, max(0, c - k |qdot|)), with separate driving and braking curves; the model's force range still
   applies. Custom curves: `motor.MotorCurve.unitree(y1, y2, x1, x2)` or `motor.MotorCurve.dc(saturation_effort,
-  velocity_limit, effort_limit)`. Both engines. Not with `DK_CLAMP_IMPLICIT=2`. Measured (G1, forward against MuJoCo
+  velocity_limit, effort_limit)`. Both engines. Measured (G1, forward against MuJoCo
   Warp): qvel median relative error 1.4e-6.
 - **BAM**: `"bam"` or `actuators.Bam(params="xl330/m6", kp_fw=200, vin_nom=7.4, vin_min=6.0,
   max_current="firmware")`, the Dynamixel XL330 servo model for single-tree robots. `step` / `forward` then take and

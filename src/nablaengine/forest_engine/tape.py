@@ -75,8 +75,8 @@ def _table(m, max_contacts=None, max_rows=None, motor=False, terrain=False):
     assert nv <= 128 and m.npair < 65536 and nc <= 511 and step.nefc(nc, m, max_rows) < 4096 and (nlim < 64 or nv > 64), \
         "field widths (pair 16 bits, ncon 8 (con512: 9), nefc 10 (rows4095: 12), nlim 6 bits)"
     fields = _FIELDS
-    if step.clamp_implicit()[0] != 2:
-        fields = tuple(f for f in fields if f[0] != "kvw")
+    fields = tuple(f for f in fields if f[0] != "kvw")  # (DK_CLAMP_IMPLICIT=2's word, removed; terrain builds keep
+    # the slot: their base layout below is _FIELDS')
     if not motor:
         fields = tuple(f for f in fields if f[0] != "mslope")
     from nablaengine.forest_engine import tendon as _ten

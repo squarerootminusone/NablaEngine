@@ -26,8 +26,6 @@ KNOBS = frozenset((
     "DK_CCD_DOUBLE_TOL",
     "DK_CCD_FLOAT",
     "DK_CCD_NT",
-    "DK_CLAMP_IMPLICIT",
-    "DK_CLAMP_IMPLICIT_DELTA",
     "DK_CONTACT_ROLL",
     "DK_CY_POOL",
     "DK_DEFER_BOX",

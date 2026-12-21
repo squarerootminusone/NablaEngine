@@ -158,9 +158,6 @@ struct Adj {
   float fixq[NFIX > 0 ? NFIX : 1][4], fixx[NFIX > 0 ? NFIX : 1][3];  // the fixtures' placements (com words)
   unsigned clamp[(NV + 31) / 32];  // the record's actuator clamp mask (dof bits)
   unsigned kvoff[(NV + 31) / 32], uclamp[(NV + 31) / 32];  // the record's implicit-kv-off and ctrl-clamp masks
-#if DK_CLAMP_IMPLICIT == 2
-  float kvw[NV];  // the record's joint-limit weights of the implicit kv, sign(f) w (1: not clamped there)
-#endif
   unsigned zone[(NEFC + 31) / 32];  // the record's quadratic-zone bits of the constraint rows (forward row order)
   unsigned con[MAXCON];  // the record's contact table: pair | slot << 16
   int hdr;  // the record's header: ncon | nefc << 8 | nlim << 18 | niter << 24
@@ -832,19 +829,11 @@ __device__ __noinline__ void adj_sur_hessian(Adj& s, int lane);  // (surrogate.p
 __device__ __noinline__ void adj_solves(Adj& s, const float* rec, int lane) {
   LANE_BOUND(lane);
   const float h = c_misc[0];
-#if DK_CLAMP_IMPLICIT == 2
-  for (int i = lane; i < NV; i += 32) s.kvw[i] = __ldcs(rec + OFF_KVW + i);
-#endif
   for (int e = lane; e < NTRI; e += 32) s.L[e] = __ldcs(rec + OFF_LQ + e);
   for (int i = lane; i < NV; i += 32) s.y[i] = s.abar[i];
   ADJ_LQ_SOLVE(s.L, s.y, lane);
-  for (int i = lane; i < NV; i += 32) {  // Q = M + h (kv + damping), kv off at the actuator forcerange (the record's;
-                                         // DK_CLAMP_IMPLICIT=1: also at the joint's limit, =2: kv w there)
-#if DK_CLAMP_IMPLICIT == 2
-    const float kv = ((s.kvoff[i >> 5] >> (i & 31)) & 1u) ? 0.f : c_kv[i] * fabsf(s.kvw[i]);
-#else
+  for (int i = lane; i < NV; i += 32) {  // Q = M + h (kv + damping), kv off at the actuator forcerange (the record's)
     const float kv = ((s.kvoff[i >> 5] >> (i & 31)) & 1u) ? 0.f : c_kv[i];
-#endif
     s.abar[i] -= h * (kv + c_damp[i]) * s.y[i];
     s.ny[i] = -s.y[i];
   }
@@ -908,22 +897,6 @@ __device__ __forceinline__ float lam_soft(const Adj& s, int i) {
 // kp lam~; DK_ADJ_CLAMP_KV=2: lam~ of lam_soft), then the substep's input cotangents q bar = q bar_dir -
 // dof_to_qpos(P_q; xi_k) (MuJoCo Warp's _dof_to_qpos: 2 xi (0, P_rot), xi not normalized) and v bar = v' bar - P_v
 __device__ void adj_compose(Adj& s, int lane) {
-#if DK_CLAMP_IMPLICIT == 2
-  {  // the joint limit's fading implicit kv w(f) (g1_engine adjoint.py adj_compose): w bar = h kv ny a_adv, f bar =
-     // w bar dw/df with dw/df = -sign(f) w / (delta tau) where o > 0 (|wv| < 1, kv not off), f = kp u - kq q - kv v
-    const float h = c_misc[0];
-    for (int i = lane; i < NV; i += 32) {
-      const int a = ACT_OF(i);
-      const float wv = s.kvw[i];
-      if (a < 0 || ((s.kvoff[i >> 5] >> (i & 31)) & 1u) || !(fabsf(wv) < 1.f)) continue;
-      const float fb = h * c_kv[i] * s.ny[i] * (s.a[i] - s.at[i]) * (-wv / (DK_CLAMP_IMPLICIT_DELTA * c_frclim[i]));
-      s.Pq[i] += c_kq[i] * fb;
-      s.Pv[i] += c_kv[i] * fb;
-      if (!((s.uclamp[i >> 5] >> (i & 31)) & 1u)) s.ubar[a] += c_kp[i] * fb;
-    }
-    __syncwarp();
-  }
-#endif
   for (int i = lane; i < NV; i += 32) {  // force = kp u - kq q - kv v (unclamped dofs), passive -damping v
     const int a = ACT_OF(i);
     s.Pv[i] += c_damp[i] * s.lam[i];

@@ -61,8 +61,8 @@ def _table(m, max_contacts=None, terrain=False, max_rows=None, motor=False):
     assert nv <= 64 and m.npair < npmax and nc <= 255 and nefc <= step.MAX_ROWS, \
         "field widths (clamp u64, pair bits, ncon u8, zone words)"
     fields = _FIELDS
-    if step.clamp_implicit()[0] != 2:
-        fields = tuple(f for f in fields if f[0] != "kvw")
+    fields = tuple(f for f in fields if f[0] != "kvw")  # (DK_CLAMP_IMPLICIT=2's word, removed; terrain builds keep
+    # the slot: their base layout below is _FIELDS')
     if not motor:
         fields = tuple(f for f in fields if f[0] != "mslope")
     if terrain:

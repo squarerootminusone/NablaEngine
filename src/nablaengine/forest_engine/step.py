@@ -465,15 +465,6 @@ def _groups_header(m):
             f"__device__ const float c_brad[{len(rad)}] = {{{', '.join(repr(float(np.float32(r * (1 + 1e-5) + 1e-6))) + 'f' for r in rad)}}};\n")
 
 
-def clamp_implicit():
-    """(mode, delta) of DK_CLAMP_IMPLICIT / DK_CLAMP_IMPLICIT_DELTA (g1_engine.step.clamp_implicit). The forest engine
-    already drops kv at an actuator's forcerange (MuJoCo Warp up to 3.17 too); the switch is about the joint's
-    actfrcrange: 0 keeps kv there, 1 drops it (MuJoCo 4.0), 2 fades it (kv w, w = exp(-o / delta), o the relative
-    overshoot of the force over the joint's limit; the tape records sign(f) w per dof)."""
-    from nablaengine.g1_engine import step as g1_step
-    return g1_step.clamp_implicit()
-
-
 def _pword_header(m, p):
     """The pair words' declaration and decode macros (narrow: one word per pair; wide(m): two)."""
     ns = str(max(len(pair_param_sets(m)[0]), 1) * PSET_WIDTH)
@@ -500,7 +491,7 @@ def step_header(m, max_contacts=None, max_rows=None):
     p, g, kdof = m.npair, len(collision_geoms(m)), max(max_support(m), 1)
     hs = hess_columns(kdof)
     hcol = [a | b << 8 | thr << 16 for _, _, tab in hs for row in tab for a, b, thr in row]
-    return g1_step.clamp_implicit_defines() + f"""
+    return f"""
 #define NPAIR {p}
 #define NGEOMC {g}
 #define HFC_ITERATIONS {int(m.opt.ccd_iterations)}  // (NablaMimic 0012: the heightfield's deep contacts by GJK, EPA)
@@ -542,11 +533,6 @@ DKC float c_binvw[NB], c_dinvw[NV], c_floss[NV], c_jrange[NV * 2], c_jlim[NV], c
 
 
 STEP_DEVICE = r"""
-// DK_CLAMP_IMPLICIT (clamp_implicit): the implicit kv of a dof whose force is clamped at its joint's actfrcrange
-#ifndef DK_CLAMP_IMPLICIT
-#define DK_CLAMP_IMPLICIT 0
-#endif
-static_assert(DK_CLAMP_IMPLICIT >= 0 && DK_CLAMP_IMPLICIT <= 2, "DK_CLAMP_IMPLICIT: 0, 1 or 2");
 // NEWTON_REUSE: a Newton iteration whose rows all kept their zones (a third of them on a 4096-state corpus) re-uses
 // the last factor (chol_resolve). Split forward, ms per control step (that corpus, 10 iterations): RTX 3090 3.07
 // against 3.34 without (1.66 / 1.77 at 1787 worlds, the waves of 4096 worlds on the target GPUs); V100 2% slower
@@ -581,9 +567,6 @@ struct Sim {
   float M[NTRI], L[NTRI];  // mass matrix and Cholesky scratch, packed lower triangles TRI(i, j)
   float qpos[NQ], qvel[NV], zero[NV], qsm[NV], qacc0[NV], qacc[NV], Ma[NV], grad[NV], p[NV], Mp[NV], tmp[NV];
   unsigned kvoff[(NV + 31) / 32];  // the dofs whose implicit kv is off (actuator forcerange)
-#if DK_CLAMP_IMPLICIT == 2
-  float kvw[NV];  // the joint-limit weights w of the implicit kv (DK_CLAMP_IMPLICIT=2; 1 unclamped)
-#endif
   float con_fo[MAXCON][3];  // the contacts' frame forces (oforce of the last substep)
   float (*oforce)[3];  // null, or con_fo
   alignas(16) float cbuf[CHOL_CB];  // CHOL_SOLVE's scratch (chol_solve_bcast)
@@ -1879,9 +1862,6 @@ __device__ void substep_pre(S& s, const float* ctrl, int lane, float* rec) {
     int i = i0 + lane;
     bool clamp = false;
     bool aclamp = false, uclamp = false;
-#if DK_CLAMP_IMPLICIT == 2
-    float wv = 1.f;  // the joint limit's weight of the implicit kv, with the force's sign (1: not clamped there)
-#endif
     if (i < NV) {
       float act = 0.f;
       const int a = ACT_OF(i);
@@ -1893,25 +1873,13 @@ __device__ void substep_pre(S& s, const float* ctrl, int lane, float* rec) {
         aclamp = act <= -c_afrc[i] || act >= c_afrc[i];  // MuJoCo Warp: no implicit kv at the forcerange
         act = fminf(fmaxf(act, -c_afrc[i]), c_afrc[i]);
         clamp = aclamp || act <= -c_frclim[i] || act >= c_frclim[i];  // at the limit: MuJoCo Warp's actuator_lam test
-#if DK_CLAMP_IMPLICIT == 2
-        if (clamp && !aclamp)  // w = exp(-o / delta), o the overshoot over the joint's limit (adjoint: dw/df)
-          wv = copysignf(expf(-fmaxf((fabsf(act) - c_frclim[i]) / c_frclim[i], 0.f) / DK_CLAMP_IMPLICIT_DELTA), act);
-#endif
         act = fminf(fmaxf(act, -c_frclim[i]), c_frclim[i]);
       }
-#if DK_CLAMP_IMPLICIT == 2
-      s.kvw[i] = wv;
-      if (rec) __stcs(rec + OFF_KVW + i, wv);
-#endif
       s.qsm[i] = act - c_damp[i] * s.qvel[i] - s.qsm[i];
     }
     {  // the dofs whose implicit kv is off (actuator force at its forcerange), for substep_post; tape: that mask and
        // the ctrl-clamp mask
-#if DK_CLAMP_IMPLICIT == 1  // MuJoCo 4.0: also off at the joint's actfrcrange
-      unsigned bal = __ballot_sync(0xffffffffu, clamp), ubal = __ballot_sync(0xffffffffu, uclamp);
-#else
       unsigned bal = __ballot_sync(0xffffffffu, aclamp), ubal = __ballot_sync(0xffffffffu, uclamp);
-#endif
       if (lane == 0) s.kvoff[i0 >> 5] = bal;
       if (rec && lane == 0) {
         __stcs(rec + OFF_KVOFF + (i0 >> 5), __uint_as_float(bal));
@@ -2445,11 +2413,7 @@ __device__ void substep_post(S& s, int iterations, int lane, int* niter_out, flo
   __syncwarp();
   for (int i = lane; i < NV; i += 32) {  // kv off at the actuator forcerange (substep_pre's kvoff), damping always
     const bool off = (s.kvoff[i >> 5] >> (i & 31)) & 1u;
-#if DK_CLAMP_IMPLICIT == 2
-    s.L[TRI(i, i)] += h * ((off ? 0.f : c_kv[i] * fabsf(s.kvw[i])) + c_damp[i]);
-#else
     s.L[TRI(i, i)] += h * ((off ? 0.f : c_kv[i]) + c_damp[i]);
-#endif
     s.tmp[i] = s.Ma[i];
   }
   __syncwarp();
@@ -2457,12 +2421,7 @@ __device__ void substep_post(S& s, int iterations, int lane, int* niter_out, flo
   if (rec) {  // tape: L_Q = chol(M + h kv), a* and a_adv (qvel' = qvel + h a_adv), header
     tape_put(rec + OFF_LQ, s.L, NTRI, REC_WORDS - OFF_LQ, lane);
     tape_put(rec + OFF_QACC, s.qacc, NV, NV, lane);
-#if DK_CLAMP_IMPLICIT == 2  // (the weights after qacc_adv, written by substep_pre: pad only behind them)
-    tape_put(rec + OFF_QADV, s.tmp, NV, NV, lane);
-    for (int i = OFF_KVW + NV + lane; i < OFF_LH; i += 32) __stcs(rec + i, 0.f);
-#else
     tape_put(rec + OFF_QADV, s.tmp, NV, OFF_LH - OFF_QADV, lane);
-#endif
     if (lane == 0) {
       float nu = __int_as_float(s.min_nu_bits);
       unsigned fl = (unsigned)(s.unsupported & 31) | (zchanged ? TAPE_REFACT : 0u) | (conv ? 0u : TAPE_NONCONV)
@@ -2539,9 +2498,6 @@ struct SimNT {  // substep_post: Newton, implicitfast; capacity NC contacts, NR 
   const unsigned char (*con_dof)[KDOF];
   const unsigned long long* con_mask;
   const unsigned* kvoff;  // in Hand
-#if DK_CLAMP_IMPLICIT == 2
-  const float* kvw;  // in Hand
-#endif
   float (*oforce)[3];  // the contacts' frame forces at the solution (null: not wanted; Hand::con_force)
 #ifdef DK_PROFILE
   long long prof[NPROF], prof_t, prof_u;
@@ -2569,9 +2525,6 @@ struct Hand {
   alignas(16) unsigned char con_dof[MAXCON][KDOF];
   unsigned long long con_mask[MAXCON];
   unsigned kvoff[(NV + 31) / 32];
-#if DK_CLAMP_IMPLICIT == 2
-  float kvw[NV];
-#endif
   float con_force[MAXCON][3];  // the last substep's contact forces in the contact frames (substep_post)
   float con_dist[MAXCON], con_pos[MAXCON][3], con_frame[MAXCON][9];  // substep_pre's (collision, Jacobians, rows)
   SimNfull big;  // k_post's state of a world whose contacts or rows exceed SimN's capacity
@@ -2602,9 +2555,6 @@ struct SimP {  // substep_pre: smooth dynamics, qacc_smooth, collision, contact 
   unsigned char (*con_dof)[KDOF];
   unsigned long long* con_mask;
   unsigned* kvoff;  // in Hand
-#if DK_CLAMP_IMPLICIT == 2
-  float* kvw;  // in Hand
-#endif
   unsigned char *efc_kind, *efc_a;
   signed char* efc_b;
   float *efc_D, *efc_aref;

@@ -223,11 +223,9 @@ def _init(model_dir=None, model=None, foot_pairs=None, terrain=None, com_body=No
                     or bool(_STATE["info"].get("capacity_diag")) != bool(capacity_diag)
                     or _STATE["info"].get("noslip_pairs") != (list(nsp) if nsp is not None else None)
                     or (_STATE["info"]["maxcon"], _STATE["info"]["nefc"]) != (mc, nefc)
-                    or _STATE["info"].get("clamp_implicit") != (list(g1_step.clamp_implicit())
-                                                                 if hasattr(g1_step, "clamp_implicit") else None)
                     or _STATE["info"].get("tree_chol") != (_tree_chol_info(E, m))):
                 raise RuntimeError("nablaengine.jax_ffi: already initialised with another model, terrain build, "
-                                   "capacity, actuator model, contact_forces, DK_CLAMP_IMPLICIT or DK_(FOREST_)TREE_CHOL (one "
+                                   "capacity, actuator model, contact_forces or DK_(FOREST_)TREE_CHOL (one "
                                    "per process)")
             return _STATE["info"]
         path, built, key = _build(units, defines, arch, jax.ffi.include_dir(), consts, unit_arch or None)
@@ -304,7 +302,6 @@ def _init(model_dir=None, model=None, foot_pairs=None, terrain=None, com_body=No
                     obj_vel_words=terrain.velocity_words() if terrain is not None else 0,
                     obj_mat_words=terrain.material_words() if terrain is not None else 0,
                     motor_limits=mkey, actuator=akey, **_act_info(m, bam),
-                    clamp_implicit=(list(E.step.clamp_implicit()) if hasattr(E.step, "clamp_implicit") else None),
                     tree_chol=_tree_chol_info(E, m),
                     con_words=con_words(m, contact_forces), contact_forces=contact_info(m, cspec),
                     contact_surrogate=bool(contact_surrogate), contact_grad=bool(contact_grad),

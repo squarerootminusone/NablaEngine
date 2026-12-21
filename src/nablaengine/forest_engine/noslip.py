@@ -1655,7 +1655,6 @@ def apply_adjoint(src, m, surrogate=False):
                "#define NS_ROW_W(r, z, zp) ((z) ? 1.f : 0.f)  // a contact row's weight in lam_tot's psi term: its zone\n"
                "#define NS_TOT_SOLVE(L, w, lane) tri_solve_packed(L, w, lane)\n#define NS_ALL_ROWS 0\n"
                "#ifdef DK_ADJ_DEBUG\n#error \"forest_engine.noslip: no -DDK_ADJ_DEBUG build\"\n#endif\n"
-               "#if DK_CLAMP_IMPLICIT == 2\n#error \"forest_engine.noslip: not with DK_CLAMP_IMPLICIT=2\"\n#endif\n"
                "#define REC_WORDS")
     extra = (("  float ns_Mt[NTRI];  // (elliptic) M~, packed\n" if ell else "")
              + ("  float ns_kf[NV];  int ns_colf[NV];  // (frictionloss rows) kappa, Q column\n" if fl else ""))

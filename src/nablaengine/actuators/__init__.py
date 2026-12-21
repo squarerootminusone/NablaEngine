@@ -145,14 +145,11 @@ def check_engine(spec, forest, where):
 
 def check_bam_build(spec, where, terrain=None, params=None, contact_forces=False):
     """Refuse the build options BAM does not support yet (ValueError): a terrain build, per-world parameters, the
-    contact-force table, DK_CLAMP_IMPLICIT=2."""
+    contact-force table."""
     if spec is None or spec.bam is None:
         return
     bad = [what for on, what in ((terrain is not None, "a terrain build"), (bool(params), "per-world parameters "
                                  "(params=)"), (bool(contact_forces), "contact_forces=True")) if on]
-    from nablaengine.g1_engine import step
-    if step.clamp_implicit()[0] == 2:
-        bad.append("DK_CLAMP_IMPLICIT=2")
     if bad:
         raise ValueError(f"{where}: actuator='bam' is not available with {', '.join(bad)} yet")
 

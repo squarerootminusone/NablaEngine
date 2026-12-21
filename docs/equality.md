@@ -75,7 +75,7 @@ A fixed tendon has the length L = sum_i c_i q_i over hinge / slide joints.
 
 Limits (H25t, T5): at most 16 limited tendons; margin >= 0; an actuator on a fixed tendon needs a support dof without a
 joint actuator, gear 1 after conversion, a symmetric forcerange, no tendon actfrcrange and no actuatorfrcrange on a
-joint the tendon spans. The `DK_CLAMP_IMPLICIT=2` / `DK_ADJ_CLAMP_KV=2` switches act on joint actuators only.
+joint the tendon spans. The `DK_ADJ_CLAMP_KV=2` switch acts on joint actuators only.
 Torque-speed limits (`nablaengine.motor`) act on joint actuators and compose with tendon actuators.
 
 Measured (tendon scenes without contacts): gradients against float64 MuJoCo C over 16 substeps, median relative error

@@ -359,9 +359,6 @@ def _host():
 KVI = """#ifndef KVI  // (bam_hooks: the implicit kv of dof i, off at the actuator forcerange)
 #define KVI(i) (((s.kvoff[(i) >> 5] >> ((i) & 31)) & 1u) ? 0.f : c_kv[i])
 #endif
-#if DK_CLAMP_IMPLICIT == 2
-#error "BAM (bam_hooks): not with DK_CLAMP_IMPLICIT=2"
-#endif
 """
 
 

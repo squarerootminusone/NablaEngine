@@ -2,7 +2,6 @@
 
 import numpy as np
 
-from nablaengine.g1_engine import step
 
 
 def _lit(x):
@@ -22,18 +21,10 @@ __device__ __forceinline__ float motor_lim(int i, float f, float v, float* sl) {
 """
 
 
-def check(motor):
-    """Refuse the combinations motor limits do not support (ValueError)."""
-    if motor is not None and step.clamp_implicit()[0] == 2:
-        raise ValueError("motor limits with DK_CLAMP_IMPLICIT=2: not supported (its fading weights use the "
-                         "jnt_actfrcrange bound); use 0 or 1")
-
-
 def hooks(m, motor):
     """The (anchor, replacement) edits for motor (a nablaengine.motor.MotorLimits, or None: ())."""
     if motor is None:
         return ()
-    check(motor)
     t = motor.table(m).ravel()
     lit = ", ".join(_lit(x) for x in t)
     rfms = "#define RFMS(a, b, c) __fmaf_rn(-(a), (b), (c))  // c - a b, one rounding\n"
@@ -49,8 +40,8 @@ def hooks(m, motor):
          "          const float lim = motor_lim(i, act, s.qvel[i], &sl);\n"
          "          if (fabsf(act) >= lim) { act = copysignf(lim, act); clamp = true; msl = sl; }\n"
          "        }\n"),
-        ("#if DK_CLAMP_IMPLICIT\n      s.kvi[i] = kvg;\n",
-         "      if (rec) __stcs(rec + OFF_MSLOPE + i, msl);\n#if DK_CLAMP_IMPLICIT\n      s.kvi[i] = kvg;\n"),
+        ("      s.qsm[i] = act - s.qsm[i];\n",
+         "      if (rec) __stcs(rec + OFF_MSLOPE + i, msl);\n      s.qsm[i] = act - s.qsm[i];\n"),
         ("    tape_put(rec + OFF_QADV, s.tmp, NV, OFF_LH - OFF_QADV, lane);\n",
          "    tape_put(rec + OFF_QADV, s.tmp, NV, NV, lane);\n"
          "    for (int i = OFF_MSLOPE + NV + lane; i < OFF_LH; i += 32) __stcs(rec + i, 0.f);\n"),

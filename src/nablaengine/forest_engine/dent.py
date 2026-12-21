@@ -1008,8 +1008,7 @@ def engine(src, m):
     if _margin.active(m):
         src = _patch.sub(src, _MARGIN_ADD, _MARGIN_ADD_NEW, what="add_contact's margin")
     src = _sub_all(src, _JAC, _JAC_NEW, "the contact Jacobian")
-    if _PHASE2 in src:
-        src = src.replace(_PHASE2, _PHASE2_NEW)
+    src = _patch.sub(src, _PHASE2, _PHASE2_NEW, what="the split forward's second pre kernel's geom poses")
     src = _patch.sub(src, _ROWS, _ROWS_NEW, what="the contact rows")
     if "adj_contact_one(" in src:
         if _margin.active(m):

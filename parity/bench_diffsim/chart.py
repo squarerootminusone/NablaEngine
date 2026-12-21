@@ -1,5 +1,5 @@
 """The README chart (docs/assets/readme/speed_vs_diffsim.svg) from results/clariden_gh200.json: steps per second of
-each simulator at 4,096 worlds, forward and forward + backward, in the style of the other README charts (dark card,
+each simulator at 1,024 worlds, forward and forward + backward, in the style of the other README charts (dark card,
 real SVG text). Simulators that ran but could not hold the scene (Newton, JaxSim, Rewarped) are left to the text.
 
   python chart.py results/clariden_gh200.json ../../docs/assets/readme/speed_vs_diffsim.svg
@@ -21,19 +21,18 @@ def get(sim, mode, n, **kw):
 M = lambda r: r["steps_per_s"] / 1e6
 fmt = lambda x: f"{x:.2f} M" if x >= 0.5 else f"{x * 1e3:.0f}k"
 ROWS = [  # (name, detail, forward run, gradient run or the reason there is none)
-    ("NablaEngine", "m28 · jax_ffi, its own adjoint", get("NablaEngine", "fwd", 4096), get("NablaEngine", "grad", 4096)),
-    ("MuJoCo Warp", "4.2 · CUDA graph", get("MuJoCo Warp", "fwd", 4096), "no gradient: step has no adjoint"),
-    ("MuJoCo C", "4.2 · 288 Grace cores, float64", get("MuJoCo C (CPU, FD)", "fwd", 4096),
-     get("MuJoCo C (CPU, FD)", "grad", 4096)),
-    ("Genesis", "1.7 · rigid solver", get("Genesis", "fwd", 4096, integrator="implicitfast"),
-     get("Genesis", "grad", 4096)),
-    ("MJX", "MuJoCo 4.2 · JAX", get("MJX", "fwd", 4096, matmul_precision="highest"),
-     get("MJX", "grad", 4096, matmul_precision="highest")),
-    ("DiffMJX", "MJX fork · contacts from distance", get("DiffMJX", "fwd", 4096, variant="cfd"),
-     "gradient 8.4k at 1,024 worlds; at 4,096 over the 7-minute limit"),
+    ("NablaEngine", "m28 · jax_ffi, its own adjoint", get("NablaEngine", "fwd", 1024), get("NablaEngine", "grad", 1024)),
+    ("MuJoCo Warp", "4.2 · CUDA graph", get("MuJoCo Warp", "fwd", 1024), "no gradient: step has no adjoint"),
+    ("MuJoCo C", "4.2 · 288 Grace cores, float64", get("MuJoCo C (CPU, FD)", "fwd", 1024),
+     get("MuJoCo C (CPU, FD)", "grad", 1024)),
+    ("Genesis", "1.7 · rigid solver", get("Genesis", "fwd", 1024, integrator="implicitfast"),
+     get("Genesis", "grad", 1024)),
+    ("MJX", "MuJoCo 4.2 · JAX", get("MJX", "fwd", 1024, matmul_precision="highest"),
+     get("MJX", "grad", 1024, matmul_precision="highest")),
+    ("DiffMJX", "MJX fork · contacts from distance", get("DiffMJX", "fwd", 1024, variant="cfd"),
+     get("DiffMJX", "grad", 1024, variant="cfd")),
 ]
-_d = get("DiffMJX", "grad", 1024, variant="cfd")
-assert _d and abs(_d["steps_per_s"] / 1e3 - 8.4) < 0.05, "update DiffMJX's gradient note"
+assert all(f and g for _, _, f, g in ROWS), [r[0] for r in ROWS if not (r[2] and r[3])]
 SUFFIX = {("MuJoCo C", 1): "· finite differences"}       # after a bar's value
 COLS = ("#407bd9", "#52b596")
 W, PAD, X0, BW, BH, RH = 880, 28, 270, 470, 16, 64
@@ -45,7 +44,7 @@ o = []
 y = 30
 o.append(f'<text x="{PAD}" y="{y + 12}" font-size="15" font-weight="600" fill="#e6edf3">Million steps per second</text>')
 o.append(f'<text x="{W - PAD}" y="{y + 12}" font-size="12" fill="#8b949e" text-anchor="end">longer is faster · '
-         f'4,096 worlds · float32 on one GH200 each · MuJoCo C on the CPUs</text>')
+         f'1,024 worlds · float32 on one GH200 each · MuJoCo C on the CPUs</text>')
 y += 40
 t0 = y
 nt = int(round(ax / 0.5))

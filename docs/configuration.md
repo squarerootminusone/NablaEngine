@@ -122,6 +122,25 @@ knobs. There are two kinds of `DK_*` knobs:
 
 Benchmark and timing kits document their own `*_BENCH_*` variables; none changes results.
 
+### Removed
+
+These were removed on 21 Dec 2026: no workload set them, and they gave no measured win or a later path replaced them.
+Setting one to anything but the value of the code that was kept makes `init()` raise (`config.REMOVED`).
+
+| Variable | What it was |
+|---|---|
+| `DK_FOREST_LATENCY` | two warps per world for small batches (tried and rejected 17 Dec) |
+| `DK_FOREST_FUSED` | the forward as one kernel per control step (slower from a few hundred worlds) |
+| `DK_CLAMP_IMPLICIT`, `DK_CLAMP_IMPLICIT_DELTA` | implicit damping dropped (1) or faded (2) at the joint's force limit |
+| `DK_FOREST_REUSE_SMALL` | Newton factor re-use for at most 32 dofs (every workload has more) |
+| `DK_FOREST_TREE_CHOL` | tree-sparse Cholesky for one-tree models (objects make several trees) |
+| `DK_FOREST_BAM_C2` | channel-2-only sweeps in BAM's backward (no forest BAM workload) |
+| `DK_NV128_HCHOL=sparse`, `DK_NV128_HFORCE`, `DK_NV128_HWCOLS` | low-rank Newton correction above 64 dofs (slower than dense) |
+| `DK_NV128_MCHOL`, `DK_NV128_DCHOL` | the straight and dense M factors, the crout dense factor (the defaults stay) |
+| `DK_GJK_MJ4`, `DK_CCD_FLOAT`, `DK_CCD_DOUBLE_TOL` | GJK termination of MuJoCo Warp 4.0, float convex forward, the double routine's float32 tolerances |
+| `DK_FOREST_HESS_UNROLL`, `DK_FOREST_CHOL_REG` | per-run overrides of the sm_90 defaults (the defaults stay) |
+| `DK_CONTACT_ROLL=2`, `DK_TREE_CHOL_EMIT=tables` | the rounding-changing roll of every copy; the table form of the tree factor |
+
 ## Build options
 
 `init()` options are arguments, documented in `docs/api.md`. Only `actuator=` (alias `motor_limits=`) selects

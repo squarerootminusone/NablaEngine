@@ -129,6 +129,21 @@ class _Env(Mapping):
 
 env = _Env()
 
+# knobs that were removed (docs/configuration.md "Removed"): name -> the values that select the code that was kept.
+# A run that sets one to anything else would silently get other numerics or speed; frozen() refuses it.
+REMOVED = {
+    "DK_FOREST_LATENCY": ("0",), "DK_FOREST_FUSED": ("0",), "DK_CLAMP_IMPLICIT": ("0",), "DK_CLAMP_IMPLICIT_DELTA": (),
+    "DK_FOREST_REUSE_SMALL": ("0",), "DK_FOREST_TREE_CHOL": ("0",), "DK_FOREST_BAM_C2": ("0",),
+    "DK_NV128_HFORCE": (), "DK_NV128_HWCOLS": (), "DK_NV128_MCHOL": ("loop",), "DK_NV128_DCHOL": ("blk",),
+    "DK_GJK_MJ4": ("0",), "DK_CCD_FLOAT": ("0",), "DK_CCD_DOUBLE_TOL": ("1",), "DK_FOREST_HESS_UNROLL": (),
+    "DK_FOREST_CHOL_REG": ("0",),
+}
+
+
+def removed_set(snap):
+    """{name: value} of the removed knobs in snap set to a value whose code is gone."""
+    return {k: v for k, v in snap.items() if k in REMOVED and v.strip() not in ("",) + REMOVED[k]}
+
 
 def snapshot():
     """{name: value} of the DK_* variables set now (inside `frozen`, the frozen ones)."""
@@ -146,6 +161,9 @@ def frozen(values=None):
         yield dict(_FROZEN.get())
         return
     snap = dict(snapshot() if values is None else values)
+    bad = removed_set(snap)
+    if bad:
+        raise ValueError(f"removed knobs set: {bad} (docs/configuration.md, 'Removed'): unset them")
     token = _FROZEN.set(snap)
     try:
         yield dict(snap)

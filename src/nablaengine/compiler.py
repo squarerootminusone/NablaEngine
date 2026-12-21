@@ -99,7 +99,7 @@ def _build(units, defines, arch, include, consts, unit_arch=None, prefix="libdk_
                      for d in config.env.get("DK_FP32_DEFINES", "CV_EPA_C=1").split())
         if ex:
             units = {n: ex + t for n, t in units.items()}
-    roll = (config.env.get("DK_CONTACT_ROLL") or "0").strip()  # the contact routines' loops rolled, the box clip out
+    roll = (config.env.get("DK_CONTACT_ROLL") or "3").strip()  # the contact routines' loops rolled, the box clip out
     # of line (boxbox.ROLL_DEVICE): 1 the adjoint's D1 copies only, 3 D1 and the forward's RF (both round explicitly:
     # bitwise); less machine code (k_adjoint's and k_pre's instruction cache)
     if roll not in ("0", "1", "3"):

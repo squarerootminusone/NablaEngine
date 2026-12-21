@@ -584,10 +584,14 @@ POOL_VAR = "DK_CY_POOL"
 
 
 def pool_enabled():
-    v = (config.env.get(POOL_VAR) or "0").strip()
-    if v not in ("0", "1"):
+    """$DK_CY_POOL (default 1, but 0 with DK_CCD_NT=1: the pool needs CY_NT >= 2)."""
+    v = (config.env.get(POOL_VAR) or "").strip()
+    if v not in ("", "0", "1"):
         raise ValueError(f"${POOL_VAR}={v!r}: must be 0 or 1")
-    return v == "1"
+    if v:
+        return v == "1"
+    from nablaengine.g1_engine import cylccd
+    return int(cylccd.ccd_nt()) > 1
 
 
 PRE_PASS = r"""#if CY_POOL_ON

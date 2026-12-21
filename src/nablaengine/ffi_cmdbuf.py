@@ -30,10 +30,15 @@ MARKED = ("DkStepBwd", "DkStepBwdSoft", "DkKin", "DkKinBwd", "DkDiag", "DkLast")
 
 
 def enabled():
-    v = (config.env.get(VAR) or "0").strip()
-    if v not in ("0", "1"):
+    """$DK_FFI_CMDBUF (default 1); unset in a build with friction anchors (DK_ANCHOR): 0, since anchor builds broke
+    under command buffers (19 Dec 2026, not yet diagnosed)."""
+    v = (config.env.get(VAR) or "").strip()
+    if v not in ("", "0", "1"):
         raise ValueError(f"${VAR}={v!r}: 0 or 1")
-    return v == "1"
+    if v:
+        return v == "1"
+    from nablaengine.forest_engine import anchor
+    return not anchor.enabled()
 
 
 READY_OLD = """  if (g_ready[dev]) return ffi::Error::Success();

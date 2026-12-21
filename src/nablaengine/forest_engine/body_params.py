@@ -1014,7 +1014,7 @@ HOIST_VAR = "DK_IW_HOIST"
 
 def hoist_enabled():
     import os
-    v = (config.env.get(HOIST_VAR) or "0").strip()
+    v = (config.env.get(HOIST_VAR) or "1").strip()
     if v not in ("0", "1"):
         raise ValueError(f"${HOIST_VAR}={v!r}: 0 or 1")
     return v == "1"

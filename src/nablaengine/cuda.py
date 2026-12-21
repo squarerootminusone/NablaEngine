@@ -311,10 +311,10 @@ def forest_hold_defines(target=None, text="", options=()):
     ['-DDK_FOREST_SM90_SMALL=1'] (the earlier chol_solve_small for NV <= 32 instead of chol_solve_reg) for a
     text with CHOL_SMALL's choice; ['-DCHOL_BCAST_WIDE=0'] (36 <= NV <= 48: the
     previous CHOL_SOLVE instead of chol_solve_bcast_wide, and with it no NEWTON_REUSE for those sizes) for a text with
-    chol_solve_bcast_wide unless $DK_FOREST_CHOL_WIDE is 1; ['-DDK_CCD_COOP=0'] (native-CCD box-box contacts: their VJP
-    passes on the contact's lane as before, forest_engine.ccd_coop) for a text with that pass unless $DK_FOREST_CCD_COOP
-    is 1; ['-DDK_FREE_GYRO=0'] (standalone free bodies in implicitfast without MuJoCo 3.17's gyroscopic block, as
-    before, forest_engine.free_gyro) for a text with that block unless $DK_FOREST_FREE_GYRO is 1. A caller's own option
+    chol_solve_bcast_wide when $DK_FOREST_CHOL_WIDE is 0 (default 1); ['-DDK_CCD_COOP=0'] (native-CCD box-box contacts: their VJP
+    passes on the contact's lane as before, forest_engine.ccd_coop) for a text with that pass when $DK_FOREST_CCD_COOP
+    is 0 (default 1); ['-DDK_FREE_GYRO=0'] (standalone free bodies in implicitfast without MuJoCo 3.17's gyroscopic block, as
+    before, forest_engine.free_gyro) for a text with that block when $DK_FOREST_FREE_GYRO is 0 (default 1). A caller's own option
     of the same macro wins. [] on every other target."""
     target = target or arch()
     if target not in FOREST_HOLD_TARGETS:
@@ -325,19 +325,19 @@ def forest_hold_defines(target=None, text="", options=()):
         out.append("-DDK_FOREST_HESS_UNROLL=0")
     if "DK_FOREST_SM90_SMALL" in text and not own("DK_FOREST_SM90_SMALL") and not own("CHOL_SMALL"):
         out.append("-DDK_FOREST_SM90_SMALL=1")
-    w = (config.env.get(FOREST_WIDE_VAR) or "0").strip()
+    w = (config.env.get(FOREST_WIDE_VAR) or "1").strip()
     if w not in ("0", "1"):
         raise ValueError(f"${FOREST_WIDE_VAR}={w!r}: must be 0 or 1")
     nv = re.search(r"^#define NV (\d+)", text, re.M)
     if "chol_solve_bcast_wide" in text and w == "0" and not own("CHOL_BCAST_WIDE") and nv \
             and 36 <= int(nv.group(1)) <= 48:
         out.append("-DCHOL_BCAST_WIDE=0")
-    c = (config.env.get(FOREST_CCD_COOP_VAR) or "0").strip()
+    c = (config.env.get(FOREST_CCD_COOP_VAR) or "1").strip()
     if c not in ("0", "1"):
         raise ValueError(f"${FOREST_CCD_COOP_VAR}={c!r}: must be 0 or 1")
     if "DK_CCD_COOP" in text and c == "0" and not own("DK_CCD_COOP"):
         out.append("-DDK_CCD_COOP=0")
-    g = (config.env.get(FOREST_FREE_GYRO_VAR) or "0").strip()
+    g = (config.env.get(FOREST_FREE_GYRO_VAR) or "1").strip()
     if g not in ("0", "1"):
         raise ValueError(f"${FOREST_FREE_GYRO_VAR}={g!r}: must be 0 or 1")
     if "DK_FREE_GYRO" in text and g == "0" and not own("DK_FREE_GYRO"):

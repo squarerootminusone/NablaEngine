@@ -374,12 +374,12 @@ def defer_boxes():
 
 
 def sort_contacts_on():
-    """$DK_SORT_CONTACTS (default 0): 1 sorts the fused forward's contact table into the canonical order (pair, slot)
+    """$DK_SORT_CONTACTS (default 1): 1 sorts the fused forward's contact table into the canonical order (pair, slot)
     that the split forward (k_ccd) uses. Without it the order is that in which collide_pair's lanes
     arrive at add_contact, which the compiled code decides (box_pair's branches, the lanes' return from it): any change
     of that code permutes the contacts and with them the solver's rows (rounding). With it the results do not depend on
     the collision code's layout, and the split forward ($DK_DEFER_BOX=1) computes the same contacts in the same order."""
-    return config.env.get("DK_SORT_CONTACTS", "0") not in ("", "0")
+    return config.env.get("DK_SORT_CONTACTS", "1") not in ("", "0")
 
 
 def has_defer(m):

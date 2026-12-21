@@ -874,7 +874,7 @@ def _ccd_double():
     RF replay: where that finds no contact in the forward's slot, the contact has no pose gradient."""
     import os
     from nablaengine.forest_engine import fp64
-    return config.env.get("DK_CCD_DOUBLE", "0") not in ("", "0") and not fp64.enabled()
+    return config.env.get("DK_CCD_DOUBLE", "1") not in ("", "0") and not fp64.enabled()
 
 
 def _ccd_c_thresholds():
@@ -884,7 +884,7 @@ def _ccd_c_thresholds():
     polygon clip (a mesh face on a box face) and gave those contacts no gradient."""
     import os
     from nablaengine.forest_engine import fp64
-    return config.env.get("DK_CCD_DOUBLE", "0") not in ("", "0") and fp64.enabled()
+    return config.env.get("DK_CCD_DOUBLE", "1") not in ("", "0") and fp64.enabled()
 
 
 def _ccd_fwd():

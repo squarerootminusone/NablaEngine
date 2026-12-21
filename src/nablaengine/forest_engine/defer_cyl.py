@@ -1,5 +1,5 @@
 """The forest engine's convex cylinder pairs (capsule-, cylinder-, box-cylinder: MuJoCo Warp's CCD, forest_engine.cylinder)
-in the split forward's k_ccd ($DK_DEFER_CYL=1; default 0, the text unchanged).
+in the split forward's k_ccd ($DK_DEFER_CYL, default 1; 0: on their world's lanes).
 
 k_pre collides a world's candidate pairs on its warp's lanes, so a world's cylinder pairs (GJK, EPA, multicontact) run
 on a few lanes while the others wait, after or before the other pair types' branches. With $DK_DEFER_CYL=1 k_pre_a
@@ -16,7 +16,7 @@ COND = "(((t1) == 2 && (t2) == 5) || ((t1) == 5 && ((t2) == 5 || (t2) == 3)))"  
 
 
 def enabled():
-    v = (config.env.get(VAR) or "0").strip()
+    v = (config.env.get(VAR) or "1").strip()
     if v not in ("0", "1"):
         raise ValueError(f"${VAR}={v!r}: must be 0 or 1")
     return v == "1"

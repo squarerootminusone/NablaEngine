@@ -52,9 +52,15 @@ def diag_kernels_source(prefix="k_diag", param_ptr=False, between=""):
         f"__global__ void {prefix}_fwd({dp}int nw, int nsub, int iterations, const int* info, const float* tape) {{\n"
         f"  unsigned unsup = 0, lim = 0, refact = 0, nonconv = 0, sing = 0, ocon = 0, orow = 0;\n"
         f"  for (int w = blockIdx.x * blockDim.x + threadIdx.x; w < nw; w += gridDim.x * blockDim.x) {{\n"
+        f"#if FEAT_CAPACITY_DIAG\n"
+        f"    unsup += info[6 * w + 3] != 0;\n"
+        f"    ocon += (info[6 * w + 3] & OVERFLOW_CONTACTS) != 0; orow += (info[6 * w + 3] & OVERFLOW_ROWS) != 0;\n"
+        f"    lim += info[6 * w] >= iterations;\n"
+        f"#else\n"
         f"    unsup += info[4 * w + 3] != 0;\n"
         f"    ocon += (info[4 * w + 3] & OVERFLOW_CONTACTS) != 0; orow += (info[4 * w + 3] & OVERFLOW_ROWS) != 0;\n"
         f"    lim += info[4 * w] >= iterations;\n"
+        f"#endif\n"
         f"    if (tape)\n"
         f"      for (int k = 0; k < nsub; k++) {{\n"
         f"        unsigned f = __float_as_uint(tape[((size_t)w * nsub + k) * REC_WORDS + OFF_FLAGS]);\n"
@@ -259,7 +265,11 @@ __global__ void k_last_fwd(int nw, const int* info, int slot) {
   __shared__ unsigned sm[3][32];
   unsigned sum = 0, cmax = 0, rmax = 0;
   for (int w = threadIdx.x; w < nw; w += blockDim.x) {
+#if FEAT_CAPACITY_DIAG
+    unsigned c = (unsigned)max(info[6 * w + 1], 0), r = (unsigned)max(info[6 * w + 2], 0);
+#else
     unsigned c = (unsigned)max(info[4 * w + 1], 0), r = (unsigned)max(info[4 * w + 2], 0);
+#endif
     sum += c; cmax = max(cmax, c); rmax = max(rmax, r);
   }
   for (int o = 16; o > 0; o >>= 1) {
@@ -395,8 +405,13 @@ static ffi::Error forward_impl(cudaStream_t st, ffi::ScratchAllocator& scratch, 
       || !dims_are(com, {B, 3}))
     return bad("shapes: qpos (B, nq), qvel (B, nv), warm (B, nv), ctrl (B, nu), friction (B,), com (B, 3)");
   if (substeps < 1 || iterations < 0) return bad("substeps >= 1 and iterations >= 0");
+#if FEAT_CAPACITY_DIAG
+  if (!dims_are(*qo, {B, NQ}) || !dims_are(*vo, {B, NV}) || !dims_are(*wo, {B, NV}) || !dims_are(*info, {B, 6}))
+    return bad("outputs: qpos' (B, nq), qvel' (B, nv), warm' (B, nv) float32, info (B, 6) int32");
+#else
   if (!dims_are(*qo, {B, NQ}) || !dims_are(*vo, {B, NV}) || !dims_are(*wo, {B, NV}) || !dims_are(*info, {B, 4}))
     return bad("outputs: qpos' (B, nq), qvel' (B, nv), warm' (B, nv) float32, info (B, 4) int32");
+#endif
   if (!dims_are(*con, {B, MAXCON * 8})) return bad("contact output must be (B, MAXCON * 8) float32");
   if (tape && !dims_are(**tape, {B, (int64_t)substeps * REC_WORDS}))
     return bad("tape must be (B, substeps * REC_WORDS) float32");
@@ -1081,8 +1096,7 @@ def library_sources(m, foot_pairs, forward_unit=False, target=None, terrain=None
     units, defines = {}, {}
 
     def osz_host(text):
-        text = object_size.host(text, engine) if "object_size" in params.fields else text
-        return _capd.host(text) if _capd is not None else text
+        return object_size.host(text, engine) if "object_size" in params.fields else text
 
     def unit(v, fwd, pfx):
         src = (VARIANT_UNIT.replace("@FWD_SHIM@", FWD_SHIM if fwd else "")

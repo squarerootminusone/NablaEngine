@@ -184,8 +184,13 @@ def _host():
     k0 = "    s.btau = g.btau;"
     bam_lines = tpre[tpre.index(k0):tpre.index("  }\n  if (k == 0)\n")]
     after = tpre[tpre.index("  if (k == 0)\n"):]
+    substep_init = (
+        "  if (lane == 0) {\n    s.fric = fric[w]; s.unsupported = 0;\n#if FEAT_CAPACITY_DIAG\n"
+        "    s.cap_con = s.cap_rows = 0;\n#endif\n  }\n"
+    )
+    substep_bam = T.HOST[1][1].split("  if (lane == 0) { s.fric = fric[w]; s.unsupported = 0; }\n", 1)[1]
     return (
-        T.HOST[0], T.HOST[1], T.HOST[2],
+        T.HOST[0], (substep_init, substep_init + substep_bam, 1), T.HOST[2],
         (PRE_LOAD, PRE_LOAD[:-len("  }\n")] + bam_lines + "  }\n" + after, 1),
         T.HOST[4], T.HOST[5], T.HOST[6],
         T.HOST[7],

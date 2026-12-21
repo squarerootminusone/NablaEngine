@@ -36,7 +36,12 @@ __global__ void k_substep(int nw, const float* qpos, const float* qvel, const fl
   for (int i = lane; i < NV; i += 32) { s.qvel[i] = qvel[(size_t)w * NV + i]; s.qacc[i] = warm[(size_t)w * NV + i]; }
   if (lane < 3) s.com[lane] = com[(size_t)w * COM_WORDS + lane];
   load_fixtures(s, com, w, lane);
-  if (lane == 0) { s.fric = fric[w]; s.unsupported = 0; }
+  if (lane == 0) {
+    s.fric = fric[w]; s.unsupported = 0;
+#if FEAT_CAPACITY_DIAG
+    s.cap_con = s.cap_rows = 0;
+#endif
+  }
 #ifdef DK_PROFILE
   if (lane < NPROF) s.prof[lane] = 0;
 #endif
@@ -54,7 +59,14 @@ __global__ void k_substep(int nw, const float* qpos, const float* qvel, const fl
   __syncwarp();
   if (lane < NPROF) atomicAdd(&g_prof[lane], (unsigned long long)s.prof[lane]);
 #endif
+#if FEAT_CAPACITY_DIAG
+  if (lane == 0) {
+    info[w * 6] = nit; info[w * 6 + 1] = s.ncon; info[w * 6 + 2] = s.nefc; info[w * 6 + 3] = s.unsupported;
+    info[w * 6 + 4] = s.cap_con; info[w * 6 + 5] = s.cap_rows;
+  }
+#else
   if (lane == 0) { info[w * 4] = nit; info[w * 4 + 1] = s.ncon; info[w * 4 + 2] = s.nefc; info[w * 4 + 3] = s.unsupported; }
+#endif
   for (int c = lane; c < MAXCON; c += 32) {  // contacts of the last substep: pair, dist, pos, normal, force, normal force
     float* o = ocon + ((size_t)w * MAXCON + c) * CON_WORDS;
     bool v = c < min(s.ncon, MAXCON);
@@ -142,6 +154,9 @@ __device__ __forceinline__ void pre_world(SimP& s, Hand& g, int w, int lane, con
   if (lane == 0) {
     s.fric = fric[w];
     s.unsupported = k ? g.unsupported : 0;  // accumulated over the substeps (the post half does not change it)
+#if FEAT_CAPACITY_DIAG
+    s.cap_con = k ? g.cap_con : 0; s.cap_rows = k ? g.cap_rows : 0;
+#endif
     s.M = g.M; s.con_dist = g.con_dist; s.con_pos = g.con_pos; s.con_frame = g.con_frame;
     s.con_J = g.con_J; s.con_dof = g.con_dof; s.con_mask = g.con_mask; s.kvoff = g.kvoff;
     s.efc_kind = g.efc_kind; s.efc_a = g.efc_a; s.efc_b = g.efc_b; s.efc_D = g.efc_D; s.efc_aref = g.efc_aref;
@@ -161,7 +176,12 @@ __device__ __forceinline__ void pre_world(SimP& s, Hand& g, int w, int lane, con
       s.con_pair[c] = g.con_pair[c]; s.con_slot[c] = g.con_slot[c]; s.con_dim[c] = g.con_dim[c];
       s.con_mu[c] = g.con_mu[c];
     }
-    if (lane == 0) { s.ncon = g.ncon; s.min_nu_bits = g.min_nu_bits; s.unsupported = g.unsupported; }
+    if (lane == 0) {
+      s.ncon = g.ncon; s.min_nu_bits = g.min_nu_bits; s.unsupported = g.unsupported;
+#if FEAT_CAPACITY_DIAG
+      s.cap_xrows = g.cap_xrows;
+#endif
+    }
     __syncwarp();
   }
   substep_pre<2>(s, ctrl + (size_t)w * NU, lane, tape ? tape + ((size_t)w * nsub + k) * REC_WORDS : nullptr);
@@ -177,6 +197,9 @@ __device__ __forceinline__ void pre_world(SimP& s, Hand& g, int w, int lane, con
   }
   if (lane == 0) {
     g.ncon = s.ncon; g.nefc = s.nefc; g.nefc_dof = s.nefc_dof; g.unsupported = s.unsupported;
+#if FEAT_CAPACITY_DIAG
+    g.cap_con = s.cap_con; g.cap_rows = s.cap_rows;
+#endif
     g.min_nu_bits = s.min_nu_bits;
   }
   if (k == nsub - 1)  // contacts of the last substep's collision: pair, dist, pos, normal
@@ -236,7 +259,12 @@ __device__ __forceinline__ void post_world_on(S& s, const Hand& g, int w, int la
     }
   for (int i = lane; i < NV; i += 32) owarm[(size_t)w * NV + i] = s.qacc[i];
   if (k == nsub - 1 && lane == 0) {
+#if FEAT_CAPACITY_DIAG
+    info[w * 6] = nit; info[w * 6 + 1] = s.ncon; info[w * 6 + 2] = s.nefc; info[w * 6 + 3] = s.unsupported;
+    info[w * 6 + 4] = g.cap_con; info[w * 6 + 5] = g.cap_rows;
+#else
     info[w * 4] = nit; info[w * 4 + 1] = s.ncon; info[w * 4 + 2] = s.nefc; info[w * 4 + 3] = s.unsupported;
+#endif
   }
 #ifdef DK_PROFILE
   __syncwarp();
@@ -329,7 +357,12 @@ __global__ void SPLIT_PRE_BOUNDS k_pre_a(int nw, const float* qpos, const float*
     for (int t = 0; t < 3; t++) g.gx[i][t] = s.gx[i][t];
     for (int t = 0; t < 4; t++) g.gq[i][t] = s.gq[i][t];
   }
-  if (lane == 0) { g.ncon = s.ncon; g.min_nu_bits = s.min_nu_bits; g.unsupported = s.unsupported; }
+  if (lane == 0) {
+    g.ncon = s.ncon; g.min_nu_bits = s.min_nu_bits; g.unsupported = s.unsupported;
+#if FEAT_CAPACITY_DIAG
+    g.cap_xrows = s.cap_xrows;
+#endif
+  }
 }
 
 // k_ccd: one thread per queued pair: its contacts appended to the world's
@@ -360,7 +393,15 @@ __global__ void k_ccd(const int2* cvq, const int* cvn, int cap, Hand* work, cons
   const int c0 = atomicAdd(&g.ncon, o.n);
   for (int j = 0; j < o.n; j++) {
     const int c = c0 + j;
+#if FEAT_CAPACITY_DIAG
+    if (c >= MAXCON) {
+      atomicOr(&g.unsupported, 4);
+      atomicAdd(&g.cap_xrows, CAP_ROWS(PDIM(pair)));
+      continue;
+    }
+#else
     if (c >= MAXCON) { atomicOr(&g.unsupported, 4); continue; }
+#endif
     g.con_pair[c] = pair; g.con_slot[c] = (unsigned char)o.slot[j]; g.con_dim[c] = PDIM(pair);
     g.con_mu[c] = PFOOT(pair) ? fric[w] : PMU(pair);
     g.con_dist[c] = o.dist[j];

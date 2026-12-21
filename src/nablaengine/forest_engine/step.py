@@ -567,6 +567,9 @@ struct Sim {
   float com[3], fric;
   float fixq[NFIX > 0 ? NFIX : 1][4], fixx[NFIX > 0 ? NFIX : 1][3];  // the fixtures' placements (com words)
   float gx[NGEOMC][3], gq[NGEOMC][4];  // world poses of the collision geoms
+#if FEAT_CAPACITY_DIAG
+  int cap_con, cap_rows, cap_xrows;  // (capacity_diag) contacts found, rows needed, dropped contacts' rows
+#endif
   int ncon, nefc, unsupported;
   int min_nu_bits;  // tape: smallest centre / axis distance (before the radii) of a sphere or capsule self contact, as
                     // float bits (non-negative: the integer order is the float order, so atomicMin works); +inf if none
@@ -694,11 +697,25 @@ __device__ __forceinline__ void make_frame(const float* n, float* fr) {
 // slot: which contact of the pair this is (the tape's contact table, tape.py): the end e of a plane-capsule pair
 // (0: +axis, 1: -axis), the candidate e = 0..3 of a parallel capsule-capsule pair, a box corner / clip point; else 0.
 // (The atomicAdd's result in divergent code: see UNIFORM)
+#if FEAT_CAPACITY_DIAG
+#ifdef ELLIPTIC
+#define CAP_ROWS(d) ((d) >= 3 ? ((d) == 4 ? 4 : 3) : 1)
+#else
+#define CAP_ROWS(d) ((d) >= 3 ? ((d) == 4 ? 6 : 4) : 1)
+#endif
+#endif
 template <class S>
 __device__ __forceinline__ bool add_contact(S& s, int pair, int slot, float dist, const float* pos,
                                             const float* frame) {
   int c = atomicAdd(&s.ncon, 1);
+#if FEAT_CAPACITY_DIAG
+  if (c >= MAXCON) {
+    atomicAdd(&s.cap_xrows, CAP_ROWS(PDIM(pair)));
+    return false;
+  }
+#else
   if (c >= MAXCON) return false;
+#endif
   s.con_pair[c] = pair;
   s.con_slot[c] = (unsigned char)slot;
   s.con_dim[c] = PDIM(pair);
@@ -1736,6 +1753,9 @@ __device__ void substep_pre(S& s, const float* ctrl, int lane, float* rec) {
     s.nefc = 0;  // s.unsupported accumulates over substeps; the caller clears it
     if (PHASE != 2) {  // (PHASE 2: the caller loaded the collision's contacts)
       s.ncon = 0;
+#if FEAT_CAPACITY_DIAG
+      s.cap_xrows = 0;
+#endif
       s.min_nu_bits = 0x7f800000;  // +inf
     }
   }
@@ -2147,6 +2167,10 @@ __device__ void substep_pre(S& s, const float* ctrl, int lane, float* rec) {
   if (lane == 0) {
     int need = ndof + ncon + 3 * ntri + 2 * nquad;
     if (need > NEFC) s.unsupported |= 16;  // constraint rows beyond capacity are dropped
+#if FEAT_CAPACITY_DIAG
+    s.cap_con = max(s.cap_con, s.ncon);
+    s.cap_rows = max(s.cap_rows, need + s.cap_xrows);
+#endif
     s.nefc = min(need, NEFC);
     s.nefc_dof = ndof;  // dof rows (frictionloss, limits) come first; contact rows follow
   }
@@ -2482,6 +2506,9 @@ struct Hand {
   float con_mu[MAXCON];
   int con_pair[MAXCON], con_dim[MAXCON], con_row[MAXCON], con_nrow[MAXCON], con_nd[MAXCON];
   int ncon, nefc, nefc_dof, unsupported, min_nu_bits;
+#if FEAT_CAPACITY_DIAG
+  int cap_con, cap_rows, cap_xrows;
+#endif
   unsigned char efc_kind[NEFC], efc_a[NEFC];
   signed char efc_b[NEFC];
   alignas(16) unsigned char con_dof[MAXCON][KDOF];
@@ -2512,6 +2539,9 @@ struct SimP {  // substep_pre: smooth dynamics, qacc_smooth, collision, contact 
   int con_pair[MAXCON], con_dim[MAXCON], con_row[MAXCON], con_nrow[MAXCON], con_nd[MAXCON];
   float con_mu[MAXCON];
   unsigned char con_slot[MAXCON];
+#if FEAT_CAPACITY_DIAG
+  int cap_con, cap_rows, cap_xrows;
+#endif
   float *con_dist, (*con_pos)[3], (*con_frame)[9];  // in Hand
   float (*con_J)[CD][KDOF];
   unsigned char (*con_dof)[KDOF];

@@ -222,8 +222,9 @@ def sec_switch():
         u_f = jax_ffi.library_sources(mo, mt["foot_pairs"], com_body="torso_link", capacity_diag=False)[0]
         res["f16_counts"] = [sum(v.count("atomicAdd(&s.cap_xrows") for v in u_c.values()),
                              u_c["dk_kv0_n3.cu"].count("atomicAdd(&g.cap_xrows"),
-                             u_c["dk_kv0_n3.cu"].count("info[w * 6 + 5]"), u_c["dk_ffi.cu"].count("dims_are(*info, {B, 6})")]
-        res["f16_without"] = sum(v.count("cap_xrows") + v.count("cap_con") + v.count("{B, 6}") for v in u_p.values())
+                             u_c["dk_kv0_n3.cu"].count("info[w * 6 + 5]"), u_c["dk_ffi.cu"].count("dims_are(*info, {B, 6})"),
+                             sum(v.count("#define FEAT_CAPACITY_DIAG 1") for v in u_c.values())]
+        res["f16_without"] = sum(v.count("#define FEAT_CAPACITY_DIAG 1") for v in u_p.values())
         res["f16_off_is_plain"] = u_f == u_p
         try:
             jax_ffi.library_sources(mt_, mt["foot_pairs"], capacity_diag=True)

@@ -94,9 +94,6 @@ knobs. There are two kinds of `DK_*` knobs:
 | `DK_CONTACT_ROLL` | `3` | box-box and capsule-box contact loops rolled, the box clip out of line (smaller code): `1` the adjoint's dual-number copies only, `3` those and the forward's `RF` copies (explicit rounding: bitwise, `k_pre`'s instruction cache) | no |
 | `DK_SORT_CONTACTS` | `1` | `1`: the forward sorts its contact table into the canonical (pair, slot) order of the split forward. Without it the order is that in which the collision lanes arrive, which the compiled collision code decides, so any change of that code (`DK_CONTACT_ROLL=3`, a new narrow phase) permutes the solver's rows; with it the results do not depend on that code, and `DK_DEFER_BOX=1` computes the same contacts in the same order | yes (row order, once) |
 | `DK_RF_DIV_OOL` | `0` | `1`: `RF` division (the forward's explicitly rounded contact code) through one out-of-line function per unit instead of inline `__fdiv_rn` (smaller code) | no |
-| `DK_FOREST_CHOL_WIDE` | `1` | sm_90 (`0`: hold back): `chol_solve_bcast_wide` for forest models with 36-48 dofs | rounding |
-| `DK_FOREST_CCD_COOP` | `1` | sm_90 (`0`: hold back): cooperative box-box CCD VJP pass | rounding (gradients) |
-| `DK_FOREST_FREE_GYRO` | `1` | sm_90 (`0`: hold back): gyroscopic implicit block for standalone free bodies | yes (those bodies) |
 | `DK_NV128_HCHOL` | `auto` | Newton Hessian factor beyond 64 dofs: `auto`, `dense` | rounding |
 | `DK_NV128_DCHOL_W` | `8` (<= 72 dofs), else `12` | block width (1-32) of the dense factor | no |
 | `DK_NV128_PRE_WPSM`, `DK_NV128_POST_WPSM` | `0` | cap on resident worlds per SM of `k_pre` / `k_post` beyond 64 dofs | no |
@@ -140,6 +137,7 @@ Setting one to anything but the value of the code that was kept makes `init()` r
 | `DK_MIDPHASE` | the collision mid-phase (bounding spheres per body and group in front of the broad phase; experimental, nothing enabled it) |
 | `DK_NV128_REUSE` | Newton factor re-use beyond 64 dofs (never measured faster) |
 | `DK_CONTACT_ROLL=2`, `DK_TREE_CHOL_EMIT=tables` | the rounding-changing roll of every copy; the table form of the tree factor |
+| `DK_FOREST_CHOL_WIDE=0`, `DK_FOREST_CCD_COOP=0`, `DK_FOREST_FREE_GYRO=0` | sm_90 hold-backs of the wide Cholesky, the cooperative box-box CCD VJP and the free-body gyroscopic block (on everywhere since P2P's defaults) |
 
 ## Build options
 
@@ -159,8 +157,6 @@ curve; `"bam"` changes the step signature (state `act`) and every result. For ve
 | `DK_ADJ_WORLDS_PER_SM` | `-1` | adjoint worlds per SM: -1 GPU's choice, 0 max, N cap | no |
 | `DK_ADJ_DEBUG` | undefined | write the adjoint's per-substep intermediates | no |
 | `DK_CAPBOX_COOP` | `1` (G1 engine on sm_90: `0`) | cooperative capsule-box / sphere-box contact VJP pass | no |
-| `DK_CCD_COOP` | `1` (sm_90: `0`) | forest: cooperative box-box CCD VJP pass | rounding (gradients) |
-| `DK_FREE_GYRO` | `1` (sm_90: `0`) | forest: gyroscopic implicit block for standalone free bodies | yes (those bodies) |
 | `CY_REC` | `1` | CCD contact VJP replays only the recorded final features | no |
 | `DK_SPLIT` | `1` | forward: split `k_pre` / `k_post` (1) or fused `k_substep` (0) | no |
 | `DK_SPLIT_ORDER`, `SPLIT_NBUCKET`, `SPLIT_ROW_SHIFT` | `1`, `64`, `1` | `k_post` dispatch by row count | no |

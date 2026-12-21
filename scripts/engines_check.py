@@ -54,8 +54,8 @@ and the generated text of the conventions' opt-ins.
               engine a muscle build's text (the activation channel) and the packed tendon storage's text (TS_JW) of
               a build over the strided budget generate; the arm scene's library has kbimp's direct solref
               form with a direct pair solref (forest_engine.solref), none with its standard ones; the arm scene's
-              library has the free box's implicit gyroscopic block (forest_engine.free_gyro; on every target by
-              default, -DDK_FREE_GYRO=0 from cuda.forest_hold_defines with DK_FOREST_FREE_GYRO=0 on sm_90), the forest G1's none
+              library has the free box's implicit gyroscopic block (forest_engine.free_gyro; on every target, sm_90
+              included), the forest G1's none
 
   sass        (opt-in: --sections ...,sass) an audit of the generated SASS that needs a module outside this release;
               without it the section reports itself unavailable (not passed)
@@ -588,17 +588,14 @@ def sec_text():
         uf, _, _ = jax_ffi.library_sources(mf, [])
         res["solref_text"][nm] = "(forest_engine.solref)" in "".join(uf.values())
     ok_k &= res["solref_text"] == {"standard": False, "direct": True}
-    from nablaengine import cuda as _cuda
     uf, _, _ = jax_ffi.library_sources(arm(), [])
     tf = "".join(uf.values())
     mg, mgt = g1()
     engines.prefer_forest(mg)
     ug, _, _ = jax_ffi.library_sources(mg, mgt["foot_pairs"])
     res["free_gyro_text"] = dict(arm="(forest_engine.free_gyro" in tf,
-                                 g1="(forest_engine.free_gyro" in "".join(ug.values()),
-                                 hold_sm90="-DDK_FREE_GYRO=0" in _cuda.forest_hold_defines("sm_90", tf),
-                                 hold_sm86="-DDK_FREE_GYRO=0" in _cuda.forest_hold_defines("sm_86", tf))
-    ok_k &= res["free_gyro_text"] == dict(arm=True, g1=False, hold_sm90=False, hold_sm86=False)
+                                 g1="(forest_engine.free_gyro" in "".join(ug.values()))
+    ok_k &= res["free_gyro_text"] == dict(arm=True, g1=False)
     ok = (ok_k and res["bam_text"] == {"forest": True, "tree": True}
           and res["spatial_text"] == {"muscle": dict(act=True, packed=False), "packed": dict(act=False, packed=True)}
           and res["default_con_words"] == 8 and res["cf_con_words"] == 12 and not res["default_has_con_words"]

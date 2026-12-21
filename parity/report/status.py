@@ -138,6 +138,15 @@ CHANGES = [
          now="New: contacts sorted by pair, so the collision code can change or move without changing a bit; P2P "
              "training updates 12% faster with its box contacts batched across worlds; off: unchanged; MuJoCo C "
              "parity unchanged (138 / 130 of 147, every 4th scene)"),
+    dict(tag="m27", name="Ring modes for the roll", applies="opt-in (geom numeric dent_modes [2, b] on a dent_tube geom)",
+         before="The roll had no whole-body modes, only a law per contact: a squeeze could not widen it, and a plate on "
+                "the lying roll met 147 N at 12 mm (the finite-element roll: 87 N). With deferred contact pairs the "
+                "split forward's last pre kernel read stale geom poses for the modes' Jacobian columns",
+         now="New: the ring's two n = 2 modes along the length (the radial part of the contact's outward normal times "
+             "cos 2 theta, sin 2 theta; the bore at 0.86), stiffness fitted to the FE roll between plates: 12 mm widen "
+             "it 5.0 mm across (FE 5.1 mm) at 82 N (FE 87 N); fingers against numpy exact, VJP median 0 in float64; "
+             "P2P roll 1.33 / 0.55 M steps/s, gradient p99 24 / 18 (tools 1.37 / 0.64); the geom poses computed in that kernel for dent builds; without the "
+             "numerics: unchanged, so MuJoCo C parity is m26's"),
 ]
 
 # Open upgrade directions: (direction, metric key, metric label, status, next step). Metrics come from tracker.json.
@@ -172,9 +181,9 @@ OPEN = [
      "m18 shrank it (1.8% faster); with contacts in a fixed order the rest shrinks too (4% faster)"),
     ("Contact order", "12%", "faster P2P updates with the hand's box contacts batched across worlds", "open",
      "m26 adds the fixed order (opt-in) and P2P uses it; next, make it the default for every scene"),
-    ("Flat plate along a deformable roll", "13×", "the roll's plate force at 12 mm (147 N) against the bench curve (11 N): three "
-     "contact points along the line, each with a law fitted to a fingertip-sized patch", "parked",
-     "a line-contact law for flat partners along the roll, if a task presses it with a flat"),
+    ("Flat plate along a deformable roll", "0.94×", "the roll's plate force at 12 mm (82 N) against the finite-element "
+     "roll it is fitted to (87 N); it widens 5.0 mm across (FE 5.1 mm)", "done",
+     "m27's ring modes; the bench's column-model curve (11 N) is the soft roll's, not the firm one P2P uses"),
     ("Two robots in one world", "6.2×", "slower per world with two P2P arms than with one", "open",
      "skip contact checks between far-apart parts; solve each robot on its own"),
     ("Float32 with two robots", "4 of 21", "two-robot P2P scenes that differ in float32 (all match in float64)", "open",
@@ -703,7 +712,8 @@ AIM = {"m1": ("per-world step and friction anchor", "cases"), "m2": ("plane agai
        "m23": ("load-dependent fingertip twist", "cases"),
        "m24": ("soft joints: hardening spring, load-proportional friction", "cases"),
        "m25": ("deformable objects: shape modes, contact laws, hollow cylinder", "cases, accuracy"),
-       "m26": ("fixed contact order, smaller forward contact code", "speed")}
+       "m26": ("fixed contact order, smaller forward contact code", "speed"),
+       "m27": ("the roll's ring modes", "accuracy")}
 
 
 def svg_lines(xs, series, ymin, ymax, h=210):

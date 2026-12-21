@@ -251,7 +251,8 @@ HAZARDS = [
     ("Contact onset and mode switches", "no force before touching gives no gradient to approach; d0 > 0 or sticking "
      "→ sliding make the force jump", "first-order estimates biased at onset (Suh et al. ICML 2022); on P2P policy "
      "states the exact gradient is right, but where hand contacts start, end or chatter the set of contacts changes "
-     "within 0.1 mm in about 70% of directions, so it holds only very close to the state",
+     "within 0.1 mm in about 70% of directions, so it holds only very close to the state; the engine's cone_mu and "
+     "impulse_clip surrogates do not bring that one-step gradient closer to the smoothed one",
      "solimp d0 = 0; forces at a distance in the backward only (DiffMJX CFD); mixing with zeroth-order estimates"),
     ("Solves that run out of iterations", "the gradient is taken at the solver's last iterate; a substep that "
      "stops at its iteration limit before converging is differentiated at a point that is not the solution",

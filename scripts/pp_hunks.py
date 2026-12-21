@@ -25,6 +25,25 @@ def tokens(d, h):
     return out + ([" ".join(cur)] if cur else [])
 
 
+def _diff(args):
+    """The hunks (removed, added) of one (base, head) unit pair; None without token files. The common head and tail
+    are cut first (difflib's matching is slow on the long, repetitive middle of a whole unit)."""
+    d, ha, hb, width = args
+    ta, tb = tokens(d, ha), tokens(d, hb)
+    if ta is None or tb is None:
+        return None
+    i = 0
+    while i < min(len(ta), len(tb)) and ta[i] == tb[i]:
+        i += 1
+    j = 0
+    while j < min(len(ta), len(tb)) - i and ta[-1 - j] == tb[-1 - j]:
+        j += 1
+    ta, tb = ta[i:len(ta) - j], tb[i:len(tb) - j]
+    sm = difflib.SequenceMatcher(None, ta, tb, autojunk=False)
+    return [(" | ".join(ta[i1:i2])[:width], " | ".join(tb[j1:j2])[:width])
+            for op, i1, i2, j1, j2 in sm.get_opcodes() if op != "equal"]
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("base")
@@ -32,6 +51,7 @@ def main():
     ap.add_argument("tokens")
     ap.add_argument("--max", type=int, default=60)
     ap.add_argument("--width", type=int, default=240)
+    ap.add_argument("--jobs", type=int, default=8)
     a = ap.parse_args()
     A, B = json.loads(Path(a.base).read_text()), json.loads(Path(a.head).read_text())
     hunks, units, missing, pairs = collections.Counter(), collections.defaultdict(set), 0, {}
@@ -42,15 +62,15 @@ def main():
                 ha, hb = pa[n][pas], pb[n][pas]
                 if ha != hb and not str(ha).startswith("cpp-error") and not str(hb).startswith("cpp-error"):
                     pairs.setdefault((ha, hb), []).append(f"{cid} {n} {pas}")
-    for (ha, hb), where in pairs.items():
-        ta, tb = tokens(a.tokens, ha), tokens(a.tokens, hb)
-        if ta is None or tb is None:
-            missing += len(where)
-            continue
-        sm = difflib.SequenceMatcher(None, ta, tb, autojunk=False)
-        for op, i1, i2, j1, j2 in sm.get_opcodes():
-            if op != "equal":
-                k = (" | ".join(ta[i1:i2])[:a.width], " | ".join(tb[j1:j2])[:a.width])
+    from concurrent.futures import ProcessPoolExecutor
+    items = list(pairs.items())
+    with ProcessPoolExecutor(a.jobs) as ex:
+        for ((ha, hb), where), ks in zip(items, ex.map(_diff, [(a.tokens, ha, hb, a.width) for (ha, hb), _ in items],
+                                                      chunksize=8)):
+            if ks is None:
+                missing += len(where)
+                continue
+            for k in ks:
                 hunks[k] += len(where)
                 units[k].add(where[0])
     print(f"{len(pairs)} distinct (base, head) unit pairs, {sum(map(len, pairs.values()))} unit passes differing, "

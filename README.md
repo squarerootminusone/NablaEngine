@@ -24,22 +24,29 @@ change on `main` is checked against MuJoCo C first. Results per scene, speed and
 
 ## Speed against other differentiable simulators
 
-<p align="center"><img src="docs/assets/readme/speed_vs_diffsim.svg" alt="Million steps per second at 4,096 worlds, float32, one GH200 each: NablaEngine 3.01 forward and 1.41 with gradients; MuJoCo Warp 2.28 forward, no gradient; Genesis 0.96 forward and 0.031 with gradients; MJX 0.104 forward and 0.018 with gradients" width="880"></p>
+<p align="center"><img src="docs/assets/readme/speed_vs_diffsim.svg" alt="Million steps per second at 4,096 worlds, float32 on one GH200 each: NablaEngine 3.01 forward and 1.41 with gradients; MuJoCo Warp 2.28 forward, no gradient; MuJoCo C on the node's 288 CPU cores in float64, 1.58 forward and 0.073 with finite-difference gradients; Genesis 0.96 forward and 0.031 with gradients; MJX 0.104 forward and 0.018 with gradients; DiffMJX 0.028 forward, its gradient 0.0084 at 1,024 worlds" width="880"></p>
 
-[Play2Perfect](https://arxiv.org/abs/2606.26428)'s training scene, the Sharpa hand on a KUKA arm closing on a tool, as one
-MJCF file that every simulator loads, measured on Clariden with one GH200 per simulator. A step is one 6.67 ms physics
-step of one world (10 solver iterations, pyramidal cone). The worlds start from 128 grasp states and move their fingers
-for 16 steps; the gradient is that of a loss on the final state with respect to all 16 steps of controls. Numbers at
-1,024 worlds, memory, compile times and how each simulator was run: [parity/bench_diffsim](parity/bench_diffsim/README.md).
+[Play2Perfect](https://arxiv.org/abs/2606.26428)'s training scene, the Sharpa hand on a KUKA arm closing on a tool, as
+one MJCF file that every simulator loads, measured on Clariden with one GH200 per simulator (MuJoCo C on the node's
+CPUs). A step is one 6.67 ms physics step of one world (10 solver iterations, pyramidal cone). The worlds start from
+128 grasp states and move their fingers for 16 steps; the gradient is that of a loss on the final state with respect
+to all 16 steps of controls. Numbers at 1,024 worlds, memory, compile times and how each simulator was run:
+[parity/bench_diffsim](parity/bench_diffsim/README.md).
 
 - **NablaEngine** (m28): `jax_ffi.step` in a `lax.scan`, the gradient through its own adjoint; 1.8 GB at 4,096 worlds.
 - **MuJoCo Warp** 4.2: the 16 steps in one CUDA graph. Its `step` has no adjoint, so there is no gradient.
+- **MuJoCo C** 4.2, the reference, on all 288 Grace cores of the node in float64: the gradient by finite differences
+  (`mjd_transitionFD` at every step, then the chain rule), one process per core.
 - **Genesis** 1.7: the gradient needs its approximate implicit integrator; 27 GB at 4,096 worlds.
 - **MJX** (MuJoCo 4.2): reverse mode cannot go through its solver's `while_loop`, so the gradient runs the same 10
   iterations as a scan, rematerialized per step; 69 GB at 4,096 worlds.
-- **Newton** 1.9 (Featherstone with differentiable contacts) loads the file, but its penalty contacts let the tool fall
-  through the table even at 32 substeps per step, so it is not in the chart. Brax's generalized pipeline refuses the
-  scene's integrator.
+- **DiffMJX** (MJX fork on MuJoCo 3.3.1) with its Contacts From Distance gradients at the fixed step. Its gradient at
+  4,096 worlds and its adaptive integrator gave no result within 7 minutes a run.
+- Not in the chart, because they could not hold the scene: **Newton** 1.9 (its penalty contacts let the tool fall
+  through the table even at 32 substeps per step), **JaxSim** 0.10 (the arm and hand as SDF against a ground plane;
+  its explicit integrator cannot take the wrist servo's damping at this step, and the states go non-finite) and
+  **Rewarped** 1.3.3 (on warp.sim; its import of the scene goes non-finite even at rest without contacts). Brax's
+  generalized pipeline refuses the scene's integrator.
 
 ## What this fork adds to NablaEngine 1.0.5
 

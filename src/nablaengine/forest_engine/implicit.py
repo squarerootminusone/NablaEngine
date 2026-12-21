@@ -848,7 +848,12 @@ __device__ void substep_post_impl(S& s, int iterations, int lane, int* niter_out
     s.v0[i] = s.qvel[i];
     s.v[i] = s.qvel[i];
     s.Mv_diff[i] = 0.f;
-    s.q0_h[i] = (ACT_OF(i) >= 0 || c_jlim[i] != 0.f || IMPL_HAS_SPRING) ? s.qpos[DQADR(i)] : 0.f;
+#if IMPL_HAS_SPRING
+    const bool has_h = (ACT_OF(i) >= 0 || c_jlim[i] != 0.f || c_stiff[i] > 0.f);
+#else
+    const bool has_h = (ACT_OF(i) >= 0 || c_jlim[i] != 0.f);
+#endif
+    s.q0_h[i] = has_h ? s.qpos[DQADR(i)] : 0.f;
   }
   for (int c = lane; c < ncon; c += 32) {
     s.con_cn[c] = 2.f * IMPL_ZETA * sqrtf(IMPL_K * s.con_meff[c]);
@@ -1147,8 +1152,7 @@ __device__ __forceinline__ void contact_impl_vjp(const float* Vv, const float* V
 __device__ __noinline__ void impl_m_mul_lam(Adj& s, float* out, int lane) {
   LANE_BOUND(lane);
   const float inv_h = 1.f / c_misc[0];
-  const int b = lane, d = b < NB ? c_depth[b] : -1;
-  if (b >= 1 && b < NB) {
+  for (int b = 1 + lane; b < NB; b += 32) {
     float ip[7], Jb[10], wl[3], vl[3], nb[3], fb[3];
     body_ipos(b, s.com, ip);
     body_inertia(b, s.Q[b], s.X[b], s.X[b], ip, Jb);
@@ -1158,19 +1162,21 @@ __device__ __noinline__ void impl_m_mul_lam(Adj& s, float* out, int lane) {
   }
   __syncwarp();
   for (int L = MAXD - 1; L >= 1; L--) {
-    if (d == L && c_nchild[b] > 0) {
-      const int nch = c_nchild[b];
-      float fb[3], nb[3];
-      for (int k = 0; k < 3; k++) { fb[k] = s.mF[b][k]; nb[k] = s.mN[b][k]; }
-      for (int i = 0; i < nch; i++) {
-        const int c = c_child[NCH * b + i];
-        accumulate(s.X[b], s.X[c], s.mF[c], s.mN[c], fb, nb);
+    for (int b = 1 + lane; b < NB; b += 32) {
+      if (c_depth[b] == L && c_nchild[b] > 0) {
+        const int nch = c_nchild[b];
+        float fb[3], nb[3];
+        for (int k = 0; k < 3; k++) { fb[k] = s.mF[b][k]; nb[k] = s.mN[b][k]; }
+        for (int i = 0; i < nch; i++) {
+          const int c = c_child[NCH * b + i];
+          accumulate(s.X[b], s.X[c], s.mF[c], s.mN[c], fb, nb);
+        }
+        for (int k = 0; k < 3; k++) { s.mF[b][k] = fb[k]; s.mN[b][k] = nb[k]; }
       }
-      for (int k = 0; k < 3; k++) { s.mF[b][k] = fb[k]; s.mN[b][k] = nb[k]; }
     }
     __syncwarp();
   }
-  if (b >= 1 && b < NB) torques(b, s.Q[b], s.mF[b], s.mN[b], out);
+  for (int b = 1 + lane; b < NB; b += 32) torques(b, s.Q[b], s.mF[b], s.mN[b], out);
   __syncwarp();
   for (int i = lane; i < NV; i += 32) out[i] += c_armature[i] * s.lam[i];
   __syncwarp();
@@ -1216,9 +1222,8 @@ __device__ __noinline__ void adj_solves_impl(Adj& s, const float* rec, int lane)
 // Compute exact diagonal M_ii at q_pred for joint-limit c_lim = 2 sqrt(k_lim M_ii) in adj_compose_impl
 __device__ __noinline__ void impl_diag_m(Adj& s, float* mdiag, int lane) {
   LANE_BOUND(lane);
-  const int b = lane, d = b < NB ? c_depth[b] : -1;
-  const int rt = (b >= 1 && b < NB) ? c_root[b] : 1;
-  if (b >= 1 && b < NB) {
+  for (int b = 1 + lane; b < NB; b += 32) {
+    const int rt = c_root[b];
     float ip[7], Jb[10];
     body_ipos(b, s.com, ip);
     body_inertia(b, s.Q[b], s.X[b], s.X[rt], ip, Jb);
@@ -1226,15 +1231,18 @@ __device__ __noinline__ void impl_diag_m(Adj& s, float* mdiag, int lane) {
   }
   __syncwarp();
   for (int L = MAXD - 1; L >= 1; L--) {
-    if (d == L && c_nchild[b] > 0) {
-      for (int i = 0; i < c_nchild[b]; i++) {
-        const int c = c_child[NCH * b + i];
-        for (int k = 0; k < 10; k++) s.mJ[b][k] += s.mJ[c][k];
+    for (int b = 1 + lane; b < NB; b += 32) {
+      if (c_depth[b] == L && c_nchild[b] > 0) {
+        for (int i = 0; i < c_nchild[b]; i++) {
+          const int c = c_child[NCH * b + i];
+          for (int k = 0; k < 10; k++) s.mJ[b][k] += s.mJ[c][k];
+        }
       }
     }
     __syncwarp();
   }
-  if (b >= 1 && b < NB) {
+  for (int b = 1 + lane; b < NB; b += 32) {
+    const int rt = c_root[b];
     if (JT_OF(b) != JFREE) {
       float sw[3], sv[3], n[3], f[3];
       const int j = c_dadr[b];

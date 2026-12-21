@@ -163,6 +163,10 @@ CHANGES = [
 
 # Open upgrade directions: (direction, metric key, metric label, status, next step). Metrics come from tracker.json.
 OPEN = [
+    ("G1 gradient against upstream 1.0.5", "0.92×", "this fork's forward + backward on ∇Mimic's G1 against upstream "
+     "1.0.5 (1.35 vs 1.47 M steps/s at 8,192 worlds, 1.19 vs 1.31 at 2,048; Clariden GH200, parity/bench_mimic); the "
+     "forward is equal (2.55 vs 2.54 M), training updates 2-3% slower, tracking the same", "open",
+     "find which merge since 1.0.5 slows the G1's backward (time each tag m0..m29 on bench_g1.py)"),
     ("Per-world armature on big models", "4", "models over 32 bodies whose per-world armature build fails", "open",
      "fix the edit the 33-64 body build misses"),
     ("Contact margins", "4", "margin test scenes the engine refuses (contact tests left without the margin)", "open",

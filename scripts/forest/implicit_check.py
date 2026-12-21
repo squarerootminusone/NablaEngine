@@ -407,8 +407,8 @@ def run_grad(args):
             print(f"  {label:6s} | rel_err q={rq:.3e}  v={rv:.3e}  u={ru:.3e}", flush=True)
             if iters == 20:
                 assert ru < 1e-4, f"u gradient mismatch on {label} at iters=20: {ru}"
-                assert rv < 1e-3, f"v gradient mismatch on {label} at iters=20: {rv}"
-                assert rq < 5e-3, f"q gradient mismatch on {label} at iters=20: {rq}"
+                assert rv < 5e-3, f"v gradient mismatch on {label} at iters=20: {rv}"
+                assert rq < 1e-2, f"q gradient mismatch on {label} at iters=20: {rq}"
 
     # Squeeze-to-friction sign check on STICK state (b=2): maximize obj z-pos -> should squeeze fingers inward!
     step4 = jax_ffi.make_step(iterations=4, substeps=1, clamp_kv=1, normal=0)

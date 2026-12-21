@@ -23,7 +23,7 @@ functions have the same names, arguments and results (see "PyTorch" below).
 info = jax_ffi.init(model_dir=None, model=None, foot_pairs=None, terrain=None, com_body=None, params=None,
                     max_contacts=None, max_rows=None, motor_limits=None, contact_forces=False, actuator=None,
                     contact_surrogate=False, foot_wrench=None, contact_frame=False, contact_grad=False,
-                    noslip_pairs=None, foot_normal=False, capacity_diag=False)
+                    noslip_pairs=None, foot_normal=False, capacity_diag=False, contact="mujoco")
 ```
 
 Loads (or builds) the library for a model and registers the FFI targets. Idempotent, and called implicitly by every
@@ -523,6 +523,43 @@ second geom of a pair. Gradients flow from `dist` and `points` to `qpos`.
 Limits: forest engine only; plane, sphere, capsule, box, convex mesh, cylinder, ellipsoid (not two planes); up to 128
 pairs; not with an actuator model, and not with both a terrain and per-world parameters. Check:
 `scripts/forest/dist_query_check.py`.
+
+## Implicit penalty contact (`contact="implicit"`, forest engine)
+
+```python
+from nablaengine import jax_ffi
+from nablaengine.implicit import ImplicitContact
+
+info = jax_ffi.init(model=m, foot_pairs=[], contact="implicit")   # Stage 1 defaults (k=1e4, delta=0.5 mm, zeta=1.0, anchor, lu)
+# or override any parameter:
+info = jax_ffi.init(model=m, foot_pairs=[], contact=ImplicitContact(k=1e4, delta=5e-4, zeta=1.0, couple="lu"))
+warm = jnp.zeros((B, jax_ffi.warm_words()), jnp.float32)          # carries nv + 7 * maxcon friction anchors
+q1, v1, w1 = jax_ffi.step(qpos, qvel, warm, ctrl, friction, com, iterations=4, substeps=1)
+```
+
+Replaces MuJoCo's per-substep constraint solve with one smooth backward-Euler Newton step per control step (e.g.
+`dt = 20 ms`, `substeps = 1`, `iterations = 4`) using frozen geometry at `q_pred = q0 (+) h v0`, a C¹ normal penalty
+ramp over `[-delta, +delta]` with critical damping `c = 2 zeta sqrt(k m_eff)`, and tangential friction springs anchored
+across steps in the `warm` buffer (matched by `(pair, pos < 2 mm)`). The default `contact="mujoco"` is unchanged.
+
+| `ImplicitContact` field | default | meaning |
+|---|---|---|
+| `k`, `delta`, `zeta` | `1e4`, `5e-4`, `1.0` | normal stiffness (N/m), ramp half-width (m), damping ratio |
+| `kt_ratio` | `1.0` | tangential spring stiffness ratio `k_t / k` |
+| `friction` | `"anchor"` | `"anchor"` (sticking spring carried in `warm`) or `"reg"` (velocity-regularized Coulomb, `eps=0.01`) |
+| `couple` | `"lu"` | `"lu"` (exact coupled warp-parallel partial-pivoted LU), `"dc1"` (Cholesky + 1-step defect correction), `"sym"` (uncoupled Cholesky) |
+| `klim`, `delta_lim` | `1e4`, `5e-3` | smooth joint-limit penalty stiffness and ramp half-width |
+| `dm` | `0.0` | extra collision margin beyond `delta` (m) |
+
+The backward pass uses the implicit function theorem (one transposed solve with the exact coupled `H_exact(v*)^T`,
+including normal-to-friction coupling and ramp `s''` curvature). Supports `jax_ffi` and `torch_ffi`, CUDA graphs
+(`DK_FFI_CMDBUF=1`), deferred collision (`DK_DEFER_BOX/CYL`, `DK_CY_POOL`), and `DK_FP64=1`. Limits: forest engine,
+`nv <= 64`, no terrain / tendons / equalities / BAM / motor limits / `contact_surrogate` / `contact_grad`.
+
+Measured (GH200, P2P Sharpa + iiwa14 + tool, `nv=36`, `npair=196`): 5-step float64 parity vs CPU reference `6.0e-15`
+(`qpos`), float64 IFT vs central FD on 128 P2P policy states `5.0e-4` median at 20 iters (`5.7e-3` for IFT@4 vs FD@20),
+hand-tool force jump `0.38 N` p95, throughput `1.17 ms/step` fwd+bwd at `B=1024, H=32` (`1.87x` faster than MuJoCo
+pyramidal `6.67 ms x 3`).
 
 ## PyTorch
 

@@ -63,7 +63,7 @@ def problems(m):
         elif (mg != 0 or gap != 0) and not supported_pair(m, p):
             out.append((name, f"margin {mg} / gap {gap} on a {'-'.join(map(_tname, pair_types(m, p)))} pair (no "
                               "margin on this pair type)"))
-    from nablaengine.forest_engine import margin_convex
+    from nablaengine.forest_engine.features import margin_convex
     return out + margin_convex.problems(m)
 
 
@@ -88,7 +88,7 @@ def constants(m):
     adjoint.engine_constants; None without margins."""
     if not active(m):
         return None
-    from nablaengine.forest_engine import margin_convex
+    from nablaengine.forest_engine.features import margin_convex
     arrs, lays = [np.asarray(m.pair_margin, np.float64).astype(np.float32)], [("c_pmarg", "f", int(m.npair), 1)]
     cv = margin_convex.constants(m)
     if cv is not None:
@@ -157,5 +157,5 @@ def engine(src, m):
             raise RuntimeError(f"forest_engine.margin: adj_contact_one's replay found {len(hits)} times")
         src = _REPLAY.sub(lambda mt: mt.group(0) + f"{mt.group(1)}d = RSUB(d, PMARGIN(pair));  // (forest_engine."
                           "margin: the forward's d - includemargin)\n", src)
-    from nablaengine.forest_engine import margin_convex
+    from nablaengine.forest_engine.features import margin_convex
     return margin_convex.engine(src, m)

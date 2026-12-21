@@ -738,7 +738,7 @@ def apply(src, m, part="engine", damped=False):
     dof_damping: world_params.damped)."""
     hooks = ()
     if part == "kinematics":
-        from nablaengine.forest_engine import nb64, nb128
+        from nablaengine.forest_engine.capacity import nb64, nb128
         src = nb128.apply(nb64.apply(src, m, "kinematics"), m, "kinematics")
     if m.nv < 32 and part in ("engine", "forward"):
         hooks += ENGINE_SMALL_NV if part == "engine" else ENGINE_SMALL_NV[:1]
@@ -797,7 +797,7 @@ def apply(src, m, part="engine", damped=False):
     hooks += cylinder.hooks(m, part, _ccd_fwd())
     from nablaengine.forest_engine import defer_cyl
     hooks += defer_cyl.hooks(m, part, _ccd_fwd())
-    from nablaengine.forest_engine import ellipsoid
+    from nablaengine.forest_engine.features import ellipsoid
     hooks += ellipsoid.hooks(m, part, _ccd_fwd())
     if part in ("engine", "forward"):
         hooks += convex_mj_hooks(m, part)
@@ -841,7 +841,7 @@ def convex_mj_header(m):
     it = int(m.opt.ccd_iterations)
     multi = int(not (m.opt.disableflags & mujoco.mjtDisableBit.mjDSBL_MULTICCD))
     cyl = cylinder.ccd_with_cylinder(m)
-    from nablaengine.forest_engine import ellipsoid
+    from nablaengine.forest_engine.features import ellipsoid
     ell = ellipsoid.ccd_pairs(m)
     return (f"#define CY_GJK_ITERATIONS {it}\n#define CY_EPA_ITERATIONS {it if meshes or cyl or ell else 16}\n"
             f"#define CY_CCD_TOLERANCE {float(m.opt.ccd_tolerance):.9g}f\n"
@@ -873,7 +873,7 @@ def _ccd_double():
     stops on another EPA face than MuJoCo C, which changes the multicontact's number of points. The adjoint keeps its
     RF replay: where that finds no contact in the forward's slot, the contact has no pose gradient."""
     import os
-    from nablaengine.forest_engine import fp64
+    from nablaengine.forest_engine.features import fp64
     return config.env.get("DK_CCD_DOUBLE", "0") not in ("", "0") and not fp64.enabled()
 
 
@@ -883,7 +883,7 @@ def _ccd_c_thresholds():
     (CCD_DOUBLE_THRESHOLDS). With a second instance the adjoint replayed the port's float32 thresholds, found another
     polygon clip (a mesh face on a box face) and gave those contacts no gradient."""
     import os
-    from nablaengine.forest_engine import fp64
+    from nablaengine.forest_engine.features import fp64
     return config.env.get("DK_CCD_DOUBLE", "0") not in ("", "0") and fp64.enabled()
 
 
@@ -942,7 +942,7 @@ def convex_mj_hooks(m, part):
     from nablaengine.forest_engine import cylinder
     meshes, boxbox = ccd_pairs(m)
     cyl = cylinder.ccd_pairs(m)
-    from nablaengine.forest_engine import ellipsoid
+    from nablaengine.forest_engine.features import ellipsoid
     ell = ellipsoid.ccd_pairs(m)
     if not (meshes or boxbox or cyl or ell):
         return ()

@@ -5,7 +5,7 @@ import re
 
 import numpy as np
 
-from nablaengine.forest_engine import margin as _margin
+from nablaengine.forest_engine.features import margin as _margin
 from nablaengine import _patch
 from nablaengine import config
 

@@ -132,9 +132,10 @@ def check(m, params, foot_pairs, com_body):
         if not any(int(m.pair_dim[p]) == 4 for p in foot_pairs):
             raise ValueError("PhysicsParams foot_torsional: the foot pairs have no condim-4 pair")
     if "object_size" in params.fields:
-        from nablaengine.forest_engine import object_size
+        from nablaengine.forest_engine.params import object_size
         object_size.check(m, params, com_body)
-    from nablaengine.forest_engine import world_forces, body_params, floss, actuator_gains
+    from nablaengine.forest_engine.params import world_forces, body_params, actuator_gains
+    from nablaengine.forest_engine.features import floss
     world_forces.check(m, params)
     floss.check(m, params)
     actuator_gains.check(m, params)
@@ -181,7 +182,7 @@ def apply_params(src, m, params, part, pw_off):
     if not params:
         return src
     from nablaengine.forest_engine import model_hooks
-    from nablaengine.forest_engine import body_params
+    from nablaengine.forest_engine.params import body_params
     for a, b in G.STRIDE:
         src = src.replace(a, b)
     inertial = body_params.inertial_active(params)
@@ -216,13 +217,13 @@ def apply_params(src, m, params, part, pw_off):
     src = src.replace(*(G.LOAD_ADJ if part == "engine" else G.LOAD))
     if tors:
         src = _patch.apply(src, ((TORS_LOAD, TORS_LOAD_NEW, n),))
-    from nablaengine.forest_engine import floss
-    from nablaengine.forest_engine import actuator_gains
+    from nablaengine.forest_engine.features import floss
+    from nablaengine.forest_engine.params import actuator_gains
     if part == "host":
         src = _patch.apply(src, G.SPLIT + (TORS_SPLIT if tors else ()))
         src = src.replace(*G.TORSO_LOAD) if torso else src
         src = body_params.inertial(src, part) if inertial else src
-        from nablaengine.forest_engine import free_gyro
+        from nablaengine.forest_engine.features import free_gyro
         if torso and free_gyro.applies(m):  # free_gyro's per-world rows: the split forward's SimN.com (Hand::com)
             if "s.qsm = g.qsm;" not in src:
                 raise RuntimeError("world_params (forest): the split forward's SimN setup (s.qsm = g.qsm) not found")

@@ -13,7 +13,7 @@ Hand::big):
     last step is recomputed instead of kept, so the stopping test is the same (every row kept its piece).
 Refused above 1023 rows (check()): noslip (its pass packs row indices in 10 bits) and terrain builds. tape.decode
 reads the header with con512.header_shifts(max_contacts, nefc)."""
-from nablaengine.forest_engine import con512
+from nablaengine.forest_engine.capacity import con512
 
 MAX_ROWS = 4095
 NOTE = "  // (rows4095)"
@@ -192,7 +192,7 @@ def apply(src, max_contacts, nefc):
     if not needed(nefc):
         return src
     src = con512.apply(src, max(int(max_contacts), 256))
-    from nablaengine.forest_engine import elliptic
+    from nablaengine.forest_engine.features import elliptic
     if elliptic.LS_NEW in src:
         if src.count(elliptic.LS_NEW) != 1:
             raise RuntimeError("rows4095: the elliptic line search not found once")

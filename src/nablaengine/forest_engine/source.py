@@ -154,9 +154,9 @@ def constants(m, com_body=None):
         depth[b] = depth[m.body_parentid[b]] + 1
     assert nb <= 128 and max(len(c) for c in children[1:]) <= MAX_CHILDREN
     assert m.nmocap == 0, "no mocap bodies"
-    from nablaengine.forest_engine import tendon
+    from nablaengine.forest_engine.features import tendon
     assert not tendon.check(m), f"unsupported tendons: {tendon.check(m)[:4]}"
-    from nablaengine.forest_engine import equality
+    from nablaengine.forest_engine.features import equality
     assert not equality.check(m), f"unsupported equality constraints: {equality.check(m)[:4]}"
     assert not m.jnt_actgravcomp.any(), "gravcomp as a passive force (no actuatorgravcomp)"
     qadr, dadr, axis, jtype, root = (np.zeros(nb) for _ in range(5))
@@ -194,7 +194,7 @@ def constants(m, com_body=None):
             k = m.body_parentid[k]
         assert len(lst) <= MAX_ANC
         anc[b, :len(lst)], nanc[b] = lst, len(lst)
-    from nablaengine.forest_engine import muscle as _muscle
+    from nablaengine.forest_engine.features import muscle as _muscle
     kp, kq, kv, frclim, afrc = np.zeros(m.nv), np.zeros(m.nv), np.zeros(m.nv), np.full(m.nv, 1e30), np.full(m.nv, 1e30)
     act, ctrlr = np.full(m.nv, -1.0), np.tile([-1e30, 1e30], (m.nv, 1))
     for a in range(m.nu):
@@ -281,7 +281,7 @@ def joint_header(m):
         pred = " || ".join(f"((i) >= {f} && (i) < {f + 6})" for f in fd) or "0"
         free_dof = f"#define JT_FREE_DOF(i) ({pred})  // (with the closed-form DQADR only)\n"
     act = {}
-    from nablaengine.forest_engine import muscle
+    from nablaengine.forest_engine.features import muscle
     for a in range(m.nu):
         if m.actuator_trntype[a] == mujoco.mjtTrn.mjTRN_JOINT and not muscle.is_general(m, a):
             act[int(m.jnt_dofadr[m.actuator_trnid[a, 0]])] = a

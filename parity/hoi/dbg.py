@@ -13,7 +13,7 @@ def install():
     if not (os.environ.get("HOI_DBG_NOINLINE") or os.environ.get("HOI_DBG_PRINT") or os.environ.get("HOI_DBG_INJECT")):
         return
     import nablaengine.jax_ffi as jf
-    from nablaengine.forest_engine import fp64
+    from nablaengine.forest_engine.features import fp64
     orig = jf._build
     out = os.environ.get("HOI_DBG_SRC", "../out/san/src2")
 

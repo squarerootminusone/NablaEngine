@@ -87,7 +87,7 @@ def check(m):
         if m.actuator_forcelimited[a] and not m.actuator_forcerange[a, 0] <= m.actuator_forcerange[a, 1]:
             bad.append((nm, "forcerange lower > upper"))
         if trn == int(Trn.mjTRN_TENDON) and 0 <= j < m.ntendon:
-            from nablaengine.forest_engine import tendon
+            from nablaengine.forest_engine.features import tendon
             if m.tendon_actfrclimited[j]:
                 bad.append((nm, "tendon actfrcrange"))
             if any(m.jnt_actfrclimited[int(m.dof_jntid[d])] for d, _ in tendon.support_list(m, j)):
@@ -417,7 +417,7 @@ def _act_io(src):
 
 
 def _host_items():
-    from nablaengine.forest_engine import bam_hooks as FB
+    from nablaengine.forest_engine.features import bam_hooks as FB
     from nablaengine.engine_common import bam_hooks as T
     items = list(FB._host())
     load = ("  { float* T_ = ts_base(s);  // the activation state in (forest_engine.muscle)\n"

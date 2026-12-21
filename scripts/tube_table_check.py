@@ -68,7 +68,7 @@ def main():
     import jax.numpy as jnp
     from nablaengine import engines, jax_ffi
     from nablaengine.envs import convert
-    from nablaengine.forest_engine import dent
+    from nablaengine.forest_engine.features import dent
     m = convert.to_engine(xml(a.h, a.laws, a.condim, a.mu, a.solref, a.box, a.modes), {}).model
     dent.prepare(m)
     engines.prefer_forest(m)

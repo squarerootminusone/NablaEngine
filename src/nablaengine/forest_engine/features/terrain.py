@@ -650,7 +650,7 @@ def material_engine(src, m, terrain):
     from nablaengine.engine_common import world_params as G
     decl = MAT_DECL.replace("@OBJ@", str(int(objm))).replace("@TER@", str(int(term or sand)))
     if sand:
-        from nablaengine.forest_engine import foot_offset as _fo
+        from nablaengine.forest_engine.params import foot_offset as _fo
         decl = _patch.sub(decl, "#define TER_MW 8\n", f"#define TER_MW {_fo.sand_words(cfg)}  // (with the sand fields: "
                      "TerrainConfig.terrain_sand)\n", what="TER_MW (terrain_sand)")
     src = _patch.sub(src, _MAT_DECL_AT, decl + _MAT_DECL_AT, what="forward (contact material)")

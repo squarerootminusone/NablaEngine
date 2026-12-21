@@ -58,7 +58,7 @@ def check_capacity(m, max_contacts=None, max_rows=None, terrain=None):
     """Raise ValueError unless max_contacts (1 .. MAX_CONTACTS) and max_rows (1 .. MAX_ROWS) fit this engine (terrain:
     (TerrainConfig, robot geoms), forest_engine.terrain.check)."""
     if terrain is not None:
-        from nablaengine.forest_engine import terrain as _terrain
+        from nablaengine.forest_engine.features import terrain as _terrain
         _terrain.check(m, terrain)
     if max_contacts is not None and not 1 <= int(max_contacts) <= MAX_CONTACTS:
         raise ValueError(f"max_contacts={max_contacts}: the forest engine holds 1 .. {MAX_CONTACTS} contacts per world")
@@ -213,7 +213,7 @@ def pair_constants(m, foot_pairs):
     sets, words = pair_param_sets(m), []
     foot = set(int(x) for x in foot_pairs)
     assert foot <= set(range(m.npair)), f"foot pairs {sorted(foot)}: not all contact pair indices (0..{m.npair - 1})"
-    from nablaengine.forest_engine import margin as _margin
+    from nablaengine.forest_engine.features import margin as _margin
     mbad = _margin.problems(m)
     assert not mbad, f"contact margins / gaps: {mbad[:4]}"
     for i in range(m.npair):
@@ -404,7 +404,7 @@ def solimp_pow2(m):
     """Whether every solimp power the rows use (contact pairs, joint limits, dof frictionloss) is 2."""
     pw = list(m.pair_solimp[:, 4]) + list(m.jnt_solimp[1:, 4]) + list(m.dof_solimp[m.dof_frictionloss > 0, 4])
     if m.neq or m.ntendon:
-        from nablaengine.forest_engine import equality
+        from nablaengine.forest_engine.features import equality
         pw += equality.solimp_powers(m)
     return all(float(x) == 2.0 for x in pw)
 
@@ -2258,5 +2258,5 @@ def object_hooks(src, hooks, terrain, m=None):
     the host text of a terrain build with deferred pairs gets forest_engine.terrain's Hand hooks too)."""
     if terrain is None:
         return src
-    from nablaengine.forest_engine import terrain as _terrain
+    from nablaengine.forest_engine.features import terrain as _terrain
     return _terrain.object_hooks(src, hooks, terrain, m)

@@ -34,7 +34,7 @@ OVERFLOW_CONTACTS, OVERFLOW_ROWS = 4, 16
 
 def _ns_dep():
     """forest_engine.noslip.ADJ_NOSLIP_DEPENDENT (info bit of a world whose noslip adjoint is not valid)."""
-    from nablaengine.forest_engine.noslip import ADJ_NOSLIP_DEPENDENT
+    from nablaengine.forest_engine.features.noslip import ADJ_NOSLIP_DEPENDENT
     return ADJ_NOSLIP_DEPENDENT
 
 
@@ -954,7 +954,7 @@ def library_sources(m, foot_pairs, forward_unit=False, target=None, terrain=None
     params, motor = as_params(params), as_motor(motor)
     E = engines.modules(m)
     if contact_grad and E.forest:
-        from nablaengine.forest_engine import dent as _dent
+        from nablaengine.forest_engine.features import dent as _dent
         if _dent.active(m):
             raise ValueError("forest_engine.dent: not with contact_grad (contact_vjp's own contact columns)")
     if E.forest:
@@ -1250,7 +1250,7 @@ def library_sources(m, foot_pairs, forward_unit=False, target=None, terrain=None
 
 def _muscle_build(m):
     try:
-        from nablaengine.forest_engine import muscle
+        from nablaengine.forest_engine.features import muscle
     except ImportError:
         return False
     return muscle.applies(m)
@@ -1324,7 +1324,7 @@ def build_plan(m, foot_pairs, arch, terrain=None, com_body=None, params=None, ma
         cap["noslip_pairs"] = noslip_pairs
     if capacity_diag:
         cap["capacity_diag"] = True
-    from nablaengine.forest_engine import fp64 as _fp64
+    from nablaengine.forest_engine.features import fp64 as _fp64
     import contextlib
     with (_fp64.wide_numpy() if _fp64.enabled() else contextlib.nullcontext()):
         units, consts, defines = library_sources(m, foot_pairs, forward_unit=split, target=arch, terrain=terrain,
@@ -1341,5 +1341,5 @@ def build_plan(m, foot_pairs, arch, terrain=None, com_body=None, params=None, ma
 
 def _anchor_words(maxcon):
     """The friction anchors' table in the warm buffer (forest_engine.anchor, DK_ANCHOR): words per world, 0 when off."""
-    from nablaengine.forest_engine import anchor as _anchor
+    from nablaengine.forest_engine.features import anchor as _anchor
     return _anchor.words(maxcon) if _anchor.enabled() else 0

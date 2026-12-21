@@ -25,7 +25,7 @@ def check(m):
             bad += [(name, why) for why in _check_connect(m, e)]
             continue
         if t == int(mujoco.mjtEq.mjEQ_TENDON):
-            from nablaengine.forest_engine import tendon
+            from nablaengine.forest_engine.features import tendon
             bad += [(name, why) for why in tendon.check_eq(m, e)]
             continue
         if t != int(mujoco.mjtEq.mjEQ_JOINT):
@@ -168,7 +168,7 @@ def solimp_powers(m):
     """The equality rows' solimp powers (float32 values), for step.solimp_pow2 / adjoint.solimp_powers."""
     out = [float(np.float32(si[4])) for *_, si in rows(m)] + [float(np.float32(c["solimp"][4])) for c in connects(m)]
     if m.ntendon:
-        from nablaengine.forest_engine import tendon
+        from nablaengine.forest_engine.features import tendon
         out += tendon.solimp_powers(m)
     return out
 
@@ -819,7 +819,7 @@ def check_rows(m, max_rows_total, extra=0):
 def apply(src, m, nefc_rows):
     """src (adjoint.cuda_source's unit, after model_hooks and elliptic) with the equality edits (a model with
     equality rows), else src unchanged. nefc_rows: the build's row capacity (step.nefc)."""
-    from nablaengine.forest_engine import tendon
+    from nablaengine.forest_engine.features import tendon
     if tendon.applies(m):
         return tendon.apply(src, m, nefc_rows)
     if not applies(m):

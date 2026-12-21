@@ -3,7 +3,8 @@
 import numpy as np
 
 from nablaengine.engine_common import linalg as _linalg, rigid_body as _rb, structs as _structs
-from nablaengine.forest_engine import adjoint_contact, model_hooks, motor_hooks, source, step, tape
+from nablaengine.forest_engine import adjoint_contact, model_hooks, source, step, tape
+from nablaengine.forest_engine.features import motor_hooks
 
 ADJ_ROWS_SKIPPED = 1 << 12
 ADJ_REPLAY_MISMATCH = 1 << 13
@@ -64,7 +65,7 @@ def solimp_powers(m):
     sets = np.asarray(step.pair_param_sets(m)[0], np.float32)
     fl = {float(np.float32(x)) for x in m.dof_solimp[m.dof_frictionloss > 0, 4]}
     if m.neq or m.ntendon:
-        from nablaengine.forest_engine import equality
+        from nablaengine.forest_engine.features import equality
         fl |= set(equality.solimp_powers(m))
     return sorted({float(np.float32(m.jnt_solimp[j][4])) for j in step.limit_joints(m)} | {float(x) for x in sets[:, 3 + 4]}
                   | fl)
@@ -1159,27 +1160,27 @@ def cuda_source(m, max_contacts=None, terrain=None, max_rows=None, params=None, 
     for a terrain build (forest_engine.terrain; None: the text unchanged). bam: a nablaengine.actuators.Bam (the BAM servo
     model: forest_engine.bam_hooks; None: the text unchanged)."""
     step.check_capacity(m, max_contacts, max_rows, terrain)
-    from nablaengine.forest_engine import margin, noslip as _ns
-    from nablaengine.forest_engine import con512
+    from nablaengine.forest_engine.features import margin, noslip as _ns
+    from nablaengine.forest_engine.capacity import con512
     _mc = max_contacts or step.maxcon(m)
     con512.check(m, _mc, terrain, _ns.enabled(m), step.nefc(_mc, m, max_rows))
-    from nablaengine.forest_engine import rows4095
+    from nablaengine.forest_engine.capacity import rows4095
     _nefc = step.nefc(_mc, m, max_rows)
     rows4095.check(m, _mc, terrain, _ns.enabled(m), _nefc)
     margin.check(m, terrain, bool(surrogate), _ns.enabled(m))
-    from nablaengine.forest_engine import dent
+    from nablaengine.forest_engine.features import dent
     dent.check(m, terrain, bool(surrogate), _ns.enabled(m))
     maxd = source.max_depth(m)
-    from nablaengine.forest_engine import elliptic
+    from nablaengine.forest_engine.features import elliptic
     from nablaengine.model import invweight
-    from nablaengine.forest_engine import world_params
+    from nablaengine.forest_engine.params import world_params
     if terrain is None:
         src = (source.header(m, maxd, 1) + step.EXTRA_HEADER + step.step_header(m, max_contacts, max_rows)
                + tape.header(m, max_contacts, max_rows=max_rows, **({"motor": True} if motor is not None else {}))
                + header(m) + source.DEVICE + step.STEP_DEVICE + step.STEP_KERNEL + adjoint_contact.source(m)
                + ADJ_DEVICE + ADJ_KERNEL)
     else:
-        from nablaengine.forest_engine import terrain as _ter
+        from nablaengine.forest_engine.features import terrain as _ter
         src = (source.header(m, maxd, 1) + step.EXTRA_HEADER
                + _ter.header(step.step_header(m, max_contacts, max_rows), m, terrain)
                + tape.header(m, max_contacts, tape.kind(terrain), max_rows=max_rows,
@@ -1189,11 +1190,11 @@ def cuda_source(m, max_contacts=None, terrain=None, max_rows=None, params=None, 
     for a, b in motor_hooks.hooks(m, motor):
         assert src.count(a) == 1, f"motor hook anchor found {src.count(a)} times: {a[:70]!r}"
         src = src.replace(a, b)
-    from nablaengine.forest_engine import equality
+    from nablaengine.forest_engine.features import equality
     src = elliptic.apply(model_hooks.apply(src, m, damped=world_params.damped(m, params)), m)
     src = equality.apply(src, m, step.nefc(max_contacts or step.maxcon(m), m, max_rows))
     src = invweight.apply(src, m, step.collision_geoms(m))
-    from nablaengine.forest_engine import noslip
+    from nablaengine.forest_engine.features import noslip
     if noslip.enabled(m):
         noslip.check(m)
         bad = [k for k, v in (("terrain", terrain), ("motor", motor), ("bam", bam),
@@ -1207,13 +1208,13 @@ def cuda_source(m, max_contacts=None, terrain=None, max_rows=None, params=None, 
     if terrain is not None:
         src = _ter.coop_hooks(_ter.box_geom_hooks(src, m, terrain))
     if params:
-        from nablaengine.forest_engine import terrain as _ter
+        from nablaengine.forest_engine.features import terrain as _ter
         src = world_params.apply(src, m, params, "engine",
                                  _ter.com_words(m, terrain) if terrain is not None else step.com_words(m))
         if noslip.enabled(m):
             src = noslip.params_hooks(src)
     if surrogate:
-        from nablaengine.forest_engine import surrogate as _sur
+        from nablaengine.forest_engine.features import surrogate as _sur
         src = _sur.apply(src, m, params)
         if noslip.enabled(m):
             src = noslip.surrogate_hooks(src)
@@ -1226,27 +1227,27 @@ def cuda_source(m, max_contacts=None, terrain=None, max_rows=None, params=None, 
     src = exact_replay.apply(src, m)
     from nablaengine.forest_engine import replay_guard
     src = replay_guard.apply(src, m, terrain is not None)
-    from nablaengine.forest_engine import root_spread
+    from nablaengine.forest_engine.features import root_spread
     src = root_spread.apply(src, m)
-    from nablaengine.forest_engine import nb64, nb128, nv128
+    from nablaengine.forest_engine.capacity import nb64, nb128, nv128
     src = nb128.apply(nv128.apply(nb64.apply(src, m), m), m)
-    from nablaengine.forest_engine import chol_blk
+    from nablaengine.forest_engine.capacity import chol_blk
     src = chol_blk.apply(src, m)
-    from nablaengine.forest_engine import world_forces
+    from nablaengine.forest_engine.params import world_forces
     src = world_forces.engine(src, m, params)
-    from nablaengine.forest_engine import body_params
+    from nablaengine.forest_engine.params import body_params
     src = body_params.engine(src, m, params)
-    from nablaengine.forest_engine import foot_offset
+    from nablaengine.forest_engine.params import foot_offset
     src = foot_offset.engine(src, m, params, terrain)
     if params and "object_size" in params.fields:
-        from nablaengine.forest_engine import object_size
+        from nablaengine.forest_engine.params import object_size
         src = object_size.engine(src, m, params)
     if terrain is not None:
         src = _ter.velocity_grad_out(src, terrain)
         src = _ter.material_engine(src, m, terrain)
-    from nablaengine.forest_engine import solref
+    from nablaengine.forest_engine.features import solref
     src = solref.apply(src, m)
-    from nablaengine.forest_engine import free_gyro
+    from nablaengine.forest_engine.features import free_gyro
     src = free_gyro.apply(src, m)
     src = margin.engine(src, m)
     src = dent.engine(src, m)
@@ -1269,12 +1270,12 @@ def engine_constants(m, foot_pairs, com_body=None, terrain=None):
     (TerrainConfig, robot geoms) as cuda_source's (forest_engine.terrain: the virtual pairs, the pseudo geom)."""
     c1, _ = source.constants(m, com_body)
     if terrain is not None:
-        from nablaengine.forest_engine import terrain as _ter
+        from nablaengine.forest_engine.features import terrain as _ter
         c2, clay = _ter.pair_constants(m, foot_pairs, terrain), _ter.const_layout(m, terrain)
     else:
         c2, clay = step.pair_constants(m, foot_pairs), step.const_layout(m)
     dofbody, mask = step.extra_constants(m)
-    from nablaengine.forest_engine import nb64, nb128
+    from nablaengine.forest_engine.capacity import nb64, nb128
     halves, alay = (nb128.ancmask_packed if nb128.needed(m) else nb64.ancmask_packed)(m, mask)
     consts = np.concatenate([c1, c2, dofbody.astype(np.float32), halves])
     sizes = {"nb": m.nbody, "nv": m.nv, "one": 1, "nv2": 2 * m.nv}
@@ -1298,12 +1299,12 @@ def engine_constants(m, foot_pairs, com_body=None, terrain=None):
         if model_hooks.soft_joint(m):
             consts = np.concatenate([consts] + [np.asarray(x, np.float32) for x in model_hooks.soft_joint_constants(m)])
             lays += [("c_k3", "f", "nv", 1), ("c_eta", "f", "nv", 1)]
-    from nablaengine.forest_engine import margin
+    from nablaengine.forest_engine.features import margin
     mc = margin.constants(m)
     if mc is not None:
         consts = np.concatenate([consts, mc[0]])
         lays += mc[1]
-    from nablaengine.forest_engine import dent
+    from nablaengine.forest_engine.features import dent
     dc = dent.constants(m)
     if dc is not None:
         consts = np.concatenate([consts, dc[0]])

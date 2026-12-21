@@ -62,7 +62,7 @@ def fingers():
 
 
 def law_of(table, r):
-    from nablaengine.forest_engine import dent
+    from nablaengine.forest_engine.features import dent
     return dent.law_of(table, r)
 
 
@@ -248,7 +248,7 @@ def setup(xml, contact_forces=False):
     import jax.numpy as jnp
     from nablaengine import engines, jax_ffi
     from nablaengine.envs import convert
-    from nablaengine.forest_engine import dent
+    from nablaengine.forest_engine.features import dent
     m = convert.to_engine(xml, {}).model
     dent.prepare(m)
     engines.prefer_forest(m)

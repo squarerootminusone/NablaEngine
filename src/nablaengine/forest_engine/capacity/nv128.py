@@ -466,7 +466,7 @@ def tree_ok(m):
     passive damping, tendon actuators' kv) runs along one root-to-leaf chain (forest_engine.tendon's outer products
     c c' then stay on the pattern), and no dof has more than 32 ancestor dofs (tree_chol_loop: one lane each; e.g.
     MyoChallenge's table tennis arm, 38). Otherwise the dense factor of the dense factor (CHOL_SOLVE) stays."""
-    from nablaengine.forest_engine import noslip, tendon
+    from nablaengine.forest_engine.features import noslip, tendon
     if noslip.enabled(m):
         return False
     if max(tree([int(p) for p in m.dof_parentid])["depth"], default=0) > 32:
@@ -736,7 +736,7 @@ def _fingerprint(m):
 
 
 def _hpattern(m, extra):
-    from nablaengine.forest_engine import sparse_pattern as sp
+    from nablaengine.forest_engine.capacity import sparse_pattern as sp
     P = sp.Pattern(m, pairs=[(int(a), int(b)) for a, b in zip(m.pair_geom1, m.pair_geom2)])
     F = P.factor
     if extra:

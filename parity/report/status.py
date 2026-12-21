@@ -155,6 +155,11 @@ CHANGES = [
          now="Fixed: the pre pass gets the elliptic rows too. P2P elliptic with its default switches against MuJoCo C in "
              "float64: tool position p99 2.5e-9 m, gradients the same as without the cooperative pass (norms equal); "
              "pyramidal P2P bitwise equal to m25; no other build's text changes (0 of 15,836 cases)"),
+    dict(tag="m29", name="Double precision: queries and backward options", applies="fix (DK_FP64=1 builds)",
+         before="Double-precision builds stopped with a type error in the dynamics queries (mass matrix, Jacobians, "
+                "kinematics of multi-tree models) and in the backward pass's soft clamp, contact gradients and "
+                "cone_mu / impulse_clip surrogates",
+         now="Fix: these run in double precision and match float32 to about 1e-6; float32 builds unchanged (bitwise)"),
 ]
 
 # Open upgrade directions: (direction, metric key, metric label, status, next step). Metrics come from tracker.json.

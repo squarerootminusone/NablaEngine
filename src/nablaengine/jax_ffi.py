@@ -112,7 +112,7 @@ def _arch():
 def _init(model_dir=None, model=None, foot_pairs=None, terrain=None, com_body=None, params=None, max_contacts=None,
          max_rows=None, motor_limits=None, contact_forces=False, actuator=None, contact_surrogate=False,
          foot_wrench=None, contact_frame=False, contact_grad=False, noslip_pairs=None, foot_normal=False,
-         capacity_diag=False):
+         capacity_diag=False, contact="mujoco"):
     """Load the library for the model (build it on first use), hand it the model constants and register the FFI
     targets; idempotent (later calls return the loaded library; a different model raises). model_dir: a fixtures
     directory (default $DK_FIXTURES, else fixtures/mjlab); model, foot_pairs: an MjModel instead (e.g. the same mjlab
@@ -173,14 +173,15 @@ def _init(model_dir=None, model=None, foot_pairs=None, terrain=None, com_body=No
     import jax
     from nablaengine.params import as_params
     from nablaengine import actuators
+    from nablaengine.implicit import as_contact
     ensure_jax_ffi()
-    params, act = as_params(params), actuators.resolve(actuator, motor_limits, "jax_ffi.init")
+    params, act, icfg = as_params(params), actuators.resolve(actuator, motor_limits, "jax_ffi.init"), as_contact(contact)
     motor = act.motor if act is not None else None
     with _LOCK:
         if (_STATE and model_dir is None and model is None and terrain is None and not params and max_contacts is None
                 and max_rows is None and act is None and not contact_forces and not contact_surrogate
                 and foot_wrench is None and not contact_frame and not contact_grad
-                and noslip_pairs is None and not foot_normal and not capacity_diag):
+                and noslip_pairs is None and not foot_normal and not capacity_diag and icfg is None):
             return _STATE["info"]
         m, fp, com = _model(model_dir, model, foot_pairs, com_body)
         E = engines.modules(m)
@@ -207,7 +208,8 @@ def _init(model_dir=None, model=None, foot_pairs=None, terrain=None, com_body=No
                           **({"surrogate": True} if contact_surrogate else {}),
                           **({"contact_grad": True} if contact_grad else {}),
                           **({"noslip_pairs": nsp} if nsp is not None else {}),
-                          **({"capacity_diag": True} if capacity_diag else {}))
+                          **({"capacity_diag": True} if capacity_diag else {}),
+                          **({"contact": icfg} if icfg is not None else {}))
         units, consts, defines, unit_arch = plan["units"], plan["consts"], plan["defines"], plan["unit_arch"]
         fwd_flags, adj_flags, split = plan["arch_flags"]["forward"], plan["arch_flags"]["adjoint"], plan["split"]
         fwd_defines = plan["forward_defines"]
@@ -221,6 +223,7 @@ def _init(model_dir=None, model=None, foot_pairs=None, terrain=None, com_body=No
                     or bool(_STATE["info"].get("contact_surrogate")) != bool(contact_surrogate)
                     or bool(_STATE["info"].get("contact_grad")) != bool(contact_grad)
                     or bool(_STATE["info"].get("capacity_diag")) != bool(capacity_diag)
+                    or _STATE["info"].get("contact") != (icfg.key() if icfg is not None else "mujoco")
                     or _STATE["info"].get("noslip_pairs") != (list(nsp) if nsp is not None else None)
                     or (_STATE["info"]["maxcon"], _STATE["info"]["nefc"]) != (mc, nefc)
                     or _STATE["info"].get("tree_chol") != (_tree_chol_info(E, m))):
@@ -239,10 +242,14 @@ def _init(model_dir=None, model=None, foot_pairs=None, terrain=None, com_body=No
         sz = np.zeros(9 * len(VARIANTS), np.int64)
         lib.dk_sizes(ctypes.c_void_p(sz.ctypes.data))
         sz = sz.reshape(len(VARIANTS), 9)
-        rec = g1_tape.rec_words(m, mc, g1_tape.kind(terrain), mr_in, **({"motor": True} if motor else {}))
-        if bam is not None:
-            rec += _bam_tape_words(m)
-        rec += _gain_tape_words(m, params) + _iw_tape_words(m, params)
+        if icfg is not None:
+            from nablaengine.forest_engine import implicit as _impl
+            rec = _impl.tape_words(m, mc, icfg) + _gain_tape_words(m, params)
+        else:
+            rec = g1_tape.rec_words(m, mc, g1_tape.kind(terrain), mr_in, **({"motor": True} if motor else {}))
+            if bam is not None:
+                rec += _bam_tape_words(m)
+            rec += _gain_tape_words(m, params) + _iw_tape_words(m, params)
         for v, row in zip(VARIANTS, sz):
             assert tuple(row[2:9]) == (rec, m.nq, m.nv, mc, v[0], v[1], g1_tape.layout(m)["flags"][0]), (v, row)
         lib.dk_launch_info.argtypes = [ctypes.c_int, ctypes.c_void_p]
@@ -293,7 +300,9 @@ def _init(model_dir=None, model=None, foot_pairs=None, terrain=None, com_body=No
         info = dict(config=config.snapshot(), path=str(path), key=key, arch=arch, built=built, version=nablaengine.__version__, commit=commit,
                     dirty=dirty, engine=E.name, adj_stage=adj_stage(E, m), com_body=com,
                     com_layout=com_layout(m, terrain, params), rec_words=rec, nq=m.nq, nv=m.nv, nu=m.nu,
-                    nbody=m.nbody, kinematics_error=kin_error, maxcon=mc, nefc=nefc, anchor_words=_anchor_words(mc),
+                    nbody=m.nbody, kinematics_error=kin_error, maxcon=mc, nefc=nefc,
+                    anchor_words=_anchor_words(mc, icfg),
+                    contact=icfg.key() if icfg is not None else "mujoco",
                     terrain=terrain.key() if terrain is not None else None,
                     elliptic=bool(int(m.opt.cone) == int(mujoco.mjtCone.mjCONE_ELLIPTIC)),
                     com_words=(((g1_step.com_words(m) if E.forest else 3) + (terrain.com_words() - 3 if terrain is not None else 0))

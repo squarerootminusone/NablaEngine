@@ -163,6 +163,14 @@ def broad_groups(m):
     for g in collision_geoms(m):
         b = m.geom_bodyid[g]
         rad[b] = max(rad[b], float(np.linalg.norm(m.geom_pos[g])) + float(m.geom_rbound[g]))
+    if np.any(m.pair_margin != 0):
+        bmg = np.zeros(m.nbody)
+        for p in range(m.npair):
+            mg = float(m.pair_margin[p])
+            if mg > 0:
+                b2 = int(m.geom_bodyid[m.pair_geom2[p]])
+                bmg[b2] = max(bmg[b2], mg)
+        rad = rad + bmg
     return words, start, rad
 
 

@@ -25,7 +25,7 @@ FWD_UNIT = "dk_fwd"
 ARTIFACT_VERSION = 1
 SOURCES = ("cuda.py", "jax_ffi.py", "torch_ffi.py", "sources.py", "compiler.py", "config.py", "ffi_cmdbuf.py",
            "_shared.py", "_cuda_shared.py", "_patch.py", "fixtures.py", "engines.py", "ccd.py", "boxbox.py",
-           "dual.py", "params.py", "terrain.py", "g1_engine/*.py", "forest_engine/*.py", "model/*.py")
+           "dual.py", "params.py", "terrain.py", "implicit.py", "g1_engine/*.py", "forest_engine/*.py", "model/*.py")
 _tag = sources._tag
 
 
@@ -154,7 +154,7 @@ def sources_sha256():
 def _build(arch, model_dir=None, model=None, foot_pairs=None, set_current=True, terrain=None, com_body=None,
           params=None, max_contacts=None, max_rows=None, motor_limits=None, contact_forces=False, actuator=None,
           contact_surrogate=False, foot_wrench=None, contact_frame=False, contact_grad=False, noslip_pairs=None,
-          foot_normal=False, capacity_diag=False):
+          foot_normal=False, capacity_diag=False, contact="mujoco"):
     """Generate and compile the library for the model and architecture arch (sm_XY) and write its artifact into the
     cache directory: the library libdk_g1_torch_<arch>_<key>.so (the CUDA runtime linked statically), the packed model
     constants (.npy) and the model facts (.json); returns the .json's path. Needs mujoco 3.17 and nvcc (CUDA 12.x), no
@@ -174,9 +174,10 @@ def _build(arch, model_dir=None, model=None, foot_pairs=None, set_current=True, 
     from nablaengine import compiler, sources
     from nablaengine import actuators
     from nablaengine.params import as_params
-    params, act = as_params(params), actuators.resolve(actuator, motor_limits, "torch_ffi.build")
+    from nablaengine.implicit import as_contact
+    params, act, icfg = as_params(params), actuators.resolve(actuator, motor_limits, "torch_ffi.build"), as_contact(contact)
     motor = act.motor if act is not None else None
-    if params or act is not None:
+    if params or act is not None or icfg is not None:
         set_current = False
     from nablaengine import engines
     m, fp, com = jax_ffi._model(model_dir, model, foot_pairs, com_body)
@@ -208,7 +209,8 @@ def _build(arch, model_dir=None, model=None, foot_pairs=None, set_current=True, 
                               **({"surrogate": True} if contact_surrogate else {}),
                               **({"contact_grad": True} if contact_grad else {}),
                               **({"noslip_pairs": nsp} if nsp is not None else {}),
-                              **({"capacity_diag": True} if capacity_diag else {}))
+                              **({"capacity_diag": True} if capacity_diag else {}),
+                              **({"contact": icfg} if icfg is not None else {}))
     if terrain is not None:
         from nablaengine import terrain as _terrain
         set_current = False
@@ -216,10 +218,14 @@ def _build(arch, model_dir=None, model=None, foot_pairs=None, set_current=True, 
     units = {k: v for k, v in plan["units"].items() if k != "dk_ffi.cu"}
     defines = {k: v for k, v in plan["defines"].items() if k in units}
     unit_arch = {k: v for k, v in (plan["unit_arch"] or {}).items() if k in units}
-    rec = g1_tape.rec_words(m, mc, g1_tape.kind(terrain), mr_in, **({"motor": True} if motor is not None else {}))
-    if bam is not None:
-        rec += sources._bam_tape_words(m)
-    rec += sources._gain_tape_words(m, params) + sources._iw_tape_words(m, params)
+    if icfg is not None:
+        from nablaengine.forest_engine import implicit as _impl
+        rec = _impl.tape_words(m, mc, icfg) + sources._gain_tape_words(m, params)
+    else:
+        rec = g1_tape.rec_words(m, mc, g1_tape.kind(terrain), mr_in, **({"motor": True} if motor is not None else {}))
+        if bam is not None:
+            rec += sources._bam_tape_words(m)
+        rec += sources._gain_tape_words(m, params) + sources._iw_tape_words(m, params)
     units["dk_torch.cu"], defines["dk_torch.cu"] = _torch_unit(m, rec), []
     if capacity_diag:
         from nablaengine._optional import FOREST, load as _load
@@ -262,7 +268,9 @@ def _build(arch, model_dir=None, model=None, foot_pairs=None, set_current=True, 
                 capacity_diag=bool(capacity_diag), info_words=6 if capacity_diag else 4,
                 consts_sha256=hashlib.sha256(consts.tobytes()).hexdigest(), rec_words=rec,
                 nq=m.nq, nv=m.nv, nu=m.nu, nbody=m.nbody,
-                maxcon=mc, nefc=nefc, elliptic=bool(int(m.opt.cone) == 1),
+                maxcon=mc, nefc=nefc, anchor_words=sources._anchor_words(mc, icfg),
+                contact=list(icfg.key()) if icfg is not None else "mujoco",
+                elliptic=bool(int(m.opt.cone) == 1),
                 off_flags=int(g1_tape.layout(m)["flags"][0]), forward_unit=plan["forward_unit"],
                 variants=[list(v) for v in VARIANTS], kinematics_error=kin_error, timestep=float(m.opt.timestep),
                 foot_pairs=[int(p) for p in fp], arch_flags=plan["arch_flags"],
@@ -698,6 +706,14 @@ def tape_bytes(nworld, substeps=SUBSTEPS, steps=1):
 
 
 
+def warm_words():
+    """Words of the warm buffer per world: nv + anchor_words (0 for default MuJoCo builds)."""
+    if not _STATE:
+        init()
+    info = _STATE["info"]
+    return int(info["nv"]) + int(info.get("anchor_words", 0))
+
+
 @_on_input_device
 def _forward_impl(qpos, qvel, warm, ctrl, friction, com, iterations, substeps, tape, kinematics, act=None):
     import torch
@@ -705,8 +721,9 @@ def _forward_impl(qpos, qvel, warm, ctrl, friction, com, iterations, substeps, t
     if kinematics:
         _kin_lib()
     nq, nv, nu, nb, rec = _sizes()
+    nwm = nv + int(_STATE["info"].get("anchor_words", 0))
     B = qpos.shape[0]
-    for name, x, shape in (("qpos", qpos, (B, nq)), ("qvel", qvel, (B, nv)), ("warm", warm, (B, nv)),
+    for name, x, shape in (("qpos", qpos, (B, nq)), ("qvel", qvel, (B, nv)), ("warm", warm, (B, nwm)),
                            ("ctrl", ctrl, (B, nu)), ("friction", friction, (B,)), ("com", com, (B, _com_words()))):
         _check(name, x, shape, dev)
     aw = int(_STATE["info"].get("act_words", 0))
@@ -722,7 +739,7 @@ def _forward_impl(qpos, qvel, warm, ctrl, friction, com, iterations, substeps, t
     if substeps < 1 or substeps > 32 or iterations < 0:
         raise _err("substeps in 1..32 and iterations >= 0", ValueError)
     kw = dict(dtype=torch.float32, device=qpos.device)
-    q1, v1, w1 = torch.empty((B, nq), **kw), torch.empty((B, nv), **kw), torch.empty((B, nv), **kw)
+    q1, v1, w1 = torch.empty((B, nq), **kw), torch.empty((B, nv), **kw), torch.empty((B, nwm), **kw)
     info = torch.empty((B, int(_STATE["info"]["info_words"])), dtype=torch.int32, device=qpos.device)
     tp = torch.empty((B, substeps * rec), **kw) if tape else torch.empty((0, substeps * rec), **kw)
     kin = _kin_empty(B, qpos.device) if kinematics else []
@@ -893,8 +910,9 @@ def _custom_ops():
     @forward_op.register_fake
     def _(qpos, qvel, warm, ctrl, friction, com, iterations, substeps, tape, kinematics, act=None):
         nq, nv, _, nb, rec = _fake_sizes()
+        nwm = nv + int(_STATE["info"].get("anchor_words", 0))
         B = qpos.shape[0]
-        out = [qpos.new_empty((B, nq)), qpos.new_empty((B, nv)), qpos.new_empty((B, nv)),
+        out = [qpos.new_empty((B, nq)), qpos.new_empty((B, nv)), qpos.new_empty((B, nwm)),
                qpos.new_empty((B, int(_STATE["info"].get("info_words", 4))), dtype=torch.int32),
                qpos.new_empty((B if tape else 0, substeps * rec))]
         if kinematics:

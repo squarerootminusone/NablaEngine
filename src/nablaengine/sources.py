@@ -907,7 +907,7 @@ def _warn_rows(m, mc_in, mr_in, mc, nefc):
 
 def library_sources(m, foot_pairs, forward_unit=False, target=None, terrain=None, com_body=None, params=None,
                     max_contacts=None, max_rows=None, motor=None, contact_forces=False, bam=None, surrogate=False,
-                    contact_grad=False, noslip_pairs=None, capacity_diag=False):
+                    contact_grad=False, noslip_pairs=None, capacity_diag=False, contact=None):
     """({file name: CUDA source} of the library's translation units, the packed constants, the per-unit -D options).
     forward_unit: the forward and kinematics kernels in a unit of their own, FWD_UNIT.cu (the text of FWD_VARIANT's unit,
     built with other architecture flags: cuda.arch_flags('forward')), every adjoint variant's unit without them. target:
@@ -928,8 +928,23 @@ def library_sources(m, foot_pairs, forward_unit=False, target=None, terrain=None
     from nablaengine.params import as_params
     from nablaengine.g1_engine import world_params
     from nablaengine.motor import as_motor
-    params, motor = as_params(params), as_motor(motor)
+    from nablaengine.implicit import as_contact
+    params, motor, icfg = as_params(params), as_motor(motor), as_contact(contact)
     E = engines.modules(m)
+    if icfg is not None:
+        if not E.forest:
+            raise ValueError("contact='implicit': the forest engine only (this model goes to the G1 engine; route it "
+                             "with nablaengine.engines.prefer_forest)")
+        from nablaengine._optional import FOREST, load as _load_i
+        _impl = _load_i("nablaengine.forest_engine", FOREST, "implicit")
+        _impl.check(m, icfg, terrain=terrain, surrogate=surrogate, noslip_pairs=noslip_pairs, bam=bam, motor=motor,
+                    contact_grad=contact_grad)
+        if params and getattr(params, "invweight0", "model") != "model":
+            import dataclasses
+            params = dataclasses.replace(params, invweight0="model")
+        m = _impl.prepare_model(m, icfg)
+    else:
+        _impl = None
     if contact_grad and E.forest:
         from nablaengine.forest_engine import dent as _dent
         if _dent.active(m):
@@ -1071,6 +1086,9 @@ def library_sources(m, foot_pairs, forward_unit=False, target=None, terrain=None
         from nablaengine._optional import FOREST, load as _load
         _capd = _load("nablaengine.forest_engine", FOREST, "capacity_diag")
         engine = _capd.engine(engine)
+    if _impl is not None:
+        engine = _impl.apply_engine(engine, m, icfg, mc_in)
+        host_kernel = _impl.apply_host(host_kernel, icfg)
     units, defines = {}, {}
 
     def osz_host(text):
@@ -1134,9 +1152,11 @@ def library_sources(m, foot_pairs, forward_unit=False, target=None, terrain=None
         for u in units:
             defines.setdefault(u, [])
             defines[u] += cuda.forest_hold_defines(target, units[u], defines[u])
+    _rec_w = (_impl.tape_words(m, mc, icfg) if _impl is not None
+              else g1_tape.rec_words(m, mc, g1_tape.kind(ter), mr_in, **({"motor": True} if motor else {})))
     defs = [f"#define {k} {val}" for k, val in (
         ("NQ", m.nq), ("NV", m.nv), ("NU", m.nu), ("NB", m.nbody), ("MAXCON", mc),
-        ("REC_WORDS", g1_tape.rec_words(m, mc, g1_tape.kind(ter), mr_in, **({"motor": True} if motor else {}))
+        ("REC_WORDS", _rec_w
          + (_bam_tape_words(m) if bam is not None else 0) + _gain_tape_words(m, params) + _iw_tape_words(m, params)),
         ("OFF_FLAGS", g1_tape.layout(m)["flags"][0]), ("TAPE_REFACT", f"{g1_tape.FLAG_REFACT}u"),
         ("TAPE_NONCONV", f"{g1_tape.FLAG_NONCONV}u"), ("TAPE_SINGULAR", f"{g1_tape.FLAG_SINGULAR}u"),
@@ -1212,6 +1232,8 @@ def library_sources(m, foot_pairs, forward_unit=False, target=None, terrain=None
         _cvjp.units(units, cspec, len(VARIANTS))
     if _capd is not None:
         units["dk_ffi.cu"] = _capd.ffi(units["dk_ffi.cu"])
+    if _impl is not None:
+        units["dk_ffi.cu"] = _impl.apply_ffi(units["dk_ffi.cu"], mc, icfg)
     if E.forest and any("#define CY_POOL 1" in u for u in units.values()):  # ($DK_CY_POOL=1: contact_coop cy_pool)
         from nablaengine.forest_engine import contact_coop as _cc
         for u in list(units):
@@ -1279,7 +1301,7 @@ def _noslip_pairs(m, foot_pairs, spec):
 
 def build_plan(m, foot_pairs, arch, terrain=None, com_body=None, params=None, max_contacts=None, max_rows=None,
                motor=None, contact_forces=False, bam=None, surrogate=False, contact_grad=False, noslip_pairs=None,
-               capacity_diag=False):
+               capacity_diag=False, contact=None):
     """How init() builds the library for build target arch: dict(units, consts, defines (library_sources), unit_arch
     ({unit: architecture flags} where they are not -arch=<arch>: every unit on sm_120 by default, the forward unit only
     with $DK_SM120_FRONTEND=split; cuda.arch_flags), arch_flags (forward, adjoint), split (the forward / kinematics
@@ -1303,6 +1325,8 @@ def build_plan(m, foot_pairs, arch, terrain=None, com_body=None, params=None, ma
         cap["noslip_pairs"] = noslip_pairs
     if capacity_diag:
         cap["capacity_diag"] = True
+    if contact is not None:
+        cap["contact"] = contact
     from nablaengine.forest_engine import fp64 as _fp64
     import contextlib
     with (_fp64.wide_numpy() if _fp64.enabled() else contextlib.nullcontext()):
@@ -1318,7 +1342,12 @@ def build_plan(m, foot_pairs, arch, terrain=None, com_body=None, params=None, ma
                 forward_defines=fwd_defines)
 
 
-def _anchor_words(maxcon):
-    """The friction anchors' table in the warm buffer (forest_engine.anchor, DK_ANCHOR): words per world, 0 when off."""
+def _anchor_words(maxcon, contact=None):
+    """The friction anchors' table in the warm buffer (forest_engine.anchor or implicit contact): words per world, 0 when off."""
+    from nablaengine.implicit import as_contact
+    icfg = as_contact(contact)
+    if icfg is not None:
+        from nablaengine.forest_engine import implicit as _impl
+        return _impl.anchor_words(maxcon, icfg)
     from nablaengine.forest_engine import anchor as _anchor
     return _anchor.words(maxcon) if _anchor.enabled() else 0

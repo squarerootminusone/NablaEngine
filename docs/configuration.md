@@ -45,7 +45,6 @@ knobs. There are two kinds of `DK_*` knobs:
 | `DK_TREE_CHOL_EMIT` (experimental) | `straight` | form of the tree engine's `DK_TREE_CHOL` code: `straight`, or `recip` (reciprocal pivots; set by the Metal build) | `straight`: no; `recip`: rounding |
 | `DK_FOREST_CHOL_BLK` (experimental) | `0` | `1`: register-blocked Cholesky for forest models with 44-64 dofs (faster from 44 dofs on V100) | 49-64 dofs on V100: no; otherwise rounding |
 | `DK_FP64` | `0` | `1`: the whole engine in float64 (`forest_engine.fp64`; the JAX side needs `jax_enable_x64`). Set it explicitly: older engines (`legacy/p2p*`) default to float64 | yes |
-| `DK_CCD_DOUBLE` | `1` | `1`: the convex collision routine (GJK / EPA) in float64 inside a float32 build | rounding (contacts near ties) |
 | `DK_ANCHOR` | unset | stiffness k > 0: friction anchors (a position term on tangential and torsional rows, `forest_engine.anchor`); needs an elliptic-cone float32 build | yes |
 | `DK_ANCHOR_SPIN` | unset | `kappa[,f0]` with `DK_ANCHOR`: a soft fingertip's load-dependent twist; kappa (m/rad): the spin spring is kappa x the normal force; f0 (N): torsional friction x cbrt(f_n / f0), clamped to [1/4, 4] x | yes |
 | `DK_SOFT_JOINT` | unset | `1`: hinge / slide joints read `user` = (k3, eta): a hardening spring k q + k3 q^3, and a frictionloss bound frictionloss + eta |k q + k3 q^3| from the substep's position (foam, paper) | yes |
@@ -138,6 +137,7 @@ Setting one to anything but the value of the code that was kept makes `init()` r
 | `DK_NV128_REUSE` | Newton factor re-use beyond 64 dofs (never measured faster) |
 | `DK_CONTACT_ROLL=2`, `DK_TREE_CHOL_EMIT=tables` | the rounding-changing roll of every copy; the table form of the tree factor |
 | `DK_FOREST_CHOL_WIDE=0`, `DK_FOREST_CCD_COOP=0`, `DK_FOREST_FREE_GYRO=0` | sm_90 hold-backs of the wide Cholesky, the cooperative box-box CCD VJP and the free-body gyroscopic block (on everywhere since P2P's defaults) |
+| `DK_CCD_DOUBLE=0` | the convex collision routine (GJK / EPA) in float32 in a float32 build (now always float64, as MuJoCo C) |
 
 ## Build options
 

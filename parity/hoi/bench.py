@@ -2,8 +2,7 @@
 
   python -m hoi.bench --scene s5_grab_phone [--worlds 256,1024,4096] [--reps 20]
 
-Prints milliseconds per step and per world-substep. Run it twice with DK_CCD_DOUBLE=0 and =1 to see what the
-double-precision collision routine costs, and with MuJoCo C (one CPU core) for scale.
+Prints milliseconds per step and per world-substep, and MuJoCo C's (one CPU core) for scale.
 """
 import argparse
 import time

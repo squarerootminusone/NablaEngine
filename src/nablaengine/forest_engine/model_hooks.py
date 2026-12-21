@@ -868,23 +868,22 @@ ADJ_CCD = """  if ((t2 == 4 && t1 != 0) || (BOX_BOX_CCD && t1 == 3 && t2 == 3)) 
 
 
 def _ccd_double():
-    """$DK_CCD_DOUBLE: the forward's convex pairs (GJK, EPA, multicontact) in double precision, as MuJoCo C runs them.
+    """The forward's convex pairs (GJK, EPA, multicontact) in double precision, as MuJoCo C runs them (a second, double
+    instance of the float32 build's convex code; $DK_CCD_DOUBLE=0, the float32 forward, was removed 21 Dec 2026).
     In float32 the search loses contacts a few micrometres deep between flat features (a mesh face on a box face) and
     stops on another EPA face than MuJoCo C, which changes the multicontact's number of points. The adjoint keeps its
     RF replay: where that finds no contact in the forward's slot, the contact has no pose gradient."""
-    import os
     from nablaengine.forest_engine import fp64
-    return config.env.get("DK_CCD_DOUBLE", "1") not in ("", "0") and not fp64.enabled()
+    return not fp64.enabled()
 
 
 def _ccd_c_thresholds():
-    """$DK_CCD_DOUBLE in the double build (DK_FP64, forest_engine.fp64): every instance already computes in double, so
+    """The double build (DK_FP64, forest_engine.fp64): every instance already computes in double, so
     no second instance; the RF forward and the adjoint's D1 replay both take MuJoCo C's thresholds
     (CCD_DOUBLE_THRESHOLDS). With a second instance the adjoint replayed the port's float32 thresholds, found another
     polygon clip (a mesh face on a box face) and gave those contacts no gradient."""
-    import os
     from nablaengine.forest_engine import fp64
-    return config.env.get("DK_CCD_DOUBLE", "1") not in ("", "0") and fp64.enabled()
+    return fp64.enabled()
 
 
 def _ccd_fwd():

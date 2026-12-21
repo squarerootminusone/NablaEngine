@@ -61,6 +61,7 @@ def main(a):
         extra.update(common.plausible(np.asarray(out[0])[:, z], st["qpos"][:, z]))
     else:
         extra["grad_abs_mean"] = float(np.mean(np.abs(np.asarray(out[1]))))
+        common.dump(a.dump, np.asarray(out[1]))
     print("diagnostics", jax_ffi.read_diagnostics(reset=True) if hasattr(jax_ffi, "read_diagnostics") else None)
     common.record(a.out, "NablaEngine", a.mode, B, first, per, ts, **extra)
 

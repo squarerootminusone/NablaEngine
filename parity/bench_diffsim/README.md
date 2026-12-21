@@ -3,7 +3,8 @@
 NablaEngine against MJX, MuJoCo Warp, Genesis and Newton on one scene, measured on Clariden (CSCS): one GH200 per
 simulator, the four of them side by side on one node, each process on the 72 cores of its GPU's Grace CPU. A second
 job added DiffMJX and JaxSim on the GPUs and MuJoCo C with finite-difference gradients on all 288 cores of the node's
-four Grace CPUs; Rewarped was tried on a login node and left out (below).
+four Grace CPUs; Rewarped was tried on a login node and left out (below). A third job ran MuJoCo Warp with the
+backward passes of two pull requests, with a gradient check against MuJoCo C (last section).
 The README chart (`docs/assets/readme/speed_vs_diffsim.svg`) comes from `chart.py`; the numbers are in
 `results/clariden_gh200.json` (made by `summarize.py` from the raw lines in `results/*.jsonl`).
 
@@ -86,6 +87,7 @@ Float32 on one GH200 per simulator; MuJoCo C in float64 on the node's 288 Grace 
 |---|---|---|---|---|---|
 | NablaEngine | 2.30 | 3.01 | 1.39 | 1.41 | 1.8 GB |
 | MuJoCo Warp | 1.18 | 2.28 | none | none | (forward: 1.3 GB) |
+| MuJoCo Warp #1535 (pull request) | 0.90 | 1.92 | 0.34 | 0.75 | 3.0 GB |
 | MuJoCo C, finite differences | 0.51 | 1.58 | 0.061 | 0.073 | none (CPU) |
 | Genesis | 0.37 | 0.96 | 0.0088 | 0.031 | 26.7 GB |
 | MJX | 0.078 | 0.104 | 0.014 | 0.018 | 69.0 GB |
@@ -98,7 +100,7 @@ forward at 1,024 worlds, 76 s at 4,096, 324 s for the gradient at 1,024. MuJoCo 
 1.2 s gradient at 4,096 worlds, starting the 288 processes included.
 
 Plausibility, the share of worlds whose tool moved more than 1 cm in the 16 steps, at 4,096 worlds: MuJoCo C 0.6%
-(0.7% at 1,024), NablaEngine 0%, MuJoCo Warp 0%, Genesis 0.02%, MJX 3.4%, DiffMJX 3.9%.
+(0.7% at 1,024), NablaEngine 0%, MuJoCo Warp 0% (with #1535 too), Genesis 0.02%, MJX 3.4%, DiffMJX 3.9%.
 
 ## Running it
 
@@ -125,3 +127,51 @@ this fork 2.31 / 1.40 (1.12x / 1.40x). Final qpos after 16 steps agree to a medi
 (max 0.025, where the fork's capsule-box and convex contacts follow MuJoCo C); no tool moved more than 1 cm in either.
 Results: `results/upstream_4253108.jsonl`.
 
+## MuJoCo Warp with a backward pass: pull requests #1535 and #1423
+
+`bench_mjwarp_pr.py` runs MuJoCo Warp from the head of a pull request on google-deepmind/mujoco_warp, each in its own
+venv with the Warp and MuJoCo of its `uv.lock` (the nearest releases):
+
+- #1535, "hybrid analytic differentiability" (open; etaoxing/mujoco_warp `adjoint` at 87e99b4, Warp 1.20.0,
+  MuJoCo 4.2.0): an analytic backward per step (implicit differentiation of the Newton solve, autodiff and hand-written
+  adjoints), recorded on a `wp.Tape` with `mjw.step(m, d, d_out, bc=bc)`. The gradient is checkpointed as in the
+  PR's own rollouts: the forward keeps each step's state, then each step is run again on a tape and taken back, last
+  first; the forward and the one-step backward are CUDA graphs. It accepts the scene as it is, pyramidal cone included.
+- #1423, "differentiable stepping" (closed unmerged; johnnynunez/mujoco_warp `feature/differentiability` at eeac6f2,
+  Warp 1.14.0, MuJoCo 3.10.0): Warp's autodiff with backward kernels compiled in (`mjw.make_diff_data`), the 16 steps
+  on one tape, as in its multi-step tests. Under the tape the first step's accelerations are already non-finite in
+  every world once contacts are on (finite without the tape, and finite under it with contacts disabled); its
+  differentiable contact geometry covers plane, sphere and capsule pairs, and this scene's contacts are mostly boxes.
+  Its forward runs (0.60 M steps/s at 1,024 worlds, 1.47 M at 4,096); its gradient is NaN, takes 42 GB at 1,024
+  worlds and runs out of memory at 4,096. Not in the chart.
+
+Clariden GH200, job 4253328 (`clariden/diffsim_mjwpr.sbatch`, one node, 80 s), million steps/s:
+
+| | forward, 1,024 | forward, 4,096 | gradient, 1,024 | gradient, 4,096 |
+|---|---|---|---|---|
+| #1535, pyramidal cone (the scene) | 0.90 | 1.92 | 0.34 | 0.75 |
+| #1535, elliptic cone (side note) | 0.61 | | 0.25 | |
+| #1423 | 0.60 | 1.47 | NaN gradient (0.041) | out of memory |
+
+The forward of #1535 runs at 0.77x and 0.84x of MuJoCo Warp 4.2's release; its gradient costs about 2.6 forward steps.
+
+The gradient check (`gradcheck.py`, results in `results/gradcheck_4253328.json`) takes 16 worlds (start states 0 to 15,
+the controls drawn for 16 worlds) and compares each gradient of the bench loss with respect to the 16 x 30 controls
+with central differences of the whole rollout in MuJoCo C (float64, eps 1e-6). Central differences at eps 1e-6 and
+1e-4 agree (cosine over 0.9) in 12 of the 16 worlds; in the other 4 a contact switches within reach and no gradient is
+well defined, so the figures below are over the 12. Per world, the cosine with the reference and the relative error
+|g - g_ref| / |g_ref|:
+
+| | cosine, median | cosine, lowest | relative error, median | finite worlds |
+|---|---|---|---|---|
+| #1535, pyramidal | 1.000 | 0.88 | 0.3% | 16 |
+| #1535, elliptic (against an elliptic-cone reference) | 1.000 | 0.96 | 0.8% | 16 |
+| NablaEngine (this fork, m28) | 0.991 | 0.64 | 9.5% | 16 |
+| MuJoCo C, `mjd_transitionFD` chained (as `bench_mjc_fd.py`) | 1.000 | 0.02 | 0.1% | 16 |
+| #1423 | | | | 0 |
+
+The pyramidal-cone bug a reviewer reports in #1535's backward does not block it here: with the scene's pyramidal cone
+its gradient matches MuJoCo C's derivative to a median cosine of 1.000 and 0.3%. Its two lowest worlds (0.88 and 0.89)
+sit below the elliptic run's lowest (0.96), which may be that bug or the contacts of those two worlds; 16 worlds cannot
+tell. NablaEngine's adjoint departs from the derivative by about 10% (one world down to a cosine of 0.64). Between
+them, #1535 against NablaEngine: median cosine 0.96, relative error 29%.

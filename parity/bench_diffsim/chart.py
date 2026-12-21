@@ -1,6 +1,7 @@
 """The README chart (docs/assets/readme/speed_vs_diffsim.svg) from results/clariden_gh200.json: steps per second of
 each simulator at 1,024 worlds, forward and forward + backward, in the style of the other README charts (dark card,
-real SVG text). Simulators that ran but could not hold the scene (Newton, JaxSim, Rewarped) are left to the text.
+real SVG text). Simulators that ran but could not hold the scene (Newton, JaxSim, Rewarped) or gave no finite gradient
+(MuJoCo Warp #1423) are left to the text.
 
   python chart.py results/clariden_gh200.json ../../docs/assets/readme/speed_vs_diffsim.svg
 """
@@ -25,6 +26,8 @@ ROWS = [  # (name, detail, forward run, gradient run or the reason there is none
     ("NablaEngine 1.0.5", "upstream (sailab-ai)", get("NablaEngine 1.0.5 (upstream)", "fwd", 1024),
      get("NablaEngine 1.0.5 (upstream)", "grad", 1024)),
     ("MuJoCo Warp", "4.2 · CUDA graph", get("MuJoCo Warp", "fwd", 1024), "no gradient: step has no adjoint"),
+    ("MuJoCo Warp #1535", "open PR · analytic backward", get("MuJoCo Warp #1535", "fwd", 1024, cone="pyramidal"),
+     get("MuJoCo Warp #1535", "grad", 1024, cone="pyramidal")),
     ("MuJoCo C", "4.2 · 288 Grace cores, float64", get("MuJoCo C (CPU, FD)", "fwd", 1024),
      get("MuJoCo C (CPU, FD)", "grad", 1024)),
     ("Genesis", "1.7 · rigid solver", get("Genesis", "fwd", 1024, integrator="implicitfast"),

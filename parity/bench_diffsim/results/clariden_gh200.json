@@ -647,6 +647,202 @@
     "jax": "0.12.0.1",
     "engine_commit": "906577d9da71"
    }
+  },
+  {
+   "sim": "MuJoCo Warp #1535",
+   "mode": "fwd",
+   "worlds": 1024,
+   "steps_per_s": 904012.0112776418,
+   "s_per_call": 0.01812365299974772,
+   "reps": 277,
+   "gpu_mem_mb": 952.0,
+   "finite": true,
+   "tool_z_end_median": 0.03788786754012108,
+   "tool_moved_1cm": 0.0,
+   "iterations": 10,
+   "pr": 1535,
+   "cone": "pyramidal",
+   "first_result_s": 3.65,
+   "versions": {
+    "mujoco": "4.2.0",
+    "warp": "1.20.0"
+   }
+  },
+  {
+   "sim": "MuJoCo Warp #1535",
+   "mode": "fwd",
+   "worlds": 1024,
+   "steps_per_s": 605481.275940555,
+   "s_per_call": 0.027059466000082466,
+   "reps": 185,
+   "gpu_mem_mb": 952.0,
+   "finite": true,
+   "tool_z_end_median": 0.03747728280723095,
+   "tool_moved_1cm": 0.0,
+   "iterations": 10,
+   "pr": 1535,
+   "cone": "elliptic",
+   "first_result_s": 3.87,
+   "versions": {
+    "mujoco": "4.2.0",
+    "warp": "1.20.0"
+   }
+  },
+  {
+   "sim": "MuJoCo Warp #1423",
+   "mode": "fwd",
+   "worlds": 1024,
+   "steps_per_s": 602244.028000044,
+   "s_per_call": 0.027204919000041627,
+   "reps": 184,
+   "gpu_mem_mb": 796.0,
+   "finite": true,
+   "tool_z_end_median": 0.03788706474006176,
+   "tool_moved_1cm": 0.0,
+   "iterations": 10,
+   "pr": 1423,
+   "cone": "pyramidal",
+   "first_result_s": 12.47,
+   "versions": {
+    "mujoco": "3.10.0",
+    "warp": "1.14.0"
+   }
+  },
+  {
+   "sim": "MuJoCo Warp #1535",
+   "mode": "grad",
+   "worlds": 1024,
+   "steps_per_s": 341557.15288936347,
+   "s_per_call": 0.047968545999992784,
+   "reps": 105,
+   "gpu_mem_mb": 1704.0,
+   "finite": true,
+   "tool_z_end_median": 0.03788786754012108,
+   "tool_moved_1cm": 0.0,
+   "grad_abs_mean": 0.0042650955729186535,
+   "iterations": 10,
+   "pr": 1535,
+   "cone": "pyramidal",
+   "backward_graph": true,
+   "first_result_s": 3.93,
+   "versions": {
+    "mujoco": "4.2.0",
+    "warp": "1.20.0"
+   }
+  },
+  {
+   "sim": "MuJoCo Warp #1535",
+   "mode": "grad",
+   "worlds": 1024,
+   "steps_per_s": 248758.0431307771,
+   "s_per_call": 0.06586319699977139,
+   "reps": 76,
+   "gpu_mem_mb": 1704.0,
+   "finite": true,
+   "tool_z_end_median": 0.03747728280723095,
+   "tool_moved_1cm": 0.0,
+   "grad_abs_mean": 0.0028510058764368296,
+   "iterations": 10,
+   "pr": 1535,
+   "cone": "elliptic",
+   "backward_graph": true,
+   "first_result_s": 5.74,
+   "versions": {
+    "mujoco": "4.2.0",
+    "warp": "1.20.0"
+   }
+  },
+  {
+   "sim": "MuJoCo Warp #1535",
+   "mode": "fwd",
+   "worlds": 4096,
+   "steps_per_s": 1918040.9758640325,
+   "s_per_call": 0.03416819600033705,
+   "reps": 147,
+   "gpu_mem_mb": 1336.0,
+   "finite": true,
+   "tool_z_end_median": 0.037888577207922935,
+   "tool_moved_1cm": 0.0,
+   "iterations": 10,
+   "pr": 1535,
+   "cone": "pyramidal",
+   "first_result_s": 1.12,
+   "versions": {
+    "mujoco": "4.2.0",
+    "warp": "1.20.0"
+   }
+  },
+  {
+   "sim": "MuJoCo Warp #1535",
+   "mode": "grad",
+   "worlds": 4096,
+   "steps_per_s": 753055.2638242891,
+   "s_per_call": 0.08702681349996055,
+   "reps": 58,
+   "gpu_mem_mb": 2952.0,
+   "finite": true,
+   "tool_z_end_median": 0.037888577207922935,
+   "tool_moved_1cm": 0.0,
+   "grad_abs_mean": 0.004416085314005613,
+   "iterations": 10,
+   "pr": 1535,
+   "cone": "pyramidal",
+   "backward_graph": true,
+   "first_result_s": 2.47,
+   "versions": {
+    "mujoco": "4.2.0",
+    "warp": "1.20.0"
+   }
+  },
+  {
+   "sim": "MuJoCo Warp #1423",
+   "mode": "grad",
+   "worlds": 1024,
+   "steps_per_s": 40633.55469447902,
+   "s_per_call": 0.40321355399964887,
+   "reps": 11,
+   "gpu_mem_mb": 42344.0,
+   "finite": false,
+   "tool_z_end_median": 0.03790951333940029,
+   "tool_moved_1cm": 0.9765625,
+   "grad_abs_mean": NaN,
+   "iterations": 10,
+   "pr": 1423,
+   "cone": "pyramidal",
+   "first_result_s": 24.16,
+   "versions": {
+    "mujoco": "3.10.0",
+    "warp": "1.14.0"
+   }
+  },
+  {
+   "sim": "MuJoCo Warp #1423",
+   "mode": "fwd",
+   "worlds": 4096,
+   "steps_per_s": 1467200.6134225407,
+   "s_per_call": 0.04466737500001727,
+   "reps": 112,
+   "gpu_mem_mb": 1214.0,
+   "finite": true,
+   "tool_z_end_median": 0.03788847103714943,
+   "tool_moved_1cm": 0.0,
+   "iterations": 10,
+   "pr": 1423,
+   "cone": "pyramidal",
+   "first_result_s": 1.23,
+   "versions": {
+    "mujoco": "3.10.0",
+    "warp": "1.14.0"
+   }
+  },
+  {
+   "sim": "MuJoCo Warp #1423",
+   "mode": "grad",
+   "worlds": 4096,
+   "error": "RuntimeError: Failed to allocate 5242880 bytes on device 'cuda:0'",
+   "pr": 1423,
+   "cone": "pyramidal",
+   "versions": {}
   }
  ],
  "cold_start": [

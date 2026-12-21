@@ -109,4 +109,11 @@ def args():
     ap.add_argument("--worlds", type=int, default=1024)
     ap.add_argument("--mode", choices=("fwd", "grad"), default="fwd")
     ap.add_argument("--min-s", type=float, default=5.0)
+    ap.add_argument("--dump", help="grad mode: save the gradient, (H, worlds, nu), to this .npy (gradcheck.py)")
     return ap.parse_args()
+
+
+def dump(path, g):
+    """The gradient with respect to the controls, (H, B, nu) float64, for gradcheck.py."""
+    if path:
+        np.save(path, np.asarray(g, np.float64))

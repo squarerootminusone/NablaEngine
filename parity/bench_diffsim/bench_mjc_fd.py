@@ -74,6 +74,7 @@ def main(a):
     if grad:
         g = np.concatenate([o[1] for o in out])
         extra.update(finite=bool(np.all(np.isfinite(g))), grad_abs_mean=float(np.mean(np.abs(g))))
+        common.dump(a.dump, g.transpose(1, 0, 2))
     common.record(a.out, "MuJoCo C (CPU, FD)", a.mode, B, first, per, ts, **extra)
 
 

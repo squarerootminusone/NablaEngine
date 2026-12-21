@@ -23,6 +23,8 @@ import numpy as np
 from nablaengine import config, engines, jax_ffi
 from nablaengine.implicit import ImplicitContact
 
+jax_ffi.VARIANTS = ((0, 3), (1, 0))  # only build default + exact adjoint variants for fast iteration
+
 # --------------------------------------------------------------------------- Test scene: 2-finger pinch + free box + table
 PINCH_XML = """
 <mujoco model="impl_pinch">
@@ -364,7 +366,7 @@ def run_grad(args):
 
         def loss_fn(q, v, u):
             q1, v1, _ = step_fn(q, v, jnp.asarray(w0), u, jnp.asarray(fric), jnp.asarray(com))
-            return jnp.sum(q1 * jnp.asarray(wq) + v1 * jnp.asarray(wv))
+            return jnp.sum(q1 * jnp.asarray(wq)) + jnp.sum(v1 * jnp.asarray(wv))
 
         gq, gv, gu = [np.asarray(x) for x in jax.grad(loss_fn, argnums=(0, 1, 2))(
             jnp.asarray(q0), jnp.asarray(v0), jnp.asarray(u0))]
@@ -385,8 +387,8 @@ def run_grad(args):
                 qm1, vm1, _, _ = jax_ffi.forward(jnp.asarray(args_m[0]), jnp.asarray(args_m[1]), jnp.asarray(w0),
                                                  jnp.asarray(args_m[2]), jnp.asarray(fric), jnp.asarray(com),
                                                  iterations=iters, substeps=1)
-                lp = np.sum(np.asarray(qp1) * wq + np.asarray(vp1) * wv, axis=1)
-                lm = np.sum(np.asarray(qm1) * wq + np.asarray(vm1) * wv, axis=1)
+                lp = np.sum(np.asarray(qp1) * wq, axis=1) + np.sum(np.asarray(vp1) * wv, axis=1)
+                lm = np.sum(np.asarray(qm1) * wq, axis=1) + np.sum(np.asarray(vm1) * wv, axis=1)
                 fd[:, k] = (lp - lm) / (2.0 * eps)
 
         print(f"\n[grad] IFT vs Central FD (iterations={iters}, couple={icfg.couple}, friction={icfg.friction}):")

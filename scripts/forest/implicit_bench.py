@@ -22,6 +22,8 @@ import numpy as np
 from nablaengine import engines, fixtures, jax_ffi
 from nablaengine.implicit import ImplicitContact
 
+jax_ffi.VARIANTS = ((0, 3),)  # only build the benchmarked variant (matches bench_nabla.py)
+
 
 def main():
     ap = argparse.ArgumentParser()

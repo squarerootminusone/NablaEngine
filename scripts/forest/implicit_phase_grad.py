@@ -31,6 +31,8 @@ from nablaengine import jax_ffi
 from nablaengine.envs.convert import to_engine
 from nablaengine.implicit import ImplicitContact
 
+jax_ffi.VARIANTS = ((0, 3), (1, 0))
+
 L_ANG = 0.05  # m per rad (contactfid.py convention)
 TAU = 0.02    # s per control step
 DIRS = ("full", "ctrl", "q", "v")

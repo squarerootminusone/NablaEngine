@@ -217,12 +217,10 @@ __device__ DK_INL_COLLIDE void collide_pair(S& s, int pair) {""", None),
   unsigned short con_elem[MAXCON];  // terrain builds: the contact's terrain element (add_contact's slot >> 8)
 """),
     ("""  float con_mu[MAXCON];
-  unsigned char con_slot[MAXCON];
-  float *con_dist""",
+  unsigned char con_slot[MAXCON];""",
      """  float con_mu[MAXCON];
   unsigned char con_slot[MAXCON];
-  unsigned short con_elem[MAXCON];
-  float *con_dist"""),
+  unsigned short con_elem[MAXCON];"""),
     ("""  s.con_slot[c] = (unsigned char)slot;
 """,
      """  s.con_slot[c] = (unsigned char)slot;

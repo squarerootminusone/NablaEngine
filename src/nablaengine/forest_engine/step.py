@@ -2535,13 +2535,13 @@ struct SimP {  // substep_pre: smooth dynamics, qacc_smooth, collision, contact 
   float qpos[NQ], qvel[NV], zero[NV], qsm[NV], qacc0[NV];
   float com[3], fric;
   float fixq[NFIX > 0 ? NFIX : 1][4], fixx[NFIX > 0 ? NFIX : 1][3];  // the fixtures' placements (com words)
-#if FEAT_CAPACITY_DIAG
-  int cap_con, cap_rows, cap_xrows;
-#endif
   int ncon, nefc, unsupported, min_nu_bits, nefc_dof;
   int con_pair[MAXCON], con_dim[MAXCON], con_row[MAXCON], con_nrow[MAXCON], con_nd[MAXCON];
   float con_mu[MAXCON];
   unsigned char con_slot[MAXCON];
+#if FEAT_CAPACITY_DIAG
+  int cap_con, cap_rows, cap_xrows;
+#endif
   float *con_dist, (*con_pos)[3], (*con_frame)[9];  // in Hand
   float (*con_J)[CD][KDOF];
   unsigned char (*con_dof)[KDOF];

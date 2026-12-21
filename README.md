@@ -9,25 +9,37 @@ physics and exact gradients), extended to hands, arms, tools, assembly, and huma
 change on `main` is checked against MuJoCo C first. Results per scene, speed and open problems are on the
 [status board](https://paulm.ist/NablaEngine/).
 
-<p align="center"><img src="docs/assets/readme/scenes.webp" alt="Nine scenes: a Sharpa hand on a KUKA arm with a marker, a hammer, a screw and a peg; two hands at a cabinet; a hand dragging a cabinet; the G1 carrying boxes over bumps and rubble; a hand lifting a mug off pebbles" width="880"></p>
+<p align="center"><img src="docs/assets/readme/scenes.webp" alt="Nine scenes: a baseball and a tennis ball dented under the fingertips in recorded grasps; a Sharpa hand on a KUKA arm picking up a hammer; a toilet roll squeezed between plates, its stress and shape in section; a peg going into a socket; a hand dragging a cabinet; the G1 carrying a box over bumps; a hand lifting a mug off pebbles; the G1 holding a ball in both hands" width="880"></p>
 
-- **Trained through the engine's gradients** ([Play2Perfect](https://arxiv.org/abs/2606.26428)'s Sharpa hand on a KUKA arm): a marker through chained
-  goals, picking up a hammer, screwing a leg into a box, a peg into a socket with 0.5 mm clearance.
-- **Checked against MuJoCo C** (NablaEngine in green, inside MuJoCo C's orange and blue): two hands at a cabinet of
-  drawers on a bumpy table, dragging a cabinet by its drawer over bumps, the G1 carrying a box over bumps among loose
-  objects, a mug lifted off 380 pebbles, the G1 with a box over 400 rubble slabs.
+- **Trained through the engine's gradients**: [Play2Perfect](https://arxiv.org/abs/2606.26428)'s Sharpa hand on a KUKA arm
+  picking up a hammer and putting a peg into a socket with 0.5 mm clearance; the G1 with two Sharpa hands playing with a
+  24 cm ball.
+- **Deformable objects**: a toilet roll squeezed between plates in the engine, which flattens it along the squeeze and
+  widens it across (the stress and shape through its section come from a finite-element model of the roll under the
+  engine's contact forces, the change of shape drawn three times larger); a baseball and a tennis ball in recorded
+  grasps, with each fingertip's measured force painted where its sensor touches and the dent it makes drawn ten times
+  deeper.
+- **Checked against MuJoCo C** (NablaEngine in green, inside MuJoCo C's orange and blue): dragging a cabinet by its
+  drawer over bumps, the G1 carrying a box over bumps among loose objects, a mug lifted off 380 pebbles.
 
-## Speed against Isaac Lab
+## Speed against other differentiable simulators
 
-<p align="center"><img src="docs/assets/readme/speed_vs_isaac.svg" alt="Seconds per million training steps: NablaEngine 5.0 s at 1,024 envs with gradients; Isaac Lab + SAPG 3.9 s (play, 24,576 envs) and 7.5 s (finetune, 12,288 envs)" width="880"></p>
+<p align="center"><img src="docs/assets/readme/speed_vs_diffsim.svg" alt="Million steps per second at 4,096 worlds, float32, one GH200 each: NablaEngine 3.01 forward and 1.41 with gradients; MuJoCo Warp 2.28 forward, no gradient; Genesis 0.96 forward and 0.031 with gradients; MJX 0.104 forward and 0.018 with gradients" width="880"></p>
 
-[Play2Perfect](https://arxiv.org/abs/2606.26428)'s tool task on one GH200: the Sharpa hand on a KUKA arm with 1,200 tools. Each bar is the whole training
-loop for one million steps, benchmarked with Nsight Systems.
+[Play2Perfect](https://arxiv.org/abs/2606.26428)'s training scene, the Sharpa hand on a KUKA arm closing on a tool, as one
+MJCF file that every simulator loads, measured on Clariden with one GH200 per simulator. A step is one 6.67 ms physics
+step of one world (10 solver iterations, pyramidal cone). The worlds start from 128 grasp states and move their fingers
+for 16 steps; the gradient is that of a loss on the final state with respect to all 16 steps of controls. Numbers at
+1,024 worlds, memory, compile times and how each simulator was run: [parity/bench_diffsim](parity/bench_diffsim/README.md).
 
-- **NablaEngine** (engine m17): Play2Perfect's default with chained goals, a [1024,1024,512,512] actor and critic and
-  3 × 6.67 ms substeps. Every step is differentiated; the 4,096 forward-only collector envs are not counted.
-- **Isaac Lab + SAPG**: the authors' learner with TF32 and a one-hot lookup, plus fused Adam and `torch.compile` for
-  the finetune (tight insertion); PhysX at 2 × 8.33 ms substeps, forward only.
+- **NablaEngine** (m28): `jax_ffi.step` in a `lax.scan`, the gradient through its own adjoint; 1.8 GB at 4,096 worlds.
+- **MuJoCo Warp** 4.2: the 16 steps in one CUDA graph. Its `step` has no adjoint, so there is no gradient.
+- **Genesis** 1.7: the gradient needs its approximate implicit integrator; 27 GB at 4,096 worlds.
+- **MJX** (MuJoCo 4.2): reverse mode cannot go through its solver's `while_loop`, so the gradient runs the same 10
+  iterations as a scan, rematerialized per step; 69 GB at 4,096 worlds.
+- **Newton** 1.9 (Featherstone with differentiable contacts) loads the file, but its penalty contacts let the tool fall
+  through the table even at 32 substeps per step, so it is not in the chart. Brax's generalized pipeline refuses the
+  scene's integrator.
 
 ## What this fork adds to NablaEngine 1.0.5
 

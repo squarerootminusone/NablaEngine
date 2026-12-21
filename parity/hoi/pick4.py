@@ -6,8 +6,8 @@ the most hand contact and the most lifting, at most one per clip while clips las
 the object standing on the floor (the pick-up is inside the window), the other half start with the object in the
 hands. numpy only.
 
-  python -m hoi.pick4 --set $DEXFIT_SET --assets $HOIR_ASSETS \
-      --out $HOI_ROOT/data4
+  python -m hoi.pick4 --set /scratch/$USER/dexfit/sets/g1_inspire_omomo_v3 --assets /scratch/$USER/hoir/assets \
+      --out /scratch/$USER/nabla-hoi-20261209/data4
 """
 import argparse
 import json

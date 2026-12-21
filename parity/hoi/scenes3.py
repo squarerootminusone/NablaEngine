@@ -21,7 +21,7 @@ import numpy as np
 from .scenes import CONTROL_DT, Scene, settle
 from .scenes2 import MESHES, track
 
-ASSETS = Path(os.environ.get("HOI_ASSETS") or (Path(os.environ.get("HOI_ROOT", ".")) / "assets"))
+ASSETS = Path(os.environ.get("HOI_ASSETS", os.path.expandvars("/scratch/$USER/nabla-hoi-20261209/assets")))
 SHELL, OBJ_SHELL, CORE = "0.88 0.48 0.16 0.38", "0.05 0.31 0.54 0.38", "0.12 0.62 0.33 1"
 
 FLOOR = """

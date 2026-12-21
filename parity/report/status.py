@@ -143,7 +143,8 @@ CHANGES = [
                 "split forward's last pre kernel read stale geom poses for the modes' Jacobian columns",
          now="New: the ring's two n = 2 modes along the length (the radial part of the contact's outward normal times "
              "cos 2 theta, sin 2 theta; the bore at 0.86), stiffness fitted to the FE roll between plates: 12 mm widen "
-             "it 5.0 mm across (FE 5.1 mm) at 82 N (FE 87 N); fingers against numpy exact, VJP median 0 in float64; "
+             "it 5.0 mm across (FE 5.1 mm) at 82 N (FE 87 N; redone with the plates pushing along their normal, 55 N "
+             "and 4.7 mm, which the refit P2P numerics give as 53 N and 4.5 mm); fingers against numpy exact, VJP median 0 in float64; "
              "P2P roll 1.33 / 0.55 M steps/s, gradient p99 24 / 18 (tools 1.37 / 0.64); the geom poses computed in that kernel for dent builds; without the "
              "numerics: unchanged, so MuJoCo C parity is m26's"),
     dict(tag="m28", name="Elliptic cone with the cylinder job pool", applies="fix (elliptic models with DK_CY_POOL=1)",
@@ -153,6 +154,11 @@ CHANGES = [
          now="Fixed: the pre pass gets the elliptic rows too. P2P elliptic with its default switches against MuJoCo C in "
              "float64: tool position p99 2.5e-9 m, gradients the same as without the cooperative pass (norms equal); "
              "pyramidal P2P bitwise equal to m25; no other build's text changes (0 of 15,836 cases)"),
+    dict(tag="m29", name="Double precision: queries and backward options", applies="fix (DK_FP64=1 builds)",
+         before="Double-precision builds stopped with a type error in the dynamics queries (mass matrix, Jacobians, "
+                "kinematics of multi-tree models) and in the backward pass's soft clamp, contact gradients and "
+                "cone_mu / impulse_clip surrogates",
+         now="Fix: these run in double precision and match float32 to about 1e-6; float32 builds unchanged (bitwise)"),
 ]
 
 # Open upgrade directions: (direction, metric key, metric label, status, next step). Metrics come from tracker.json.
@@ -187,9 +193,11 @@ OPEN = [
      "m18 shrank it (1.8% faster); with contacts in a fixed order the rest shrinks too (4% faster)"),
     ("Contact order", "12%", "faster P2P updates with the hand's box contacts batched across worlds", "open",
      "m26 adds the fixed order (opt-in) and P2P uses it; next, make it the default for every scene"),
-    ("Flat plate along a deformable roll", "0.94×", "the roll's plate force at 12 mm (82 N) against the finite-element "
-     "roll it is fitted to (87 N); it widens 5.0 mm across (FE 5.1 mm)", "done",
-     "m27's ring modes; the bench's column-model curve (11 N) is the soft roll's, not the firm one P2P uses"),
+    ("Flat plate along a deformable roll", "0.96×", "the roll's plate force at 12 mm (53 N) against the finite-element "
+     "roll it is fitted to (55 N); it widens 4.5 mm across (FE 4.7 mm)", "done",
+     "m27's ring modes, refitted on 21 Dec: the FE plate test had pushed the end faces near the rims along the roll's "
+     "axis, which no plate can do (87 N; pushed along the plate's normal: 55 N); ring stiffness 66 -> 47 kN/m, P2P speed "
+     "unchanged; the bench's column-model curve (11 N) is the soft roll's, not the firm one P2P uses"),
     ("Elliptic cone in P2P", "0", "P2P elliptic builds that stop with its default switches (2 copies of a patched line "
      "before m28)", "done",
      "m28 patches the cylinder job pool's copy too; float64 against MuJoCo C: tool position p99 2.5e-9 m (pyramidal "
@@ -245,8 +253,15 @@ HAZARDS = [
      "median gradient error 0.1 at 10 steps, 4e8 at 150 (Open directions); SHAC/Schwarke: > 16 steps explode",
      "32-step windows plus a critic; cut the window at stiff contacts; gradient-norm clipping"),
     ("Contact onset and mode switches", "no force before touching gives no gradient to approach; d0 > 0 or sticking "
-     "→ sliding make the force jump", "first-order estimates biased at onset (Suh et al. ICML 2022)",
+     "→ sliding make the force jump", "first-order estimates biased at onset (Suh et al. ICML 2022); on P2P policy "
+     "states the exact gradient is right, but where hand contacts start, end or chatter the set of contacts changes "
+     "within 0.1 mm in about 70% of directions, so it holds only very close to the state; the engine's cone_mu and "
+     "impulse_clip surrogates do not bring that one-step gradient closer to the smoothed one",
      "solimp d0 = 0; forces at a distance in the backward only (DiffMJX CFD); mixing with zeroth-order estimates"),
+    ("Solves that run out of iterations", "the gradient is taken at the solver's last iterate; a substep that "
+     "stops at its iteration limit before converging is differentiated at a point that is not the solution",
+     "about 4% of P2P contact onsets hit the 10-iteration limit; there the gradient moves by a few percent "
+     "typically and by up to 170% once the solve converges", "more iterations where contact starts; drop or clip the gradient of capped substeps"),
     ("Near-tied collision features", "when the witness face, edge or vertex of a GJK/EPA or box-box contact is about "
      "to change, the contact point and normal jump, and the replayed derivative is one-sided",
      "curved shapes on bumps fail the gradient check (steps 32–34); f64 differences in piles with near-tied contacts",
@@ -264,6 +279,65 @@ HAZARDS = [
 # writes index.html and results.md), shown as a tab of its two tables only (stage 1 and stage 2): a copy of that page, its ids prefixed with p2p- and its CSS scoped
 # to the tab. Its notes and training results are p2p_results.md, linked from the tab.
 AUDIT = Path(__file__).with_name("p2p_audit.html")
+
+
+
+DIFFSIM = ROOT / "parity" / "bench_diffsim" / "results" / "clariden_gh200.json"
+
+
+def diffsim(w):
+    """Performance tab: NablaEngine against other differentiable simulators on one scene (parity/bench_diffsim)."""
+    if not DIFFSIM.exists():
+        return
+    R = json.loads(DIFFSIM.read_text())
+    runs = R["runs"]
+
+    def get(sim, mode, n, **kw):
+        return next((r for r in runs if r["sim"] == sim and r["mode"] == mode and r["worlds"] == n
+                     and "steps_per_s" in r and all(r.get(k) == v for k, v in kw.items())), None)
+    rows = [("NablaEngine", "m28 · jax_ffi, its own adjoint", {}, None),
+            ("MuJoCo Warp", "4.2 · one CUDA graph per rollout", {}, "no gradient: step has no adjoint"),
+            ("Genesis", "1.7 · gradient with its approximate integrator", {"integrator": "implicitfast"}, None),
+            ("MJX", "MuJoCo 4.2 · solver loop as a scan for the gradient", {"matmul_precision": "highest"}, None)]
+    fmt = lambda v: f"{v / 1e6:.2f} M" if v >= 5e5 else f"{v / 1e3:.0f}k"
+    mx = max(r["steps_per_s"] for r in runs if r.get("worlds") == 4096 and "steps_per_s" in r)
+    w('<section class="stack" aria-labelledby="h-diffsim"><h2 id="h-diffsim">Against other differentiable simulators</h2>')
+    w('<p class="meta">steps per second · 4,096 worlds · float32 · one GH200 per simulator (Clariden) · '
+      "Play2Perfect's Sharpa hand and KUKA arm on a tool, 6.67 ms steps, 16-step rollouts · "
+      '<code>parity/bench_diffsim</code></p>')
+    w('<div class="tkey"><span><i style="background:var(--accent)"></i>forward</span>'
+      '<span><i style="background:var(--eng)"></i>forward + backward (gradient through all 16 steps)</span></div>'
+      '<div class="tchart">')
+    for name, detail, kw, nograd in rows:
+        w(f'<div class="tr"><div class="tl"><code>{esc(name)}</code><span>{esc(detail)}</span></div><div>')
+        for mode, col in (("fwd", "var(--accent)"), ("grad", "var(--eng)")):
+            r = get(name, mode, 4096, **(kw if mode == "fwd" else {}))
+            if r:
+                v = r["steps_per_s"]
+                w(f'<div class="tb" title="{"forward" if mode == "fwd" else "forward + backward"}: {v:,.0f} steps/s, '
+                  f'{r.get("gpu_mem_mb") or 0:,.0f} MB"><i style="width:{100 * v / mx:.1f}%;background:{col}">'
+                  f'<b>{fmt(v)}</b></i></div>')
+            else:
+                w(f'<div class="tb"><span style="font-size:12.5px;color:var(--muted);align-self:center">'
+                  f'{esc(nograd or "not run")}</span></div>')
+        w("</div></div>")
+    w("</div>")
+    w('<p class="meta">Newton 1.9 (Featherstone with differentiable contacts) loads the scene but its penalty contacts '
+      'let the tool fall through the table at 8 and 32 substeps, so it is left out; Brax\'s generalized pipeline '
+      "refuses the scene's integrator.</p>")
+    w('<details class="older"><summary>Every run: both world counts, time to the first result, GPU memory</summary>'
+      '<div class="scroll"><table><thead><tr><th>Simulator</th><th>Mode</th><th>Worlds</th><th>Steps/s</th>'
+      "<th>First result</th><th>GPU memory</th><th>Note</th></tr></thead><tbody>")
+    for r in runs:
+        note = r.get("error") or ", ".join(str(r[k]) for k in ("integrator", "matmul_precision") if r.get(k))
+        if r.get("finite") is False:
+            note = "non-finite states" + (f"; {note}" if note else "")
+        sps = f'{r["steps_per_s"]:,.0f}' if "steps_per_s" in r else "–"
+        fr = f'{r["first_result_s"]:.1f} s' if "first_result_s" in r else "–"
+        mem = f'{r["gpu_mem_mb"] / 1024:.1f} GB' if r.get("gpu_mem_mb") else "–"
+        w(f"<tr><td>{esc(r['sim'])}</td><td>{'forward' if r['mode'] == 'fwd' else 'gradient'}</td>"
+          f"<td>{r['worlds']:,}</td><td>{sps}</td><td>{fr}</td><td>{mem}</td><td>{esc(note)}</td></tr>")
+    w("</tbody></table></div></details></section>")
 
 
 def scope_css(css, root="#tab-p2p"):
@@ -562,6 +636,7 @@ def main():
               f"<td>{ms('256')}</td><td>{ms('1024')}</td><td>{ms('4096')}</td><td>{r.get('mujoco_c_ms_per_step', '–')}</td>"
               f"<td>{esc(r['eng'])}, {esc(r['gpu'])}</td></tr>")
         w("</tbody></table></div></details></section>")
+    diffsim(w)
 
     w("</div>")
     w('<div class="panel stack" id="tab-upd" role="tabpanel" aria-labelledby="t-upd" hidden>')

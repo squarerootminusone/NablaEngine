@@ -214,7 +214,10 @@ def library_sources(m, com_body=None, params=None, ffi=True, pw_off=3):
 
 def _build(m, com_body, params, ffi, arch, include, prefix, pw_off=3):
     from nablaengine import cuda, jax_ffi
-    units, consts, defines = library_sources(m, com_body, params, ffi, pw_off)
+    import contextlib
+    from nablaengine.forest_engine import fp64 as _fp64
+    with (_fp64.wide_numpy() if _fp64.enabled() else contextlib.nullcontext()):   # double constants (as jax_ffi)
+        units, consts, defines = library_sources(m, com_body, params, ffi, pw_off)
     flags = cuda.arch_flags(None, arch)
     unit_arch = {n: flags for n in units} if flags != [f"-arch={arch}"] else None
     path, built, key = compiler._build(units, defines, arch, include, consts, unit_arch, prefix=prefix)
@@ -284,6 +287,19 @@ def pw_offset(m, params, com_layout=None, pw_off=3):
     return off
 
 
+def _jrd():
+    """The query library's floating type for JAX: the engine's (compiler.real_dtype; a DK_FP64=1 process builds the
+    query units in double like the step's, forest_engine.fp64, so its buffers are float64 and need jax_enable_x64)."""
+    import jax.numpy as jnp
+    return jnp.dtype(compiler.real_dtype())
+
+
+def _trd():
+    """The same for PyTorch."""
+    import torch
+    return torch.float64 if compiler.real_dtype() == np.float64 else torch.float32
+
+
 _LOCK = threading.Lock()
 _J = {}
 
@@ -311,7 +327,7 @@ def init(model=None, foot_pairs=None, com_body=None, params=None, pw_off=3, com_
         b = _build(m, com, params, True, arch, jax.ffi.include_dir(), "libdk_dynq", pw_off)
         lib = ctypes.cdll.LoadLibrary(b["path"])
         lib.dq_set_constants.argtypes = [ctypes.c_void_p, ctypes.c_longlong]
-        c = np.ascontiguousarray(b["consts"], np.float32)
+        c = np.ascontiguousarray(b["consts"], compiler.real_dtype())
         if lib.dq_set_constants(c.ctypes.data, len(c)):
             raise RuntimeError("nablaengine.dyn_query: dq_set_constants failed")
         sizeof = _check_sizes(lib, m, pw_off + (params.width(m.nv) if params else 0))
@@ -346,21 +362,21 @@ def dynamics(qpos, qvel, com=None):
     import jax.numpy as jnp
     J = _need()
     nv = J["info"]["nv"]
-    qpos = jnp.asarray(qpos, jnp.float32)
+    qpos = jnp.asarray(qpos, _jrd())
     B = qpos.shape[0]
     if com is None:
-        com = jnp.broadcast_to(jnp.asarray(J["com_row"]), (B, J["com_row"].shape[0]))
-    outs = [jax.ShapeDtypeStruct((B, nv, nv), jnp.float32), jax.ShapeDtypeStruct((B, nv), jnp.float32)]
-    M, bias = jax.ffi.ffi_call(J["targets"]["dyn"], outs)(qpos, jnp.asarray(qvel, jnp.float32),
-                                                         jnp.asarray(com, jnp.float32))
+        com = jnp.broadcast_to(jnp.asarray(J["com_row"], _jrd()), (B, J["com_row"].shape[0]))
+    outs = [jax.ShapeDtypeStruct((B, nv, nv), _jrd()), jax.ShapeDtypeStruct((B, nv), _jrd())]
+    M, bias = jax.ffi.ffi_call(J["targets"]["dyn"], outs)(qpos, jnp.asarray(qvel, _jrd()),
+                                                         jnp.asarray(com, _jrd()))
     return jax.lax.stop_gradient(M), jax.lax.stop_gradient(bias)
 
 
 def _jac_args(qpos, bodies, points):
     import jax.numpy as jnp
-    qpos = jnp.asarray(qpos, jnp.float32)
+    qpos = jnp.asarray(qpos, _jrd())
     B = qpos.shape[0]
-    points = jnp.asarray(points, jnp.float32)
+    points = jnp.asarray(points, _jrd())
     if points.ndim == 2:
         points = jnp.broadcast_to(points, (B,) + points.shape)
     bodies = jnp.asarray(bodies, jnp.int32)
@@ -376,8 +392,9 @@ def jacobian_forward(qpos, bodies, points):
     import jax
     import jax.numpy as jnp
     J = _need()
+    qpos, bodies, points = jnp.asarray(qpos, _jrd()), jnp.asarray(bodies, jnp.int32), jnp.asarray(points, _jrd())
     B, P, nv = qpos.shape[0], bodies.shape[1], J["info"]["nv"]
-    outs = [jax.ShapeDtypeStruct((B, P, 3, nv), jnp.float32)] * 2
+    outs = [jax.ShapeDtypeStruct((B, P, 3, nv), _jrd())] * 2
     return tuple(jax.ffi.ffi_call(J["targets"]["jac"], outs)(qpos, bodies, points))
 
 
@@ -386,9 +403,10 @@ def jacobian_backward(qpos, bodies, points, g_jacp, g_jacr):
     import jax
     import jax.numpy as jnp
     J = _need()
-    outs = [jax.ShapeDtypeStruct(qpos.shape, jnp.float32), jax.ShapeDtypeStruct(points.shape, jnp.float32)]
+    qpos, bodies, points = jnp.asarray(qpos, _jrd()), jnp.asarray(bodies, jnp.int32), jnp.asarray(points, _jrd())
+    outs = [jax.ShapeDtypeStruct(qpos.shape, _jrd()), jax.ShapeDtypeStruct(points.shape, _jrd())]
     return tuple(jax.ffi.ffi_call(J["targets"]["jac_vjp"], outs)(
-        qpos, bodies, points, jnp.asarray(g_jacp, jnp.float32), jnp.asarray(g_jacr, jnp.float32)))
+        qpos, bodies, points, jnp.asarray(g_jacp, _jrd()), jnp.asarray(g_jacr, _jrd())))
 
 
 _JFN = []
@@ -425,19 +443,18 @@ def jacobian(qpos, bodies, points):
 
 def _kin_structs(B):
     import jax
-    import jax.numpy as jnp
     i = _need()["info"]
     nb = i["nbody"]
-    return [jax.ShapeDtypeStruct(s, jnp.float32) for s in ((B, i["nq"]), (B, nb, 3), (B, nb, 4), (B, nb, 6), (B, nb, 3))]
+    return [jax.ShapeDtypeStruct(s, _jrd()) for s in ((B, i["nq"]), (B, nb, 3), (B, nb, 4), (B, nb, 6), (B, nb, 3))]
 
 
 def _com_arg(com, B, row):
     import jax.numpy as jnp
     if com is None:
-        return jnp.broadcast_to(jnp.asarray(row), (B, row.shape[0]))
-    com = jnp.asarray(com, jnp.float32)
+        return jnp.broadcast_to(jnp.asarray(row, _jrd()), (B, row.shape[0]))
+    com = jnp.asarray(com, _jrd())
     if com.shape[1] < row.shape[0]:
-        com = jnp.concatenate([com, jnp.broadcast_to(jnp.asarray(row[com.shape[1]:]), (B, row.shape[0] - com.shape[1]))],
+        com = jnp.concatenate([com, jnp.broadcast_to(jnp.asarray(row[com.shape[1]:], _jrd()), (B, row.shape[0] - com.shape[1]))],
                               axis=1)
     return com
 
@@ -451,10 +468,10 @@ def kinematics_forward(qpos, qvel, com=None):
     import jax
     import jax.numpy as jnp
     J = _need()
-    qpos = jnp.asarray(qpos, jnp.float32)
+    qpos = jnp.asarray(qpos, _jrd())
     B = qpos.shape[0]
     return tuple(jax.ffi.ffi_call(J["targets"]["kin"], _kin_structs(B))(
-        qpos, jnp.asarray(qvel, jnp.float32), _com_arg(com, B, J["com_row"])))
+        qpos, jnp.asarray(qvel, _jrd()), _com_arg(com, B, J["com_row"])))
 
 
 def kinematics_backward(qpos, qvel, com, g_qpos_n, g_xpos, g_xquat, g_cvel, g_subtree_com):
@@ -462,13 +479,13 @@ def kinematics_backward(qpos, qvel, com, g_qpos_n, g_xpos, g_xquat, g_cvel, g_su
     import jax
     import jax.numpy as jnp
     J = _need()
-    qpos = jnp.asarray(qpos, jnp.float32)
+    qpos = jnp.asarray(qpos, _jrd())
     B = qpos.shape[0]
-    outs = [jax.ShapeDtypeStruct((B, J["info"]["nq"]), jnp.float32), jax.ShapeDtypeStruct((B, J["info"]["nv"]),
-                                                                                           jnp.float32)]
-    gk = [jnp.asarray(g, jnp.float32) for g in (g_qpos_n, g_xpos, g_xquat, g_cvel, g_subtree_com)]
+    outs = [jax.ShapeDtypeStruct((B, J["info"]["nq"]), _jrd()), jax.ShapeDtypeStruct((B, J["info"]["nv"]),
+                                                                                           _jrd())]
+    gk = [jnp.asarray(g, _jrd()) for g in (g_qpos_n, g_xpos, g_xquat, g_cvel, g_subtree_com)]
     return tuple(jax.ffi.ffi_call(J["targets"]["kin_vjp"], outs)(
-        qpos, jnp.asarray(qvel, jnp.float32), _com_arg(com, B, J["com_row"]), *gk))
+        qpos, jnp.asarray(qvel, _jrd()), _com_arg(com, B, J["com_row"]), *gk))
 
 
 _KFN = []
@@ -499,8 +516,8 @@ def kinematics(qpos, qvel, com):
         f.defvjp(f_fwd, f_bwd)
         _KFN.append(f)
     import jax.numpy as jnp
-    qpos = jnp.asarray(qpos, jnp.float32)
-    return _KFN[0](qpos, jnp.asarray(qvel, jnp.float32), _com_arg(com, qpos.shape[0], _need()["com_row"]))
+    qpos = jnp.asarray(qpos, _jrd())
+    return _KFN[0](qpos, jnp.asarray(qvel, _jrd()), _com_arg(com, qpos.shape[0], _need()["com_row"]))
 
 
 _T = {}
@@ -534,7 +551,7 @@ def torch_init(device=None, model=None, foot_pairs=None, com_body=None, params=N
         lib.dq_kinematics.argtypes = [P, ctypes.c_int] + [P] * 8
         lib.dq_kinematics_vjp.argtypes = [P, ctypes.c_int] + [P] * 12
         info = dict(_info(m, fp, com, params, b, sizeof, pw_off), pw_off=pw_off)
-        _T.update(lib=lib, info=info, consts=np.ascontiguousarray(b["consts"], np.float32), ready=set(), m=m,
+        _T.update(lib=lib, info=info, consts=np.ascontiguousarray(b["consts"], compiler.real_dtype()), ready=set(), m=m,
                   consts_hash=_hash(m, com, params), com_row=_default_com(m, com, params, pw_off))
         return info
 
@@ -565,15 +582,15 @@ def torch_dynamics(qpos, qvel, com=None):
     import torch
     lib, dev, st = _tlib(qpos.device)
     nv = _T["info"]["nv"]
-    qpos = qpos.detach().to(torch.float32).contiguous()
-    qvel = qvel.detach().to(torch.float32).contiguous()
+    qpos = qpos.detach().to(_trd()).contiguous()
+    qvel = qvel.detach().to(_trd()).contiguous()
     B = qpos.shape[0]
     if com is None:
-        com = torch.as_tensor(_T["com_row"], device=qpos.device).expand(B, -1)
-    com = com.detach().to(torch.float32).contiguous()
+        com = torch.as_tensor(_T["com_row"], dtype=_trd(), device=qpos.device).expand(B, -1)
+    com = com.detach().to(_trd()).contiguous()
     assert qpos.shape == (B, _T["info"]["nq"]) and qvel.shape == (B, nv) and com.shape == (B, _T["info"]["com_words"])
-    M = torch.empty((B, nv, nv), dtype=torch.float32, device=qpos.device)
-    bias = torch.empty((B, nv), dtype=torch.float32, device=qpos.device)
+    M = torch.empty((B, nv, nv), dtype=_trd(), device=qpos.device)
+    bias = torch.empty((B, nv), dtype=_trd(), device=qpos.device)
     with torch.cuda.device(dev):
         _tcheck(lib.dq_dynamics(st, B, qpos.data_ptr(), qvel.data_ptr(), com.data_ptr(), M.data_ptr(),
                                 bias.data_ptr()), "k_dq_dyn")
@@ -583,7 +600,7 @@ def torch_dynamics(qpos, qvel, com=None):
 def _tjac_args(qpos, bodies, points):
     import torch
     B = qpos.shape[0]
-    points = torch.as_tensor(points, dtype=torch.float32, device=qpos.device)
+    points = torch.as_tensor(points, dtype=_trd(), device=qpos.device)
     if points.dim() == 2:
         points = points.expand(B, -1, -1)
     bodies = torch.as_tensor(bodies, dtype=torch.int32, device=qpos.device)
@@ -601,10 +618,10 @@ def _torch_jac_fn():
         @staticmethod
         def forward(ctx, qpos, bodies, points):
             lib, dev, st = _tlib(qpos.device)
-            q = qpos.detach().to(torch.float32).contiguous()
-            p = points.detach().to(torch.float32).contiguous()
+            q = qpos.detach().to(_trd()).contiguous()
+            p = points.detach().to(_trd()).contiguous()
             B, P, nv = q.shape[0], bodies.shape[1], _T["info"]["nv"]
-            jp = torch.empty((B, P, 3, nv), dtype=torch.float32, device=q.device)
+            jp = torch.empty((B, P, 3, nv), dtype=_trd(), device=q.device)
             jr = torch.empty_like(jp)
             with torch.cuda.device(dev):
                 _tcheck(lib.dq_jacobian(st, B, P, q.data_ptr(), bodies.data_ptr(), p.data_ptr(), jp.data_ptr(),
@@ -617,8 +634,8 @@ def _torch_jac_fn():
             q, bodies, p = ctx.saved_tensors
             lib, dev, st = _tlib(q.device)
             gjp = (torch.zeros((*bodies.shape, 3, _T["info"]["nv"]), device=q.device) if gjp is None
-                   else gjp.to(torch.float32).contiguous())
-            gjr = torch.zeros_like(gjp) if gjr is None else gjr.to(torch.float32).contiguous()
+                   else gjp.to(_trd()).contiguous())
+            gjr = torch.zeros_like(gjp) if gjr is None else gjr.to(_trd()).contiguous()
             gq, gp = torch.empty_like(q), torch.empty_like(p)
             with torch.cuda.device(dev):
                 _tcheck(lib.dq_jacobian_vjp(st, q.shape[0], bodies.shape[1], q.data_ptr(), bodies.data_ptr(),
@@ -644,10 +661,10 @@ def _torch_kin_fn():
         @staticmethod
         def forward(ctx, qpos, qvel, com):
             lib, dev, st = _tlib(qpos.device)
-            q, v = qpos.detach().to(torch.float32).contiguous(), qvel.detach().to(torch.float32).contiguous()
-            c = com.detach().to(torch.float32).contiguous()
+            q, v = qpos.detach().to(_trd()).contiguous(), qvel.detach().to(_trd()).contiguous()
+            c = com.detach().to(_trd()).contiguous()
             B, nb, nq = q.shape[0], _T["info"]["nbody"], _T["info"]["nq"]
-            kw = dict(dtype=torch.float32, device=q.device)
+            kw = dict(dtype=_trd(), device=q.device)
             outs = [torch.empty((B, nq), **kw), torch.empty((B, nb, 3), **kw), torch.empty((B, nb, 4), **kw),
                     torch.empty((B, nb, 6), **kw), torch.empty((B, nb, 3), **kw)]
             with torch.cuda.device(dev):
@@ -670,7 +687,7 @@ def _torch_kin_vjp(q, v, c, g):
     lib, dev, st = _tlib(q.device)
     B, nb, nq = q.shape[0], _T["info"]["nbody"], _T["info"]["nq"]
     shapes = [(B, nq), (B, nb, 3), (B, nb, 4), (B, nb, 6), (B, nb, 3)]
-    g = [torch.zeros(s, dtype=torch.float32, device=q.device) if x is None else x.detach().to(torch.float32).contiguous()
+    g = [torch.zeros(s, dtype=_trd(), device=q.device) if x is None else x.detach().to(_trd()).contiguous()
          for x, s in zip(g, shapes)]
     gq, gv = torch.empty_like(q), torch.empty_like(v)
     with torch.cuda.device(dev):
@@ -682,11 +699,11 @@ def _torch_kin_vjp(q, v, c, g):
 
 def _torch_com(com, B, device):
     import torch
-    row = torch.as_tensor(_T["com_row"], device=device)
+    row = torch.as_tensor(_T["com_row"], dtype=_trd(), device=device)
     if com is None:
         return row.expand(B, -1)
     if com.shape[1] < row.shape[0]:
-        return torch.cat([com.to(torch.float32), row[com.shape[1]:].expand(B, -1)], dim=1)
+        return torch.cat([com.to(_trd()), row[com.shape[1]:].expand(B, -1)], dim=1)
     return com
 
 
@@ -702,8 +719,7 @@ def torch_kinematics(qpos, qvel, com=None):
 def torch_kinematics_backward(qpos, qvel, com, g_qpos_n, g_xpos, g_xquat, g_cvel, g_subtree_com):
     """(g_qpos (B, nq), g_qvel (B, nv)) of torch_kinematics at (qpos, qvel, com) for its outputs' cotangents (None:
     zeros), as kinematics_backward (no autograd)."""
-    import torch
     _tlib(qpos.device)
-    q, v = qpos.detach().to(torch.float32).contiguous(), qvel.detach().to(torch.float32).contiguous()
-    c = _torch_com(com, q.shape[0], q.device).detach().to(torch.float32).contiguous()
+    q, v = qpos.detach().to(_trd()).contiguous(), qvel.detach().to(_trd()).contiguous()
+    c = _torch_com(com, q.shape[0], q.device).detach().to(_trd()).contiguous()
     return _torch_kin_vjp(q, v, c, (g_qpos_n, g_xpos, g_xquat, g_cvel, g_subtree_com))

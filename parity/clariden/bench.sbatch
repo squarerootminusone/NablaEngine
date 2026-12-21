@@ -1,18 +1,17 @@
 #!/bin/bash
 #SBATCH --job-name=ne-bench
+#SBATCH --account=ab037
 #SBATCH --partition=debug
 #SBATCH --nodes=1
 #SBATCH --time=00:30:00
-#SBATCH --output=logs/bench_%j.out
-# Pass --account=<acct> (or set SBATCH_ACCOUNT) when submitting.
+#SBATCH --output=/iopsstor/scratch/cscs/%u/nablaengine-parity/logs/bench_%j.out
 # Speed of one engine commit on GH200: float64 on GPUs 0-1, float32 on GPUs 2-3 (scenes split in two halves).
 #   sbatch --export=ALL,REF=<sha> bench.sbatch
 set -u
-SCRATCH_BASE="${SCRATCH:-/iopsstor/scratch/cscs/${USER}}"
-P="${PARITY_ROOT:-$SCRATCH_BASE/nablaengine-parity}"
-export NABLAENGINE_MIRROR="${NABLAENGINE_MIRROR:-$SCRATCH_BASE/NablaEngine.git}"
+P=${SCRATCH:-/iopsstor/scratch/cscs/$USER}/nablaengine-parity
+export NABLAENGINE_MIRROR=${SCRATCH:-/iopsstor/scratch/cscs/$USER}/NablaEngine.git
 B=$P/engines/${REF:0:12}
-[ -f $B/ENGINE_COMMIT ] || bash <(git --git-dir=$NABLAENGINE_MIRROR show "$REF:tools/build_ref.sh" 2>/dev/null || git --git-dir=$NABLAENGINE_MIRROR show main:tools/build_ref.sh) $REF $B
+[ -f $B/ENGINE_COMMIT ] || bash <(git --git-dir=$NABLAENGINE_MIRROR show "$REF:tools/build_ref.sh") $REF $B
 export ENGINE_DIR=$B
 SHA=$(awk '$1=="sha"{print substr($2,1,12)}' $B/ENGINE_COMMIT)
 O=$P/bench/$SHA; mkdir -p $O

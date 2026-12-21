@@ -2,9 +2,8 @@
 # Inputs: ENGINE_DIR (a checkout made by tools/build_ref.sh: the engine under test) and PARITY_DIR (a checkout of this
 # repo whose parity/ runs; default ENGINE_DIR). Keep PARITY_DIR fixed to compare engine commits like for like. Data, assets and the Python env are the nabla-hoi root's,
 # read only. Every engine commit gets its own kernel cache.
-SCRATCH_BASE="${SCRATCH:-/iopsstor/scratch/cscs/${USER}}"
-H="${HOI_ROOT:-$SCRATCH_BASE/nabla-hoi-20261209}"             # venv, assets, data4/data5 (read only)
-P="${PARITY_ROOT:-$SCRATCH_BASE/nablaengine-parity}"          # this chain's builds, caches, outputs
+H=${SCRATCH:-/iopsstor/scratch/cscs/$USER}/nabla-hoi-20261209          # venv, assets, data4/data5 (read only)
+P=${SCRATCH:-/iopsstor/scratch/cscs/$USER}/nablaengine-parity          # this chain's builds, caches, outputs
 SHA=$(awk '$1=="sha"{print substr($2,1,12)}' "$ENGINE_DIR/ENGINE_COMMIT")
 export PATH=$H/venv/bin:$PATH NVCC=$(command -v nvcc)
 export PYTHONPATH=$ENGINE_DIR/src:${PARITY_DIR:-$ENGINE_DIR}/parity

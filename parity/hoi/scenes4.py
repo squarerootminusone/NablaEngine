@@ -31,7 +31,7 @@ import numpy as np
 from .scenes import CONTROL_DT, Scene, settle
 from .scenes3 import ASSET, ASSETS, FLOOR, INSPIRE_DRIVEN, VISUAL, convert, viz
 
-DATA = Path(os.environ.get("HOI_DATA4") or (Path(os.environ.get("HOI_ROOT", ".")) / "data4"))
+DATA = Path(os.environ.get("HOI_DATA4", os.path.expandvars("/scratch/$USER/nabla-hoi-20261209/data4")))
 # the G1-Inspire ParaHome set (ew/dexfit refit_ph, measured glove fingers), objects from hoi.ph_assets
 DATA_PH = Path(os.environ.get("HOI_DATA4PH", str(DATA.parent / "data4ph")))
 

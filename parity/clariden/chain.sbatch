@@ -1,10 +1,10 @@
 #!/bin/bash
 #SBATCH --job-name=ne-parity
+#SBATCH --account=ab037
 #SBATCH --partition=debug
 #SBATCH --nodes=1
 #SBATCH --time=00:30:00
-#SBATCH --output=logs/chain_%j.out
-# Pass --account=<acct> (or set SBATCH_ACCOUNT) when submitting.
+#SBATCH --output=/iopsstor/scratch/cscs/%u/nablaengine-parity/logs/chain_%j.out
 # The MuJoCo C parity chain for one engine commit, float64, on one GH200 node (4 GPUs).
 #   sbatch --export=ALL,REF=<sha>,MODE=validate,STEPS="1 2 3",WIN=16 chain.sbatch
 # REF: commit of squarerootminusone/NablaEngine (built from the Clariden mirror into $P/engines/<sha12>).
@@ -22,9 +22,8 @@
 # BENCH (validate, default 1): the job that first claims this engine's bench (bench/<sha12>.claim) also runs the speed
 # bench (bench.sbatch's layout, about 7 min on the 4 GPUs) after its workers stop; the workers get 480 s less of TLIM.
 set -u
-SCRATCH_BASE="${SCRATCH:-/iopsstor/scratch/cscs/${USER}}"
-P="${PARITY_ROOT:-$SCRATCH_BASE/nablaengine-parity}"
-export NABLAENGINE_MIRROR="${NABLAENGINE_MIRROR:-$SCRATCH_BASE/NablaEngine.git}"
+P=${SCRATCH:-/iopsstor/scratch/cscs/$USER}/nablaengine-parity
+export NABLAENGINE_MIRROR=${SCRATCH:-/iopsstor/scratch/cscs/$USER}/NablaEngine.git
 MODE=${MODE:-validate}; STEPS=${STEPS:-$(seq 1 46)}; WIN=${WIN:-16}
 B=$P/engines/${REF:0:12}
 [ -f $B/ENGINE_COMMIT ] || bash <(git --git-dir=$NABLAENGINE_MIRROR show main:tools/build_ref.sh) $REF $B   # main's: legacy/ and snap/ have none
@@ -49,7 +48,7 @@ if [ $MODE = validate ] && [ "${BENCH:-1}" = 1 ] && [ -z "${TAG:-}" ] && [ ${Q} 
 if [ "${RUNNER:-all}" = all ]; then   # one queue over all steps, longest first (runall.py)
   bash $PB/parity/clariden/run.sh "HOI_CHUNK=512 python runall.py $MODE --steps '$(echo $STEPS | tr '\n' ' ')' --out $O --jobs ${JOBS:-8} --tlim $(($TL - SECONDS)) --worlds $WIN ${MATCH:+--match $MATCH} -- $F" > $P/logs/$SHA/${MODE}_w${WIN}${QS}${TAG:+-$TAG}_all_$SLURM_JOB_ID.log 2>&1
 else for g in 0 1 2 3; do rev=""; [ $MODE = validate ] && [ $((g % 2)) = 1 ] && rev=--reverse
-  bash $PB/parity/clariden/run.sh "for s in $(echo $STEPS | tr '\n' ' '); do W=; [ \$s -ge 3 ] && W=$WIN; J=${JOBS:-2}; [ \$s = 8 ] && J=1; t=\$((${TL} - $SECONDS - SECONDS)); [ \$t -gt 30 ] || break; HOI_WORLDS=\$W HOI_CHUNK=512 CUDA_VISIBLE_DEVICES=$g timeout \$t python subset.py $MODE --stage \$s $rev ${MATCH:+--match $MATCH} --jobs \$J --out $O/stage\$s $F || break; done" > $P/logs/$SHA/${MODE}_w${WIN}${QS}${TAG:+-$TAG}_g$g.log 2>&1 &
+  bash $PB/parity/clariden/run.sh "for s in $(echo $STEPS | tr '\n' ' '); do W=; [ \$s -ge 3 ] && W=$WIN; J=${JOBS:-2}; [ \$s = 8 ] && J=1; HOI_WORLDS=\$W HOI_CHUNK=512 CUDA_VISIBLE_DEVICES=$g timeout \$(($TL - $SECONDS - SECONDS)) python subset.py $MODE --stage \$s $rev ${MATCH:+--match $MATCH} --jobs \$J --out $O/stage\$s $F || break; done" > $P/logs/$SHA/${MODE}_w${WIN}${QS}${TAG:+-$TAG}_g$g.log 2>&1 &
 done; wait; fi
 if [ $BN = 1 ]; then   # the speed bench, alone on the node (bench.sbatch's split: float64 on GPUs 0-1, float32 on 2-3)
   BO=$P/bench/$SHA; mkdir -p $BO; i=0; echo "bench start $(date +%H:%M:%S)"

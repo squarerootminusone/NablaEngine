@@ -8,8 +8,8 @@ the set's own scene does. Per object it keeps the windows with the most hand con
 clip while clips last: half start before the hand reaches the object (the grasp is inside the window), half start
 with the object already in contact. numpy only.
 
-  python -m hoi.pick5 --set $DEXHAND_SET \
-      --out $HOI_ROOT/data5 --objects phone,mug,...
+  python -m hoi.pick5 --set $SCRATCH/dexhand-20261208/set/grab5 \
+      --out $SCRATCH/nabla-hoi-20261209/data5 --objects phone,mug,...
 """
 import argparse
 import json

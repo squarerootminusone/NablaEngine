@@ -4,8 +4,8 @@
 #   bash tools/build_ref.sh REF DEST
 #
 # REF: a commit SHA (pin this in consumer env scripts), a tag or a branch. The clone comes from $NABLAENGINE_MIRROR
-# (the bare mirror on the cluster: Clariden /iopsstor/scratch/cscs/paulmist/NablaEngine.git, Lyra
-# /scratch/misterka/NablaEngine.git), else from GitHub. DEST is rebuilt only if it is missing or holds another commit;
+# (the bare mirror on the cluster: Clariden $SCRATCH/NablaEngine.git, Lyra
+# /scratch/$USER/NablaEngine.git), else from GitHub. DEST is rebuilt only if it is missing or holds another commit;
 # a DEST with local edits is refused, never overwritten. Writes DEST/ENGINE_COMMIT (sha, ref, date) and prints the
 # PYTHONPATH and DK_CACHE_DIR to use. Give every engine commit its own kernel cache: the cache key does not cover the
 # patched source, so two builds sharing one DK_CACHE_DIR can load each other's kernels.

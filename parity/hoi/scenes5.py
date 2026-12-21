@@ -20,7 +20,7 @@ import numpy as np
 from .scenes import CONTROL_DT, Scene, settle
 from .scenes3 import ASSET, ASSETS, VISUAL, _base, convert, viz
 
-DATA = Path(os.environ.get("HOI_DATA5", "/iopsstor/scratch/cscs/paulmist/nabla-hoi-20261209/data5"))
+DATA = Path(os.environ.get("HOI_DATA5", (os.environ.get("SCRATCH") or os.path.expandvars("/iopsstor/scratch/cscs/$USER")) + "/nabla-hoi-20261209/data5"))
 TABLE_HALF = (0.225, 0.27, 0.05)
 FLOOR_Z = -0.75
 

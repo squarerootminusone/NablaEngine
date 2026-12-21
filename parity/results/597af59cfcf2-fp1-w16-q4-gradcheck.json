@@ -1564,6 +1564,6 @@
   "DK_FP64": "1",
   "DK_FOREST_CCD_COOP": "1",
   "DK_FOREST_FREE_GYRO": "1",
-  "DK_CACHE_DIR": "/iopsstor/scratch/cscs/paulmist/nablaengine-parity/cache/597af59cfcf2-fp1"
+  "DK_CACHE_DIR": "$SCRATCH/nablaengine-parity/cache/597af59cfcf2-fp1"
  }
 }

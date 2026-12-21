@@ -4,12 +4,12 @@
 #SBATCH --partition=debug
 #SBATCH --nodes=1
 #SBATCH --time=00:30:00
-#SBATCH --output=/iopsstor/scratch/cscs/paulmist/nablaengine-parity/logs/bench_%j.out
+#SBATCH --output=/iopsstor/scratch/cscs/%u/nablaengine-parity/logs/bench_%j.out
 # Speed of one engine commit on GH200: float64 on GPUs 0-1, float32 on GPUs 2-3 (scenes split in two halves).
 #   sbatch --export=ALL,REF=<sha> bench.sbatch
 set -u
-P=/iopsstor/scratch/cscs/paulmist/nablaengine-parity
-export NABLAENGINE_MIRROR=/iopsstor/scratch/cscs/paulmist/NablaEngine.git
+P=${SCRATCH:-/iopsstor/scratch/cscs/$USER}/nablaengine-parity
+export NABLAENGINE_MIRROR=${SCRATCH:-/iopsstor/scratch/cscs/$USER}/NablaEngine.git
 B=$P/engines/${REF:0:12}
 [ -f $B/ENGINE_COMMIT ] || bash <(git --git-dir=$NABLAENGINE_MIRROR show "$REF:tools/build_ref.sh") $REF $B
 export ENGINE_DIR=$B

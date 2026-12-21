@@ -67,5 +67,5 @@ refreshed from a machine with GitHub access by `tools/push_mirrors.sh` (safe for
 to GitHub, and the mirrors copy GitHub, not the local clone). By hand:
 
 ```bash
-bash tools/push_mirrors.sh     # Clariden /iopsstor/scratch/cscs/paulmist/NablaEngine.git, Lyra /scratch/misterka/NablaEngine.git
+bash tools/push_mirrors.sh     # Clariden $SCRATCH/NablaEngine.git, Lyra /scratch/$USER/NablaEngine.git
 ```

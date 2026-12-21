@@ -11,7 +11,7 @@ import numpy as np
 
 from .scenes43 import WINDOWS
 
-MPC = Path(os.environ.get("HOI_MPC43", "/iopsstor/scratch/cscs/paulmist/nabla-hoi-20261209/out/mpc43"))
+MPC = Path(os.environ.get("HOI_MPC43", (os.environ.get("SCRATCH") or os.path.expandvars("/iopsstor/scratch/cscs/$USER")) + "/nabla-hoi-20261209/out/mpc43"))
 
 
 def _make(obj, base=None, name=None, stage=45):

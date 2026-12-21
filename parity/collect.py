@@ -10,11 +10,10 @@ import json
 import subprocess
 from pathlib import Path
 
-P = "/iopsstor/scratch/cscs/paulmist/nablaengine-parity"
 OUT = Path(__file__).parent / "results"
 REMOTE = r'''
 import json, glob, os
-P = "%s"
+P = (os.environ.get("SCRATCH") or "/iopsstor/scratch/cscs/" + os.environ["USER"]) + "/nablaengine-parity"
 r = {}
 for f in glob.glob(P + "/out/*/*/summary.json"):
     r["s:" + f] = json.load(open(f))
@@ -26,7 +25,7 @@ for f in glob.glob(P + "/out/*-fp1-p2p/*.json"):
     except Exception:
         pass
 print(json.dumps(r))
-''' % P
+'''
 
 
 def main():

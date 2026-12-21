@@ -26,7 +26,8 @@ from subset import install
 install()
 from hoi import pool, scenes  # noqa: E402
 
-P = os.environ.get("PARITY_TIMES") or "/iopsstor/scratch/cscs/paulmist/nablaengine-parity/times"
+P = os.environ.get("PARITY_TIMES") or ((os.environ.get("SCRATCH") or "/iopsstor/scratch/cscs/" + os.environ.get("USER", ""))
+                                      + "/nablaengine-parity/times")
 
 
 def main():

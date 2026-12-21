@@ -4,13 +4,13 @@
 #SBATCH --partition=debug
 #SBATCH --nodes=1
 #SBATCH --time=00:05:00
-#SBATCH --output=/iopsstor/scratch/cscs/paulmist/nablaengine-parity/logs/refsmoke_%j.out
+#SBATCH --output=/iopsstor/scratch/cscs/%u/nablaengine-parity/logs/refsmoke_%j.out
 # A refactor's runtime smoke (scripts/refactor_smoke.py): the G1 control step and its gradient on BASE and HEAD,
 # compared bitwise. Both use one kernel cache, so identical generated source loads the same library.
 #   cbatch --cluster clariden --desc ... --eta 5m --export=ALL,BASE=<sha>,HEAD=<sha> refactor_smoke.sbatch
 set -u
-P=/iopsstor/scratch/cscs/paulmist/nablaengine-parity
-export NABLAENGINE_MIRROR=/iopsstor/scratch/cscs/paulmist/NablaEngine.git
+P=${SCRATCH:-/iopsstor/scratch/cscs/$USER}/nablaengine-parity
+export NABLAENGINE_MIRROR=${SCRATCH:-/iopsstor/scratch/cscs/$USER}/NablaEngine.git
 for R in $BASE $HEAD; do
   B=$P/engines/${R:0:12}
   [ -f $B/ENGINE_COMMIT ] || bash <(git --git-dir=$NABLAENGINE_MIRROR show main:tools/build_ref.sh) $R $B

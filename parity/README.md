@@ -21,7 +21,7 @@ sbatch --export=ALL,REF=<sha>,MODE=gradcheck parity/clariden/chain.sbatch
 ```
 
 One debug job covers what fits in 28 minutes. Resubmit the same command until `summary.json` lists no missing
-scene; finished scenes are skipped. Outputs: `/iopsstor/scratch/cscs/paulmist/nablaengine-parity/out/<sha12>-fp1-w16/<mode>/`.
+scene; finished scenes are skipped. Outputs: `$SCRATCH/nablaengine-parity/out/<sha12>-fp1-w16/<mode>/`.
 Copy each `summary.json` into `results/` as `<sha12>-fp1-w16-<mode>.json` and rebuild the status page
 (`report/status.py`).
 

@@ -4,14 +4,14 @@
 #SBATCH --partition=debug
 #SBATCH --nodes=1
 #SBATCH --time=00:30:00
-#SBATCH --output=/iopsstor/scratch/cscs/paulmist/nablaengine-parity/logs/refcache_%j.out
+#SBATCH --output=/iopsstor/scratch/cscs/%u/nablaengine-parity/logs/refcache_%j.out
 # Proof for hoi's speed changes: per scene (one per GPU), validate and gradcheck with the hoi before the change (orig),
 # with the change and an empty cache (miss: computes and writes), and again (hit: loads). The result JSONs must be
 # identical apart from timings. NEW: the subdir of T holding the changed hoi (default new); NEWENV: env for its runs
 # (e.g. "HOI_REF_PROCS=6 HOI_ENGINE_CHUNK=512"); HOI_REF_CACHE is set for it.
 #   sbatch --export=ALL,REF=<engine sha>,T=<dir holding orig/hoi and new/hoi>,SCENES="a b c d" refcache_check.sbatch
 set -u
-P=/iopsstor/scratch/cscs/paulmist/nablaengine-parity
+P=${SCRATCH:-/iopsstor/scratch/cscs/$USER}/nablaengine-parity
 B=$P/engines/${REF:0:12}; export ENGINE_DIR=$B PARITY_DIR=$B
 C=$T/cache-$SLURM_JOB_ID; O=$T/out-$SLURM_JOB_ID; mkdir -p $O
 F='--iterations 200 --tolerance 0 --ls-iterations 50 --ccd-iterations 200 --ccd-tolerance 1e-10'

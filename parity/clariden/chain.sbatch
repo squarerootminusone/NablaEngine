@@ -4,7 +4,7 @@
 #SBATCH --partition=debug
 #SBATCH --nodes=1
 #SBATCH --time=00:30:00
-#SBATCH --output=/iopsstor/scratch/cscs/paulmist/nablaengine-parity/logs/chain_%j.out
+#SBATCH --output=/iopsstor/scratch/cscs/%u/nablaengine-parity/logs/chain_%j.out
 # The MuJoCo C parity chain for one engine commit, float64, on one GH200 node (4 GPUs).
 #   sbatch --export=ALL,REF=<sha>,MODE=validate,STEPS="1 2 3",WIN=16 chain.sbatch
 # REF: commit of squarerootminusone/NablaEngine (built from the Clariden mirror into $P/engines/<sha12>).
@@ -22,8 +22,8 @@
 # BENCH (validate, default 1): the job that first claims this engine's bench (bench/<sha12>.claim) also runs the speed
 # bench (bench.sbatch's layout, about 7 min on the 4 GPUs) after its workers stop; the workers get 480 s less of TLIM.
 set -u
-P=/iopsstor/scratch/cscs/paulmist/nablaengine-parity
-export NABLAENGINE_MIRROR=/iopsstor/scratch/cscs/paulmist/NablaEngine.git
+P=${SCRATCH:-/iopsstor/scratch/cscs/$USER}/nablaengine-parity
+export NABLAENGINE_MIRROR=${SCRATCH:-/iopsstor/scratch/cscs/$USER}/NablaEngine.git
 MODE=${MODE:-validate}; STEPS=${STEPS:-$(seq 1 46)}; WIN=${WIN:-16}
 B=$P/engines/${REF:0:12}
 [ -f $B/ENGINE_COMMIT ] || bash <(git --git-dir=$NABLAENGINE_MIRROR show main:tools/build_ref.sh) $REF $B   # main's: legacy/ and snap/ have none

@@ -37,7 +37,6 @@ KNOBS = frozenset((
     "DK_ENVS_REUSE_FRAMES",
     "DK_FFI_CMDBUF",
     "DK_FIXTURES",
-    "DK_FOREST_BAM_C2",
     "DK_FOREST_CHOL_BLK",
     "DK_FOREST_CCD_COOP",
     "DK_FOREST_CHOL_REG",

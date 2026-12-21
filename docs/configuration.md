@@ -45,7 +45,6 @@ knobs. There are two kinds of `DK_*` knobs:
 | `DK_CCD_NT` | `4` | tangents per pass in the native-CCD contact VJP: 1, 2, 3, 4, 6 or 12; larger is faster and uses more local memory | n > 1: rounding |
 | `DK_MIDPHASE` (experimental) | `auto` | forest collision mid-phase: `auto` (models naming groups), `0`, `1` (node level), `2` (node and group level) | rounding (contact order) |
 | `DK_TREE_CHOL_EMIT` (experimental) | `straight` | form of the tree engine's `DK_TREE_CHOL` code: `straight`, or `recip` (reciprocal pivots; set by the Metal build) | `straight`: no; `recip`: rounding |
-| `DK_FOREST_BAM_C2` (experimental) | `0` | `1`: forest BAM builds (`actuator="bam"`, at most 32 bodies) run the backward's pass through M(q) as channel-2-only sweeps (RTX 3090, 4096 worlds, forward + backward: Microduck 4.04 -> 3.76 ms, G1 7.6 -> 6.9 ms) | rounding (gradients; the forward bitwise) |
 | `DK_FOREST_CHOL_BLK` (experimental) | `0` | `1`: register-blocked Cholesky for forest models with 44-64 dofs (faster from 44 dofs on V100) | 49-64 dofs on V100: no; otherwise rounding |
 | `DK_FP64` | `0` | `1`: the whole engine in float64 (`forest_engine.fp64`; the JAX side needs `jax_enable_x64`). Set it explicitly: older engines (`legacy/p2p*`) default to float64 | yes |
 | `DK_CCD_DOUBLE` | `0` | `1`: the convex collision routine (GJK / EPA) in float64 inside a float32 build | rounding (contacts near ties) |

@@ -372,14 +372,21 @@ def run_grad(args):
         gq, gv, gu = [np.asarray(x) for x in jax.grad(loss_fn, argnums=(0, 1, 2))(
             jnp.asarray(q0), jnp.asarray(v0), jnp.asarray(u0))]
 
-        # Central finite differences per world
+        # Central finite differences per world (on unit-quaternion manifold for free joints so integrate_root nw==0 stays on S^3)
         eps = 1e-6
         fd_q, fd_v, fd_u = np.zeros_like(gq), np.zeros_like(gv), np.zeros_like(gu)
+        # Identify free-joint quaternion slices so we normalize perturbed quaternions and project gq onto tangent plane
+        q_slices = [int(m.jnt_qposadr[j]) + 3 for j in range(m.njnt) if int(m.jnt_type[j]) == int(mujoco.mjtJoint.mjJNT_FREE)]
         for name, arr, fd in (("q", q0, fd_q), ("v", v0, fd_v), ("u", u0, fd_u)):
             for k in range(arr.shape[1]):
                 ap, am = arr.copy(), arr.copy()
                 ap[:, k] += eps
                 am[:, k] -= eps
+                if name == "q":
+                    for qs in q_slices:
+                        if qs <= k < qs + 4:
+                            ap[:, qs:qs + 4] /= np.linalg.norm(ap[:, qs:qs + 4], axis=1, keepdims=True)
+                            am[:, qs:qs + 4] /= np.linalg.norm(am[:, qs:qs + 4], axis=1, keepdims=True)
                 args_p = (ap, v0, u0) if name == "q" else (q0, ap, u0) if name == "v" else (q0, v0, ap)
                 args_m = (am, v0, u0) if name == "q" else (q0, am, u0) if name == "v" else (q0, v0, am)
                 qp1, vp1, _, _ = jax_ffi.forward(jnp.asarray(args_p[0]), jnp.asarray(args_p[1]), jnp.asarray(w0),
@@ -399,7 +406,6 @@ def run_grad(args):
             rq, rv, ru = rel(gq[b], fd_q[b]), rel(gv[b], fd_v[b]), rel(gu[b], fd_u[b])
             print(f"  {label:6s} | rel_err q={rq:.3e}  v={rv:.3e}  u={ru:.3e}", flush=True)
             if iters == 20:
-                # Note: small O(1e-3) residual on q can come from d(m_eff)/dq when adj_meff=0; u must match to <1e-5!
                 assert ru < 1e-4, f"u gradient mismatch on {label} at iters=20: {ru}"
                 assert rv < 1e-3, f"v gradient mismatch on {label} at iters=20: {rv}"
                 assert rq < 5e-3, f"q gradient mismatch on {label} at iters=20: {rq}"

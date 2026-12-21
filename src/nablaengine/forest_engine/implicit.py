@@ -1798,11 +1798,27 @@ def apply_host(host_kernel, icfg):
         "#endif\n",
         what="post_world_on warm store",
     )
-    # 4. dk_forward_split: copy input anchor table from warm into Hand::anc_tab before substep 0
+    # 4. dk_forward_split: CUDA-graph-safe kernel to copy input anchor table from warm into Hand::anc_tab before substep 0
+    anc_kern = (
+        "#if IMPL_ANCHOR\n"
+        "__global__ void k_impl_load_anc(int nw, const float* warm, Hand* hand) {\n"
+        "  const int w = blockIdx.x, lane = threadIdx.x;\n"
+        "  if (w >= nw) return;\n"
+        "  float* dst = &hand[w].anc_tab[0][0];\n"
+        "  const float* src = warm + (size_t)w * NWARM + NV;\n"
+        "  for (int i = lane; i < IMPL_ANC_W; i += 32) dst[i] = src[i];\n"
+        "}\n"
+        "#endif\n"
+    )
+    t = _patch.sub(
+        t,
+        "__global__ void SPLIT_PRE_BOUNDS k_pre(",
+        anc_kern + "\n__global__ void SPLIT_PRE_BOUNDS k_pre(",
+        what="k_impl_load_anc def",
+    )
     split_load = (
         "#if IMPL_ANCHOR\n"
-        "  cudaMemcpy2DAsync(reinterpret_cast<char*>(hand) + offsetof(Hand, anc_tab), sizeof(Hand), warm + NV,\n"
-        "                    NWARM * sizeof(float), IMPL_ANC_W * sizeof(float), nw, cudaMemcpyDeviceToDevice, st);\n"
+        "  k_impl_load_anc<<<nw, 32, 0, st>>>(nw, warm, hand);\n"
         "#endif\n"
     )
     t = _patch.sub(

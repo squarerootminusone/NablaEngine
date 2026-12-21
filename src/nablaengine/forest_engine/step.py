@@ -350,9 +350,7 @@ def hess_columns(kdof, passes=3):
     while lo < kdof:
         def lanes(hi):
             return sum(math.ceil((hi - max(lo, b)) / passes) for b in range(hi))
-        if lanes(lo + 1) > 32:
-            from nablaengine.forest_engine import kdof64
-            return sets + kdof64.hess_columns_wide(kdof, lo, passes)
+        assert lanes(lo + 1) <= 32, f"KDOF {kdof} > 32 (capability T11)"
         hi = max(h for h in range(lo + 1, kdof + 1) if lanes(h) <= 32)
         tab = [[(0, 0, 255)] * 32 for _ in range(passes)]
         lane = 0

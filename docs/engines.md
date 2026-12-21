@@ -166,8 +166,8 @@ Measured: exact-mode gradients against float64 MuJoCo C, median relative error 1
 
 ### Contact supports beyond 32 dofs (experimental)
 
-A contact's support (the dofs on one of its two bodies' chains) may have up to 64 dofs (T11). Models with supports of at
-most 32 build as before.
+A contact's support (the dofs on one of its two bodies' chains) may have up to 32 dofs (T11). (Up to 64 was possible
+until 21 Dec 2026; no workload or parity scene needed more than 26, so the wide path was removed.)
 
 ### `DK_FOREST_CHOL_BLK=1` (experimental)
 

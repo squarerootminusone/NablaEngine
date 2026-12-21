@@ -15,15 +15,15 @@ Scenes (SCENES, generated MJCF, explicit pairs only, implicitfast; each with sta
   equality  two hinge chains with motors: a joint equality (-4000, -60), a connect from a free body to a chain tip
             (-6000, -90), a fixed tendon over the second chain with a limit (-2500, -35) and a tendon equality
             (-3000, -50) to a second fixed tendon; standard joint limits (0.02, 1) and a direct one (-1500, -25)
-States: kdof64_check's corpus (MuJoCo C rollouts from qpos0, random velocities N(0, 0.1) and piecewise-constant
+States: chain_check's corpus (MuJoCo C rollouts from qpos0, random velocities N(0, 0.1) and piecewise-constant
 controls). One engine library per process: one scene per run (--scene), or --all (subprocesses).
 
-  fwd   kdof64_check.cmd_fwd: qvel relative error per world after 1 and 4 substeps against MuJoCo Warp and MuJoCo C, the
+  fwd   chain_check.cmd_fwd: qvel relative error per world after 1 and 4 substeps against MuJoCo Warp and MuJoCo C, the
         tape's forward bitwise the plain step's; the engine against itself on a twin model whose direct solrefs are
         replaced by the standard pairs with the same k and b (twin(); a second process); MuJoCo C with the direct
         solrefs against MuJoCo C with the engine's earlier misreading (the size of the fix); the rows MuJoCo C builds at the states by form (direct /
         standard) and the solref sets the engine reads
-  fd    kdof64_check.cmd_fd: the VJP (exact mode) against the active-set-consistent float64 MuJoCo C differences
+  fd    chain_check.cmd_fd: the VJP (exact mode) against the active-set-consistent float64 MuJoCo C differences
 
   PYTHONPATH=src python scripts/forest/solref_check.py fwd --all --mjw-python <venv>/bin/python --out runs/x/fwd.json
   PYTHONPATH=src python scripts/forest/solref_check.py fd --all --out runs/x/fd.json
@@ -42,7 +42,7 @@ import numpy as np
 
 REPO = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO / "scripts" / "forest"))
-import kdof64_check as K
+import chain_check as K
 
 HEAD = """<mujoco model="solref_{name}">
 <option timestep="0.002" integrator="implicitfast"{cone}/>

@@ -23,10 +23,9 @@ def engine_source():
         return "unknown"
     import os
     ccd64 = os.environ.get("DK_CCD_DOUBLE", "0") not in ("", "0")    # patch 0005: convex pairs in double
-    ctol = ccd64 and os.environ.get("DK_CCD_DOUBLE_TOL", "1") in ("", "0")   # patch 0006 switched off (A/B)
     mx = os.environ.get("DK_MIXED", "0").strip() or "0"   # patch 0008: refinement steps from a double residual
     return (head + ("+" + hashlib.sha1(diff.encode()).hexdigest()[:8] if diff else "") + ("+ccd64" if ccd64 else "")
-            + ("+f32tol" if ctol else "") + (f"+mx{mx}" if mx not in ("0",) else "") + ("+fp64" if fp64() else ""))
+            + (f"+mx{mx}" if mx not in ("0",) else "") + ("+fp64" if fp64() else ""))
 
 
 def fp64():

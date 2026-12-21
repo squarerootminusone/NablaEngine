@@ -179,6 +179,6 @@ curve; `"bam"` changes the step signature (state `act`) and every result. For ve
 | `DK_PROFILE`, `DK_TAPE_VERIFY`, `KIN_WPB` | undefined, undefined, `4` | phase timers; debug Hessian check; kinematics worlds per block | timing / debug / no |
 
 Generated from the model, not meant to be overridden: `MAXCON` (`init(max_contacts=)`), `NEFC` (192,
-`init(max_rows=)`), `KDOF` (largest contact support: up to 64 on the forest engine, beyond 32 experimental), model
+`init(max_rows=)`), `KDOF` (largest contact support: up to 32), model
 sizes (`NQ`, `NV`, `NU`, `NB`, `NPAIR`, ...), the tape layout, and feature macros written only into builds that use
 the feature (equality rows, foot offsets, sand).

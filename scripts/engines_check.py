@@ -29,9 +29,9 @@ and the generated text of the conventions' opt-ins.
               128 / 129 bodies raises T1, nv 129 H4, nv 130 / 131 bodies both, and the nb128 unit scene
               (scripts/collision/models/nb128_snake.xml, nv 126, 112 bodies) has no errors and no warnings; a hinge
               chain of 41 links (40 hinge ancestors) has none, of 42 links T4; two free-root chains touching at
-              their tips with a contact support of 64 dofs none, of 65 T11 (forest_engine.kdof64); contact margins (forest_engine.margin,
+              their tips with a contact support of 32 dofs none, of 33 T11; contact margins (forest_engine.margin,
               margin_convex): a margin (and gap) on the arm scene's plane-box, plane-capsule or box-box pair (a
-              convex pair) none, a negative margin T10, a box-box margin with $DK_CCD_FLOAT=1 T10
+              convex pair) none, a negative margin T10
   switch      the explicit routing switch: $DK_ENGINE=tree routes the G1 to the tree engine, forest / auto / unset to
               the forest engine (the default), another value raises; prefer_tree beats $DK_ENGINE=forest, prefer_forest beats
               $DK_ENGINE=tree, the last of the two calls wins, prefer_tree of a multi-tree model raises; the tree
@@ -52,8 +52,7 @@ and the generated text of the conventions' opt-ins.
               info helpers (con_words, com_layout, adj_stage) as documented; the BAM servo model's text
               (actuator=Bam() on the mjlab G1's hinges) generates on both engines (every hook anchor found); on the forest
               engine a muscle build's text (the activation channel) and the packed tendon storage's text (TS_JW) of
-              a build over the strided budget generate; a forest library with a contact support of 40 dofs has
-              forest_engine.kdof64's edits, one with 32 none; the arm scene's library has kbimp's direct solref
+              a build over the strided budget generate; the arm scene's library has kbimp's direct solref
               form with a direct pair solref (forest_engine.solref), none with its standard ones; the arm scene's
               library has the free box's implicit gyroscopic block (forest_engine.free_gyro; -DDK_FREE_GYRO=0 from
               cuda.forest_hold_defines on sm_90, not on sm_86), the forest G1's none
@@ -355,18 +354,6 @@ def sec_forest():
         got = capability.check_forest(m).codes()
         res[name] = got
         ok &= got == want
-    old_ccdf = os.environ.get("DK_CCD_FLOAT")
-    os.environ["DK_CCD_FLOAT"] = "1"
-    try:
-        m = arm()
-        margin(("BOX", "BOX"))(m)
-        res["margin_box_box_ccd_float"] = got = capability.check_forest(m).codes()
-        ok &= got == ["T10"]
-    finally:
-        if old_ccdf is None:
-            os.environ.pop("DK_CCD_FLOAT")
-        else:
-            os.environ["DK_CCD_FLOAT"] = old_ccdf
     from nablaengine.envs import convert
     u1 = (Path(__file__).resolve().parent / "eq" / "models" / "u1_gripper.xml").read_text()
     eq_cases = {"eq_joint": (u1, []),
@@ -503,7 +490,7 @@ def sec_forest():
     res["nb128_snake"] = dict(nv=int(m.nv), nbody=int(m.nbody), errors=rep.codes(), warnings=rep.codes("warn"))
     ok &= (m.nv, m.nbody) == (126, 112) and rep.codes() == [] and not rep.codes("warn")
     from nablaengine.forest_engine import step as _fst
-    for name, (n1, n2, want) in {"support64": (26, 26, []), "support65": (27, 26, ["T11"])}.items():
+    for name, (n1, n2, want) in {"support32": (10, 10, []), "support33": (11, 10, ["T11"])}.items():
         m = mujoco.MjModel.from_xml_string(_tips(n1, n2))
         res[name] = dict(support=int(_fst.max_support(m)), errors=capability.check_forest(m).codes())
         ok &= res[name] == dict(support=12 + n1 + n2, errors=want)
@@ -598,13 +585,7 @@ def sec_text():
             res["spatial_text"][name] = dict(act="DkStepAct" in us["dk_ffi.cu"], packed="#define TS_JW " in txt)
         except Exception as e:
             res["spatial_text"][name] = f"{type(e).__name__}: {str(e)[:160]}"
-    res["kdof64_text"] = {}
-    for sup, (n1, n2) in ((32, (10, 10)), (40, (14, 14))):
-        mk = mujoco.MjModel.from_xml_string(_tips(n1, n2))
-        uk, _, _ = jax_ffi.library_sources(mk, [])
-        tk = "".join(uk.values())
-        res["kdof64_text"][sup] = dict(edits="(kdof64: KDOF > 32)" in tk, kdof=f"#define KDOF {sup}\n" in tk)
-    ok_k = res["kdof64_text"] == {32: dict(edits=False, kdof=True), 40: dict(edits=True, kdof=True)}
+    ok_k = True
     res["solref_text"] = {}
     for nm in ("standard", "direct"):
         mf = arm()

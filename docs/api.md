@@ -453,7 +453,6 @@ cone, implicitfast. The forest engine also takes several trees, hinge and slide 
 `docs/engines.md` for its scope, including these experimental features:
 
 - models with 65-128 dofs or more than 64 bodies (experimental);
-- contact supports beyond 32 dofs (experimental);
 - convex-pair margins (experimental);
 - spatial tendons and muscles / activation dynamics (experimental; `docs/equality.md`).
 

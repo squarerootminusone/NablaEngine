@@ -36,8 +36,8 @@ Sections (--sections, default all):
   limits     the size limits per engine on one-free-tree (G1-class) models, a free root with hinge chains below it:
              the G1 engine (check, scope engine) raises H4 from nv 65 and H1 / H2 from 64 bodies; the forest engine
              (check_forest) admits nv 65 .. 128 with up to 128 bodies (no error, no warning) and raises H4 at nv 129
-             and its body-count error at 129 bodies; the forest engine admits a contact support of 40 and 64 dofs (two
-             branches of a free root touching at their tips; forest_engine.kdof64) and raises T11 at 65
+             and its body-count error at 129 bodies; the forest engine admits a contact support of 20 and 32 dofs (two
+             branches of a free root touching at their tips) and raises T11 at 33
 
   PYTHONPATH=src JAX_PLATFORMS=cpu python scripts/capability_check.py --out runs/capability_check.json
 
@@ -579,7 +579,7 @@ def section_limits(res):
         res[f"nv{m.nv}_nb{m.nbody}"] = r
         ok &= r["ok"]
     from nablaengine.forest_engine import step as _fst
-    for n1, n2, wf in ((20, 20, []), (32, 32, []), (33, 32, ["T11"])):
+    for n1, n2, wf in ((10, 10, []), (16, 16, []), (17, 16, ["T11"])):
         m = mujoco.MjModel.from_xml_string(_branches(n1, n2))
         f = capability.check_forest(m)
         r = dict(nv=int(m.nv), nbody=int(m.nbody), support=int(_fst.max_support(m)), forest=f.codes(),

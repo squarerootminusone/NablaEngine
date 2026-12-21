@@ -548,9 +548,8 @@ def check_forest(m, foot_pairs=None, com_body=None):
     if m.npair and not types - FOREST_TYPES and nb <= 128 and nv <= 128:
         _st = load("nablaengine.forest_engine", FOREST, "step")
         ksup = int(_st.max_support(m))
-        _kd = load("nablaengine.forest_engine", FOREST, "kdof64")
-        add("T11", ksup <= _kd.MAX_KDOF, "a contact pair's Jacobian support (the dofs on exactly one of its two bodies' "
-            f"chains) at most {_kd.MAX_KDOF} dofs (KDOF; beyond 32: forest_engine.kdof64)", ksup)
+        add("T11", ksup <= 32, "a contact pair's Jacobian support (the dofs on exactly one of its two bodies' "
+            "chains) at most 32 dofs (KDOF: one lane per support dof)", ksup)
     fps = [int(p) for p in np.asarray(foot_pairs).ravel()] if foot_pairs is not None else []
     if foot_pairs is not None:
         add("H30", set(fps) <= set(range(m.npair)), "the friction (foot) pairs are contact pair indices",

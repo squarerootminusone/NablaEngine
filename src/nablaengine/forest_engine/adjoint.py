@@ -1720,8 +1720,6 @@ def cuda_source(m, max_contacts=None, terrain=None, max_rows=None, params=None, 
     src = root_spread.apply(src, m)
     from nablaengine.forest_engine import nb64, nb128, nv128
     src = nb128.apply(nv128.apply(nb64.apply(src, m), m), m)
-    from nablaengine.forest_engine import kdof64
-    src = kdof64.apply(src, m)
     from nablaengine.forest_engine import chol_blk
     src = chol_blk.apply(src, m)
     from nablaengine.forest_engine import world_forces

@@ -1,82 +1,9 @@
-"""Backward-only contact-gradient surrogates of the forest engine's adjoint (an opt-in build: init(contact_surrogate=True))."""
+"""Backward-only contact-gradient surrogates of the forest engine's adjoint (an opt-in build: init(contact_surrogate=True)).
 
-ADJ_PARAMS = "  float sur_mu, sur_clip;  // the surrogates' run-time parameters (cone_mu, impulse_clip; surrogate.py)\n"
-
-ADJ_STRUCT = (
-    "  float u[NU], soft;  // the world's ctrl and delta (clamp_soft) for lam_soft (120 B: still 9 worlds per SM)\n#endif\n};",
-    "  float u[NU], soft;  // the world's ctrl and delta (clamp_soft) for lam_soft (120 B: still 9 worlds per SM)\n#endif\n"
-    + ADJ_PARAMS +
-    "  int sur_on;  // cone_mu > 0 or impulse_clip finite\n"
-    "  float sgx[NGEOMC][3], sgq[NGEOMC][4];  // adj_sur_hessian: the collision geoms' poses\n"
-    "  float sjr[6][NV];  // adj_sur_hessian: the rows J_e of one contact (pyramid rows 0-3, spin rows 4-5)\n"
-    "};")
-
-DEVICE = r"""
-// ---------------------------------------------------------------- contact-gradient surrogates (surrogate.py)
-#define DK_ADJ_SURR 1
-// the central-path slope weight of a row at x = J a* - aref: w = (1 - x / sqrt(x^2 + 4 mu)) / 2
-__device__ __forceinline__ float sur_weight(float x, float mu) { return 0.5f * (1.f - x / sqrtf(x * x + 4.f * mu)); }
-
-// contact_psi_vjp with the surrogates' row weights: the force-value terms (W_lam, the frame through u_e . V_lam,
-// dD x) take the zone bit z_e, the slope terms (W_a, W_v, the frame through x_e, D dx / dd) w_e (smu > 0: sur_weight;
-// smu = 0: z_e, the exact partials). Returns |F|, the contact's force vector's norm from the forward's rows
-// (sum over the rows on their zone of -D x_e u_e)
-__device__ __forceinline__ float contact_psi_vjp_sur(const float* Vv, const float* Va, const float* Vl, const float* fr,
-                                                     float mu, int dim, unsigned zone, float d, float D, float dD,
-                                                     float k, float b, float imp, float dimp, float* Wv, float* Wa,
-                                                     float* Wl, float* dbar, float* frbar, float smu
-#if HAS_CONDIM4
-                                                     , const float* Ov, const float* Oa, const float* Ol, float mus,
-                                                     float* AWv, float* AWa, float* AWl
-#endif
-                                                     ) {
-  float vf[3], af[3], lf[3];
-  for (int j = 0; j < 3; j++) { vf[j] = dot3(fr + 3 * j, Vv); af[j] = dot3(fr + 3 * j, Va); lf[j] = dot3(fr + 3 * j, Vl); }
-  const float g = k * imp * d, gd = k * (imp + dimp * d);
-  float cl[3] = {0.f, 0.f, 0.f}, ca[3] = {0.f, 0.f, 0.f}, db = 0.f, F[3] = {0.f, 0.f, 0.f};
-  for (int e = 0; e < 4; e++) {
-    if (e > 0 && dim < 3) continue;
-    const int t = 1 + (e >> 1);
-    const float sm = (e & 1) ? -mu : mu;
-    float uv = vf[0], ua = af[0], ul = lf[0];
-    if (dim >= 3) { uv += sm * vf[t]; ua += sm * af[t]; ul += sm * lf[t]; }
-    const float x = ua + g + b * uv, zf = ((zone >> e) & 1u) ? 1.f : 0.f, wz = smu > 0.f ? sur_weight(x, smu) : zf;
-    const float Dx = D * x, Dl = D * ul;
-    cl[0] += zf * Dx; ca[0] += wz * Dl; F[0] -= zf * Dx;
-    if (dim >= 3) { cl[t] += sm * (zf * Dx); ca[t] += sm * (wz * Dl); F[t] -= sm * (zf * Dx); }
-    db += ul * (zf * (dD * x) + wz * (D * gd));
-  }
-#if HAS_CONDIM4
-  float awl = 0.f, awa = 0.f;
-  if (dim == 4) {
-    const float wv = dot3(fr, Ov), wa = dot3(fr, Oa), wl = dot3(fr, Ol);
-    for (int e = 4; e < 6; e++) {
-      const float sm = (e & 1) ? -mus : mus;
-      const float uv = vf[0] + sm * wv, ua = af[0] + sm * wa, ul = lf[0] + sm * wl;
-      const float x = ua + g + b * uv, zf = ((zone >> e) & 1u) ? 1.f : 0.f, wz = smu > 0.f ? sur_weight(x, smu) : zf;
-      const float Dx = D * x, Dl = D * ul;
-      cl[0] += zf * Dx; ca[0] += wz * Dl; F[0] -= zf * Dx;
-      awl += sm * (zf * Dx); awa += sm * (wz * Dl);
-      db += ul * (zf * (dD * x) + wz * (D * gd));
-    }
-  }
-  for (int i = 0; i < 3; i++) { AWl[i] = awl * fr[i]; AWa[i] = awa * fr[i]; AWv[i] = b * AWa[i]; }
-#endif
-  for (int i = 0; i < 3; i++) {
-    Wl[i] = cl[0] * fr[i] + cl[1] * fr[3 + i] + cl[2] * fr[6 + i];
-    Wa[i] = ca[0] * fr[i] + ca[1] * fr[3 + i] + ca[2] * fr[6 + i];
-    Wv[i] = b * Wa[i];
-  }
-  const float ab[3] = {Va[0] + b * Vv[0], Va[1] + b * Vv[1], Va[2] + b * Vv[2]};
-  for (int j = 0; j < 3; j++)
-    for (int i = 0; i < 3; i++) frbar[3 * j + i] = cl[j] * Vl[i] + ca[j] * ab[i];
-#if HAS_CONDIM4
-  for (int i = 0; i < 3; i++) frbar[i] += awl * Ol[i] + awa * (Oa[i] + b * Ov[i]);
-#endif
-  *dbar = db;
-  return sqrtf(F[0] * F[0] + F[1] * F[1] + F[2] * F[2]);  // (the frame is orthonormal)
-}
-"""
+The fixed code (Adj's fields, the device functions, the relaxed solve, k_adjoint's set-up) is in forest_engine.adjoint
+under #if FEAT_SURROGATE, adj_sur_hessian is generated into the slot surrogate_hessian. Still edits of the text: the
+contact wrapper (it shares its lines with world_params, noslip and replay_guard), the parameter partials and
+k_adjoint's arguments (bam_hooks edits the same line)."""
 
 PSI_CALL4 = (
     "  contact_psi_vjp(Vv, Va, Vl, fr, mu, dim, zone, d, D, dD, k, b, imp, dimp, Wv, Wa, Wl, cot, cot + 4, Ov, Oa, Ol,\n"
@@ -120,25 +47,6 @@ CONTACTS_USE = (
     "      if (zone || s.sur_mu > 0.f) cb = c_gbody[PG1(pair)] | c_gbody[PG2(pair)] << 8;\n"
     "    }\n")
 
-DECL_ANCHOR = "__device__ __noinline__ void adj_solves(Adj& s, const float* rec, int lane) {\n"
-DECL = ("#if DK_ADJ_STAGE >= 2 && DK_ADJ_CONTACTS\n__device__ __noinline__ void adj_sur_hessian(Adj& s, int lane);  "
-        "// (surrogate.py)\n#endif\n")
-SOLVE = ("  for (int e = lane; e < NTRI; e += 32) s.L[e] = __ldcs(rec + OFF_LH + e);\n"
-         "  for (int i = lane; i < NV; i += 32) s.lam[i] = s.abar[i];\n"
-         "  ADJ_LH_SOLVE(s.L, s.lam, lane);\n}\n")
-SOLVE_SUR = ("  for (int e = lane; e < NTRI; e += 32) s.L[e] = __ldcs(rec + OFF_LH + e);\n"
-             "  for (int i = lane; i < NV; i += 32) s.lam[i] = s.abar[i];\n"
-             "#if DK_ADJ_STAGE >= 2 && DK_ADJ_CONTACTS\n"
-             "  if (s.sur_mu > 0.f) {  // the cone relaxation: lambda = H_mu^-1 a* bar (surrogate.py)\n"
-             "    __syncwarp();\n"
-             "    adj_sur_hessian(s, lane);\n"
-             "    chol_solve_compact(s.L, s.L, s.lam, lane);\n"
-             "    return;\n"
-             "  }\n"
-             "#endif\n"
-             "  ADJ_LH_SOLVE(s.L, s.lam, lane);\n}\n")
-
-HESSIAN_ANCHOR = "\n#ifdef DK_ADJ_DEBUG\n__device__ void dbg_put(float* dst, const float* src, int n, float sg, int lane) {\n"
 HESSIAN = r"""
 #if DK_ADJ_STAGE >= 2 && DK_ADJ_CONTACTS
 // the cone relaxation's row coefficients of one contact (one lane per contact): replay (the forward's dist, point,
@@ -356,11 +264,6 @@ __device__ __noinline__ void adj_sur_hessian(Adj& s, int lane) {
 
 KERNEL_SIG = ("                          const float* ctrl ADJ_SOFT_PARAM) {\n",
               "                          const float* ctrl ADJ_SOFT_PARAM, float cone_mu, float impulse_clip) {\n")
-KERNEL_INIT = ("  if (lane == 0) s.fric = fric ? fric[w] : 0.f;\n",
-               "  if (lane == 0) s.fric = fric ? fric[w] : 0.f;\n"
-               "  if (lane == 0) {  // the surrogates' parameters (surrogate.py): both off run the exact adjoint's code\n"
-               "    s.sur_mu = cone_mu;\n    s.sur_clip = impulse_clip;\n"
-               "    s.sur_on = cone_mu > 0.f || impulse_clip < INFINITY;\n  }\n")
 
 
 import re
@@ -460,9 +363,8 @@ def apply(src, m, params=None):
         raise ValueError("contact_surrogate: the pyramidal friction cone only (the model has opt.cone = elliptic)")
     tors = bool(params) and "foot_torsional" in params.fields
     mus = "(PFOOT(pair) ? s.musw : PMUS(pair))" if tors else "PMUS(pair)"
-    src = _patch.sub(src, *ADJ_STRUCT)
-    src = _patch.sub(src, DECL_ANCHOR, DEVICE + DECL + DECL_ANCHOR)
-    src = _patch.sub(src, SOLVE, SOLVE_SUR)
+    src = _patch.feature(src, "SURROGATE")  # (the Adj fields, DEVICE, the relaxed solve, k_adjoint's set-up: in
+    # forest_engine.adjoint under #if FEAT_SURROGATE)
     call4 = PSI_CALL4.replace("PMUS(pair)", mus)
     if src.count(call4):
         src = _patch.sub(src, call4, _kap(_sur_call(call4, True).replace(ARGS4, ARGS4.replace("PMUS(pair)", mus)), params))
@@ -485,7 +387,6 @@ def apply(src, m, params=None):
             hess = _patch.sub(hess, "const float musj = dm == 4 ? PMUS(pj) : 0.f;", "const float musj = dm == 4 ? (PFOOT(pj) ? s.musw : PMUS(pj)) : 0.f;")
     hess = hess.replace("  float d, p[3], fr[9], nu;\n  adj_pair_geom(", "  float d, p[3], fr[9], nu;\n" + mt.group(1)
                         + "  adj_pair_geom(")
-    src = _patch.sub(src, HESSIAN_ANCHOR, hess + HESSIAN_ANCHOR)
+    src = _patch.slot(src, "surrogate_hessian", hess)
     src = _patch.sub(src, *KERNEL_SIG)
-    src = _patch.sub(src, *KERNEL_INIT)
     return src

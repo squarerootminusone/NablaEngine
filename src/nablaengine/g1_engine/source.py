@@ -637,144 +637,7 @@ def tri(i, j):
     return i * (i + 1) // 2 + j
 
 
-def tree_tables(m):
-    """The tree-sparse factorization's schedule for model m (MuJoCo's dof order: a dof's parent has a smaller index):
-    {name: list of ints} of the device tables (tree_chol_device), and steps / levels."""
-    nv, par = m.nv, [int(p) for p in m.dof_parentid]
-    assert nv < 256 and nv * (nv + 1) // 2 < 65536, "tree_tables: 8-bit dof and 16-bit triangle indices"
-    anc = []
-    for i in range(nv):
-        a, j = [], par[i]
-        while j >= 0:
-            assert j < i, "tree_tables: a dof's parent must come first"
-            a.append(j)
-            j = par[j]
-        anc.append(a)
-    children = [[] for _ in range(nv)]
-    for i in range(nv):
-        if par[i] >= 0:
-            children[par[i]].append(i)
-    height = [0] * nv
-    for i in reversed(range(nv)):
-        height[i] = 1 + max((height[c] for c in children[i]), default=-1)
-    steps = max(height) + 1
-    depth = [len(a) for a in anc]
-    pattern = {tri(i, i) for i in range(nv)} | {tri(i, j) for i in range(nv) for j in anc[i]}
-    zero = [e for e in range(nv * (nv + 1) // 2) if e not in pattern]
-    pa_off, pd_off, pa, pd = [0], [0], [], []
-    pb_off, pb_tgt, pb_coff, pb_c = [0], [], [0], []
-    sa_off, sa = [0], []
-    sb_off, sb_tgt, sb_coff, sb_c = [0], [], [0], []
-    for s in range(steps):
-        piv = [k for k in range(nv) if height[k] == s]
-        for k in piv:
-            pa += [(k << 8) | i for i in anc[k]]
-            pd.append(k)
-            sa.append(k)
-        pa_off.append(len(pa))
-        pd_off.append(len(pd))
-        sa_off.append(len(sa))
-        targets = {}
-        for k in piv:
-            for i in anc[k]:
-                for j in anc[k]:
-                    if j <= i:
-                        targets.setdefault(tri(i, j), []).append((tri(k, i) << 16) | tri(k, j))
-        for e in sorted(targets):
-            pb_tgt.append(e)
-            pb_c += targets[e]
-            pb_coff.append(len(pb_c))
-        pb_off.append(len(pb_tgt))
-        vt = {}
-        for k in piv:
-            for i in anc[k]:
-                vt.setdefault(i, []).append((k << 16) | tri(k, i))
-        for i in sorted(vt):
-            sb_tgt.append(i)
-            sb_c += vt[i]
-            sb_coff.append(len(sb_c))
-        sb_off.append(len(sb_tgt))
-    levels = max(depth) + 1
-    lv_off, lv = [0], []
-    for d in range(levels):
-        lv += [i for i in range(nv) if depth[i] == d]
-        lv_off.append(len(lv))
-    ds_off, ds = [0], []
-    for d in range(levels):
-        for j in range(nv):
-            if depth[j] > d:
-                i = anc[j][depth[j] - 1 - d]
-                ds += [(j << 8) | i, tri(j, i)]
-        ds_off.append(len(ds) // 2)
-    return dict(steps=steps, levels=levels, zero=zero, pa_off=pa_off, pa=pa, pd_off=pd_off, pd=pd, pb_off=pb_off,
-                pb_tgt=pb_tgt, pb_coff=pb_coff, pb_c=pb_c, sa_off=sa_off, sa=sa, sb_off=sb_off, sb_tgt=sb_tgt,
-                sb_coff=sb_coff, sb_c=sb_c, lv_off=lv_off, lv=lv, ds_off=ds_off, ds=ds)
-
-
-TREE_TABLES = ("zero", "pa_off", "pa", "pd_off", "pd", "pb_off", "pb_tgt", "pb_coff", "pb_c", "sa_off", "sa", "sb_off",
-               "sb_tgt", "sb_coff", "sb_c", "lv_off", "lv", "ds_off", "ds")
-
-TREE_CHOL_DEVICE = r"""#define TC_FMS(a, b, c) __fmaf_rn(-(a), (b), (c))
-// R (packed lower triangle) from A (A may be L: copy 0): leaves first, the dofs of a step in parallel
-__device__ __noinline__ void chol_tree_factor(const float* A, float* L, int copy, int lane) {
-  __syncwarp();
-  if (copy)
-    for (int e = lane; e < NTRI; e += 32) L[e] = A[e];
-  __syncwarp();
-  for (int z = lane; z < TC_NZERO; z += 32) L[tc_zero[z]] = 0.f;
-  __syncwarp();
-  for (int st = 0; st < TC_STEPS; st++) {
-    for (int q = tc_pa_off[st] + lane; q < (int)tc_pa_off[st + 1]; q += 32) {  // R[k][i] = A[k][i] / R[k][k]
-      const int k = tc_pa[q] >> 8, i = tc_pa[q] & 255;
-      L[TRI(k, i)] = L[TRI(k, i)] / sqrtf(fmaxf(L[TRI(k, k)], 1e-30f));
-    }
-    __syncwarp();
-    for (int q = tc_pd_off[st] + lane; q < (int)tc_pd_off[st + 1]; q += 32) {  // R[k][k] = sqrt(A[k][k])
-      const int k = tc_pd[q];
-      L[TRI(k, k)] = sqrtf(fmaxf(L[TRI(k, k)], 1e-30f));
-    }
-    __syncwarp();
-    for (int q = tc_pb_off[st] + lane; q < (int)tc_pb_off[st + 1]; q += 32) {  // the ancestors' block, fixed order
-      float a = L[tc_pb_tgt[q]];
-      for (int c = tc_pb_coff[q]; c < (int)tc_pb_coff[q + 1]; c++)
-        a = TC_FMS(L[tc_pb_c[c] >> 16], L[tc_pb_c[c] & 65535u], a);
-      L[tc_pb_tgt[q]] = a;
-    }
-    __syncwarp();
-  }
-}
-// b := (R' R)^-1 b in place (b: shared NV vector)
-__device__ __noinline__ void chol_tree_solve(const float* L, float* b, int lane) {
-  __syncwarp();
-  for (int st = 0; st < TC_STEPS; st++) {  // R' z = b, leaves first
-    for (int q = tc_sa_off[st] + lane; q < (int)tc_sa_off[st + 1]; q += 32) {
-      const int k = tc_sa[q];
-      b[k] = b[k] / L[TRI(k, k)];
-    }
-    __syncwarp();
-    for (int q = tc_sb_off[st] + lane; q < (int)tc_sb_off[st + 1]; q += 32) {
-      const int i = tc_sb_tgt[q];
-      float a = b[i];
-      for (int c = tc_sb_coff[q]; c < (int)tc_sb_coff[q + 1]; c++)
-        a = TC_FMS(L[tc_sb_c[c] & 65535u], b[tc_sb_c[c] >> 16], a);
-      b[i] = a;
-    }
-    __syncwarp();
-  }
-  for (int d = 0; d < TC_LEVELS; d++) {  // R x = z, root first: the level's x, then each descendant's one update
-    for (int q = tc_lv_off[d] + lane; q < (int)tc_lv_off[d + 1]; q += 32) {
-      const int i = tc_lv[q];
-      b[i] = b[i] / L[TRI(i, i)];
-    }
-    __syncwarp();
-    for (int q = tc_ds_off[d] + lane; q < (int)tc_ds_off[d + 1]; q += 32) {
-      const unsigned ji = tc_ds[2 * q];
-      b[ji >> 8] = TC_FMS(L[tc_ds[2 * q + 1]], b[ji & 255u], b[ji >> 8]);
-    }
-    __syncwarp();
-  }
-}
-// out = R' (R x) (-DDK_ADJ_DEBUG's |M a*| with L_Q = R); tmp: an NV scratch vector; all shared
+TREE_RTR = r"""// out = R' (R x) (-DDK_ADJ_DEBUG's |M a*| with L_Q = R); tmp: an NV scratch vector; all shared
 __device__ void tri_mul_rtr(const float* L, const float* x, float* tmp, float* out, int lane) {
   for (int i = lane; i < NV; i += 32) {  // tmp = R x, row i
     float acc = 0.f;
@@ -794,27 +657,17 @@ __device__ void tri_mul_rtr(const float* L, const float* x, float* tmp, float* o
 
 
 def tree_chol_device(m):
-    """The tree-sparse factorization's device code for model m: the schedule tables (tree_tables) as constants, then
-    chol_tree_factor, chol_tree_solve and tri_mul_rtr (placed before CHOL_SOLVE's definition: step.tree_chol_hooks)."""
-    if tree_chol_emit() != "tables":
-        return tree_chol_device_straight(m, recip=tree_chol_emit() == "recip")
-    t = tree_tables(m)
-    out = ("// tree-sparse Cholesky (DK_TREE_CHOL): A = R' R on the tree pattern, the\n"
-           "// schedule from dof_parentid (source.tree_tables)\n"
-           f"#define TC_STEPS {t['steps']}\n#define TC_LEVELS {t['levels']}\n#define TC_NZERO {len(t['zero'])}\n")
-    for k in TREE_TABLES:
-        v = t[k]
-        out += f"__device__ const unsigned tc_{k}[{max(len(v), 1)}] = {{{', '.join(str(int(x)) for x in v) or '0'}}};\n"
-    return out + TREE_CHOL_DEVICE
+    """The tree-sparse factorization's device code for model m: chol_tree_factor, chol_tree_solve (tree_chol_device_straight)
+    and tri_mul_rtr (placed before CHOL_SOLVE's definition: step.tree_chol_hooks)."""
+    return tree_chol_device_straight(m, recip=tree_chol_emit() == "recip")
 
 
 def tree_chol_device_straight(m, recip=False):
     """chol_tree_factor and chol_tree_solve for model m as straight-line code (DK_TREE_CHOL_EMIT=straight, the
     default): lane c holds column c of the factor (and c + 32 for NV > 32) in registers, the pivots run one after the
-    other in tree_tables' order (height, then index), each ancestor lane divides its own entry of the pivot row, the
+    other by height, then index, each ancestor lane divides its own entry of the pivot row, the
     pivot row's entries go to the lanes by shuffles, and every index is a compile-time constant (no table reads, no shared-memory traffic inside the factorization). Only the tree
-    pattern's entries are computed. Same operations in the same order as the table form (tree_chol_device's
-    TREE_CHOL_DEVICE), so the results are bitwise the same; tri_mul_rtr is shared.
+    pattern's entries are computed.
     recip (DK_TREE_CHOL_EMIT=recip): reciprocals in place of the divisions, which are on the critical path (every pivot's
     square root and division one after the other, and in the solve one division per pivot): the factor takes one
     reciprocal square root per pivot (TC_RSQRT, refined by one Newton step) and multiplies, the solve computes the
@@ -928,19 +781,18 @@ def tree_chol_device_straight(m, recip=False):
         o.append(f"  if (lane + {32 * t} < NV) b[lane + {32 * t}] = y{t};")
     o.append("  __syncwarp();")
     o.append("}")
-    rtr = TREE_CHOL_DEVICE[TREE_CHOL_DEVICE.index("// out = R' (R x)"):]
+    rtr = TREE_RTR
     return ("// tree-sparse Cholesky (DK_TREE_CHOL): A = R' R on the tree pattern, the\n"
             "// schedule from dof_parentid, as straight-line code (source.tree_chol_device_straight)\n"
             + "\n".join(o) + "\n" + rtr)
 
 
 def tree_chol_emit():
-    """$DK_TREE_CHOL_EMIT at source generation: straight (default; tree_chol_device_straight), tables (the
-    table-interpreted form, tree_chol_device's TREE_CHOL_DEVICE; bitwise straight's results) or recip (straight with
-    reciprocals in place of the divisions: rounding changes). Only with DK_TREE_CHOL."""
+    """$DK_TREE_CHOL_EMIT at source generation: straight (default; tree_chol_device_straight) or recip (straight
+    with reciprocals in place of the divisions: rounding changes). Only with DK_TREE_CHOL."""
     raw = config.env.get("DK_TREE_CHOL_EMIT", "") or "straight"
-    if raw not in ("straight", "tables", "recip"):
-        raise ValueError(f"DK_TREE_CHOL_EMIT={raw!r}: straight, tables or recip")
+    if raw not in ("straight", "recip"):
+        raise ValueError(f"DK_TREE_CHOL_EMIT={raw!r}: straight or recip")
     return raw
 
 

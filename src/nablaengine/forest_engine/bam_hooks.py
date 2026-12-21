@@ -3,7 +3,6 @@ re-anchored onto the forest's actuator code, its split forward and its adjoint. 
 unchanged)."""
 from nablaengine.g1_engine import bam_hooks as T
 from nablaengine import _patch
-from nablaengine import config
 
 ACT_OLD = "        act = c_kp[i] * u - c_kq[i] * s.qpos[DQADR(i)] - c_kv[i] * s.qvel[i];\n"
 ACT_NEW = ("        act = BAM_SCALE(c_kp[i]) * u - BAM_SCALE(c_kq[i]) * s.qpos[DQADR(i)] - c_kv[i] * s.qvel[i];  "
@@ -19,16 +18,24 @@ ACT_NEW = ("        act = BAM_SCALE(c_kp[i]) * u - BAM_SCALE(c_kq[i]) * s.qpos[D
 QSM = "      s.qsm[i] = act - c_damp[i] * s.qvel[i] - s.qsm[i];\n"
 SIMP = "  float qpos[NQ], qvel[NV], zero[NV], qsm[NV], qacc0[NV];\n  float com[3], fric;\n"
 
+def _g1(anchor_start):
+    """The G1 hook (g1_engine.bam_hooks.ENGINE) whose anchor starts with anchor_start (by text, not by position: the
+    list changes)."""
+    hit = [h for h in T.ENGINE if h[0].startswith(anchor_start)]
+    assert len(hit) == 1, f"bam_hooks: {len(hit)} G1 hooks start with {anchor_start!r}"
+    return hit[0]
+
+
 def _forest_sim(hook):
     a, b, n = hook
     return a.replace("cbuf[72]", "cbuf[CHOL_CB]"), b.replace("cbuf[72]", "cbuf[CHOL_CB]"), n
 
 
 ENGINE = (
-    _forest_sim(T.ENGINE[0]),
+    _forest_sim(_g1("  alignas(16) float cbuf[72];")),
     (SIMP, SIMP + "  float *btau, *bext, *bfl, bvin, bdrop;  // BAM, in Hand (bam_hooks)\n", 1),
-    T.ENGINE[2],
-    T.ENGINE[3],
+    _g1("  float *qpos, *qvel;  // the kernel's outputs"),
+    _g1("struct Hand {\n"),
     (T.ACT_LOOP, T.PRE_BLOCK + T.ACT_LOOP, 1),
     (ACT_OLD, ACT_NEW, 1),
     ("        clamp = aclamp || act <= -c_frclim[i] || act >= c_frclim[i];  // at the limit: MuJoCo Warp's actuator_lam test\n",
@@ -41,8 +48,8 @@ ENGINE = (
      "#endif\n", 1),
     ("      float act = 0.f;\n",
      "      float act = 0.f;\n#if DK_BAM\n      float bcur = 0.f;  // 1: the current window limits the force (bam_hooks)\n#endif\n", 1),
-    T.ENGINE[10],
-    T.ENGINE[11],
+    _g1("    tape_put(rec + OFF_LQ, s.L, NTRI, REC_WORDS - OFF_LQ, lane);"),
+    _g1("  return NFLOSS > 0 && r < NFLOSS ? c_floss"),
     (T.IMPLICITFAST, T.POST_BLOCK + T.IMPLICITFAST, 1),
 )
 
@@ -168,155 +175,6 @@ def _adjoint():
     )
 
 
-C2_VAR = "DK_FOREST_BAM_C2"
-
-
-def c2_on():
-    """$DK_FOREST_BAM_C2: 0 (default: the pass above, adj_poses and the full sweeps with a zero lambda seed) or 1."""
-    import os
-    v = (config.env.get(C2_VAR) or "0").strip()
-    if v not in ("0", "1"):
-        raise ValueError(f"${C2_VAR}={v!r}: 0 or 1")
-    return v == "1"
-
-
-ADJ_C2_FOREST = r"""#if DK_BAM
-__device__ void body_local_vjp_c2(int b, const float* Q, const float* ipos, const float* AL2, const float* A2,
-                                  const float* Wy, const float* Vy, float* bAL2, float* bA2, float* bWy, float* bVy,
-                                  float* tb) {
-  float c[3], qi[4], t[3], u[3];
-  qrot(Q, ipos, c);
-  qmul(Q, c_iquat + 4 * b, qi);
-  const float* d = c_inert + 3 * b;
-  const float m = c_mass[b];
-  float IL2[3], IWy[3], F2[3], g[3], cb[3], tau[3];
-  inert_mul(qi, d, AL2, IL2);
-  inert_mul(qi, d, Wy, IWy);
-  cross(AL2, c, t);
-  for (int k = 0; k < 3; k++) F2[k] = m * (A2[k] + t[k]);
-  cross(c, F2, u);
-  for (int k = 0; k < 3; k++) { bVy[k] = F2[k]; bWy[k] = IL2[k] + u[k]; }
-  cross(Wy, c, t);
-  for (int k = 0; k < 3; k++) g[k] = m * (Vy[k] + t[k]);
-  cross(c, g, t);
-  for (int k = 0; k < 3; k++) { bA2[k] = g[k]; bAL2[k] = t[k] + IWy[k]; }
-  cross(F2, Wy, t);
-  cross(g, AL2, u);
-  for (int k = 0; k < 3; k++) cb[k] = t[k] + u[k];
-  cross(IL2, Wy, t);
-  cross(AL2, IWy, u);
-  for (int k = 0; k < 3; k++) tau[k] = t[k] - u[k];
-  cross(c, cb, t);
-  for (int k = 0; k < 3; k++) tb[k] = tau[k] + t[k];
-}
-
-__device__ __noinline__ void adj_tree_down_c2(Adj& s, const float* ny, int lane) {
-  LANE_BOUND(lane);
-  const int b = lane, d = b < NB ? c_depth[b] : -1, p = b < NB ? c_parent[b] : 0;
-  const int i = b >= 1 && b < NB ? c_dadr[b] : 0;
-  if (lane == 0)
-    for (int k = 0; k < 3; k++) s.AL2[0][k] = s.A2[0][k] = s.Wy[0][k] = s.Vy[0][k] = 0.f;
-  float r[3];
-  for (int k = 0; k < 3; k++) r[k] = b < NB ? s.X[b][k] - s.X[p][k] : 0.f;
-  const float sa = s.at[i], sy = ny[i];
-  __syncwarp();
-  for (int L = 1; L <= MAXD; L++) {
-    if (d == L) {
-      if (JT_OF(b) != JFREE) qrot(s.Q[b], c_axis + 3 * b, s.z[b]);
-      adj_twist(b, s.Q[b], s.z[b], r, s.AL2[p], s.A2[p], s.at, sa, s.AL2[b], s.A2[b]);
-      adj_twist(b, s.Q[b], s.z[b], r, s.Wy[p], s.Vy[p], ny, sy, s.Wy[b], s.Vy[b]);
-    }
-    __syncwarp();
-  }
-  if (b >= 1 && b < NB) {
-    float ip[3];
-    body_ipos(b, s.com, ip);
-    body_local_vjp_c2(b, s.Q[b], ip, s.AL2[b], s.A2[b], s.Wy[b], s.Vy[b], s.bAL2[b], s.bA2[b], s.bWy[b], s.bVy[b],
-                      s.tb[b]);
-    for (int k = 0; k < 3; k++) s.fb[b][k] = 0.f;
-  }
-  __syncwarp();
-  for (int i = lane; i < NV; i += 32) { s.Pq[i] = 0.f; s.Pv[i] = 0.f; }
-  __syncwarp();
-}
-
-__device__ __noinline__ void adj_tree_up_c2(Adj& s, const float* ny, int lane) {
-  LANE_BOUND(lane);
-  const int b = lane, d = b < NB ? c_depth[b] : -1, p = b < NB ? c_parent[b] : 0;
-  for (int L = MAXD; L >= 1; L--) {
-    if (d == L) {
-      float bAL2[3], bA2[3], bWy[3], bVy[3], F[3], N[3], t[3];
-      for (int k = 0; k < 3; k++) {
-        bAL2[k] = s.bAL2[b][k]; bA2[k] = s.bA2[b][k]; bWy[k] = s.bWy[b][k]; bVy[k] = s.bVy[b][k];
-        F[k] = s.fb[b][k]; N[k] = s.tb[b][k];
-      }
-      for (int i = 0; i < c_nchild[b]; i++) {
-        const int c = c_child[NCH * b + i];
-        float r[3];
-        for (int k = 0; k < 3; k++) r[k] = s.X[c][k] - s.X[b][k];
-        cross(r, s.bA2[c], t);
-        for (int k = 0; k < 3; k++) { bAL2[k] += s.bAL2[c][k] + t[k]; bA2[k] += s.bA2[c][k]; }
-        cross(r, s.bVy[c], t);
-        for (int k = 0; k < 3; k++) { bWy[k] += s.bWy[c][k] + t[k]; bVy[k] += s.bVy[c][k]; }
-        cross(r, s.fb[c], t);
-        for (int k = 0; k < 3; k++) { F[k] += s.fb[c][k] - s.rb[c][k]; N[k] += s.tb[c][k] + t[k]; }
-      }
-      const int jt = JT_OF(b);
-      if (jt != JFREE) {
-        const int i = c_dadr[b];
-        const float* z = s.z[b];
-        float zb[3], rb[3];
-        if (jt == JSLIDE)
-          for (int k = 0; k < 3; k++) zb[k] = s.at[i] * bA2[k] + ny[i] * bVy[k];
-        else
-          for (int k = 0; k < 3; k++) zb[k] = s.at[i] * bAL2[k] + ny[i] * bWy[k];
-        cross(bA2, s.AL2[p], rb);
-        cross(bVy, s.Wy[p], t);
-        for (int k = 0; k < 3; k++) rb[k] += t[k];
-        cross(z, zb, t);
-        for (int k = 0; k < 3; k++) { N[k] += t[k]; F[k] += rb[k]; s.rb[b][k] = rb[k]; }
-        const float* zN = jt == JSLIDE ? F : N;
-        s.Pq[i] += __fmaf_rn(z[2], zN[2], __fmaf_rn(z[1], zN[1], __fmul_rn(z[0], zN[0])));
-      } else {
-        float l[3];
-        const int d0 = c_dadr[b];
-        cross(s.AL2[b], bAL2, t);
-        for (int k = 0; k < 3; k++) N[k] += t[k];
-        cross(s.Wy[b], bWy, t);
-        for (int k = 0; k < 3; k++) N[k] += t[k];
-        qrot_inv(s.Q[b], N, l);
-        for (int k = 0; k < 3; k++) { s.Pq[d0 + k] += F[k]; s.Pq[d0 + 3 + k] += l[k]; }
-      }
-      for (int k = 0; k < 3; k++) {
-        s.bAL2[b][k] = bAL2[k]; s.bA2[b][k] = bA2[k]; s.bWy[b][k] = bWy[k]; s.bVy[b][k] = bVy[k];
-        s.fb[b][k] = F[k]; s.tb[b][k] = N[k];
-      }
-    }
-    __syncwarp();
-  }
-}
-#endif
-"""
-C2_OLD = ("  adj_poses(s, lane);\n  adj_tree_down(s, s.bw2, s.bw1, lane);\n  adj_tree_up(s, s.bw2, s.bw1, lane);\n")
-C2_NEW = ("  adj_tree_down_c2(s, s.bw1, lane);  // ($DK_FOREST_BAM_C2: channel 2 alone, the main pass's poses)\n"
-          "  adj_tree_up_c2(s, s.bw1, lane);\n")
-
-
-def c2(src, m):
-    """The BAM unit with the channel-2-only pass where c2_on() (at most 32 bodies: nb64 edits the full sweeps only);
-    else src."""
-    if not c2_on():
-        return src
-    from nablaengine.forest_engine import nb64
-    if nb64.needed(m):
-        import warnings
-        warnings.warn(f"${C2_VAR}=1: no effect on this model (more than 32 bodies)", RuntimeWarning, stacklevel=2)
-        return src
-    a = "__device__ void adj_compose(Adj& s, int lane) {"
-    src = _patch.apply(src, ((a, ADJ_C2_FOREST + a, 1), (C2_OLD, C2_NEW, 1)), "forest BAM C2")
-    return src
-
-
 PRE_LOAD = ("    s.efc_kind = g.efc_kind; s.efc_a = g.efc_a; s.efc_b = g.efc_b; s.efc_D = g.efc_D; s.efc_aref = g.efc_aref;\n"
             "#if HAS_DEFER\n    s.cvq = nullptr;\n#endif\n  }\n")
 
@@ -358,9 +216,6 @@ def _host():
 
 KVI = """#ifndef KVI  // (bam_hooks: the implicit kv of dof i, off at the actuator forcerange)
 #define KVI(i) (((s.kvoff[(i) >> 5] >> ((i) & 31)) & 1u) ? 0.f : c_kv[i])
-#endif
-#if DK_CLAMP_IMPLICIT == 2
-#error "BAM (bam_hooks): not with DK_CLAMP_IMPLICIT=2"
 #endif
 """
 

@@ -36,8 +36,7 @@ traced call. One library per process.
   engine has no default for other models).
 - The other arguments are build options described in the sections below (`terrain`: `docs/terrain.md`).
 
-The returned dict holds the library path and cache key, `arch`, `arch_flags`, `engine`, `forward` (`"split"`, or
-`"fused"` with `DK_FOREST_FUSED=1`), `adj_stage`, `com_body`, `com_layout` (`{name: (offset, width)}` of the `com`
+The returned dict holds the library path and cache key, `arch`, `arch_flags`, `engine`, `forward` (`"split"`), `adj_stage`, `com_body`, `com_layout` (`{name: (offset, width)}` of the `com`
 row), `com_words`, `con_words` (words per contact), `maxcon`, `nefc`, `kinematics_error` (why the library's kinematics
 kernels do not cover the model, else empty) and `built`. Log it with your results.
 
@@ -341,8 +340,7 @@ Notes per field:
 - **`body_inertial`**: `PhysicsParams(..., inertial_bodies=(...))`, per body mass, moments and COM offset added to
   `body_ipos`. A body cannot be both an inertial body and the torso fields' body.
 - **`sole_thickness`**: `PhysicsParams(..., sole_geoms=(...), sole_normal=(0, 0, -1))` (default geoms: the moving geoms
-  of `foot_pairs`). Moves each sole geom by t along its normal; negative values thin the sole. Not with terrain or the
-  collision mid-phase.
+  of `foot_pairs`). Moves each sole geom by t along its normal; negative values thin the sole. Not with terrain.
 - **`actuator_kp`, `actuator_kv`**: each position servo's kp and kv per world (PD-gain randomization, servo
   identification), as MuJoCo with `gainprm[0] = kp`, `biasprm[1] = -kp`, `biasprm[2] = -kv`: f = kp (u - q) - kv qdot,
   then the actuator's forcerange and the joint's actfrcrange. Under implicitfast kv is also in the matrix, as the
@@ -417,7 +415,7 @@ The model defines the actuators (MuJoCo semantics). `actuator=` adds a model on 
   MotorCurve}` dict, or `actuators.Actuators((joint_regex, actuators.TorqueSpeed(curve)), ...)`. Each force is limited
   by |f| <= min(peak, max(0, c - k |qdot|)), with separate driving and braking curves; the model's force range still
   applies. Custom curves: `motor.MotorCurve.unitree(y1, y2, x1, x2)` or `motor.MotorCurve.dc(saturation_effort,
-  velocity_limit, effort_limit)`. Both engines. Not with `DK_CLAMP_IMPLICIT=2`. Measured (G1, forward against MuJoCo
+  velocity_limit, effort_limit)`. Both engines. Measured (G1, forward against MuJoCo
   Warp): qvel median relative error 1.4e-6.
 - **BAM**: `"bam"` or `actuators.Bam(params="xl330/m6", kp_fw=200, vin_nom=7.4, vin_min=6.0,
   max_current="firmware")`, the Dynamixel XL330 servo model for single-tree robots. `step` / `forward` then take and
@@ -454,7 +452,6 @@ cone, implicitfast. The forest engine also takes several trees, hinge and slide 
 `docs/engines.md` for its scope, including these experimental features:
 
 - models with 65-128 dofs or more than 64 bodies (experimental);
-- contact supports beyond 32 dofs (experimental);
 - convex-pair margins (experimental);
 - spatial tendons and muscles / activation dynamics (experimental; `docs/equality.md`).
 

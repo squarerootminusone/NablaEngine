@@ -1,5 +1,6 @@
 """More than 32 bodies in the forest engine (capability T1: at most 64, the world included)."""
 import numpy as np
+from nablaengine import _patch
 
 STALE_ASSERT = 'static_assert(NB <= 31, "the contact reduction: lanes 0 and 31 take two of the root rotation dofs");'
 NOTE = "  // (nb64: NB > 32)"
@@ -158,7 +159,7 @@ def apply(src, m, part="engine"):
     if m.nbody == 32:
         return _apply(src, ((STALE_ASSERT, 'static_assert(NB <= 32, "the contact reduction: one body per lane '
                                            '(nb64: lane 0 the world)");', 1),))
-    if "adj_sur_hessian(" in src:
+    if _patch.is_on(src, "SURROGATE"):
         src = _apply(src, SURROGATE)
     src = _apply(src, ((STALE_ASSERT, 'static_assert(NB <= 64, "the contact reduction: two passes, the bodies lane and '
                                       'lane + 32 (nb64)");', 1),) + FORWARD + ADJOINT)

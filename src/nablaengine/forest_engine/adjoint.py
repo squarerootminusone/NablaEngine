@@ -149,12 +149,6 @@ static_assert(NAPROF <= 32, "one profile counter per lane");
 // Body 0's entries of the union arrays are never read (the root's recursions do not read their parent's). A caller
 // that runs adj_tree_down again after adj_contacts needs A again, and P across adj_tree_down: -DDK_ADJ_DEBUG keeps A,
 // zr, P_q, P_v outside UB (its pass by source does that); the U11 unit test (docs/verification.md) reruns adj_poses
-#ifndef DK_ADJ_WARPS  // the latency mode (jax_ffi.latency_mode): 2 warps per world, warp 1 the poses (adj_poses)
-#define DK_ADJ_WARPS 1  // while warp 0 runs the integrator VJP and the two solves (adj_substep); the same bits
-#endif
-#if DK_ADJ_WARPS == 2 && (defined(DK_ADJ_DEBUG) || defined(DK_PROFILE))
-#error "DK_ADJ_WARPS=2: no debug or profile build"
-#endif
 struct Adj {
   // the substep (A0: from the record) and the adjoint's vectors, dof (NV) or qpos (NQ) indexed
   float q[NQ], v[NV], a[NV], at[NV];  // input state, a*, a~ = a* - a_adv
@@ -164,9 +158,6 @@ struct Adj {
   float fixq[NFIX > 0 ? NFIX : 1][4], fixx[NFIX > 0 ? NFIX : 1][3];  // the fixtures' placements (com words)
   unsigned clamp[(NV + 31) / 32];  // the record's actuator clamp mask (dof bits)
   unsigned kvoff[(NV + 31) / 32], uclamp[(NV + 31) / 32];  // the record's implicit-kv-off and ctrl-clamp masks
-#if DK_CLAMP_IMPLICIT == 2
-  float kvw[NV];  // the record's joint-limit weights of the implicit kv, sign(f) w (1: not clamped there)
-#endif
   unsigned zone[(NEFC + 31) / 32];  // the record's quadratic-zone bits of the constraint rows (forward row order)
   unsigned con[MAXCON];  // the record's contact table: pair | slot << 16
   int hdr;  // the record's header: ncon | nefc << 8 | nlim << 18 | niter << 24
@@ -176,17 +167,12 @@ struct Adj {
   float W[NB][3], AL[NB][3];  // channel 1 (fwd_body): angular velocity W of v, angular acceleration AL at a*
   float AL2[NB][3];  // channel 2: angular acceleration at a~ with v = 0, no gravity (the twist recursion of a~)
   float Wl[NB][3], Wy[NB][3];  // angular parts of the twists of lambda, -y
-#if DK_ADJ_WARPS == 2
-  float V[NB][3];  // channel 1's linear velocity of the origin (adj_poses)
-#endif
 #ifdef DK_ADJ_DEBUG  // outside UB: the debug build's pass by source runs adj_tree_down after adj_contacts
   float A[NB][3], Pq[NV], Pv[NV];
 #endif
   union {  // UA
     struct {  // A0 .. A1
-#if DK_ADJ_WARPS == 1  // (2 warps: outside the union, adj_poses runs alongside adj_solves' L)
       float V[NB][3];  // channel 1's linear velocity of the origin: only adj_poses' recursion reads it
-#endif
       float aadv[NV];  // a_adv (the record's): adj_integrator
     };
     struct {  // A1, A2 (adj_solves)
@@ -229,6 +215,12 @@ struct Adj {
 #endif
 #if DK_ADJ_CLAMP_KV == 2
   float u[NU], soft;  // the world's ctrl and delta (clamp_soft) for lam_soft (120 B: still 9 worlds per SM)
+#endif
+#if FEAT_SURROGATE  // (forest_engine.surrogate)
+  float sur_mu, sur_clip;  // the surrogates' run-time parameters (cone_mu, impulse_clip; surrogate.py)
+  int sur_on;  // cone_mu > 0 or impulse_clip finite
+  float sgx[NGEOMC][3], sgq[NGEOMC][4];  // adj_sur_hessian: the collision geoms' poses
+  float sjr[6][NV];  // adj_sur_hessian: the rows J_e of one contact (pyramid rows 0-3, spin rows 4-5)
 #endif
 };
 
@@ -754,32 +746,84 @@ __device__ void adj_integrator(Adj& s, int lane) {
 // diag(kv) and Q y = a_adv bar; exact to rounding, unlike the product form L_Q (L_Q' y) - h kv y, whose float32 error
 // grows with cond(Q) ~ 4e3), ny = -y, lam = H^-1 a* bar (L_H). rec: the substep's record
 // (the factors, read once: streaming loads)
-#if FEAT_TREE_CHOL
-#define ADJ_LQ_SOLVE chol_tree_solve  // (DK_FOREST_TREE_CHOL: L_Q is R)
-#else
-#define ADJ_LQ_SOLVE tri_solve_packed
+#if FEAT_SURROGATE  // the backward-only contact-gradient surrogates (forest_engine.surrogate)
+
+// ---------------------------------------------------------------- contact-gradient surrogates (surrogate.py)
+#define DK_ADJ_SURR 1
+// the central-path slope weight of a row at x = J a* - aref: w = (1 - x / sqrt(x^2 + 4 mu)) / 2
+__device__ __forceinline__ float sur_weight(float x, float mu) { return 0.5f * (1.f - x / sqrtf(x * x + 4.f * mu)); }
+
+// contact_psi_vjp with the surrogates' row weights: the force-value terms (W_lam, the frame through u_e . V_lam,
+// dD x) take the zone bit z_e, the slope terms (W_a, W_v, the frame through x_e, D dx / dd) w_e (smu > 0: sur_weight;
+// smu = 0: z_e, the exact partials). Returns |F|, the contact's force vector's norm from the forward's rows
+// (sum over the rows on their zone of -D x_e u_e)
+__device__ __forceinline__ float contact_psi_vjp_sur(const float* Vv, const float* Va, const float* Vl, const float* fr,
+                                                     float mu, int dim, unsigned zone, float d, float D, float dD,
+                                                     float k, float b, float imp, float dimp, float* Wv, float* Wa,
+                                                     float* Wl, float* dbar, float* frbar, float smu
+#if HAS_CONDIM4
+                                                     , const float* Ov, const float* Oa, const float* Ol, float mus,
+                                                     float* AWv, float* AWa, float* AWl
 #endif
-#if FEAT_TREE_CHOL_NEWTON
-#define ADJ_LH_SOLVE chol_tree_solve  // (DK_FOREST_TREE_CHOL: L_H is R)
-#else
-#define ADJ_LH_SOLVE tri_solve_packed
+                                                     ) {
+  float vf[3], af[3], lf[3];
+  for (int j = 0; j < 3; j++) { vf[j] = dot3(fr + 3 * j, Vv); af[j] = dot3(fr + 3 * j, Va); lf[j] = dot3(fr + 3 * j, Vl); }
+  const float g = k * imp * d, gd = k * (imp + dimp * d);
+  float cl[3] = {0.f, 0.f, 0.f}, ca[3] = {0.f, 0.f, 0.f}, db = 0.f, F[3] = {0.f, 0.f, 0.f};
+  for (int e = 0; e < 4; e++) {
+    if (e > 0 && dim < 3) continue;
+    const int t = 1 + (e >> 1);
+    const float sm = (e & 1) ? -mu : mu;
+    float uv = vf[0], ua = af[0], ul = lf[0];
+    if (dim >= 3) { uv += sm * vf[t]; ua += sm * af[t]; ul += sm * lf[t]; }
+    const float x = ua + g + b * uv, zf = ((zone >> e) & 1u) ? 1.f : 0.f, wz = smu > 0.f ? sur_weight(x, smu) : zf;
+    const float Dx = D * x, Dl = D * ul;
+    cl[0] += zf * Dx; ca[0] += wz * Dl; F[0] -= zf * Dx;
+    if (dim >= 3) { cl[t] += sm * (zf * Dx); ca[t] += sm * (wz * Dl); F[t] -= sm * (zf * Dx); }
+    db += ul * (zf * (dD * x) + wz * (D * gd));
+  }
+#if HAS_CONDIM4
+  float awl = 0.f, awa = 0.f;
+  if (dim == 4) {
+    const float wv = dot3(fr, Ov), wa = dot3(fr, Oa), wl = dot3(fr, Ol);
+    for (int e = 4; e < 6; e++) {
+      const float sm = (e & 1) ? -mus : mus;
+      const float uv = vf[0] + sm * wv, ua = af[0] + sm * wa, ul = lf[0] + sm * wl;
+      const float x = ua + g + b * uv, zf = ((zone >> e) & 1u) ? 1.f : 0.f, wz = smu > 0.f ? sur_weight(x, smu) : zf;
+      const float Dx = D * x, Dl = D * ul;
+      cl[0] += zf * Dx; ca[0] += wz * Dl; F[0] -= zf * Dx;
+      awl += sm * (zf * Dx); awa += sm * (wz * Dl);
+      db += ul * (zf * (dD * x) + wz * (D * gd));
+    }
+  }
+  for (int i = 0; i < 3; i++) { AWl[i] = awl * fr[i]; AWa[i] = awa * fr[i]; AWv[i] = b * AWa[i]; }
+#endif
+  for (int i = 0; i < 3; i++) {
+    Wl[i] = cl[0] * fr[i] + cl[1] * fr[3 + i] + cl[2] * fr[6 + i];
+    Wa[i] = ca[0] * fr[i] + ca[1] * fr[3 + i] + ca[2] * fr[6 + i];
+    Wv[i] = b * Wa[i];
+  }
+  const float ab[3] = {Va[0] + b * Vv[0], Va[1] + b * Vv[1], Va[2] + b * Vv[2]};
+  for (int j = 0; j < 3; j++)
+    for (int i = 0; i < 3; i++) frbar[3 * j + i] = cl[j] * Vl[i] + ca[j] * ab[i];
+#if HAS_CONDIM4
+  for (int i = 0; i < 3; i++) frbar[i] += awl * Ol[i] + awa * (Oa[i] + b * Ov[i]);
+#endif
+  *dbar = db;
+  return sqrtf(F[0] * F[0] + F[1] * F[1] + F[2] * F[2]);  // (the frame is orthonormal)
+}
+#if DK_ADJ_STAGE >= 2 && DK_ADJ_CONTACTS
+__device__ __noinline__ void adj_sur_hessian(Adj& s, int lane);  // (surrogate.py)
+#endif
 #endif
 __device__ __noinline__ void adj_solves(Adj& s, const float* rec, int lane) {
   LANE_BOUND(lane);
   const float h = c_misc[0];
-#if DK_CLAMP_IMPLICIT == 2
-  for (int i = lane; i < NV; i += 32) s.kvw[i] = __ldcs(rec + OFF_KVW + i);
-#endif
   for (int e = lane; e < NTRI; e += 32) s.L[e] = __ldcs(rec + OFF_LQ + e);
   for (int i = lane; i < NV; i += 32) s.y[i] = s.abar[i];
-  ADJ_LQ_SOLVE(s.L, s.y, lane);
-  for (int i = lane; i < NV; i += 32) {  // Q = M + h (kv + damping), kv off at the actuator forcerange (the record's;
-                                         // DK_CLAMP_IMPLICIT=1: also at the joint's limit, =2: kv w there)
-#if DK_CLAMP_IMPLICIT == 2
-    const float kv = ((s.kvoff[i >> 5] >> (i & 31)) & 1u) ? 0.f : c_kv[i] * fabsf(s.kvw[i]);
-#else
+  tri_solve_packed(s.L, s.y, lane);
+  for (int i = lane; i < NV; i += 32) {  // Q = M + h (kv + damping), kv off at the actuator forcerange (the record's)
     const float kv = ((s.kvoff[i >> 5] >> (i & 31)) & 1u) ? 0.f : c_kv[i];
-#endif
     s.abar[i] -= h * (kv + c_damp[i]) * s.y[i];
     s.ny[i] = -s.y[i];
   }
@@ -797,7 +841,17 @@ __device__ __noinline__ void adj_solves(Adj& s, const float* rec, int lane) {
 #endif
   for (int e = lane; e < NTRI; e += 32) s.L[e] = __ldcs(rec + OFF_LH + e);
   for (int i = lane; i < NV; i += 32) s.lam[i] = s.abar[i];
-  ADJ_LH_SOLVE(s.L, s.lam, lane);
+#if FEAT_SURROGATE
+#if DK_ADJ_STAGE >= 2 && DK_ADJ_CONTACTS
+  if (s.sur_mu > 0.f) {  // the cone relaxation: lambda = H_mu^-1 a* bar (surrogate.py)
+    __syncwarp();
+    adj_sur_hessian(s, lane);
+    chol_solve_compact(s.L, s.L, s.lam, lane);
+    return;
+  }
+#endif
+#endif
+  tri_solve_packed(s.L, s.lam, lane);
 }
 
 // lam on the dofs whose actuator force is not clamped (the record's mask; MuJoCo Warp's actuator_lam), 0 elsewhere
@@ -833,22 +887,6 @@ __device__ __forceinline__ float lam_soft(const Adj& s, int i) {
 // kp lam~; DK_ADJ_CLAMP_KV=2: lam~ of lam_soft), then the substep's input cotangents q bar = q bar_dir -
 // dof_to_qpos(P_q; xi_k) (MuJoCo Warp's _dof_to_qpos: 2 xi (0, P_rot), xi not normalized) and v bar = v' bar - P_v
 __device__ void adj_compose(Adj& s, int lane) {
-#if DK_CLAMP_IMPLICIT == 2
-  {  // the joint limit's fading implicit kv w(f) (g1_engine adjoint.py adj_compose): w bar = h kv ny a_adv, f bar =
-     // w bar dw/df with dw/df = -sign(f) w / (delta tau) where o > 0 (|wv| < 1, kv not off), f = kp u - kq q - kv v
-    const float h = c_misc[0];
-    for (int i = lane; i < NV; i += 32) {
-      const int a = ACT_OF(i);
-      const float wv = s.kvw[i];
-      if (a < 0 || ((s.kvoff[i >> 5] >> (i & 31)) & 1u) || !(fabsf(wv) < 1.f)) continue;
-      const float fb = h * c_kv[i] * s.ny[i] * (s.a[i] - s.at[i]) * (-wv / (DK_CLAMP_IMPLICIT_DELTA * c_frclim[i]));
-      s.Pq[i] += c_kq[i] * fb;
-      s.Pv[i] += c_kv[i] * fb;
-      if (!((s.uclamp[i >> 5] >> (i & 31)) & 1u)) s.ubar[a] += c_kp[i] * fb;
-    }
-    __syncwarp();
-  }
-#endif
   for (int i = lane; i < NV; i += 32) {  // force = kp u - kq q - kv v (unclamped dofs), passive -damping v
     const int a = ACT_OF(i);
     s.Pv[i] += c_damp[i] * s.lam[i];
@@ -1253,6 +1291,8 @@ __device__ __noinline__ void adj_contacts(Adj& s, int lane, float* dbg_in) {
 }
 #endif
 
+// (forest_engine.surrogate: adj_sur_hessian, generated for the build)
+// @slot surrogate_hessian
 #ifdef DK_ADJ_DEBUG
 __device__ void dbg_put(float* dst, const float* src, int n, float sg, int lane) {
   for (int i = lane; i < n; i += 32) dst[i] = sg * src[i];
@@ -1358,9 +1398,8 @@ __device__ void adj_init(Adj& s, int lane) {
 // s.ubar accumulates. rec: its tape record. dbg, ctrl: -DDK_ADJ_DEBUG (this world's debug record of the substep, the
 // world's ctrl); null otherwise
 __device__ void adj_substep(Adj& s, const float* rec, int lane, float* dbg, const float* ctrl) {
-  const int wid = DK_ADJ_WARPS == 2 ? (int)(threadIdx.x >> 5) : 0;  // (2 warps: warp 1 the poses, then it returns)
   // A0
-  if (wid == 0) {
+  {
   for (int i = lane; i < NQ; i += 32) s.q[i] = __ldcs(rec + OFF_QPOS + i);
   for (int i = lane; i < NV; i += 32) {
     float a = __ldcs(rec + OFF_QACC + i), aadv = __ldcs(rec + OFF_QADV + i);
@@ -1380,19 +1419,7 @@ __device__ void adj_substep(Adj& s, const float* rec, int lane, float* dbg, cons
     if (DK_ADJ_STAGE < 2 && (hd & 0x3FFFFu)) s.flags |= ADJ_ROWS_SKIPPED;  // contacts (ncon) or rows (nefc)
     if (!DK_ADJ_CONTACTS && (hd & 0xFFu)) s.flags |= ADJ_ROWS_SKIPPED;  // contacts frozen (adj_contacts: per contact)
   }
-  }  // wid 0
-#if DK_ADJ_WARPS == 2
-  __syncthreads();
-  if (wid == 1) {
-    adj_poses(s, lane);  // A3: poses and channel 1, alongside A1 / A2 on warp 0
-    __threadfence_block();
-    asm volatile("bar.arrive 1, 64;" ::: "memory");
-    return;
   }
-  adj_integrator(s, lane);  // A1
-  adj_solves(s, rec, lane);  // A1, A2
-  asm volatile("bar.sync 1, 64;" ::: "memory");  // warp 1's poses
-#else
   __syncwarp();
   APROF(APROF_RECORD);
   adj_poses(s, lane);  // A3: poses and channel 1
@@ -1411,7 +1438,6 @@ __device__ void adj_substep(Adj& s, const float* rec, int lane, float* dbg, cons
 #endif
   adj_solves(s, rec, lane);  // A1, A2 (marks solve_Q inside)
   APROF(APROF_SOLVE_H);
-#endif  // DK_ADJ_WARPS
 #ifdef DK_ADJ_DEBUG
   if (dbg) {  // the split of P by source: the RNE's channel 1 (lambda) and 2 (-y) alone, then the actuator
     dbg_put(dbg + DBG_Y, s.y, NV, 1.f, lane); dbg_put(dbg + DBG_ADJ_QACC, s.abar, NV, 1.f, lane);
@@ -1502,7 +1528,7 @@ __global__ void k_adjoint(int nw, int nsub, const float* tape, const float* fric
   if (lane < NAPROF) s.aprof[lane] = 0;
 #endif
   APROF_START();
-  if (threadIdx.x < 32) {  // (DK_ADJ_WARPS 2: warp 0 loads and stores; both run the substeps)
+  if (threadIdx.x < 32) {  // (one warp per block, so always true; kept: ptxas's code depends on it)
   adj_init(s, lane);
   for (int i = lane; i < NQ; i += 32) s.qbar[i] = gq_out[(size_t)w * NQ + i];
   for (int i = lane; i < NV; i += 32) s.vbar[i] = gv_out[(size_t)w * NV + i];
@@ -1510,12 +1536,19 @@ __global__ void k_adjoint(int nw, int nsub, const float* tape, const float* fric
   if (lane < 3) s.com[lane] = com[(size_t)w * COM_WORDS + lane];
   load_fixtures(s, com, w, lane);
   if (lane == 0) s.fric = fric ? fric[w] : 0.f;
+#if FEAT_SURROGATE
+  if (lane == 0) {  // the surrogates' parameters (surrogate.py): both off run the exact adjoint's code
+    s.sur_mu = cone_mu;
+    s.sur_clip = impulse_clip;
+    s.sur_on = cone_mu > 0.f || impulse_clip < INFINITY;
+  }
+#endif
 #if DK_ADJ_CLAMP_KV == 2
   for (int i = lane; i < NU; i += 32) s.u[i] = ctrl[(size_t)w * NU + i];
   if (lane == 0) s.soft = clamp_soft;
 #endif
   }
-  if (DK_ADJ_WARPS == 2) __syncthreads(); else __syncwarp();
+  __syncwarp();
   APROF(APROF_IO);
   for (int k = nsub - 1; k >= 0; k--) {
     const size_t r = (size_t)w * nsub + k;
@@ -1614,16 +1647,16 @@ def cuda_source(m, max_contacts=None, terrain=None, max_rows=None, params=None, 
     for a terrain build (forest_engine.terrain; None: the text unchanged). bam: a nablaengine.actuators.Bam (the BAM servo
     model: forest_engine.bam_hooks; None: the text unchanged)."""
     step.check_capacity(m, max_contacts, max_rows, terrain)
-    from nablaengine.forest_engine import margin, midphase as _mid, noslip as _ns
+    from nablaengine.forest_engine import margin, noslip as _ns
     from nablaengine.forest_engine import con512
     _mc = max_contacts or step.maxcon(m)
     con512.check(m, _mc, terrain, _ns.enabled(m), step.nefc(_mc, m, max_rows))
     from nablaengine.forest_engine import rows4095
     _nefc = step.nefc(_mc, m, max_rows)
     rows4095.check(m, _mc, terrain, _ns.enabled(m), _nefc)
-    margin.check(m, terrain, bool(surrogate), _ns.enabled(m), _mid.enabled(m))
+    margin.check(m, terrain, bool(surrogate), _ns.enabled(m))
     from nablaengine.forest_engine import dent
-    dent.check(m, terrain, bool(surrogate), _ns.enabled(m), _mid.enabled(m))
+    dent.check(m, terrain, bool(surrogate), _ns.enabled(m))
     maxd = source.max_depth(m)
     from nablaengine.forest_engine import elliptic
     from nablaengine.model import invweight
@@ -1641,8 +1674,6 @@ def cuda_source(m, max_contacts=None, terrain=None, max_rows=None, params=None, 
                              **({"motor": True} if motor is not None else {}))
                + header(m) + source.DEVICE + _ter.step_source(step.STEP_DEVICE + step.STEP_KERNEL, terrain, m)
                + _ter.adjoint_source(adjoint_contact.source(m) + ADJ_DEVICE + ADJ_KERNEL, terrain))
-    from nablaengine.forest_engine import midphase
-    src = midphase.apply(src, m)
     for a, b in motor_hooks.hooks(m, motor):
         assert src.count(a) == 1, f"motor hook anchor found {src.count(a)} times: {a[:70]!r}"
         src = src.replace(a, b)
@@ -1679,7 +1710,6 @@ def cuda_source(m, max_contacts=None, terrain=None, max_rows=None, params=None, 
         fbam = load("nablaengine.forest_engine", BAM, "bam_hooks")
         fbam.check(m)
         src = fbam.engine(src, bam, m.nv)
-        src = fbam.c2(src, m)
     from nablaengine.g1_engine import exact_replay
     src = exact_replay.apply(src, m)
     from nablaengine.forest_engine import replay_guard
@@ -1688,14 +1718,8 @@ def cuda_source(m, max_contacts=None, terrain=None, max_rows=None, params=None, 
     src = root_spread.apply(src, m)
     from nablaengine.forest_engine import nb64, nb128, nv128
     src = nb128.apply(nv128.apply(nb64.apply(src, m), m), m)
-    from nablaengine.forest_engine import kdof64
-    src = kdof64.apply(src, m)
     from nablaengine.forest_engine import chol_blk
     src = chol_blk.apply(src, m)
-    from nablaengine.forest_engine import tree_chol
-    src = tree_chol.apply(src, m)
-    from nablaengine.forest_engine import reuse_small
-    src = reuse_small.apply(src, m)
     from nablaengine.forest_engine import world_forces
     src = world_forces.engine(src, m, params)
     from nablaengine.forest_engine import body_params

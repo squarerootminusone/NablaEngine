@@ -122,13 +122,8 @@ __global__ void k_substep(int nw, const float* qpos, const float* qvel, const fl
 #ifndef SPLIT_POST_MINB
 #define SPLIT_POST_MINB SPLIT_MINB_DEFAULT
 #endif
-#ifndef DK_PRE2W
-#define DK_PRE2W 0  // the latency mode's k_pre: two warps per world (step.py substep_pre)
-#endif
-#define PRE_THREADS (DK_PRE2W ? 64 : 32)
-#if DK_PRE2W  // (a few worlds per SM: no occupancy target, the registers the code wants)
-#define SPLIT_PRE_BOUNDS __launch_bounds__(64)
-#elif SPLIT_PRE_MINB > 0
+#define PRE_THREADS 32
+#if SPLIT_PRE_MINB > 0
 #define SPLIT_PRE_BOUNDS __launch_bounds__(32, SPLIT_PRE_MINB)
 #else
 #define SPLIT_PRE_BOUNDS
@@ -167,14 +162,11 @@ __device__ __forceinline__ bool cv_defer(SimP& s, int pair) {
 #define CV_DEFER 0
 #endif
 
-#if DK_PRE2W && CV_DEFER
-#error "DK_PRE2W: not with the deferred pairs (k_pre_a / k_ccd)"
-#endif
 // the pre half of substep k for world w
 __device__ __forceinline__ void pre_world(SimP& s, Hand& g, int w, int lane, const float* qpos, const float* qvel,
                                           const float* ctrl, const float* fric, const float* com, int k, int nsub,
                                           float* ocon, float* tape) {
-  if (threadIdx.x < 32) {  // (DK_PRE2W: warp 0 loads; both warps run substep_pre; warp 0 stores)
+  if (threadIdx.x < 32) {  // (one warp per block, so always true; kept: ptxas's code depends on it)
   for (int i = lane; i < NQ; i += 32) s.qpos[i] = qpos[(size_t)w * NQ + i];
   for (int i = lane; i < NV; i += 32) s.qvel[i] = qvel[(size_t)w * NV + i];
   if (lane < 3) s.com[lane] = com[(size_t)w * COM_WORDS + lane];
@@ -184,9 +176,6 @@ __device__ __forceinline__ void pre_world(SimP& s, Hand& g, int w, int lane, con
     s.unsupported = k ? g.unsupported : 0;  // accumulated over the substeps (the post half does not change it)
     s.M = g.M; s.con_dist = g.con_dist; s.con_pos = g.con_pos; s.con_frame = g.con_frame;
     s.con_J = g.con_J; s.con_dof = g.con_dof; s.con_mask = g.con_mask; s.kvoff = g.kvoff;
-#if DK_CLAMP_IMPLICIT == 2
-    s.kvw = g.kvw;
-#endif
     s.efc_kind = g.efc_kind; s.efc_a = g.efc_a; s.efc_b = g.efc_b; s.efc_D = g.efc_D; s.efc_aref = g.efc_aref;
 #if HAS_DEFER
     s.cvq = nullptr;
@@ -196,7 +185,7 @@ __device__ __forceinline__ void pre_world(SimP& s, Hand& g, int w, int lane, con
   if (lane < NPROF) s.prof[lane] = 0;
 #endif
   }
-  if (DK_PRE2W) __syncthreads(); else __syncwarp();
+  __syncwarp();
 #if CV_DEFER
   {  // the contacts of k_pre_a and k_ccd
     const int n = min(g.ncon, MAXCON);
@@ -262,9 +251,6 @@ __device__ __forceinline__ void post_world_on(S& s, const Hand& g, int w, int la
     s.qpos = q; s.qvel = v; s.qsm = g.qsm; s.qacc0 = g.qacc0; s.con_mu = g.con_mu; s.efc_aref = g.efc_aref;
     s.con_pair = g.con_pair; s.con_J = g.con_J; s.con_dof = g.con_dof; s.con_mask = g.con_mask;
     s.kvoff = g.kvoff;
-#if DK_CLAMP_IMPLICIT == 2
-    s.kvw = g.kvw;
-#endif
     s.oforce = k == nsub - 1 ? fo : nullptr;  // the contact forces of the last substep (Hand::con_force)
   }
 #ifdef DK_PROFILE
@@ -362,9 +348,6 @@ __global__ void SPLIT_PRE_BOUNDS k_pre_a(int nw, const float* qpos, const float*
     s.fric = fric[w];
     s.unsupported = k ? g.unsupported : 0;
     s.M = g.M; s.con_dist = g.con_dist; s.con_pos = g.con_pos; s.con_frame = g.con_frame; s.kvoff = g.kvoff;
-#if DK_CLAMP_IMPLICIT == 2
-    s.kvw = g.kvw;
-#endif
     s.cvq = cvq; s.cvn = cvn; s.cvcap = nw * CVQ_PER_WORLD; s.world = w;
   }
   __syncwarp();

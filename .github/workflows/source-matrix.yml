@@ -83,12 +83,6 @@ jobs:
           if [ "${{ matrix.side }}" = head ]; then SRC=src; else SRC=../base/src; fi
           python scripts/source_matrix.py run --src "$SRC" --shard ${{ matrix.shard }}/$SHARDS \
             --out out/${{ matrix.side }}_${{ matrix.shard }}.json --coverage
-          if [ ${{ matrix.shard }} = 0 ]; then
-            for kv in DK_FOREST_HESS_UNROLL=0 DK_FOREST_HESS_UNROLL=1; do
-              python scripts/source_matrix.py run --src "$SRC" --env $kv --models g1_forest,robot_go1,scene_forest_s1 \
-                --out out/${{ matrix.side }}_imp_${kv}.json
-            done
-          fi
       - uses: actions/upload-artifact@v7
         with:
           name: matrix-${{ matrix.side }}-${{ matrix.shard }}

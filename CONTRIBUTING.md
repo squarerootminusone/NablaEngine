@@ -39,7 +39,7 @@ e1ec350 is 1.0.5 plus six upstream commits (Metal and MLX fixes, README), not an
 7. New optional kernel code goes into the kernel text under `#if FEAT_<NAME>`, switched on with
    `_patch.feature(src, NAME)`. Code generated for the model goes into a `// @slot <name>` line with
    `_patch.slot`. Don't add search-and-replace edits (`_patch.sub`). The older features still use them and are
-   being moved over; `reuse_small`, `chol_blk` and `tree_chol` show the pattern.
+   being moved over; `surrogate` and `chol_blk` show the pattern.
 8. A refactor that should not change any build: run `python scripts/source_check.py origin/main HEAD` on a machine
    with a few cores. It preprocesses every build case whose text changed, and the code the compiler sees must be
    byte-identical.

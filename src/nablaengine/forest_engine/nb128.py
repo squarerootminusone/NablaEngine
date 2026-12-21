@@ -90,10 +90,10 @@ def apply(src, m, part="engine"):
                           "#if 0  // (nb128: the closed form needs NV <= 64)\n  return (unsigned long long)(x >> 2) << 6", 1)
     src = _patch.apply(src, FORWARD)
     if "__global__ void k_adjoint(" in src:
-        if "adj_sur_hessian(" in src:
+        if _patch.is_on(src, "SURROGATE"):
             src = _patch.apply(src, SURROGATE)
         src = _patch.apply(src, ADJOINT)
-        if src.count(WALK[0]) != (2 if "adj_sur_hessian(" in src else 1):
+        if src.count(WALK[0]) != (2 if _patch.is_on(src, "SURROGATE") else 1):
             raise RuntimeError(f"nb128: the support walk found {src.count(WALK[0])} times")
         src = src.replace(WALK[0], WALK[1])
         if ADJ_JTF[0] in src:

@@ -29,9 +29,9 @@ and the generated text of the conventions' opt-ins.
               128 / 129 bodies raises T1, nv 129 H4, nv 130 / 131 bodies both, and the nb128 unit scene
               (scripts/collision/models/nb128_snake.xml, nv 126, 112 bodies) has no errors and no warnings; a hinge
               chain of 41 links (40 hinge ancestors) has none, of 42 links T4; two free-root chains touching at
-              their tips with a contact support of 64 dofs none, of 65 T11 (forest_engine.kdof64); contact margins (forest_engine.margin,
+              their tips with a contact support of 32 dofs none, of 33 T11; contact margins (forest_engine.margin,
               margin_convex): a margin (and gap) on the arm scene's plane-box, plane-capsule or box-box pair (a
-              convex pair) none, a negative margin T10, a box-box margin with $DK_CCD_FLOAT=1 T10
+              convex pair) none, a negative margin T10
   switch      the explicit routing switch: $DK_ENGINE=tree routes the G1 to the tree engine, forest / auto / unset to
               the forest engine (the default), another value raises; prefer_tree beats $DK_ENGINE=forest, prefer_forest beats
               $DK_ENGINE=tree, the last of the two calls wins, prefer_tree of a multi-tree model raises; the tree
@@ -52,17 +52,10 @@ and the generated text of the conventions' opt-ins.
               info helpers (con_words, com_layout, adj_stage) as documented; the BAM servo model's text
               (actuator=Bam() on the mjlab G1's hinges) generates on both engines (every hook anchor found); on the forest
               engine a muscle build's text (the activation channel) and the packed tendon storage's text (TS_JW) of
-              a build over the strided budget generate; a forest library with a contact support of 40 dofs has
-              forest_engine.kdof64's edits, one with 32 none; the arm scene's library has kbimp's direct solref
+              a build over the strided budget generate; the arm scene's library has kbimp's direct solref
               form with a direct pair solref (forest_engine.solref), none with its standard ones; the arm scene's
               library has the free box's implicit gyroscopic block (forest_engine.free_gyro; -DDK_FREE_GYRO=0 from
               cuda.forest_hold_defines on sm_90, not on sm_86), the forest G1's none
-
-  midphase    the forest engine's collision mid-phase (forest_engine.midphase, docs/engines.md): unset / auto /
-              0 build the text of a model without it (no MIDPHASE), 1 the node level with the contact sort, 2 the group
-              level; a model naming groups (text element nablaengine_midphase) gets them under auto; the run table
-              covers every pair once in pair order; on 64 random poses of the arm scene (float64, mj_kinematics)
-              every pair that passes the per-pair bound test lies in a run whose node spheres overlap (conservative)
 
   sass        (opt-in: --sections ...,sass) an audit of the generated SASS that needs a module outside this release;
               without it the section reports itself unavailable (not passed)
@@ -355,18 +348,6 @@ def sec_forest():
         got = capability.check_forest(m).codes()
         res[name] = got
         ok &= got == want
-    old_ccdf = os.environ.get("DK_CCD_FLOAT")
-    os.environ["DK_CCD_FLOAT"] = "1"
-    try:
-        m = arm()
-        margin(("BOX", "BOX"))(m)
-        res["margin_box_box_ccd_float"] = got = capability.check_forest(m).codes()
-        ok &= got == ["T10"]
-    finally:
-        if old_ccdf is None:
-            os.environ.pop("DK_CCD_FLOAT")
-        else:
-            os.environ["DK_CCD_FLOAT"] = old_ccdf
     from nablaengine.envs import convert
     u1 = (Path(__file__).resolve().parent / "eq" / "models" / "u1_gripper.xml").read_text()
     eq_cases = {"eq_joint": (u1, []),
@@ -503,7 +484,7 @@ def sec_forest():
     res["nb128_snake"] = dict(nv=int(m.nv), nbody=int(m.nbody), errors=rep.codes(), warnings=rep.codes("warn"))
     ok &= (m.nv, m.nbody) == (126, 112) and rep.codes() == [] and not rep.codes("warn")
     from nablaengine.forest_engine import step as _fst
-    for name, (n1, n2, want) in {"support64": (26, 26, []), "support65": (27, 26, ["T11"])}.items():
+    for name, (n1, n2, want) in {"support32": (10, 10, []), "support33": (11, 10, ["T11"])}.items():
         m = mujoco.MjModel.from_xml_string(_tips(n1, n2))
         res[name] = dict(support=int(_fst.max_support(m)), errors=capability.check_forest(m).codes())
         ok &= res[name] == dict(support=12 + n1 + n2, errors=want)
@@ -598,13 +579,7 @@ def sec_text():
             res["spatial_text"][name] = dict(act="DkStepAct" in us["dk_ffi.cu"], packed="#define TS_JW " in txt)
         except Exception as e:
             res["spatial_text"][name] = f"{type(e).__name__}: {str(e)[:160]}"
-    res["kdof64_text"] = {}
-    for sup, (n1, n2) in ((32, (10, 10)), (40, (14, 14))):
-        mk = mujoco.MjModel.from_xml_string(_tips(n1, n2))
-        uk, _, _ = jax_ffi.library_sources(mk, [])
-        tk = "".join(uk.values())
-        res["kdof64_text"][sup] = dict(edits="(kdof64: KDOF > 32)" in tk, kdof=f"#define KDOF {sup}\n" in tk)
-    ok_k = res["kdof64_text"] == {32: dict(edits=False, kdof=True), 40: dict(edits=True, kdof=True)}
+    ok_k = True
     res["solref_text"] = {}
     for nm in ("standard", "direct"):
         mf = arm()
@@ -635,97 +610,6 @@ def sec_text():
     return ok, res
 
 
-def _mp_conservative(f, nposes, spread):
-    import numpy as np
-    from nablaengine.forest_engine import midphase as MP, step
-    t = MP.tables(f)
-    rs = t["rstart"]
-    cg = step.collision_geoms(f)
-    d = mujoco.MjData(f)
-    rng = np.random.default_rng(0)
-    bad, kept = 0, 0
-    order = [step.pair_order(f, int(f.pair_geom1[p]), int(f.pair_geom2[p])) for p in range(f.npair)]
-    for _ in range(nposes):
-        d.qpos[:] = f.qpos0
-        for j in range(f.njnt):
-            a = f.jnt_qposadr[j]
-            if f.jnt_type[j] in (mujoco.mjtJoint.mjJNT_HINGE, mujoco.mjtJoint.mjJNT_SLIDE):
-                lo, hi = f.jnt_range[j] if f.jnt_limited[j] else (-3.0, 3.0)
-                d.qpos[a] = rng.uniform(lo, hi)
-            elif f.jnt_type[j] == mujoco.mjtJoint.mjJNT_FREE:
-                d.qpos[a:a + 3] += rng.normal(0, spread, 3)
-                q = rng.normal(size=4)
-                d.qpos[a + 3:a + 7] = q / np.linalg.norm(q)
-        mujoco.mj_kinematics(f, d)
-        gx, gR = d.geom_xpos[cg], d.geom_xmat[cg].reshape(-1, 3, 3)
-        cen = np.asarray([gx[w & 255] + gR[w & 255] @ np.asarray(o[:3]) for w, o in zip(t["nodes"], t["off"])])
-        rad = np.asarray([o[3] for o in t["off"]])
-        for r, e in enumerate(t["runs"]):
-            n1, n2 = e & 255, (e >> 8) & 255
-            if (e >> 16) & 1:
-                over = (cen[n2] - gx[e >> 17]) @ gR[e >> 17][:, 2] <= rad[n2]
-            else:
-                over = np.linalg.norm(cen[n2] - cen[n1]) <= rad[n1] + rad[n2]
-            for p in range(rs[r], rs[r + 1]):
-                g1, g2 = order[p]
-                a, b = cg.index(g1), cg.index(g2)
-                if f.geom_type[g1] == mujoco.mjtGeom.mjGEOM_PLANE:
-                    hit = (gx[b] - gx[a]) @ gR[a][:, 2] <= f.geom_rbound[g2]
-                else:
-                    hit = np.linalg.norm(gx[b] - gx[a]) <= f.geom_rbound[g1] + f.geom_rbound[g2]
-                kept += bool(hit)
-                bad += bool(hit and not over)
-    return kept, bad
-
-
-def sec_midphase():
-    from nablaengine.forest_engine import adjoint, midphase as MP
-    f = arm()
-    old = os.environ.pop("DK_MIDPHASE", None)
-    res = {}
-    try:
-        base = adjoint.cuda_source(f)
-        texts = {}
-        for v in ("auto", "0", "1", "2"):
-            os.environ["DK_MIDPHASE"] = v
-            texts[v] = adjoint.cuda_source(f)
-        os.environ.pop("DK_MIDPHASE")
-        res["off_same"] = texts["auto"] == texts["0"] == base and "MIDPHASE" not in base
-        res["on_1"] = ("#define MIDPHASE 1" in texts["1"] and "#define MP_GROUPS 0" in texts["1"]
-                       and "#if HAS_DEFER || MIDPHASE" in texts["1"])
-        res["on_2"] = "#define MP_GROUPS 1" in texts["2"]
-        xml = """<mujoco><worldbody><geom name="floor" type="plane" size="2 2 0.1"/>
-          <body name="a" pos="0 0 0.5"><freejoint/><geom name="ga" type="box" size="0.1 0.1 0.1"/>
-            <body name="a1" pos="0.2 0 0"><joint type="hinge"/><geom name="ga1" type="capsule" size="0.03 0.1"/></body>
-            <body name="a2" pos="-0.2 0 0"><joint type="hinge"/><geom name="ga2" type="capsule" size="0.03 0.1"/></body>
-          </body>
-          <body name="b" pos="1 0 0.5"><freejoint/><geom name="gb" type="sphere" size="0.1"/></body></worldbody>
-          <contact><pair geom1="floor" geom2="ga"/><pair geom1="floor" geom2="ga1"/><pair geom1="floor" geom2="ga2"/>
-            <pair geom1="floor" geom2="gb"/><pair geom1="ga1" geom2="gb"/><pair geom1="ga2" geom2="gb"/>
-            <pair geom1="ga" geom2="gb"/></contact>
-          <custom><text name="nablaengine_midphase" data='[["a", "a1", "a2"]]'/></custom></mujoco>"""
-        g = mujoco.MjModel.from_xml_string(xml)
-        tg = MP.tables(g)
-        res["explicit"] = dict(enabled=MP.enabled(g), group_level=MP.group_level(tg),
-                               group=["a", "a1", "a2"] in [n for _, n in MP.describe(g)],
-                               text="#define MP_GROUPS 1" in adjoint.cuda_source(g))
-        rs = MP.tables(f)["rstart"]
-        res["runs_cover"] = (rs[0] == 0 and rs[-1] == f.npair and all(a < b for a, b in zip(rs, rs[1:])))
-        kept = bad = 0
-        for mm, n, spread in ((f, 64, 0.1), (g, 256, 0.3)):
-            k, b_ = _mp_conservative(mm, n, spread)
-            kept, bad = kept + k, bad + b_
-        res["conservative"] = dict(pairs_passing=int(kept), outside_their_run=int(bad))
-    finally:
-        os.environ.pop("DK_MIDPHASE", None)
-        if old is not None:
-            os.environ["DK_MIDPHASE"] = old
-    ok = (res["off_same"] and res["on_1"] and res["on_2"] and res["runs_cover"]
-          and res["conservative"]["outside_their_run"] == 0 and res["conservative"]["pairs_passing"] > 0
-          and all(res["explicit"].values()))
-    return ok, res
-
-
 PTXAS = []
 
 
@@ -740,8 +624,8 @@ def sec_sass():
 
 
 SECTIONS = {"routing": sec_routing, "switch": sec_switch, "forest": sec_forest, "text": sec_text,
-            "midphase": sec_midphase, "sass": sec_sass}
-DEFAULT = ("routing", "switch", "forest", "text", "midphase")
+            "sass": sec_sass}
+DEFAULT = ("routing", "switch", "forest", "text")
 
 
 def main():

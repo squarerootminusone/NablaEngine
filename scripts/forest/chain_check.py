@@ -1,20 +1,11 @@
-"""Contact supports of more than 32 dofs in the forest engine (forest_engine.kdof64): unit scenes against MuJoCo Warp
-3.17 and float64 MuJoCo C, exact gradients against float64 MuJoCo C differences.
+"""Hinge-chain unit scenes of the forest engine against MuJoCo Warp 3.17 and float64 MuJoCo C, exact gradients against
+float64 MuJoCo C differences (also the harness scripts/forest/solref_check.py uses: corpus, c_steps, cmd_fwd, cmd_fd).
 
 Scenes (SCENES, generated MJCF: hinge chains of capsules lying on a floor plane, ball "feet" at some joints carry them;
 explicit pairs only; implicitfast, joint springs and damping, motors on a few hinges, a few joint limits):
-  floor40    one chain, free root + 34 hinges (nv 40, 36 bodies): feet against the floor, supports up to 40
-  cross40    two chains (free root + 14 hinges each, 31 bodies), B's tip lying across A's tip: the tip pairs' support
-             is every dof of both chains (40), the floor pairs' up to 20
-  cross40c4  cross40 with condim 4 on the tip pairs (the torsional row)
-  cross40e   cross40 with the elliptic cone
-  cross64    two chains of free root + 26 hinges (nv 64, 55 bodies): tip support 64 (the capacity)
-  nv128      two chains of free root + 24 hinges crossing (tip support 60) and a fixed-base chain of 20 hinges on the
-             floor (nv 80, 71 bodies: the nv128 and nb128 paths)
-  deep70     floor40's chain (40 dofs deep) and a second one (free root + 24 hinges): nv 70 with a dof 39 ancestors
-             deep (the dense factors of the dense factor: nv128.tree_ok), floor supports up to 40
-  floor40s, cross32   controls of the same construction with supports of at most 32 (no kdof64 edits): floor40 with
-             feet up to link 24 (support <= 30), two chains of free root + 10 hinges (tip support 32)
+  floor40s   one chain, free root + 34 hinges (nv 40, 36 bodies), feet up to link 24 against the floor (support <= 30)
+  cross32    two chains of free root + 10 hinges, B's tip lying across A's tip: the tip pairs' support is every dof of
+             both chains (32, the capacity: capability T11)
 States: scripts/eq/connect_check.py's corpus (MuJoCo C rollouts with random velocities and controls). One engine
 library per process: one scene per run (--scene), or --all (subprocesses).
 
@@ -27,8 +18,8 @@ library per process: one scene per run (--scene), or --all (subprocesses).
         differences that agree with the 1e-8 ones, the nearer side), relative error per world (max over columns /
         max |reference|)
 
-  PYTHONPATH=src python scripts/forest/kdof64_check.py fwd --all --mjw-python <venv>/bin/python --out runs/x/fwd.json
-  PYTHONPATH=src python scripts/forest/kdof64_check.py fd --all --out runs/x/fd.json
+  PYTHONPATH=src python scripts/forest/chain_check.py fwd --all --mjw-python <venv>/bin/python --out runs/x/fwd.json
+  PYTHONPATH=src python scripts/forest/chain_check.py fd --all --out runs/x/fd.json
 
 Exit status 1 when a median exceeds its bound (fwd: engine vs MuJoCo C 1e-4; fd: sided 1e-3).
 """
@@ -75,21 +66,17 @@ def _chain(name, n, pos, yaw, free=True, feet=(), motors=(), limits=()):
 
 
 def scene_xml(name):
-    cone = ' cone="elliptic"' if name.endswith("e") else ""
+    cone = ""
     bodies, acts, pairs = [], [], []
     z = RF
-    if name.startswith("floor40") or name == "deep70":
-        feet = (0, 4, 9, 14, 19, 24) if name == "floor40s" else (0, 4, 9, 14, 19, 24, 29, 33, 34)
+    if name == "floor40s":
+        feet = (0, 4, 9, 14, 19, 24)
         b, a, links, fts = _chain("a", 34, (0, 0, z), 0.0, feet=feet,
                                   motors=(3, 11, 20, 30), limits=(5, 17))
         bodies.append(b); acts.append(a)
         pairs += [f'<pair geom1="floor" geom2="{g}"/>' for g in fts]
-        if name == "deep70":
-            b, a, links, fts = _chain("b", 24, (0, 0.4, z), 0.0, feet=(0, 6, 12, 18, 24), motors=(5,))
-            bodies.append(b); acts.append(a)
-            pairs += [f'<pair geom1="floor" geom2="{g}"/>' for g in fts]
     else:
-        n = {"cross64": 26, "nv128": 24, "cross32": 10}.get(name, 14)
+        n = 10
         tip = (n + 1) * L
         ax = tip - 0.5 * L
         b1, a1, l1, f1 = _chain("a", n, (0, 0, z), 0.0, feet=tuple(range(0, n, 4)) + (n - 1,), motors=(3, n // 2),
@@ -98,13 +85,8 @@ def scene_xml(name):
                                 feet=tuple(range(0, n - 2, 4)), motors=(2, n - 3), limits=(7,))
         bodies += [b1, b2]; acts += [a1, a2]
         pairs += [f'<pair geom1="floor" geom2="{g}"/>' for g in f1 + f2]
-        dim = ' condim="4" friction="1 1 0.01 0.0001 0.0001"' if name == "cross40c4" else ""
-        pairs += [f'<pair geom1="{x}" geom2="{y}"{dim}/>' for x in l1[-3:] for y in l2[-3:]]
-        if name == "nv128":
-            b3, a3, l3, f3 = _chain("c", 19, (0, -0.6, z), 0.0, free=False, feet=(0, 5, 10, 15, 19), motors=(4,))
-            bodies.append(b3); acts.append(a3)
-            pairs += [f'<pair geom1="floor" geom2="{g}"/>' for g in f3]
-    return f"""<mujoco model="kdof64_{name}">
+        pairs += [f'<pair geom1="{x}" geom2="{y}"/>' for x in l1[-3:] for y in l2[-3:]]
+    return f"""<mujoco model="chain_{name}">
 <option timestep="0.002" integrator="implicitfast"{cone}/>
 <default><geom contype="0" conaffinity="0" density="600"/></default>
 <worldbody>
@@ -121,7 +103,7 @@ def scene_xml(name):
 """
 
 
-SCENES = ("floor40", "cross40", "cross40c4", "cross40e", "cross64", "nv128", "deep70", "floor40s", "cross32")
+SCENES = ("floor40s", "cross32")
 
 
 def corpus(m, n, seed, vel=0.1, t_min=0.1, every=10):
@@ -281,7 +263,7 @@ def cmd_fd(a, cv):
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("cmd", choices=("fwd", "fd", "xml"))
-    ap.add_argument("--scene", default="cross40", choices=SCENES)
+    ap.add_argument("--scene", default="cross32", choices=SCENES)
     ap.add_argument("--all", action="store_true", help="every scene, one subprocess each")
     ap.add_argument("--states", type=int, default=64)
     ap.add_argument("--substeps", type=int, nargs="+", default=[1, 4])

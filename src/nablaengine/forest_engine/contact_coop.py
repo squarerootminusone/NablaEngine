@@ -1,4 +1,4 @@
-"""Cooperative VJP passes of the forest engine's adjoint for the costly contact replays (DK_CONTACT_COOP, default 1).
+"""Cooperative VJP passes of the forest engine's adjoint for the costly contact replays.
 
 adj_contacts runs one lane per contact, and adj_contact_one replays each contact's collision over duals on its own lane:
 a box-box contact of the separating-axis primitive (model_hooks.ADJ_BOX_BOX_PRIM) once per pose direction (12 D1 runs
@@ -22,15 +22,12 @@ VAR = "DK_FOREST_CONTACT_COOP"
 
 CYL_T = "((t1) == 2 && (t2) == 5) || ((t1) == 5 && ((t2) == 5 || (t2) == 3))"  # forest_engine.cylinder.CCD_COND
 
-HEAD = r"""#ifndef DK_CONTACT_COOP
-#define DK_CONTACT_COOP 1  // (forest_engine.contact_coop)
-#endif
-#if DK_CONTACT_COOP && @BB@ && !BOX_BOX_CCD
+HEAD = r"""#if @BB@ && !BOX_BOX_CCD
 #define BB_COOP_ON 1  // box-box contacts of the separating-axis primitive: bb_coop
 #else
 #define BB_COOP_ON 0
 #endif
-#if DK_CONTACT_COOP && @CY@
+#if @CY@
 #define CY_COOP_ON 1  // convex pairs with a cylinder: cy_coop
 #else
 #define CY_COOP_ON 0
@@ -699,7 +696,7 @@ ADJ_TOP_NEW = ("  const int cyp_k = (nsub >> 17) & 1 ? (int)(blockIdx.x % (nsub 
 ADJ_LOOP = "  APROF(APROF_IO);\n  for (int k = nsub - 1; k >= 0; k--) {\n"
 ADJ_PRE = ("#if CY_POOL_ON\n"
            "  if (cyp_k >= 0) {  // (contact_coop cy_pool) the pre pass of record (w, cyp_k)\n"
-           "    if (DK_ADJ_WARPS == 2) __syncthreads(); else __syncwarp();\n"
+           "    __syncwarp();\n"
            "    if (threadIdx.x >= 32) return;\n"
            "    const int ns = nsub & 0xFFFF;\n"
            "    cyp_pre(s, tape + ((size_t)w * ns + cyp_k) * REC_WORDS, lane, w * ns + cyp_k);\n"
@@ -762,9 +759,8 @@ def pool_unit(t):
     """A variant unit's text (jax_ffi.VARIANT_UNIT after its edits) with cy_pool's launch; also exports
     <unit>_cyp_bytes(nw, nsub)."""
     launch, head = LAUNCH, LAUNCH_HEAD
-    if t.count(launch) != 1:  # (the two-warp adjoint of DK_FOREST_LATENCY=1: its VJPs differ with the pool, job 4202028)
-        raise RuntimeError("contact_coop.pool_unit: k_adjoint's one-warp launch not found (DK_CY_POOL=1 is not "
-                           "supported with DK_FOREST_LATENCY=1)")
+    if t.count(launch) != 1:
+        raise RuntimeError("contact_coop.pool_unit: k_adjoint's launch not found")
     i = t.index(launch)
     j = t.index(";\n", i) + 2
     t = t[:i] + head + t[i + len(launch):j] + "  }\n" + t[j:]

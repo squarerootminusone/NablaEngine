@@ -106,7 +106,7 @@ def cmd_engine(a):
                       if c["valid"][w, k]]).reshape(-1, 7) for w in range(a.n)]
     import os
     meta = dict(source="nablaengine", n=a.n, seed=a.seed, nativeccd=not a.no_nativeccd,
-                switches={k: os.environ[k] for k in ("DK_GJK_MJ4",) if os.environ.get(k)})
+                switches={})
     np.savez(a.out, meta=np.array(json.dumps(meta)), **{a.pair: np.array(rows, dtype=object)}, allow_pickle=True)
     print(json.dumps(meta), sum(len(r) for r in rows), "contacts")
 

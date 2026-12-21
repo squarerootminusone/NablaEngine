@@ -27,7 +27,7 @@ Gains per world: the model's kp x logU(0.75, 1.5) and kv x logU(0.5, 2.0) per ac
            (float64) in random directions; a column whose +-eps runs change a clamp, a ctrl clamp or a constraint row
            (count, type, active set) is left out
   selffd   (JAX) the params build's VJP against central differences of its own forward (float32, relative step
-           --eps): for the clamp_implicit options (DK_CLAMP_IMPLICIT=1 / 2), which MuJoCo C 3.17 does not have
+           --eps)
   compare  bitwise equality of two dumps' outputs and VJPs
   refusals the unsupported actuators and builds raise ValueError (CPU; exit 1 otherwise)
   time     (JAX) forward and forward + backward per control step at --nworld worlds, params vs plain (interleaved)
@@ -442,7 +442,7 @@ def cmd_selffd(a):
     o = jax_ffi.forward(*x, fr, j32(com), iterations=it, substeps=sub, tape=True)
     rng = np.random.default_rng(13)
     yq, yv = rng.standard_normal((B, m.nq)), rng.standard_normal((B, m.nv))
-    res = dict(scene=a.scene, nworld=B, clamp_implicit=os.environ.get("DK_CLAMP_IMPLICIT", "0"))
+    res = dict(scene=a.scene, nworld=B)
     for ck in a.clamp_kv:
         g = jax_ffi.backward(o[-1], fr, j32(com), j32(yq), j32(yv), substeps=sub, clamp_kv=ck, normal=a.normal,
                              **({"ctrl": x[3]} if ck == 2 else {}))

@@ -114,10 +114,6 @@ def check(m, params, foot_pairs, com_body, terrain=None, surrogate=False):
         sole_ids(m, params, foot_pairs)
         if terrain is not None:
             raise ValueError("PhysicsParams sole_thickness: not in a terrain build yet")
-        from nablaengine.forest_engine import midphase
-        if midphase.enabled(m):
-            raise ValueError("PhysicsParams sole_thickness: not with the collision mid-phase (its bounds are the model's "
-                             "geom positions)")
     if iw_active(params) and surrogate:
         raise ValueError("PhysicsParams invweight0='per_world' with contact_surrogate: not supported (the invweight0 "
                          "derivative takes the exact rows' active set, the surrogates relax it)")
@@ -270,18 +266,7 @@ INERTIAL_GRAD = r"""    if (IB_SLOT(b) >= 0) {  // a per-world inertial body's v
 """
 
 
-_W2_SYNCS = ("  if (DK_PRE2W) __syncthreads(); else __syncwarp();\n",
-             "  if (DK_ADJ_WARPS == 2) __syncthreads(); else __syncwarp();\n")
-
-
-def _sub(src, a, b, n=1, what=""):
-    """_patch.sub, also where a two-warp build spells the leading __syncwarp() as one of _W2_SYNCS."""
-    if src.count(a) == 0 and a.startswith("  __syncwarp();\n") and b.count("  __syncwarp();\n") == 1:
-        for w in _W2_SYNCS:
-            a2, b2 = w + a[len("  __syncwarp();\n"):], b.replace("  __syncwarp();\n", w)
-            if src.count(a2) == n:
-                return src.replace(a2, b2)
-    return _patch.sub(src, a, b, n, what)
+_sub = _patch.sub
 
 
 def inertial(src, part):
@@ -965,12 +950,6 @@ IW_LAUNCH = ("  for (int k = 0; k < nsub; k++) {\n#if CV_DEFER\n    if (dk_split
 IW_ADJ = ("  __syncwarp();\n  APROF(APROF_IO);\n  for (int k = nsub - 1; k >= 0; k--) {\n",
           "  __syncwarp();\n  iw0_world(s.com, s.com + 7, s.pw, lane, dk_biw, dk_diw, s.iwsh);  // (body_params)\n  APROF(APROF_IO);\n"
           "  for (int k = nsub - 1; k >= 0; k--) {\n")
-IW_ADJ_W2 = ("  if (DK_ADJ_WARPS == 2) __syncthreads(); else __syncwarp();\n  APROF(APROF_IO);\n"
-             "  for (int k = nsub - 1; k >= 0; k--) {\n",
-             "  if (DK_ADJ_WARPS == 2) __syncthreads(); else __syncwarp();\n"
-             "  if (threadIdx.x < 32) iw0_world(s.com, s.com + 7, s.pw, lane, dk_biw, dk_diw, s.iwsh);  // (body_params)\n"
-             "  if (DK_ADJ_WARPS == 2) __syncthreads(); else __syncwarp();\n  APROF(APROF_IO);\n"
-             "  for (int k = nsub - 1; k >= 0; k--) {\n")
 IW_HAND = ("struct Hand {\n  float M[NTRI], qsm[NV], qacc0[NV];\n",
            "struct Hand {\n  float M[NTRI], qsm[NV], qacc0[NV];\n"
            "  float iwb[NB], iwd[NV];  // the world's inverse weights (body_params: invweight0 per world)\n")
@@ -995,8 +974,6 @@ def iw(src, m, params=None):
     src = _sub(src, "template <int PHASE = 0, class S>\n__device__ void substep_pre(",
                (IW_DEVICE_MASS if mass else IW_DEVICE).lstrip("\n") + "\ntemplate <int PHASE = 0, class S>\n__device__ void substep_pre(")
     src = _sub(src, *IW_HAND)
-    if src.count(IW_ADJ[0]) == 0 and src.count(IW_ADJ_W2[0]) == 1:
-        return _sub(src, *IW_ADJ_W2)
     return _sub(src, *IW_ADJ)
 
 

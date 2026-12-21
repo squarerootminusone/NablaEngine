@@ -50,6 +50,10 @@ def sha(b):
 
 # --- recording environment -------------------------------------------------------------------------------------------
 
+# C tokens (pp-numbers, strings, identifiers, operators): the preprocessed code is compared token by token, so
+# whitespace (indentation, the space an empty macro leaves) is not a difference
+TOKEN = re.compile(r'"(?:\\.|[^"\\\n])*"|\'(?:\\.|[^\'\\\n])*\'|\.?\d(?:[eEpP][+-]|[\w.])*|[A-Za-z_]\w*'
+                   r'|<<=|>>=|->|\+\+|--|<<|>>|<=|>=|==|!=|&&|\|\||[-+*/%&|^]=|::|##|\.\.\.|\S')
 FEAT = re.compile(r"^#define FEAT_(\w+) 1$", re.M)  # a step-1 feature switched on (nablaengine._patch.feature)
 
 
@@ -175,9 +179,16 @@ def option_cases(name):
                 lambda m, fp: {"params": P.PhysicsParams(fields=("gravity",), invweight0="per_world")}))
     out.append(("param_gravity_kp_kv", lambda m, fp: {"params": _params(m, ("gravity", "actuator_kp", "actuator_kv"))}))
     out.append(("bam", lambda m, fp: {"bam": "bam"}))
-    out += [("lib_dyn", k(__lib="dyn")), ("lib_dist", k(__lib="dist")), ("lib_metal", k(__lib="metal"))]
     out.append(("noslip_objects", lambda m, fp: {"noslip_pairs": _noslip(m, fp, "objects")}))
+    # the step-1 features with every other option: a combination the matrix never builds is a conversion it cannot check
+    for feat, kw in COMBINE:
+        out += [(f"{feat}+{n}", (lambda b, kw: lambda m, fp: dict(b(m, fp), **kw))(b, kw))
+                for n, b in list(out) if n not in ("base", feat) and "+" not in n]
+    out += [("lib_dyn", k(__lib="dyn")), ("lib_dist", k(__lib="dist")), ("lib_metal", k(__lib="metal"))]
     return out
+
+
+COMBINE = (("surrogate", {"surrogate": True}),)  # (option, kwargs): built with each other option too
 
 
 def _params(m, fields):
@@ -278,8 +289,9 @@ def capture_key(jax_ffi, units, defines, arch, consts, unit_arch, prefix):
     raise RuntimeError("_build returned without reaching the cache key")
 
 
-def run_case(loader, opt_builder, env, target, pp_units=None):
-    """One case -> record dict (status ok / refused / patch / error, unit hashes, key hash), plus the DK_* read."""
+def run_case(loader, opt_builder, env, target, pp_units=None, keep=None):
+    """One case -> record dict (status ok / refused / patch / error, unit hashes, key hash), plus the DK_* read. keep: a
+    dict that receives the build's units, defines, common flags and unit_arch (scripts/sass_check.py)."""
     import numpy as np
     from nablaengine import jax_ffi
     saved = os.environ
@@ -308,6 +320,9 @@ def run_case(loader, opt_builder, env, target, pp_units=None):
         ffi = units.pop("dk_ffi.cu", None)
         kd, lib = capture_key(jax_ffi, units, plan["defines"], target, plan["consts"], plan["unit_arch"] or None,
                               "libdk_g1")
+        if keep is not None:
+            keep.update(units=dict(kd["units"]), defines=dict(kd.get("defines") or plan["defines"]),
+                        common=list(kd.get("common") or []), unit_arch=dict(kd.get("unit_arch") or {}))
         u = {n: sha(t) for n, t in sorted(kd["units"].items())}
         if ffi is not None:
             u["dk_ffi.cu"] = sha(ffi)
@@ -390,7 +405,13 @@ def preprocess(text, defines, target):
                 msg = (r.stderr.strip().splitlines() or ["?"])[0].replace(path, "<unit>")
                 out[pas] = "cpp-error: " + msg[:200]
             else:
-                out[pas] = sha(" ".join(r.stdout.split()))
+                toks = "\x00".join(TOKEN.findall(r.stdout))
+                out[pas] = sha(toks)
+                keep = os.environ.get("SRCMATRIX_TOKENS")  # (scripts/pp_hunks.py: the token streams by hash)
+                if keep and not (Path(keep) / out[pas]).exists():
+                    import zlib
+                    Path(keep).mkdir(parents=True, exist_ok=True)
+                    (Path(keep) / out[pas]).write_bytes(zlib.compress(toks.encode(), 6))
     finally:
         os.unlink(path)
     return out

@@ -59,8 +59,6 @@ ENGINE = (
      "          bcur = act <= bk - BAM_ILIM || act >= bk + BAM_ILIM ? 1.f : 0.f;\n"
      "        }\n"
      "#endif\n", 1),
-    ("        const float ov = fmaxf((fabsf(act) - c_frclim[i]) / c_frclim[i], 0.f);  // the relative overshoot o\n",
-     "        const float ov = fmaxf((fabsf(act) - BAM_SCALE(c_frclim[i])) / BAM_SCALE(c_frclim[i]), 0.f);  // the relative overshoot o\n", 1),
     ("        act = fminf(fmaxf(act, -c_frclim[i]), c_frclim[i]);\n"
      "        clamp = act <= -c_frclim[i] || act >= c_frclim[i];  // at the limit: MuJoCo Warp's actuator_lam test\n",
      "        act = fminf(fmaxf(act, -BAM_SCALE(c_frclim[i])), BAM_SCALE(c_frclim[i]));\n"

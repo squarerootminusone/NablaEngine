@@ -2,17 +2,11 @@
 
 from nablaengine.g1_engine import motor_hooks as g1_motor_hooks
 from nablaengine.g1_engine.motor_hooks import _lit
-from nablaengine.forest_engine import step
-
-check = g1_motor_hooks.check
-
 
 def hooks(m, motor):
     """The (anchor, replacement) edits for motor (a nablaengine.motor.MotorLimits, or None: ())."""
     if motor is None:
         return ()
-    check(motor)
-    assert step.clamp_implicit()[0] != 2
     t = motor.table(m).ravel()
     lit = ", ".join(_lit(x) for x in t)
     rfms = "#define RFMS(a, b, c) __fmaf_rn(-(a), (b), (c))  // c - a b, one rounding\n"

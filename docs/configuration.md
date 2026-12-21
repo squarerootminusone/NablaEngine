@@ -36,27 +36,16 @@ knobs. There are two kinds of `DK_*` knobs:
 | variable | default | effect | changes results? |
 |---|---|---|---|
 | `DK_ENGINE` | `auto` (forest) | engine for G1-class models: `forest`, `tree` (or `g1`), `auto`; `engines.prefer_forest/prefer_tree(m)` override per model | `tree` vs `forest`: rounding |
-| `DK_CLAMP_IMPLICIT` | `0` | implicitfast damping on a dof clamped at its actuator force range: 0 keeps kv, 1 drops it, 2 fades it (differentiated); one value per process | 1, 2: yes |
-| `DK_CLAMP_IMPLICIT_DELTA` | `0.2` | width of mode 2 (only with `DK_CLAMP_IMPLICIT=2`) | yes (mode 2) |
 | `DK_MAXCON` | 64 (32 for models with at most 64 pairs) | contact capacity per world; experiment switch, warns when set (prefer `init(max_contacts=)`) | yes |
 | `DK_OVERFLOW_WARN` | `0` | `1`: diagnostics readers warn on contact / row capacity overflow | no |
 | `DK_ALLOW_UNSUPPORTED` | unset | comma-separated capability codes (or `all`) turned into warnings; the result is no longer MuJoCo's physics | yes, for the models it lets through |
 | `DK_DEFER_BOX` | `0` | forest: `1` computes box-box and capsule-box pairs in the deferred collision kernel | yes (contact order) |
 | `DK_ENVS_FK` | `auto` | PyTorch envs kinematics form: `batched`, `bodies`, `auto` | rounding |
-| `DK_GJK_MJ4` | `0` | `1`: MuJoCo Warp's newer GJK termination rule | only in degenerate GJK cases |
 | `DK_CCD_NT` | `4` | tangents per pass in the native-CCD contact VJP: 1, 2, 3, 4, 6 or 12; larger is faster and uses more local memory | n > 1: rounding |
-| `DK_MIDPHASE` (experimental) | `auto` | forest collision mid-phase: `auto` (models naming groups), `0`, `1` (node level), `2` (node and group level) | rounding (contact order) |
-| `DK_FOREST_LATENCY` (experimental) | `0` | `1`: two warps per world for small batches (faster below a few hundred worlds, slower above); with mesh pairs `k_pre` collides them itself (V100, a hand with a mesh palm and a cube: forward -31% at 16 worlds) | no |
-| `DK_FOREST_FUSED` (experimental) | `0` | `1`: the forest FFI forward as one kernel per control step (`k_substep`) instead of two per substep, for small batches (RTX 3090, G1: 0.45 -> 0.41 ms at 1 world, 2.65 -> 8.60 ms at 4096). Not with the G1 engine, `DK_FOREST_LATENCY=1`, noslip or more than 64 dofs (`ValueError`); `init()` reports `forward: "fused"` | rounding on some models (bitwise on the G1) |
-| `DK_FOREST_TREE_CHOL` (experimental) | `0` | tree-sparse Cholesky for forest models with at most 64 dofs in one tree. `mass`: the mass-matrix factors; `1`: also the Newton factor where every contact pair is with a world geom or within one chain and there are no equality or tendon rows (e.g. Microduck). Other models: no effect (a warning). `init()` reports `tree_chol` | rounding |
-| `DK_TREE_CHOL_EMIT` (experimental) | `straight` | form of `DK_FOREST_TREE_CHOL`'s code: `straight`, `tables`, or `recip` (reciprocal pivots; RTX 3090, Microduck, 4096 worlds: forward + backward 3.20 -> 2.78 ms per control step) | `straight` / `tables`: no; `recip`: rounding |
-| `DK_FOREST_REUSE_SMALL` (experimental) | `0` | `1`: forest models with at most 32 dofs re-use the Newton factor while no row changes zone (RTX 3090, Microduck, 4096 worlds: forward 2.50 -> 2.32 ms per control step); no effect where `DK_FOREST_TREE_CHOL=1` takes the Newton factor | no |
-| `DK_FOREST_BAM_C2` (experimental) | `0` | `1`: forest BAM builds (`actuator="bam"`, at most 32 bodies) run the backward's pass through M(q) as channel-2-only sweeps (RTX 3090, 4096 worlds, forward + backward: Microduck 4.04 -> 3.76 ms, G1 7.6 -> 6.9 ms) | rounding (gradients; the forward bitwise) |
+| `DK_TREE_CHOL_EMIT` (experimental) | `straight` | form of the tree engine's `DK_TREE_CHOL` code: `straight`, or `recip` (reciprocal pivots; set by the Metal build) | `straight`: no; `recip`: rounding |
 | `DK_FOREST_CHOL_BLK` (experimental) | `0` | `1`: register-blocked Cholesky for forest models with 44-64 dofs (faster from 44 dofs on V100) | 49-64 dofs on V100: no; otherwise rounding |
 | `DK_FP64` | `0` | `1`: the whole engine in float64 (`forest_engine.fp64`; the JAX side needs `jax_enable_x64`). Set it explicitly: older engines (`legacy/p2p*`) default to float64 | yes |
 | `DK_CCD_DOUBLE` | `0` | `1`: the convex collision routine (GJK / EPA) in float64 inside a float32 build | rounding (contacts near ties) |
-| `DK_CCD_DOUBLE_TOL` | `1` | with `DK_CCD_DOUBLE=1` in a float64 build: the double routine's tolerances; `0` keeps the float32 ones | rounding |
-| `DK_CCD_FLOAT` | `0` | `1`: the float forward experiment for the convex routine (no contact margins) | yes |
 | `DK_ANCHOR` | unset | stiffness k > 0: friction anchors (a position term on tangential and torsional rows, `forest_engine.anchor`); needs an elliptic-cone float32 build | yes |
 | `DK_ANCHOR_SPIN` | unset | `kappa[,f0]` with `DK_ANCHOR`: a soft fingertip's load-dependent twist; kappa (m/rad): the spin spring is kappa x the normal force; f0 (N): torsional friction x cbrt(f_n / f0), clamped to [1/4, 4] x | yes |
 | `DK_SOFT_JOINT` | unset | `1`: hinge / slide joints read `user` = (k3, eta): a hardening spring k q + k3 q^3, and a frictionloss bound frictionloss + eta |k q + k3 q^3| from the substep's position (foam, paper) | yes |
@@ -65,8 +54,6 @@ knobs. There are two kinds of `DK_*` knobs:
 | `DK_CY_POOL` | `0` | `1`: cylinder pairs' dual passes pooled over worlds and substeps before `k_adjoint` | no |
 | `DK_DEFER_CYL` | `0` | `1`: cylinder pairs run in the split forward's `k_ccd` queue instead of on their world's lanes | rounding (contact order) |
 | `DK_IW_HOIST` | `0` | `1`: per-world `invweight0` cached once per step (`k_iw`); its gradient skipped without COM cotangents | no |
-| `DK_NV128_HFORCE` | unset | `nv128` Hessian path: `dense`, `sparse_all`, `dense_all`, `lowrank_all`, `hp_only` (diagnosis) | rounding |
-| `DK_NV128_HWCOLS` | `HW_COLS` | `nv128` low-rank Hessian column capacity (a multiple of CD; diagnosis) | no |
 | `DK_TREE_CHOL` | `0` | the tree-sparse Cholesky mode a PyTorch artifact or Metal build was made with (set by the Metal build); a different value at load time is refused | rounding |
 | `DK_FFI_CMDBUF` | `0` | `1`: FFI handlers XLA may record into command buffers (CUDA graphs); constants upload eagerly per device | no |
 | `DK_ENVS_REUSE_FRAMES` | `1` | `nablaengine.envs`: reuse frame buffers between steps; `0` allocates each step | no |
@@ -104,19 +91,14 @@ knobs. There are two kinds of `DK_*` knobs:
 | `DK_SM90_ADJ_CAP` | `1` | sm_90: G1-engine adjoint cap for terrain builds: `1`, `0`, `N` (64-255) | no |
 | `DK_SM90_FOREST_ADJ_CAP` | `0` | sm_90: apply the terrain adjoint cap to forest terrain builds | no |
 | `DK_FOREST_POST_CAP` | target default | forest forward `k_post` register cap: unset, `0`, `1` | no |
-| `DK_FOREST_HESS_UNROLL` | unset (unrolled except sm_90) | forest Hessian mask loop: `1` unrolled everywhere, `0` loops everywhere | no |
-| `DK_CONTACT_ROLL` | `0` | box-box and capsule-box contact loops rolled, the box clip out of line (smaller code): `1` the adjoint's dual-number copies only, `3` those and the forward's `RF` copies (explicit rounding: bitwise, `k_pre`'s instruction cache), `2` every copy, plain float too | rounding (`2`) |
-| `DK_SORT_CONTACTS` | `0` | `1`: the fused forward sorts its contact table into the canonical (pair, slot) order of the split forward and the mid-phase. Without it the order is that in which the collision lanes arrive, which the compiled collision code decides, so any change of that code (`DK_CONTACT_ROLL=3`, a new narrow phase) permutes the solver's rows; with it the results do not depend on that code, and `DK_DEFER_BOX=1` computes the same contacts in the same order | yes (row order, once) |
+| `DK_CONTACT_ROLL` | `0` | box-box and capsule-box contact loops rolled, the box clip out of line (smaller code): `1` the adjoint's dual-number copies only, `3` those and the forward's `RF` copies (explicit rounding: bitwise, `k_pre`'s instruction cache) | no |
+| `DK_SORT_CONTACTS` | `0` | `1`: the fused forward sorts its contact table into the canonical (pair, slot) order of the split forward. Without it the order is that in which the collision lanes arrive, which the compiled collision code decides, so any change of that code (`DK_CONTACT_ROLL=3`, a new narrow phase) permutes the solver's rows; with it the results do not depend on that code, and `DK_DEFER_BOX=1` computes the same contacts in the same order | yes (row order, once) |
 | `DK_RF_DIV_OOL` | `0` | `1`: `RF` division (the forward's explicitly rounded contact code) through one out-of-line function per unit instead of inline `__fdiv_rn` (smaller code) | no |
-| `DK_FOREST_CHOL_REG` | `0` | sm_90: `chol_solve_reg` for forest models with nv <= 32 | rounding |
 | `DK_FOREST_CHOL_WIDE` | `0` | sm_90: `chol_solve_bcast_wide` for forest models with 36-48 dofs | rounding |
 | `DK_FOREST_CCD_COOP` | `0` | sm_90: cooperative box-box CCD VJP pass | rounding (gradients) |
 | `DK_FOREST_FREE_GYRO` | `0` | sm_90: gyroscopic implicit block for standalone free bodies | yes (those bodies) |
-| `DK_NV128_MCHOL` | `loop` | M factor beyond 64 dofs: `loop`, `straight`, `dense` | rounding |
-| `DK_NV128_HCHOL` | `auto` | Newton Hessian factor beyond 64 dofs: `auto`, `sparse`, `dense` | rounding |
-| `DK_NV128_REUSE` | `0` | `1`: reuse the Hessian factor when no row changed zone (beyond 64 dofs) | rounding |
-| `DK_NV128_DCHOL` | `blk` | dense factor form beyond 64 dofs: `blk`, `crout` | no |
-| `DK_NV128_DCHOL_W` | `8` (<= 72 dofs), else `12` | block width (1-32) of the `blk` factor | no |
+| `DK_NV128_HCHOL` | `auto` | Newton Hessian factor beyond 64 dofs: `auto`, `dense` | rounding |
+| `DK_NV128_DCHOL_W` | `8` (<= 72 dofs), else `12` | block width (1-32) of the dense factor | no |
 | `DK_NV128_PRE_WPSM`, `DK_NV128_POST_WPSM` | `0` | cap on resident worlds per SM of `k_pre` / `k_post` beyond 64 dofs | no |
 
 ### Testing and tooling
@@ -137,6 +119,27 @@ knobs. There are two kinds of `DK_*` knobs:
 | `DK_RAYS_FLAGS` | empty | extra nvcc flags of the ray-cast library | no |
 
 Benchmark and timing kits document their own `*_BENCH_*` variables; none changes results.
+
+### Removed
+
+These were removed on 21 Dec 2026: no workload set them, and they gave no measured win or a later path replaced them.
+Setting one to anything but the value of the code that was kept makes `init()` raise (`config.REMOVED`).
+
+| Variable | What it was |
+|---|---|
+| `DK_FOREST_LATENCY` | two warps per world for small batches (tried and rejected 17 Dec) |
+| `DK_FOREST_FUSED` | the forward as one kernel per control step (slower from a few hundred worlds) |
+| `DK_CLAMP_IMPLICIT`, `DK_CLAMP_IMPLICIT_DELTA` | implicit damping dropped (1) or faded (2) at the joint's force limit |
+| `DK_FOREST_REUSE_SMALL` | Newton factor re-use for at most 32 dofs (every workload has more) |
+| `DK_FOREST_TREE_CHOL` | tree-sparse Cholesky for one-tree models (objects make several trees) |
+| `DK_FOREST_BAM_C2` | channel-2-only sweeps in BAM's backward (no forest BAM workload) |
+| `DK_NV128_HCHOL=sparse`, `DK_NV128_HFORCE`, `DK_NV128_HWCOLS` | low-rank Newton correction above 64 dofs (slower than dense) |
+| `DK_NV128_MCHOL`, `DK_NV128_DCHOL` | the straight and dense M factors, the crout dense factor (the defaults stay) |
+| `DK_GJK_MJ4`, `DK_CCD_FLOAT`, `DK_CCD_DOUBLE_TOL` | GJK termination of MuJoCo Warp 4.0, float convex forward, the double routine's float32 tolerances |
+| `DK_FOREST_HESS_UNROLL`, `DK_FOREST_CHOL_REG` | per-run overrides of the sm_90 defaults (the defaults stay) |
+| `DK_MIDPHASE` | the collision mid-phase (bounding spheres per body and group in front of the broad phase; experimental, nothing enabled it) |
+| `DK_NV128_REUSE` | Newton factor re-use beyond 64 dofs (never measured faster) |
+| `DK_CONTACT_ROLL=2`, `DK_TREE_CHOL_EMIT=tables` | the rounding-changing roll of every copy; the table form of the tree factor |
 
 ## Build options
 
@@ -176,6 +179,6 @@ curve; `"bam"` changes the step signature (state `act`) and every result. For ve
 | `DK_PROFILE`, `DK_TAPE_VERIFY`, `KIN_WPB` | undefined, undefined, `4` | phase timers; debug Hessian check; kinematics worlds per block | timing / debug / no |
 
 Generated from the model, not meant to be overridden: `MAXCON` (`init(max_contacts=)`), `NEFC` (192,
-`init(max_rows=)`), `KDOF` (largest contact support: up to 64 on the forest engine, beyond 32 experimental), model
+`init(max_rows=)`), `KDOF` (largest contact support: up to 32), model
 sizes (`NQ`, `NV`, `NU`, `NB`, `NPAIR`, ...), the tape layout, and feature macros written only into builds that use
 the feature (equality rows, foot offsets, sand).

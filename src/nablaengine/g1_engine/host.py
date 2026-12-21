@@ -151,9 +151,6 @@ __device__ __forceinline__ void pre_world(SimP& s, Hand& g, int w, int lane, con
   substep_pre(s, ctrl + (size_t)w * (NV - 6), lane, tape ? tape + ((size_t)w * nsub + k) * REC_WORDS : nullptr);
   int ncon = min(s.ncon, MAXCON);
   for (int i = lane; i < NV; i += 32) { g.qsm[i] = s.qsm[i]; g.qacc0[i] = s.qacc0[i]; }
-#if DK_CLAMP_IMPLICIT
-  for (int i = lane; i < NV; i += 32) g.kvi[i] = s.kvi[i];
-#endif
   for (int c = lane; c < ncon; c += 32) {
     g.con_pair[c] = s.con_pair[c]; g.con_dim[c] = s.con_dim[c]; g.con_row[c] = s.con_row[c];
     g.con_nrow[c] = s.con_nrow[c]; g.con_nd[c] = s.con_nd[c]; g.con_mu[c] = s.con_mu[c];
@@ -199,9 +196,6 @@ __device__ __forceinline__ void post_world_on(S& s, const Hand& g, int w, int la
     s.min_nu_bits = g.min_nu_bits;
     s.qpos = q; s.qvel = v; s.qsm = g.qsm; s.qacc0 = g.qacc0; s.con_mu = g.con_mu; s.efc_aref = g.efc_aref;
     s.con_pair = g.con_pair; s.con_J = g.con_J; s.con_dof = g.con_dof; s.con_mask = g.con_mask;
-#if DK_CLAMP_IMPLICIT
-    s.kvi = g.kvi;
-#endif
   }
 #ifdef DK_PROFILE
   if (lane < NPROF) s.prof[lane] = 0;

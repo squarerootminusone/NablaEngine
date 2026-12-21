@@ -35,8 +35,6 @@ def problems(m):
     if not active(m):
         return []
     out = []
-    if config.env.get("DK_CCD_FLOAT", "0") not in ("", "0"):
-        out.append(("*", "DK_CCD_FLOAT (the float forward experiment) has no margins"))
     G = mujoco.mjtGeom
     from nablaengine.forest_engine import model_hooks
     bb = (int(G.mjGEOM_BOX), int(G.mjGEOM_BOX))

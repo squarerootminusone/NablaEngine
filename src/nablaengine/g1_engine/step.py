@@ -272,46 +272,11 @@ def solimp_pow2(m):
     return all(float(x) == 2.0 for x in pw)
 
 
-CLAMP_IMPLICIT_DELTA = 0.2
-
-
-def clamp_implicit():
-    """(mode, delta) of the implicit actuator damping on dofs whose actuator force is clamped at jnt_actfrcrange, from
-    $DK_CLAMP_IMPLICIT and $DK_CLAMP_IMPLICIT_DELTA at source generation (docs/configuration.md):
-      0 (default)  the dof keeps kv in implicitfast's M + h kv (MuJoCo / MuJoCo Warp up to 3.17)
-      1            a clamped dof drops it (MuJoCo / MuJoCo Warp 4.0: mjd_actuatorDerivSkip, _jnt_actfrc_clamped); the
-                   dynamics jump where a force reaches its limit
-      2            it fades: kv w with w = exp(-o / delta), o = (|f| - tau_max) / tau_max >= 0 the relative overshoot
-                   of the unclamped PD force (w = 1 at the limit: continuous; 1's limit deep in saturation); the tape
-                   records w per dof and the adjoint differentiates it
-    delta: $DK_CLAMP_IMPLICIT_DELTA (mode 2 only; default CLAMP_IMPLICIT_DELTA)."""
-    raw = config.env.get("DK_CLAMP_IMPLICIT", "") or "0"
-    if raw not in ("0", "1", "2"):
-        raise ValueError(f"DK_CLAMP_IMPLICIT={raw!r}: 0, 1 or 2")
-    mode = int(raw)
-    draw = config.env.get("DK_CLAMP_IMPLICIT_DELTA", "")
-    if draw and mode != 2:
-        raise ValueError("DK_CLAMP_IMPLICIT_DELTA is DK_CLAMP_IMPLICIT=2's width")
-    delta = float(np.float32(draw)) if draw else CLAMP_IMPLICIT_DELTA
-    if not (math.isfinite(delta) and delta > 0.0):
-        raise ValueError(f"DK_CLAMP_IMPLICIT_DELTA={draw!r}: finite and > 0")
-    return mode, delta
-
-
-def clamp_implicit_defines():
-    """The #defines of clamp_implicit() (empty for the default mode 0: the source text unchanged)."""
-    mode, delta = clamp_implicit()
-    if mode == 0:
-        return ""
-    return (f"#define DK_CLAMP_IMPLICIT {mode}  // clamped dofs' implicit kv (step.clamp_implicit)\n"
-            + (f"#define DK_CLAMP_IMPLICIT_DELTA {delta!r}f\n" if mode == 2 else ""))
-
-
 def tree_chol():
     """The tree-sparse Cholesky mode from $DK_TREE_CHOL at source generation (docs/configuration.md; experimental):
       0 (default)  the dense factorizations (CHOL_SOLVE): the source text unchanged
       mass         the mass-matrix factorizations (substep_pre's qacc_smooth: M; implicitfast: M + h diag(kv),
-                   the tape's L_Q) and the adjoint's L_Q solve as A = R' R on the tree pattern (source.tree_tables)
+                   the tape's L_Q) and the adjoint's L_Q solve as A = R' R on the tree pattern (source.tree_chol_device)
       1            those, and where tree_hessian(m) holds: the Newton factorization, its re-use
                    (NEWTON_REUSE: chol_resolve) and the adjoint's L_H solve too (the tape's L_H = R)
     Not bitwise against the dense path (rounding)."""
@@ -395,7 +360,7 @@ def step_header(m, max_contacts=None, terrain=None, max_rows=None):
                f"#define OBJ_E0 {_terrain_mod().OBJ_E0}  // the element index of object slot 0\n"
                "#ifndef TERRAIN_SORT\n#define TERRAIN_SORT 1  // contacts sorted by (pair, element, slot)\n#endif\n")
         pt, g = p + len(tg), g + 1
-    return ter + clamp_implicit_defines() + f"""
+    return ter + f"""
 #define NPAIR {p}
 #define NGEOMC {g}
 #define MAXCON {max_contacts or maxcon(m)}
@@ -437,17 +402,7 @@ STEP_DEVICE = r"""
 #ifndef NEWTON_REUSE
 #define NEWTON_REUSE (NV > 32 && NV <= 35)
 #endif
-// DK_CLAMP_IMPLICIT (step.clamp_implicit): the implicit actuator damping of a dof whose actuator force is clamped;
-// 0 keeps c_kv, 1 and 2 use the dof's s.kvi (set with the clamp test in substep_pre)
-#ifndef DK_CLAMP_IMPLICIT
-#define DK_CLAMP_IMPLICIT 0
-#endif
-static_assert(DK_CLAMP_IMPLICIT >= 0 && DK_CLAMP_IMPLICIT <= 2, "DK_CLAMP_IMPLICIT: 0, 1 or 2");
-#if DK_CLAMP_IMPLICIT
-#define KVI(i) s.kvi[i]
-#else
 #define KVI(i) c_kv[i]
-#endif
 struct Sim {
   float Q[NB][4], X[NB][3];  // body poses
   union {  // the smooth phase's body quantities and the constraint rows are never alive at the same time
@@ -466,9 +421,6 @@ struct Sim {
   };
   float M[NTRI], L[NTRI];  // mass matrix and Cholesky scratch, packed lower triangles TRI(i, j)
   float qpos[NQ], qvel[NV], zero[NV], qsm[NV], qacc0[NV], qacc[NV], Ma[NV], grad[NV], p[NV], Mp[NV], tmp[NV];
-#if DK_CLAMP_IMPLICIT
-  float kvi[NV];  // implicitfast's actuator damping per dof (DK_CLAMP_IMPLICIT)
-#endif
   alignas(16) float cbuf[72];  // CHOL_SOLVE's scratch (chol_solve_bcast)
   float com[3], fric;
   float gx[NGEOMC][3], gq[NGEOMC][4];  // world poses of the collision geoms
@@ -1478,31 +1430,11 @@ __device__ void substep_pre(S& s, const float* ctrl, int lane, float* rec) {
     bool clamp = false;
     if (i < NV) {
       float act = 0.f;
-#if DK_CLAMP_IMPLICIT
-      float kvg = c_kv[i], wv = 1.f;  // the dof's implicit actuator damping; DK_CLAMP_IMPLICIT=2's tape word
-#endif
       if (i >= 6) {
         act = c_kp[i] * (ctrl[i - 6] - s.qpos[i + 1]) - c_kv[i] * s.qvel[i];
-#if DK_CLAMP_IMPLICIT == 2
-        const float ov = fmaxf((fabsf(act) - c_frclim[i]) / c_frclim[i], 0.f);  // the relative overshoot o
-#endif
         act = fminf(fmaxf(act, -c_frclim[i]), c_frclim[i]);
         clamp = act <= -c_frclim[i] || act >= c_frclim[i];  // at the limit: MuJoCo Warp's actuator_lam test
-#if DK_CLAMP_IMPLICIT == 1
-        if (clamp) kvg = 0.f;  // MuJoCo 4.0: a clamped force has no implicit damping
-#elif DK_CLAMP_IMPLICIT == 2
-        if (clamp) {  // w = exp(-o / delta), recorded with the force's sign (adjoint: w = |wv|, dw/df = -wv / (delta tau))
-          wv = copysignf(expf(-ov / DK_CLAMP_IMPLICIT_DELTA), act);
-          kvg *= fabsf(wv);
-        }
-#endif
       }
-#if DK_CLAMP_IMPLICIT
-      s.kvi[i] = kvg;
-#if DK_CLAMP_IMPLICIT == 2
-      if (rec) __stcs(rec + OFF_KVW + i, wv);
-#endif
-#endif
       s.qsm[i] = act - s.qsm[i];
     }
     if (rec) {  // tape: the clamp mask (dof bits), stored rather than recomputed: the adjoint's FMA contraction of the
@@ -1893,12 +1825,7 @@ __device__ void substep_post(S& s, int iterations, int lane, int* niter_out, flo
   if (rec) {  // tape: L_Q = chol(M + h kv), a* and a_adv (qvel' = qvel + h a_adv), header
     tape_put(rec + OFF_LQ, s.L, NTRI, REC_WORDS - OFF_LQ, lane);
     tape_put(rec + OFF_QACC, s.qacc, NV, NV, lane);
-#if DK_CLAMP_IMPLICIT == 2  // (the weights after qacc_adv, written by substep_pre: pad only behind them)
-    tape_put(rec + OFF_QADV, s.tmp, NV, NV, lane);
-    for (int i = OFF_KVW + NV + lane; i < OFF_LH; i += 32) __stcs(rec + i, 0.f);
-#else
     tape_put(rec + OFF_QADV, s.tmp, NV, OFF_LH - OFF_QADV, lane);
-#endif
     if (lane == 0) {
       float nu = __int_as_float(s.min_nu_bits);
       unsigned fl = (unsigned)(s.unsupported & 31) | (zchanged ? TAPE_REFACT : 0u) | (conv ? 0u : TAPE_NONCONV)
@@ -1964,9 +1891,6 @@ struct SimNT {  // substep_post: Newton, implicitfast; capacity NC contacts, NR 
   unsigned char con_dim[NC], con_nrow[NC], con_nd[NC];
   float *qpos, *qvel;  // the kernel's outputs (implicitfast only)
   const float *qsm, *qacc0, *con_mu, *efc_aref;  // in Hand
-#if DK_CLAMP_IMPLICIT
-  const float* kvi;  // in Hand
-#endif
   const int* con_pair;
   const float (*con_J)[3][KDOF];
   const unsigned char (*con_dof)[KDOF];
@@ -1983,9 +1907,6 @@ typedef SimNT<MAXCON, NEFC> SimNfull;  // the worlds beyond it (Hand::big)
 
 struct Hand {
   float M[NTRI], qsm[NV], qacc0[NV];
-#if DK_CLAMP_IMPLICIT
-  float kvi[NV];  // substep_pre's implicit actuator damping (DK_CLAMP_IMPLICIT)
-#endif
   float efc_D[NEFC], efc_aref[NEFC];
   alignas(16) float con_J[MAXCON][3][KDOF];  // (16-byte aligned: con_jv's 128-bit loads)
   float con_mu[MAXCON];
@@ -2009,9 +1930,6 @@ struct SimP {  // substep_pre: smooth dynamics, qacc_smooth, collision, contact 
   };
   float* M;  // in Hand (the stores of the CRB, the loads of qacc_smooth's factorization)
   float qpos[NQ], qvel[NV], zero[NV], qsm[NV], qacc0[NV];
-#if DK_CLAMP_IMPLICIT
-  float kvi[NV];  // implicitfast's actuator damping per dof (DK_CLAMP_IMPLICIT), handed to k_post in Hand
-#endif
   float com[3], fric;
   int ncon, nefc, unsupported, min_nu_bits, nefc_dof;
   int con_pair[MAXCON], con_dim[MAXCON], con_row[MAXCON], con_nrow[MAXCON], con_nd[MAXCON];

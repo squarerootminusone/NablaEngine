@@ -136,7 +136,7 @@ NARROW_GEOMS = 256  # (feat/geoms-4096) up to this many collision geoms the pair
 
 def wide(m):
     """More collision geoms than the 8-bit pair word holds: two words per pair (g1 | g2 << 16; then pset, condim and
-    flags as in the narrow word) and 16-bit geom indices in the broad-phase group words; the mid-phase off."""
+    flags as in the narrow word) and 16-bit geom indices in the broad-phase group words."""
     return len(collision_geoms(m)) > NARROW_GEOMS
 
 
@@ -350,9 +350,7 @@ def hess_columns(kdof, passes=3):
     while lo < kdof:
         def lanes(hi):
             return sum(math.ceil((hi - max(lo, b)) / passes) for b in range(hi))
-        if lanes(lo + 1) > 32:
-            from nablaengine.forest_engine import kdof64
-            return sets + kdof64.hess_columns_wide(kdof, lo, passes)
+        assert lanes(lo + 1) <= 32, f"KDOF {kdof} > 32 (capability T11)"
         hi = max(h for h in range(lo + 1, kdof + 1) if lanes(h) <= 32)
         tab = [[(0, 0, 255)] * 32 for _ in range(passes)]
         lane = 0
@@ -377,7 +375,7 @@ def defer_boxes():
 
 def sort_contacts_on():
     """$DK_SORT_CONTACTS (default 0): 1 sorts the fused forward's contact table into the canonical order (pair, slot)
-    that the split forward (k_ccd) and the mid-phase use. Without it the order is that in which collide_pair's lanes
+    that the split forward (k_ccd) uses. Without it the order is that in which collide_pair's lanes
     arrive at add_contact, which the compiled code decides (box_pair's branches, the lanes' return from it): any change
     of that code permutes the contacts and with them the solver's rows (rounding). With it the results do not depend on
     the collision code's layout, and the split forward ($DK_DEFER_BOX=1) computes the same contacts in the same order."""
@@ -450,9 +448,6 @@ def _fixtures_header(m):
 
 
 def _groups_header(m):
-    from nablaengine.forest_engine import midphase
-    if midphase.enabled(m):
-        return midphase.header(m)
     bg = broad_groups(m)
     if bg is None:
         return "#define BROAD_GROUPS 0  // the broad phase over every pair (step.broad_groups)\n"
@@ -463,15 +458,6 @@ def _groups_header(m):
             f"#define GW_SHIFT {16 if wide(m) else 8}  // (c_grp: the geom index's bits)\n"
             f"__device__ const unsigned short c_gstart[{len(st)}] = {{{', '.join(map(str, st))}}};\n"
             f"__device__ const float c_brad[{len(rad)}] = {{{', '.join(repr(float(np.float32(r * (1 + 1e-5) + 1e-6))) + 'f' for r in rad)}}};\n")
-
-
-def clamp_implicit():
-    """(mode, delta) of DK_CLAMP_IMPLICIT / DK_CLAMP_IMPLICIT_DELTA (g1_engine.step.clamp_implicit). The forest engine
-    already drops kv at an actuator's forcerange (MuJoCo Warp up to 3.17 too); the switch is about the joint's
-    actfrcrange: 0 keeps kv there, 1 drops it (MuJoCo 4.0), 2 fades it (kv w, w = exp(-o / delta), o the relative
-    overshoot of the force over the joint's limit; the tape records sign(f) w per dof)."""
-    from nablaengine.g1_engine import step as g1_step
-    return g1_step.clamp_implicit()
 
 
 def _pword_header(m, p):
@@ -500,7 +486,7 @@ def step_header(m, max_contacts=None, max_rows=None):
     p, g, kdof = m.npair, len(collision_geoms(m)), max(max_support(m), 1)
     hs = hess_columns(kdof)
     hcol = [a | b << 8 | thr << 16 for _, _, tab in hs for row in tab for a, b, thr in row]
-    return g1_step.clamp_implicit_defines() + f"""
+    return f"""
 #define NPAIR {p}
 #define NGEOMC {g}
 #define HFC_ITERATIONS {int(m.opt.ccd_iterations)}  // (NablaMimic 0012: the heightfield's deep contacts by GJK, EPA)
@@ -542,11 +528,6 @@ DKC float c_binvw[NB], c_dinvw[NV], c_floss[NV], c_jrange[NV * 2], c_jlim[NV], c
 
 
 STEP_DEVICE = r"""
-// DK_CLAMP_IMPLICIT (clamp_implicit): the implicit kv of a dof whose force is clamped at its joint's actfrcrange
-#ifndef DK_CLAMP_IMPLICIT
-#define DK_CLAMP_IMPLICIT 0
-#endif
-static_assert(DK_CLAMP_IMPLICIT >= 0 && DK_CLAMP_IMPLICIT <= 2, "DK_CLAMP_IMPLICIT: 0, 1 or 2");
 // NEWTON_REUSE: a Newton iteration whose rows all kept their zones (a third of them on a 4096-state corpus) re-uses
 // the last factor (chol_resolve). Split forward, ms per control step (that corpus, 10 iterations): RTX 3090 3.07
 // against 3.34 without (1.66 / 1.77 at 1787 worlds, the waves of 4096 worlds on the target GPUs); V100 2% slower
@@ -581,9 +562,6 @@ struct Sim {
   float M[NTRI], L[NTRI];  // mass matrix and Cholesky scratch, packed lower triangles TRI(i, j)
   float qpos[NQ], qvel[NV], zero[NV], qsm[NV], qacc0[NV], qacc[NV], Ma[NV], grad[NV], p[NV], Mp[NV], tmp[NV];
   unsigned kvoff[(NV + 31) / 32];  // the dofs whose implicit kv is off (actuator forcerange)
-#if DK_CLAMP_IMPLICIT == 2
-  float kvw[NV];  // the joint-limit weights w of the implicit kv (DK_CLAMP_IMPLICIT=2; 1 unclamped)
-#endif
   float con_fo[MAXCON][3];  // the contacts' frame forces (oforce of the last substep)
   float (*oforce)[3];  // null, or con_fo
   alignas(16) float cbuf[CHOL_CB];  // CHOL_SOLVE's scratch (chol_solve_bcast)
@@ -1180,12 +1158,6 @@ __device__ __forceinline__ float contact_invw(int pr, float mu) {
 // a row's D = 1 / max(R, 1e-15), R = invw (1 - imp) / imp
 __device__ __forceinline__ float efc_D(float iw, float imp) { return 1.f / fmaxf(RMUL(iw, RSUB(1.f, imp)) / imp, 1e-15f); }
 
-#ifndef DK_PRE2W  // the latency mode's k_pre (host.py): two warps per world, warp 0 the kinematics and the smooth
-#define DK_PRE2W 0  // dynamics, warp 1 the collision, Jacobians and rows (substep_pre); for small batches
-#endif
-#if DK_PRE2W && defined(DK_PROFILE)
-#error "DK_PRE2W: no phase profile (two warps would share the counters)"
-#endif
 template <class T> struct dk_is_ptr { static constexpr bool value = false; };
 template <class T> struct dk_is_ptr<T*> { static constexpr bool value = true; };
 
@@ -1753,12 +1725,7 @@ template <int PHASE = 0, class S>
 __device__ void substep_pre(S& s, const float* ctrl, int lane, float* rec) {
   const float h = c_misc[0];
   int b = lane, d = (b < NB) ? c_depth[b] : -1, p = (b < NB) ? c_parent[b] : 0;
-  // DK_PRE2W (k_pre of the latency mode, SimP: M in Hand): warp 0 the kinematics, then the smooth dynamics and
-  // qacc_smooth; warp 1 the collision, then (after warp 0's hinge subspaces W, V: named barrier 1) the contact
-  // Jacobians and rows. The two branches share no arrays (SimP's unions split), so the results are the same bits
-  constexpr bool TWO = DK_PRE2W && PHASE == 0 && dk_is_ptr<decltype(s.M)>::value;
-  const int warp = TWO ? (int)(threadIdx.x >> 5) : 0;
-  if (warp == 0) {
+  {
   if (rec) {  // tape: the substep's input state
     tape_put(rec + OFF_QPOS, s.qpos, NQ, NQ, lane);
     tape_put(rec + OFF_QVEL, s.qvel, NV, NV, lane);
@@ -1801,10 +1768,9 @@ __device__ void substep_pre(S& s, const float* ctrl, int lane, float* rec) {
     __syncwarp();
   }
   SUBPROF(14);
-  }  // warp 0
-  if constexpr (TWO) __syncthreads();
+  }
   if constexpr (PHASE != 1) {  // (PHASE 1: kinematics and collision only)
-  if (warp == 0) {
+  {
   const int rt = (b >= 1 && b < NB) ? c_root[b] : 1;  // the body's tree root, whose origin is the tree's point O
   const float O[3] = {s.X[rt][0], s.X[rt][1], s.X[rt][2]};
   if (b >= 1 && b < NB) {
@@ -1824,7 +1790,6 @@ __device__ void substep_pre(S& s, const float* ctrl, int lane, float* rec) {
   }
   __syncwarp();
   SUBPROF(15);
-  if constexpr (TWO) { __threadfence_block(); asm volatile("bar.arrive 1, 64;" ::: "memory"); }  // W, V for warp 1
   for (int L = MAXD - 1; L >= 1; L--) {
     if (d == L && c_nchild[b] > 0) {
       int nch = c_nchild[b];
@@ -1892,9 +1857,6 @@ __device__ void substep_pre(S& s, const float* ctrl, int lane, float* rec) {
     int i = i0 + lane;
     bool clamp = false;
     bool aclamp = false, uclamp = false;
-#if DK_CLAMP_IMPLICIT == 2
-    float wv = 1.f;  // the joint limit's weight of the implicit kv, with the force's sign (1: not clamped there)
-#endif
     if (i < NV) {
       float act = 0.f;
       const int a = ACT_OF(i);
@@ -1906,25 +1868,13 @@ __device__ void substep_pre(S& s, const float* ctrl, int lane, float* rec) {
         aclamp = act <= -c_afrc[i] || act >= c_afrc[i];  // MuJoCo Warp: no implicit kv at the forcerange
         act = fminf(fmaxf(act, -c_afrc[i]), c_afrc[i]);
         clamp = aclamp || act <= -c_frclim[i] || act >= c_frclim[i];  // at the limit: MuJoCo Warp's actuator_lam test
-#if DK_CLAMP_IMPLICIT == 2
-        if (clamp && !aclamp)  // w = exp(-o / delta), o the overshoot over the joint's limit (adjoint: dw/df)
-          wv = copysignf(expf(-fmaxf((fabsf(act) - c_frclim[i]) / c_frclim[i], 0.f) / DK_CLAMP_IMPLICIT_DELTA), act);
-#endif
         act = fminf(fmaxf(act, -c_frclim[i]), c_frclim[i]);
       }
-#if DK_CLAMP_IMPLICIT == 2
-      s.kvw[i] = wv;
-      if (rec) __stcs(rec + OFF_KVW + i, wv);
-#endif
       s.qsm[i] = act - c_damp[i] * s.qvel[i] - s.qsm[i];
     }
     {  // the dofs whose implicit kv is off (actuator force at its forcerange), for substep_post; tape: that mask and
        // the ctrl-clamp mask
-#if DK_CLAMP_IMPLICIT == 1  // MuJoCo 4.0: also off at the joint's actfrcrange
-      unsigned bal = __ballot_sync(0xffffffffu, clamp), ubal = __ballot_sync(0xffffffffu, uclamp);
-#else
       unsigned bal = __ballot_sync(0xffffffffu, aclamp), ubal = __ballot_sync(0xffffffffu, uclamp);
-#endif
       if (lane == 0) s.kvoff[i0 >> 5] = bal;
       if (rec && lane == 0) {
         __stcs(rec + OFF_KVOFF + (i0 >> 5), __uint_as_float(bal));
@@ -1941,11 +1891,11 @@ __device__ void substep_pre(S& s, const float* ctrl, int lane, float* rec) {
   __syncwarp();
   CHOL_M_SOLVE(s.M, s.L, s.qacc0, lane, s.cbuf);
   PROF(1);
-  }  // warp 0
+  }
 
   }  // PHASE != 1
 
-  if (!TWO || warp == 1) {
+  {
   // collision
   if constexpr (PHASE == 2) {  // the contacts of k_pre_a and k_ccd (the caller loaded them), in canonical order
     __syncwarp();
@@ -2043,12 +1993,11 @@ __device__ void substep_pre(S& s, const float* ctrl, int lane, float* rec) {
 #if HAS_DEFER
   sort_contacts(s, lane);  // (the order of the split forward's, whose k_ccd appends in no fixed order)
 #endif
-#if SORT_CONTACTS && !HAS_DEFER && !MIDPHASE
+#if SORT_CONTACTS && !HAS_DEFER
   sort_contacts(s, lane);  // ($DK_SORT_CONTACTS: the same canonical order in the fused forward, step.sort_contacts_on)
 #endif
   }  // PHASE != 2
   PROF(2);
-  if constexpr (TWO) asm volatile("bar.sync 1, 64;" ::: "memory");  // warp 0's hinge subspaces W, V
   if (lane == 0 && s.ncon > MAXCON) s.unsupported |= 4;
   int ncon = uniform_int(min(s.ncon, MAXCON), CON_BITS);
   {  // contact Jacobians: frame rows of J(body2, pos) - J(body1, pos) on the dofs on exactly one chain, packed in
@@ -2209,7 +2158,6 @@ __device__ void substep_pre(S& s, const float* ctrl, int lane, float* rec) {
       __stcs(rec + OFF_CON + i, __uint_as_float(e));
     }
   }  // warp 1 (or the only warp)
-  if constexpr (TWO) __syncthreads();
 }
 
 template <bool NARROW> struct ZWord { typedef unsigned T; };  // the line search's row piece codes
@@ -2261,17 +2209,8 @@ __device__ void substep_post(S& s, int iterations, int lane, int* niter_out, flo
   // the same with and without the tape
   int it = 0;
   bool conv = false, zchanged = rec && iterations <= 0, refact = zchanged, zsame = false;
-#if NEWTON_REUSE_SMALL
-  float hinv = 0.f;  // lane k: the Newton factor's inv_k (DK_FOREST_REUSE_SMALL)
-#endif
   while (it < iterations || refact) {
-#if NEWTON_REUSE_SMALL
-    if (zsame && !refact) {  // (DK_FOREST_REUSE_SMALL: the factor and its inv, hinv, are the same)
-      for (int i = lane; i < NV; i += 32) s.p[i] = -s.grad[i];
-      __syncwarp();
-      chol_resolve_small(s.L, s.p, lane, hinv);
-    } else
-#elif FEAT_CHOL_BLK
+#if FEAT_CHOL_BLK
 #ifndef NEWTON_REUSE_BLK  // (DK_FOREST_CHOL_BLK)
 #define NEWTON_REUSE_BLK 1
 #endif
@@ -2280,17 +2219,6 @@ __device__ void substep_post(S& s, int iterations, int lane, int* niter_out, flo
       for (int i = lane; i < NV; i += 32) s.p[i] = -s.grad[i];
       __syncwarp();
       chol_resolve_blk(s.L, s.p, lane);
-    } else
-#endif
-#elif FEAT_TREE_CHOL_NEWTON
-#ifndef NEWTON_REUSE_TC  // (DK_FOREST_TREE_CHOL)
-#define NEWTON_REUSE_TC 1
-#endif
-#if NEWTON_REUSE_TC
-    if (zsame && !refact) {  // no row changed its zone in the last step: H and its factor in s.L are the same
-      for (int i = lane; i < NV; i += 32) s.p[i] = -s.grad[i];
-      __syncwarp();
-      chol_tree_solve(s.L, s.p, lane);
     } else
 #endif
 #else
@@ -2307,11 +2235,7 @@ __device__ void substep_post(S& s, int iterations, int lane, int* niter_out, flo
       PROF(7);
       for (int i = lane; i < NV; i += 32) s.p[i] = -s.grad[i];
       __syncwarp();
-#if NEWTON_REUSE_SMALL
-      hinv = chol_solve_small_r(s.L, s.L, s.p, lane, s.cbuf);  // (DK_FOREST_REUSE_SMALL)
-#else
       CHOL_H_SOLVE(s.L, s.L, s.p, lane, s.cbuf);
-#endif
     }
     PROF(8);
     if (refact) break;  // the tape's re-factorization: no step
@@ -2460,11 +2384,7 @@ __device__ void substep_post(S& s, int iterations, int lane, int* niter_out, flo
   __syncwarp();
   for (int i = lane; i < NV; i += 32) {  // kv off at the actuator forcerange (substep_pre's kvoff), damping always
     const bool off = (s.kvoff[i >> 5] >> (i & 31)) & 1u;
-#if DK_CLAMP_IMPLICIT == 2
-    s.L[TRI(i, i)] += h * ((off ? 0.f : c_kv[i] * fabsf(s.kvw[i])) + c_damp[i]);
-#else
     s.L[TRI(i, i)] += h * ((off ? 0.f : c_kv[i]) + c_damp[i]);
-#endif
     s.tmp[i] = s.Ma[i];
   }
   __syncwarp();
@@ -2472,12 +2392,7 @@ __device__ void substep_post(S& s, int iterations, int lane, int* niter_out, flo
   if (rec) {  // tape: L_Q = chol(M + h kv), a* and a_adv (qvel' = qvel + h a_adv), header
     tape_put(rec + OFF_LQ, s.L, NTRI, REC_WORDS - OFF_LQ, lane);
     tape_put(rec + OFF_QACC, s.qacc, NV, NV, lane);
-#if DK_CLAMP_IMPLICIT == 2  // (the weights after qacc_adv, written by substep_pre: pad only behind them)
-    tape_put(rec + OFF_QADV, s.tmp, NV, NV, lane);
-    for (int i = OFF_KVW + NV + lane; i < OFF_LH; i += 32) __stcs(rec + i, 0.f);
-#else
     tape_put(rec + OFF_QADV, s.tmp, NV, OFF_LH - OFF_QADV, lane);
-#endif
     if (lane == 0) {
       float nu = __int_as_float(s.min_nu_bits);
       unsigned fl = (unsigned)(s.unsupported & 31) | (zchanged ? TAPE_REFACT : 0u) | (conv ? 0u : TAPE_NONCONV)
@@ -2554,9 +2469,6 @@ struct SimNT {  // substep_post: Newton, implicitfast; capacity NC contacts, NR 
   const unsigned char (*con_dof)[KDOF];
   const unsigned long long* con_mask;
   const unsigned* kvoff;  // in Hand
-#if DK_CLAMP_IMPLICIT == 2
-  const float* kvw;  // in Hand
-#endif
   float (*oforce)[3];  // the contacts' frame forces at the solution (null: not wanted; Hand::con_force)
 #ifdef DK_PROFILE
   long long prof[NPROF], prof_t, prof_u;
@@ -2584,9 +2496,6 @@ struct Hand {
   alignas(16) unsigned char con_dof[MAXCON][KDOF];
   unsigned long long con_mask[MAXCON];
   unsigned kvoff[(NV + 31) / 32];
-#if DK_CLAMP_IMPLICIT == 2
-  float kvw[NV];
-#endif
   float con_force[MAXCON][3];  // the last substep's contact forces in the contact frames (substep_post)
   float con_dist[MAXCON], con_pos[MAXCON][3], con_frame[MAXCON][9];  // substep_pre's (collision, Jacobians, rows)
   SimNfull big;  // k_post's state of a world whose contacts or rows exceed SimN's capacity
@@ -2598,10 +2507,6 @@ struct SimP {  // substep_pre: smooth dynamics, qacc_smooth, collision, contact 
   union {  // the smooth phase's body quantities, then qacc_smooth's factor, then the collision's geoms and candidates
     struct { float AL[NB][3], A[NB][3], F[NB][3], N[NB][3], J[NB][10]; };
     struct { float L[NTRI]; alignas(16) float cbuf[CHOL_CB]; };  // CHOL_SOLVE's scratch
-#if DK_PRE2W  // the collision runs on warp 1 concurrently with the smooth phase: its arrays are not shared
-  };
-  union {
-#endif
 #if BROAD_GROUPS
     struct { float gx[NGEOMC][3], gq[NGEOMC][4], con_dot[MAXCON][CD]; unsigned short cand[NCAND], gcand[NGRP]; };
 #else
@@ -2621,9 +2526,6 @@ struct SimP {  // substep_pre: smooth dynamics, qacc_smooth, collision, contact 
   unsigned char (*con_dof)[KDOF];
   unsigned long long* con_mask;
   unsigned* kvoff;  // in Hand
-#if DK_CLAMP_IMPLICIT == 2
-  float* kvw;  // in Hand
-#endif
   unsigned char *efc_kind, *efc_a;
   signed char* efc_b;
   float *efc_D, *efc_aref;
@@ -2637,11 +2539,6 @@ struct SimP {  // substep_pre: smooth dynamics, qacc_smooth, collision, contact 
 };
 """
 
-_v = (config.env.get("DK_FOREST_HESS_UNROLL") or "").strip()
-if _v not in ("", "0", "1"):
-    raise ValueError(f"$DK_FOREST_HESS_UNROLL={_v!r}: must be 0 or 1 (or unset)")
-if _v:
-    STEP_KERNEL = f"#define DK_FOREST_HESS_UNROLL {_v}\n" + STEP_KERNEL
 
 
 def extra_constants(m):

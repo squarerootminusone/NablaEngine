@@ -81,7 +81,7 @@ In a BAM build `act` is required; elsewhere it is refused.
 - Single-tree robots (a free root, one position servo per hinge) on either engine. On the forest engine: no deferred
   pairs (meshes, `DK_DEFER_BOX`) and at most 64 dofs.
 - Not with BAM (`ValueError` at `init`): kinematics outputs, per-world parameters (`params=`), terrain builds,
-  `contact_forces=True`, `DK_CLAMP_IMPLICIT=2`, the elliptic cone, condim-4 pairs, joint stiffness, `clamp_kv=2`,
+  `contact_forces=True`, the elliptic cone, condim-4 pairs, joint stiffness, `clamp_kv=2`,
   noslip.
 - XL330 servos only; no gradients for the M6 parameters.
 

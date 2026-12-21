@@ -215,12 +215,6 @@ struct Adj {
 #if DK_ADJ_CLAMP_KV == 2
   float u[NV - 6], soft;  // the world's ctrl and delta (clamp_soft) for lam_soft (120 B: still 9 worlds per SM)
 #endif
-#if DK_CLAMP_IMPLICIT
-  float kvi[NV];  // the substep's implicit actuator damping per dof (the forward's Q = M + h diag(kvi))
-#endif
-#if DK_CLAMP_IMPLICIT == 2
-  float kvw[NV];  // the record's sign(f) w per dof (step.py; 1 where unclamped)
-#endif
 };
 
 // LANE_BOUND(lane) at the top of a __noinline__ function: its lane parameter carries no bound for the compiler (the
@@ -692,16 +686,6 @@ __device__ void adj_integrator(Adj& s, int lane) {
 __device__ __noinline__ void adj_solves(Adj& s, const float* rec, int lane) {
   LANE_BOUND(lane);
   const float h = c_misc[0];
-#if DK_CLAMP_IMPLICIT == 1
-  for (int i = lane; i < NV; i += 32)  // MuJoCo 4.0: no implicit damping on a clamped dof (the record's mask)
-    s.kvi[i] = (s.clamp[i >> 5] >> (i & 31)) & 1u ? 0.f : c_kv[i];
-#elif DK_CLAMP_IMPLICIT == 2
-  for (int i = lane; i < NV; i += 32) {  // the recorded weights: kv w, w = |sign(f) w|
-    const float wv = __ldcs(rec + OFF_KVW + i);
-    s.kvw[i] = wv;
-    s.kvi[i] = c_kv[i] * fabsf(wv);
-  }
-#endif
   for (int e = lane; e < NTRI; e += 32) s.L[e] = __ldcs(rec + OFF_LQ + e);
   for (int i = lane; i < NV; i += 32) s.y[i] = s.abar[i];
   tri_solve_packed(s.L, s.y, lane);
@@ -753,23 +737,6 @@ __device__ __forceinline__ float lam_soft(const Adj& s, int i) {
 // kp lam~; DK_ADJ_CLAMP_KV=2: lam~ of lam_soft), then the substep's input cotangents q bar = q bar_dir -
 // dof_to_qpos(P_q; xi_k) (MuJoCo Warp's _dof_to_qpos: 2 xi (0, P_rot), xi not normalized) and v bar = v' bar - P_v
 __device__ void adj_compose(Adj& s, int lane) {
-#if DK_CLAMP_IMPLICIT == 2
-  {  // the fading implicit damping kv w(f) of the clamped dofs: Q's diagonal h kv w gets w bar = h kv ny a_adv (the
-     // armature's and damping's rule, y = -ny; a_adv = a* - a~, s.aadv is dead here), w = exp(-o / delta) gives
-     // f bar = w bar dw/df with dw/df = -sign(f) w / (delta tau) where o > 0 (|wv| < 1 on a clamped dof), and
-     // f = kp (u - q) - kv v takes f bar as the force's lam does
-    const float h = c_misc[0];
-    for (int i = 6 + lane; i < NV; i += 32) {
-      const float wv = s.kvw[i];
-      if (!((s.clamp[i >> 5] >> (i & 31)) & 1u) || !(fabsf(wv) < 1.f)) continue;
-      const float fb = h * c_kv[i] * s.ny[i] * (s.a[i] - s.at[i]) * (-wv / (DK_CLAMP_IMPLICIT_DELTA * c_frclim[i]));
-      s.Pq[i] += c_kp[i] * fb;
-      s.Pv[i] += c_kv[i] * fb;
-      s.ubar[i - 6] += c_kp[i] * fb;
-    }
-    __syncwarp();
-  }
-#endif
   for (int i = 6 + lane; i < NV; i += 32) {
     float lt = LAM_ACT(s, i), kl = c_kp[i] * lt;
     s.Pq[i] += kl;

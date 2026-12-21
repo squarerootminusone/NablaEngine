@@ -12,10 +12,10 @@ from nablaengine import config
 
 __all__ = ("VARIANTS", "FWD_VARIANT", "FWD_UNIT", "NONFINITE_QPOS", "NONFINITE_QVEL", "NONFINITE_CTRL",
            "NONFINITE_COT", "NONFINITE_SHIFT", "DIAG", "OVERFLOW_CONTACTS", "OVERFLOW_ROWS", "_ns_dep", "LAST",
-           "NSLOT", "MAX_DEVICES", "UPLOAD_ERR_SMEM", "FOREST_FWD_ATTR", "UPLOAD_ERR_FUSED_SMEM", "FUSED_FWD_ATTR",
-           "FUSED_READY", "VARIANT_UNIT", "FWD_SHIM", "FFI_UNIT", "FFI_SURROGATE", "surrogate_units", "FFI_TERRAIN",
+           "NSLOT", "MAX_DEVICES", "UPLOAD_ERR_SMEM", "FOREST_FWD_ATTR", 
+           "VARIANT_UNIT", "FWD_SHIM", "FFI_UNIT", "FFI_SURROGATE", "surrogate_units", "FFI_TERRAIN",
            "_tag", "_tree_chol_info", "adj_stage_default", "adj_stage", "com_layout", "con_words", "contact_spec",
-           "contact_info", "con_width", "LATENCY_VAR", "latency_mode", "FUSED_VAR", "fused_mode", "fused_check",
+           "contact_info", "con_width", 
            "capacity", "_warn_rows", "library_sources", "_muscle_build", "_act_info", "_gain_tape_words",
            "_iw_tape_words", "_iw_hoist", "_bam_tape_words", "_noslip_pairs", "build_plan", "_anchor_words")  # (re-exported by jax_ffi)
 
@@ -43,16 +43,6 @@ MAX_DEVICES = 64
 UPLOAD_ERR_SMEM = -1
 FOREST_FWD_ATTR = ("  if (cudaFuncSetAttribute(k_substep, cudaFuncAttributeMaxDynamicSharedMemorySize, (int)sizeof(Sim)) != "
                    "cudaSuccess)\n    (void)cudaGetLastError();  // (the fused forward unavailable: the split one only)")
-UPLOAD_ERR_FUSED_SMEM = -2
-FUSED_FWD_ATTR = ("  if (cudaFuncSetAttribute(k_substep, cudaFuncAttributeMaxDynamicSharedMemorySize, (int)sizeof(Sim)) != "
-                  "cudaSuccess) {\n    (void)cudaGetLastError();\n    return @UPLOAD_ERR_FUSED_SMEM@;  // (DK_FOREST_FUSED: "
-                  "struct Sim above the device's shared memory per block)\n  }")
-FUSED_READY = ("    if (rc == UPLOAD_ERR_SMEM)\n",
-               "    if (rc == UPLOAD_ERR_FUSED_SMEM)  // (DK_FOREST_FUSED)\n"
-               "      return ffi::Error::Internal(\"nablaengine.jax_ffi: DK_FOREST_FUSED=1: the fused forward's struct Sim \"\n"
-               "                                  \"(init()'s info['sizeof_sim'] bytes) exceeds this GPU's shared memory per \"\n"
-               "                                  \"block; unset DK_FOREST_FUSED (the split forward)\");\n"
-               "    if (rc == UPLOAD_ERR_SMEM)\n")
 VARIANT_UNIT = r"""
 #include <cuda_runtime.h>
 namespace {  // internal linkage: every variant's kernels, device functions and DKC constants are its own
@@ -760,10 +750,7 @@ def _tag(v):
 
 
 def _tree_chol_info(E, m):
-    if E.forest:
-        from nablaengine._optional import FOREST, load
-        return load("nablaengine.forest_engine", FOREST, "tree_chol").stages(m)
-    return E.step.tree_chol_stages(m)
+    return None if E.forest else E.step.tree_chol_stages(m)
 
 
 def adj_stage_default(E):
@@ -879,53 +866,6 @@ def con_width(info, substeps):
     return (int(substeps) if cf["mode"] == "substeps" else 1) * mc * cw + (int(substeps) * nf * 6 + nf if nf else 0)
 
 
-LATENCY_VAR = "DK_FOREST_LATENCY"
-
-
-def latency_mode():
-    """$DK_FOREST_LATENCY: "1" builds the forest engine's latency mode (small batches: k_pre with two warps per world,
-    warp 0 the smooth dynamics, warp 1 the collision; forest_engine.host DK_PRE2W), "0" or unset not. The same
-    arithmetic, but not always the same bits: on the P2P hand (box pairs, 20 Dec) the contacts reach the table in
-    another order, and with them the solver's rows (step.sort_contacts_on). Part of the build (the forward unit's -D
-    options), so it keys the library cache."""
-    v = (config.env.get(LATENCY_VAR) or "0").strip()
-    if v not in ("0", "1"):
-        raise ValueError(f"${LATENCY_VAR}={v!r}: 0 or 1")
-    return v == "1"
-
-
-FUSED_VAR = "DK_FOREST_FUSED"
-
-
-def fused_mode():
-    """$DK_FOREST_FUSED: "1" builds the forest engine's FFI forward as the fused kernel k_substep (one launch per
-    control step, all substeps with the world's state in shared memory, struct Sim; forest_engine.host DK_SPLIT=0) in
-    place of the split forward (k_pre / k_post per substep, dk_forward_split), for small batches; "0" or unset the
-    split forward. Not bitwise the split forward's results (float32 rounding). Part of the build (the forward unit's -D
-    options), so it keys the library cache; fused_check() lists what it refuses."""
-    v = (config.env.get(FUSED_VAR) or "0").strip()
-    if v not in ("0", "1"):
-        raise ValueError(f"${FUSED_VAR}={v!r}: 0 or 1")
-    return v == "1"
-
-
-def fused_check(E, m, noslip_pairs=None):
-    """ValueError where $DK_FOREST_FUSED=1 cannot build model m (engine modules E): the tree engine, the latency mode,
-    noslip (k_substep does not run the pass), more than 64 dofs (forest_engine.nv128 edits only the split kernels)."""
-    what = f"${FUSED_VAR}=1 (the fused forward)"
-    if not E.forest:
-        raise ValueError(f"{what}: the forest engine only (this model goes to the tree engine; route it with "
-                         "nablaengine.engines.prefer_forest or DK_ENGINE=forest, or unset it)")
-    if latency_mode():
-        raise ValueError(f"{what}: not with ${LATENCY_VAR}=1 (the split forward's latency mode); set one of them")
-    if int(m.opt.noslip_iterations) > 0 or noslip_pairs is not None:
-        raise ValueError(f"{what}: not with noslip (opt.noslip_iterations > 0: the fused forward does not run the "
-                         "noslip pass); unset it")
-    if m.nv > 64:
-        raise ValueError(f"{what}: at most 64 dofs (this model has {m.nv}; forest_engine.nv128 builds the split "
-                         "forward only); unset it")
-
-
 def capacity(m, terrain=None, max_contacts=None, max_rows=None):
     """A build's capacities per world: (max_contacts, max_rows) as the engine generators take them (None: their
     defaults; a terrain build's TerrainConfig.maxcon when max_contacts is None) and the resulting (contacts, rows).
@@ -1022,9 +962,6 @@ def library_sources(m, foot_pairs, forward_unit=False, target=None, terrain=None
         bad += [f"invweight0={params.invweight0!r}"] if params.invweight0 != "model" else []
         raise ValueError(f"PhysicsParams {bad}: the forest engine only (this model goes to the G1 engine; route it "
                          "with nablaengine.engines.prefer_forest)")
-    fused = fused_mode()
-    if fused:
-        fused_check(E, m, noslip_pairs)
     adjoint, host, model_hooks, g1_kin, g1_step, g1_tape = E.adjoint, E.host, E.model_hooks, E.kinematics, E.step, E.tape
     ter = None
     cspec = contact_spec(m, contact_forces, terrain=terrain)
@@ -1142,12 +1079,11 @@ def library_sources(m, foot_pairs, forward_unit=False, target=None, terrain=None
 
     def unit(v, fwd, pfx):
         src = (VARIANT_UNIT.replace("@FWD_SHIM@", FWD_SHIM if fwd else "")
-               .replace("@FWD_ATTR@", (FUSED_FWD_ATTR if fused else FOREST_FWD_ATTR if E.forest else
+               .replace("@FWD_ATTR@", (FOREST_FWD_ATTR if E.forest else
                                        "  cudaFuncSetAttribute(k_substep, cudaFuncAttributeMaxDynamicSharedMemorySize, "
                                        "(int)sizeof(Sim));") if fwd else "")
                .replace("@PFX@", pfx).replace("@MAX_DEVICES@", str(MAX_DEVICES))
                .replace("@UPLOAD_ERR_SMEM@", str(UPLOAD_ERR_SMEM)).replace("@LOAD_CONSTS@", load)
-               .replace("@UPLOAD_ERR_FUSED_SMEM@", str(UPLOAD_ERR_FUSED_SMEM))
                .replace("@ENGINE@", engine + (osz_host(world_params.apply(g1_step.object_hooks(
                                                   host_kernel, g1_step.OBJECT_HOST_HOOKS, ter,
                                                   **({"m": m} if E.forest else {})), m, params, "host", pw_off))
@@ -1184,15 +1120,6 @@ def library_sources(m, foot_pairs, forward_unit=False, target=None, terrain=None
             units[u] = act_hooks.adj_unit(units[u])
     defines[f"{fp}.cu"] += cuda.unit_defines("forward", target, defines[f"{fp}.cu"],
                                              forest=E.forest)
-    if fused:
-        defines[f"{fp}.cu"] += ["-DDK_SPLIT=0"]
-    if E.forest and latency_mode():
-        defines[f"{fp}.cu"] += ["-DDK_PRE2W=1"] + (["-DCV_DEFER=0"] if E.step.has_defer(m) else [])
-        for u in units:
-            units[u] = units[u].replace("k_adjoint<<<nw, 32,", "k_adjoint<<<nw, 64,").replace(
-                "cudaOccupancyMaxActiveBlocksPerMultiprocessor(&n, k_adjoint, 32,",
-                "cudaOccupancyMaxActiveBlocksPerMultiprocessor(&n, k_adjoint, 64,")
-            defines[u] = defines.get(u, []) + ["-DDK_ADJ_WARPS=2"]
     from nablaengine.g1_engine.adjoint import with_adj_bounds
     light = E.forest and cuda.forest_adj_light(m)
     for v in VARIANTS:
@@ -1257,11 +1184,6 @@ def library_sources(m, foot_pairs, forward_unit=False, target=None, terrain=None
     decls.append(f"static const ForwardFn kForward = {fp}_forward;")
     decls.append(f"static long long (*const kWorkBytes)(int) = {fp}_work_bytes;")
     units["dk_ffi.cu"] = FFI_UNIT.replace("@DEFINES@", "\n".join(defs)).replace("@DECLS@", "\n".join(decls))
-    if fused:
-        assert units["dk_ffi.cu"].count(FUSED_READY[0]) == 1
-        units["dk_ffi.cu"] = units["dk_ffi.cu"].replace(
-            *FUSED_READY).replace("#define UPLOAD_ERR_SMEM ", f"#define UPLOAD_ERR_FUSED_SMEM {UPLOAD_ERR_FUSED_SMEM}\n"
-                                  "#define UPLOAD_ERR_SMEM ", 1)
     if act_hooks is not None:
         units["dk_ffi.cu"] = act_hooks.ffi(units["dk_ffi.cu"], act_n)
     if ter is not None:
@@ -1297,8 +1219,6 @@ def library_sources(m, foot_pairs, forward_unit=False, target=None, terrain=None
                 units[u] = _cc.pool_unit(units[u])
         units["dk_ffi.cu"] += _cc.FFI_POOL
     if E.forest and _iw_hoist(m, params):  # ($DK_IW_HOIST=1: the parameter-cotangent flag in substeps' bit 16)
-        if fused:
-            raise ValueError("DK_IW_HOIST=1 needs the split forward (k_iw writes the tape); unset DK_FOREST_FUSED")
         units["dk_ffi.cu"] = body_params.hoist_ffi(units["dk_ffi.cu"])
     from nablaengine import ffi_cmdbuf
     if ffi_cmdbuf.enabled():  # ($DK_FFI_CMDBUF=1: handlers XLA may record into CUDA graphs)

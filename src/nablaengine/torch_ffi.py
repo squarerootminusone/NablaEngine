@@ -20,7 +20,6 @@ _OVERFLOW_WARN = [config.env.get("DK_OVERFLOW_WARN", "0") not in ("", "0")]
 _ns_dep = sources._ns_dep
 NONFINITE_QPOS, NONFINITE_QVEL, NONFINITE_CTRL, NONFINITE_COT, NONFINITE_SHIFT = (
     sources.NONFINITE_QPOS, sources.NONFINITE_QVEL, sources.NONFINITE_CTRL, sources.NONFINITE_COT, sources.NONFINITE_SHIFT)
-UPLOAD_ERR_FUSED_SMEM = -2
 VARIANTS = sources.VARIANTS
 FWD_UNIT = "dk_fwd"
 ARTIFACT_VERSION = 1
@@ -256,10 +255,8 @@ def _build(arch, model_dir=None, model=None, foot_pairs=None, set_current=True, 
                 obj_mat_words=terrain.material_words() if terrain is not None else 0,
                 motor_limits=motor.key(m) if motor is not None else None,
                 actuator=act.key(m) if act is not None else None, **sources._act_info(m, bam),
-                clamp_implicit=(list(E.step.clamp_implicit()) if hasattr(E.step, "clamp_implicit") else None),
                 tree_chol=sources._tree_chol_info(E, m),
                 tree_chol_mode=config.env.get("DK_TREE_CHOL") or "0",
-                forest_tree_chol_mode=config.env.get("DK_FOREST_TREE_CHOL") or "0",
                 con_words=sources.con_words(m, contact_forces), contact_forces=sources.contact_info(m, cspec),
                 contact_surrogate=bool(contact_surrogate), contact_grad=bool(contact_grad), noslip_pairs=list(nsp) if nsp is not None else None,
                 capacity_diag=bool(capacity_diag), info_words=6 if capacity_diag else 4,
@@ -271,7 +268,6 @@ def _build(arch, model_dir=None, model=None, foot_pairs=None, set_current=True, 
                 foot_pairs=[int(p) for p in fp], arch_flags=plan["arch_flags"],
                 forward_defines=plan["forward_defines"], built=built,
                 forward="fused" if "-DDK_SPLIT=0" in plan["forward_defines"] else "split",
-                forest_fused_mode=(config.env.get("DK_FOREST_FUSED") or "0").strip(),
                 default_model=model_dir is None and model is None)
     js = stem.with_suffix(".json")
     js.write_text(json.dumps(meta, indent=1) + "\n")
@@ -312,14 +308,9 @@ def _stale(js, arch):
         return f"built for the {meta['engine']} engine, $DK_ENGINE selects the {want} engine"
     if meta.get("tree_chol_mode", "0") != (config.env.get("DK_TREE_CHOL") or "0"):
         return f"built with DK_TREE_CHOL={meta.get('tree_chol_mode', '0')}, the environment has another value"
-    fused = (config.env.get("DK_FOREST_FUSED") or "0").strip()
-    if fused not in ("0", "1"):
-        raise _err(f"$DK_FOREST_FUSED={fused!r}: 0 or 1")
-    if meta.get("forest_fused_mode", "0") != fused:
-        return f"built with DK_FOREST_FUSED={meta.get('forest_fused_mode', '0')}, the environment has another value"
-    if meta.get("forest_tree_chol_mode", "0") != (config.env.get("DK_FOREST_TREE_CHOL") or "0"):
-        return (f"built with DK_FOREST_TREE_CHOL={meta.get('forest_tree_chol_mode', '0')}, the environment has another "
-                "value")
+    for k, what in (("forest_fused_mode", "DK_FOREST_FUSED"), ("forest_tree_chol_mode", "DK_FOREST_TREE_CHOL")):
+        if meta.get(k, "0") != "0":  # (switches since removed)
+            return f"built with {what}={meta[k]}, which this version no longer has: rebuild"
     return None
 
 
@@ -550,9 +541,6 @@ def _upload(dev):
         c = _STATE["consts"]
         for unit, f in _STATE["fns"]["upload"]:
             rc = f(c.ctypes.data, st.cuda_stream)
-            if rc == UPLOAD_ERR_FUSED_SMEM:
-                raise _err(f"DK_FOREST_FUSED=1: the fused forward's struct Sim exceeds the shared memory per block of "
-                           f"cuda:{dev}; unset DK_FOREST_FUSED (the split forward)", RuntimeError)
             if rc:
                 raise _err(f"constant upload of {unit} on cuda:{dev} failed ({rc})", RuntimeError)
         st.synchronize()

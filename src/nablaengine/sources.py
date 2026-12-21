@@ -1143,10 +1143,12 @@ def library_sources(m, foot_pairs, forward_unit=False, target=None, terrain=None
     defines[f"{fp}.cu"] += cuda.unit_defines("forward", target, defines[f"{fp}.cu"],
                                              forest=E.forest)
     light = E.forest and cuda.forest_adj_light(m)
+    agp_on = E.forest and any("#define DK_ADJ_GEOM_POOL 1" in u for u in units.values())
     for v in VARIANTS:
         u = f"{_tag(v)}.cu"
         caps = cuda.adjoint_defines(target, defines[u], forest=E.forest, light=light)
-        caps += cuda.tree_adj_cap_defines(target, defines[u] + caps, forest=E.forest, terrain=ter is not None)
+        caps += cuda.tree_adj_cap_defines(target, defines[u] + caps, forest=E.forest, terrain=ter is not None,
+                                          adj_pool=agp_on)
         if caps:
             units[u] = with_adj_bounds(units[u])
             defines[u] += caps
@@ -1233,6 +1235,12 @@ def library_sources(m, foot_pairs, forward_unit=False, target=None, terrain=None
         _cvjp.units(units, cspec, len(VARIANTS))
     if _capd is not None:
         units["dk_ffi.cu"] = _capd.ffi(units["dk_ffi.cu"])
+    if E.forest and any("#define DK_ADJ_GEOM_POOL 1" in u for u in units.values()):  # ($DK_ADJ_GEOM_POOL=1)
+        from nablaengine.forest_engine import adj_geom_pool as _agp
+        for u in list(units):
+            if u != "dk_ffi.cu" and _agp.LAUNCH in units[u]:
+                units[u] = _agp.pool_unit(units[u])
+        units["dk_ffi.cu"] += _agp.FFI_POOL
     if E.forest and any("#define CY_POOL 1" in u for u in units.values()):  # ($DK_CY_POOL=1: contact_coop cy_pool)
         from nablaengine.forest_engine import contact_coop as _cc
         for u in list(units):

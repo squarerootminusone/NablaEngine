@@ -103,6 +103,24 @@ LOAD_CONSTS
   float *gq, *gv, *gu, *dbg = nullptr; int* ai;
   cudaMalloc(&gq, (size_t)nw * NQ * 4); cudaMalloc(&gv, (size_t)nw * NV * 4); cudaMalloc(&gu, (size_t)nw * (NV - 6) * 4);
   cudaMalloc(&ai, (size_t)nw * 4);
+#if defined(AGP_ON) && AGP_ON
+  void* d_agp = nullptr;
+  cudaMalloc(&d_agp, (size_t)agp_bytes(nw, nsub));
+  auto agp_launch = [&]() {
+    AgpPool agp = agp_carve(d_agp, nw, nsub);
+    cudaMemsetAsync(agp.cnt, 0, 3 * sizeof(int), 0);
+    k_agp_set<<<1, 1>>>(agp);
+    k_agp_prep<<<nw * nsub, 32, sizeof(Adj)>>>(nw, nsub, tp, d_com);
+    const long long ab = ((long long)agp.cap * 12 + 63) / 64;
+    const int ag = (int)(ab < 1 ? 1 : (ab < 4096 ? ab : 4096));
+#if AGP_BB_ON
+    k_agp_bb<<<ag, 64>>>(nsub, d_com);
+#endif
+#if AGP_CB_ON
+    k_agp_cb<<<ag, 64>>>(nsub, d_com);
+#endif
+  };
+#endif
   size_t ndbg = (size_t)nw * nsub * DBG_WORDS;
   if (dbg_on) cudaMalloc(&dbg, ndbg * 4);
   float *cq = nullptr, *cv = nullptr;
@@ -116,6 +134,9 @@ LOAD_CONSTS
     if (dbg) cudaMemset(dbg, 0, ndbg * 4);
 #ifdef DK_PROFILE
     if (c == 0) { cudaMemcpyToSymbol(g_aprof, prof_zero, sizeof(unsigned long long) * NAPROF); nprof_a = 0; }
+#endif
+#if defined(AGP_ON) && AGP_ON
+    if (!dbg) agp_launch();
 #endif
     k_adjoint<<<nw, 32, smem_a>>>(nw, nsub, tp, d_fric, d_com, cq, cv, gq, gv, gu, ai, dbg, ADJ_CTRL(dbg)
                                   ADJ_SOFT_ARG(clamp_soft));
@@ -148,6 +169,9 @@ LOAD_CONSTS
     cudaEventRecord(e1); cudaEventSynchronize(e1);
     cudaEventElapsedTime(&ms_f, e0, e1);
     auto adj = [&]() {
+#if defined(AGP_ON) && AGP_ON
+      agp_launch();
+#endif
       k_adjoint<<<nw, 32, smem_a>>>(nw, nsub, tp, d_fric, d_com, cq, cv, gq, gv, gu, ai, nullptr, ADJ_CTRL(false)
                                     ADJ_SOFT_ARG(clamp_soft));
       nprof_a++;

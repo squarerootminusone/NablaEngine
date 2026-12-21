@@ -13,6 +13,7 @@ import os
 from collections.abc import Mapping
 
 KNOBS = frozenset((
+    "DK_ADJ_GEOM_POOL",
     "DK_ADJ_STAGE",
     "DK_ALLOW_UNSUPPORTED",
     "DK_ANCHOR",

@@ -52,6 +52,7 @@ knobs. There are two kinds of `DK_*` knobs:
 | `DK_HSCALE` | unset | `1`: a step length per world (`forest_engine.hscale`; the friction input's last word scales the step) | yes (per world) |
 | `DK_FOREST_CONTACT_COOP` | `1` | cooperative VJP passes for box-box and cylinder contacts in the forest adjoint; `0`: the text unchanged | no |
 | `DK_CY_POOL` | `0` | `1`: cylinder pairs' dual passes pooled over worlds and substeps before `k_adjoint` | no |
+| `DK_ADJ_GEOM_POOL` | `0` | `1`: box-box and sphere/capsule-box dual passes pooled into standalone kernels (`k_agp_prep`, `k_agp_bb`, `k_agp_cb`) before `k_adjoint`, stripping them from `k_adjoint`'s call graph | no |
 | `DK_DEFER_CYL` | `0` | `1`: cylinder pairs run in the split forward's `k_ccd` queue instead of on their world's lanes | rounding (contact order) |
 | `DK_IW_HOIST` | `0` | `1`: per-world `invweight0` cached once per step (`k_iw`); its gradient skipped without COM cotangents | no |
 | `DK_TREE_CHOL` | `0` | the tree-sparse Cholesky mode a PyTorch artifact was made with; a different value at load time is refused | rounding |

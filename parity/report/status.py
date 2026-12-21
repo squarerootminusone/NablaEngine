@@ -249,8 +249,14 @@ HAZARDS = [
      "median gradient error 0.1 at 10 steps, 4e8 at 150 (Open directions); SHAC/Schwarke: > 16 steps explode",
      "32-step windows plus a critic; cut the window at stiff contacts; gradient-norm clipping"),
     ("Contact onset and mode switches", "no force before touching gives no gradient to approach; d0 > 0 or sticking "
-     "→ sliding make the force jump", "first-order estimates biased at onset (Suh et al. ICML 2022)",
+     "→ sliding make the force jump", "first-order estimates biased at onset (Suh et al. ICML 2022); on P2P policy "
+     "states the exact gradient is right, but where hand contacts start, end or chatter the set of contacts changes "
+     "within 0.1 mm in about 70% of directions, so it holds only very close to the state",
      "solimp d0 = 0; forces at a distance in the backward only (DiffMJX CFD); mixing with zeroth-order estimates"),
+    ("Solves that run out of iterations", "the gradient is taken at the solver's last iterate; a substep that "
+     "stops at its iteration limit before converging is differentiated at a point that is not the solution",
+     "about 1% of P2P contact onsets hit the 10-iteration limit, and there the gradient changes by 70-170% once the "
+     "solve converges", "more iterations where contact starts; drop or clip the gradient of capped substeps"),
     ("Near-tied collision features", "when the witness face, edge or vertex of a GJK/EPA or box-box contact is about "
      "to change, the contact point and normal jump, and the replayed derivative is one-sided",
      "curved shapes on bumps fail the gradient check (steps 32–34); f64 differences in piles with near-tied contacts",

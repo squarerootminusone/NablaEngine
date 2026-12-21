@@ -1220,7 +1220,7 @@ def cuda_source(m, max_contacts=None, terrain=None, max_rows=None, params=None, 
             src = noslip.surrogate_hooks(src)
     if bam is not None:
         from nablaengine._optional import BAM, load
-        fbam = load("nablaengine.forest_engine", BAM, "bam_hooks")
+        fbam = load("nablaengine.forest_engine.features", BAM, "bam_hooks")
         fbam.check(m)
         src = fbam.engine(src, bam, m.nv)
     from nablaengine.engine_common import exact_replay

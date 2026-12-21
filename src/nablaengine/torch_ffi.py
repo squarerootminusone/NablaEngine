@@ -171,7 +171,7 @@ def _build(arch, model_dir=None, model=None, foot_pairs=None, set_current=True, 
     units["dk_torch.cu"], defines["dk_torch.cu"] = _torch_unit(m, rec), []
     if capacity_diag:
         from nablaengine._optional import FOREST, load as _load
-        _capd = _load("nablaengine.forest_engine", FOREST, "capacity_diag")
+        _capd = _load("nablaengine.forest_engine.queries", FOREST, "capacity_diag")
         units["dk_torch.cu"] = _capd.torch_unit(units["dk_torch.cu"])
     nov = terrain.velocity_words() + terrain.material_words() if terrain is not None else 0
     if params or nov:

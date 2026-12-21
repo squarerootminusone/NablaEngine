@@ -125,12 +125,12 @@ __device__ __noinline__ void chol_solve_compact(const float* A, float* L, float*
   for (int k = 0; k < NV; k++) {  // forward: L y = b, column-wise
     float yk = __shfl_sync(0xffffffffu, k < 32 ? y0 : y1, k & 31) / L[TRI(k, k)];
     if (r0 == k) y0 = yk; else if (r0 > k) y0 -= L[TRI(r0, k)] * yk;
-    if (r1 == k) y1 = yk; else if (r1 > k) y1 -= L[TRI(r1, k)] * yk;
+    if (r1 == k) y1 = yk; else if (has1 && r1 > k) y1 -= L[TRI(r1, k)] * yk;
   }
   for (int k = NV - 1; k >= 0; k--) {  // backward: L^T x = y
     float xk = __shfl_sync(0xffffffffu, k < 32 ? y0 : y1, k & 31) / L[TRI(k, k)];
     if (r0 == k) y0 = xk; else if (r0 < k) y0 -= L[TRI(k, r0)] * xk;
-    if (r1 == k) y1 = xk; else if (r1 < k) y1 -= L[TRI(k, r1)] * xk;
+    if (r1 == k) y1 = xk; else if (has1 && r1 < k) y1 -= L[TRI(k, r1)] * xk;
   }
   b[r0] = y0;
   if (has1) b[r1] = y1;

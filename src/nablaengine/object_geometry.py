@@ -428,7 +428,7 @@ class ObjectGeometry:
             if params is None:
                 raise ValueError("ObjectGeometry: the com layout has object_size words: pass the build's params=")
             from nablaengine._optional import FOREST, load
-            object_size = load("nablaengine.forest_engine", FOREST, "object_size")
+            object_size = load("nablaengine.forest_engine.params", FOREST, "object_size")
             sg = object_size.size_geom(model, params, (info or {}).get("com_body"))
             hit = np.nonzero(self.geoms == sg)[0]
             self.size_obj = int(hit[0]) if len(hit) else None

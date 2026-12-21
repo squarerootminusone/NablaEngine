@@ -860,7 +860,7 @@ def contact_spec(m, contact_forces=False, foot_wrench=None, contact_frame=False,
         spec = _cf.as_spec(contact_forces, foot_wrench, contact_frame, terrain is not None, m, bool(foot_normal),
                            bool(foot_normal) and bool(getattr(terrain, "terrain_sand", False)))
         from nablaengine._optional import FOREST, load
-        load("nablaengine.forest_engine", FOREST, "contact_forces").check(m, spec)
+        load("nablaengine.forest_engine.queries", FOREST, "contact_forces").check(m, spec)
         return spec
     return _cf.as_spec(contact_forces, foot_wrench, contact_frame, terrain is not None, m, bool(foot_normal))
 
@@ -959,20 +959,20 @@ def library_sources(m, foot_pairs, forward_unit=False, target=None, terrain=None
             raise ValueError("forest_engine.dent: not with contact_grad (contact_vjp's own contact columns)")
     if E.forest:
         from nablaengine._optional import FOREST, load
-        world_params = load("nablaengine.forest_engine", FOREST, "world_params")
+        world_params = load("nablaengine.forest_engine.params", FOREST, "world_params")
         world_params.check(m, params, foot_pairs, com_body)
-        load("nablaengine.forest_engine", FOREST, "actuator_gains").check_build(params, motor, bam)
-        body_params = load("nablaengine.forest_engine", FOREST, "body_params")
+        load("nablaengine.forest_engine.params", FOREST, "actuator_gains").check_build(params, motor, bam)
+        body_params = load("nablaengine.forest_engine.params", FOREST, "body_params")
         body_params.check(m, params, foot_pairs, com_body, terrain, surrogate)
         params = body_params.resolve(m, params, foot_pairs)
-        foot_offset = load("nablaengine.forest_engine", FOREST, "foot_offset")
+        foot_offset = load("nablaengine.forest_engine.params", FOREST, "foot_offset")
         if foot_offset.active(params):
             from nablaengine import terrain as _tr
             foot_offset.check(m, params, foot_pairs, (terrain, _tr.robot_terrain_geoms(m, foot_pairs, terrain.geoms))
                               if terrain is not None else None, surrogate)
         params = foot_offset.resolve(m, params)
         if "object_size" in params.fields:
-            object_size = load("nablaengine.forest_engine", FOREST, "object_size")
+            object_size = load("nablaengine.forest_engine.params", FOREST, "object_size")
             object_size.check(m, params, com_body, terrain)
             params = object_size.resolve(m, params, com_body)
             m = object_size.bound_model(m, params)
@@ -1039,7 +1039,7 @@ def library_sources(m, foot_pairs, forward_unit=False, target=None, terrain=None
         kw["noslip_pairs"] = noslip_pairs
     if E.forest and params and int(m.opt.noslip_iterations) > 0:
         from nablaengine._optional import FOREST, load as _ld
-        _ld("nablaengine.forest_engine", FOREST, "noslip").check_foot(m, params, foot_pairs, noslip_pairs)
+        _ld("nablaengine.forest_engine.features", FOREST, "noslip").check_foot(m, params, foot_pairs, noslip_pairs)
     engine = adjoint.cuda_source(m, mc_in, ter, **kw)
     pw_off = (g1_step.com_words(m) if E.forest else 3) + (terrain.com_words() - 3 if terrain is not None else 0)
     assert engine.count("#include <cuda_runtime.h>\n") == 1 and engine.count("#include") == 1, \
@@ -1048,15 +1048,15 @@ def library_sources(m, foot_pairs, forward_unit=False, target=None, terrain=None
     host_kernel = host.KERNEL
     if E.forest:
         from nablaengine._optional import FOREST, load as _load
-        host_kernel = _load("nablaengine.forest_engine", FOREST, "nv128").host(host_kernel, m)
-        host_kernel = _load("nablaengine.forest_engine", FOREST, "margin_convex").host(host_kernel, m)
+        host_kernel = _load("nablaengine.forest_engine.capacity", FOREST, "nv128").host(host_kernel, m)
+        host_kernel = _load("nablaengine.forest_engine.features", FOREST, "margin_convex").host(host_kernel, m)
         host_kernel = _load("nablaengine.forest_engine", FOREST, "defer_cyl").host(host_kernel, m)
-        host_kernel = _load("nablaengine.forest_engine", FOREST, "dent").host(host_kernel, m)
+        host_kernel = _load("nablaengine.forest_engine.features", FOREST, "dent").host(host_kernel, m)
     if cspec is not None:
         from nablaengine.engine_common import contact_forces as _cf
         if E.forest:
             from nablaengine._optional import FOREST, load as _load
-            _fcf = _load("nablaengine.forest_engine", FOREST, "contact_forces")
+            _fcf = _load("nablaengine.forest_engine.queries", FOREST, "contact_forces")
             engine, host_kernel = _fcf.engine(engine, cspec), _fcf.host(host_kernel, cspec)
             if cspec.foot_split:
                 if "foot_offset" not in params.fields:
@@ -1071,7 +1071,7 @@ def library_sources(m, foot_pairs, forward_unit=False, target=None, terrain=None
             raise ValueError("contact_grad: the forest engine only (this model goes to the G1 engine; "
                              "engines.prefer_forest or DK_ENGINE=forest)")
         from nablaengine._optional import FOREST, load as _load
-        _cvjp = _load("nablaengine.forest_engine", FOREST, "contact_vjp")
+        _cvjp = _load("nablaengine.forest_engine.queries", FOREST, "contact_vjp")
         _cvjp.check(m, cspec, ter, surrogate, bam)
         engine = _cvjp.engine(engine, cspec, m)
         if cspec.foot_split:
@@ -1079,12 +1079,12 @@ def library_sources(m, foot_pairs, forward_unit=False, target=None, terrain=None
     act_hooks, act_n = None, None
     if bam is not None:
         from nablaengine._optional import BAM, load as _load_opt
-        act_hooks = _load_opt("nablaengine.forest_engine" if E.forest else "nablaengine.g1_engine", BAM, "bam_hooks")
+        act_hooks = _load_opt("nablaengine.forest_engine.features" if E.forest else "nablaengine.g1_engine", BAM, "bam_hooks")
         act_n = m.nv
         host_kernel = act_hooks.host(host_kernel)
     elif E.forest and _muscle_build(m):
         from nablaengine._optional import FOREST, load as _load
-        act_hooks, act_n = _load("nablaengine.forest_engine", FOREST, "muscle"), int(m.na)
+        act_hooks, act_n = _load("nablaengine.forest_engine.features", FOREST, "muscle"), int(m.na)
         host_kernel = act_hooks.host(host_kernel)
     _capd = None
     if capacity_diag:
@@ -1092,7 +1092,7 @@ def library_sources(m, foot_pairs, forward_unit=False, target=None, terrain=None
             raise ValueError("capacity_diag: the forest engine only (this model goes to the G1 engine; "
                              "engines.prefer_forest or DK_ENGINE=forest)")
         from nablaengine._optional import FOREST, load as _load
-        _capd = _load("nablaengine.forest_engine", FOREST, "capacity_diag")
+        _capd = _load("nablaengine.forest_engine.queries", FOREST, "capacity_diag")
         engine = _capd.engine(engine)
     units, defines = {}, {}
 
@@ -1271,14 +1271,14 @@ def _gain_tape_words(m, params):
     if not (params and "actuator_kp" in params.fields):
         return 0
     from nablaengine._optional import FOREST, load as _load
-    return _load("nablaengine.forest_engine", FOREST, "actuator_gains").tape_words(m, params)
+    return _load("nablaengine.forest_engine.params", FOREST, "actuator_gains").tape_words(m, params)
 
 
 def _iw_tape_words(m, params):
     if not params or not engines.is_forest(m):
         return 0
     from nablaengine._optional import FOREST, load as _load
-    return _load("nablaengine.forest_engine", FOREST, "body_params").iw_tape_words(m, params)
+    return _load("nablaengine.forest_engine.params", FOREST, "body_params").iw_tape_words(m, params)
 
 
 def _iw_hoist(m, params):
@@ -1295,7 +1295,7 @@ def _noslip_pairs(m, foot_pairs, spec):
     if spec is None:
         return None
     from nablaengine._optional import FOREST, load
-    return load("nablaengine.forest_engine", FOREST, "noslip").resolve_pairs(m, spec)
+    return load("nablaengine.forest_engine.features", FOREST, "noslip").resolve_pairs(m, spec)
 
 
 def build_plan(m, foot_pairs, arch, terrain=None, com_body=None, params=None, max_contacts=None, max_rows=None,

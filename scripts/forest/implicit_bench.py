@@ -119,7 +119,7 @@ def main():
                 def body(carry, _):
                     qc, vc, wc = carry
                     q1, v1, w1 = step_fn(qc, vc, wc, u_, fric, com)
-                    return (q1, v1, w1), jnp.mean(q1 * q1 + v1 * v1)
+                    return (q1, v1, w1), jnp.mean(q1 * q1) + jnp.mean(v1 * v1)
                 _, ls = jax.lax.scan(body, (q_, v_, w), None, length=args.horizon)
                 return jnp.sum(ls)
             return jax.value_and_grad(loss, argnums=(0, 1, 2))(q, v, u)

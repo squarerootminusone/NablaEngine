@@ -736,7 +736,7 @@ __device__ void impl_eval(S& s, int ncon, float h, const float* v, const float* 
       const float alpha_n = EXACT_S2 ? (cn * dsv + h * IMPL_K * dsv - h * cn * ddsv * vn)
                                      : (cn * dsv + h * IMPL_K * dsv);
       c0 = h * alpha_n;
-      const float mu = s.con_mu[c], Lc = mu * fn;
+      const float mu = s.con_dim[c] >= 3 ? s.con_mu[c] : 0.f, Lc = mu * fn;
       if (Lc > 1e-9f) {
 #if IMPL_ANCHOR
         const float u1 = s.con_sproj[c][0] + h * vt1;
@@ -996,7 +996,7 @@ __device__ void substep_post_impl(S& s, int iterations, int lane, int* niter_out
       const unsigned bal = __ballot_sync(0xffffffffu, on);
       const int dst = n_out + __popc(bal & below);
       if (on && dst < MAXCON) {
-        const float fn = s.fcon[c][0], Lc = s.con_mu[c] * fn;
+        const float fn = s.fcon[c][0], Lc = (s.con_dim[c] >= 3 ? s.con_mu[c] : 0.f) * fn;
         float un1 = 0.f, un2 = 0.f;
         if (Lc > 1e-9f) {
           const float vt1 = s.jv_cur[c][1], vt2 = s.jv_cur[c][2];
@@ -1082,7 +1082,7 @@ IMPL_ADJ_CONTACT_VJP = r"""
 // Outputs:
 //   Wv = dPsi/dVv, Wa = dPsi/dVa, Wl = dPsi/dVl, dbar = dPsi/dd, frbar[9] = dPsi/dfr
 __device__ __forceinline__ void contact_impl_vjp(const float* Vv, const float* Va, const float* Vl, const float* fr,
-                                                 float mu, float d, float meff, const float* S_anc,
+                                                 float mu, int dim, float d, float meff, const float* S_anc,
                                                  float* Wv, float* Wa, float* Wl, float* dbar, float* frbar) {
   const float h = c_misc[0];
   const float* n = fr;
@@ -1106,7 +1106,7 @@ __device__ __forceinline__ void contact_impl_vjp(const float* Vv, const float* V
   const float al = dot3(n, Vl), bl1 = dot3(t1, Vl), bl2 = dot3(t2, Vl);
   float ft1 = 0.f, ft2 = 0.f, dL1 = 0.f, dL2 = 0.f;
   float gvt1 = 0.f, gvt2 = 0.f, gs1 = 0.f, gs2 = 0.f;
-  const float Lc = mu * fn;
+  const float Lc = (dim >= 3 ? mu : 0.f) * fn;
   if (Lc > 1e-9f) {
 #if IMPL_ANCHOR
     const float sp1 = dot3(t1, S_anc), sp2 = dot3(t2, S_anc);
@@ -1158,16 +1158,31 @@ IMPL_ADJ_SUBSTEP = r"""
 // Implicit penalty contact analytic adjoint — substep & IFT (after adj_contacts)
 // ===========================================================================
 
-// Compute out[NV] = M(q_pred) * lam using body poses s.Q, s.X (from adj_poses) and twists s.Wl, s.Vl of h*lam (from
-// adj_tree_down), scaled by 1/h, plus c_armature * lam. Automatically honors body_inertial / torso_mass / torso_inertia!
+// Compute out[NV] = M(q_pred) * lam using body poses s.Q, s.X (from adj_poses) and joint axes s.z (from adj_tree_down),
+// plus c_armature * lam. Computes twists of lam directly into s.mF/s.mN (avoiding union UB aliasing with s.Pq/s.Pv).
+// Automatically honors body_inertial / torso_mass / torso_inertia!
 __device__ __noinline__ void impl_m_mul_lam(Adj& s, float* out, int lane) {
   LANE_BOUND(lane);
-  const float inv_h = 1.f / c_misc[0];
+  if (lane == 0) for (int k = 0; k < 3; k++) s.mF[0][k] = s.mN[0][k] = 0.f;
+  __syncwarp();
+  for (int L = 1; L <= MAXD; L++) {
+    for (int b = 1 + lane; b < NB; b += 32) {
+      if (c_depth[b] == L) {
+        const int p = c_parent[b];
+        float r[3], wb[3], vb[3];
+        for (int k = 0; k < 3; k++) r[k] = s.X[b][k] - s.X[p][k];
+        const float sb = JT_OF(b) == JFREE ? 0.f : s.lam[c_dadr[b]];
+        adj_twist(b, s.Q[b], s.z[b], r, s.mF[p], s.mN[p], s.lam, sb, wb, vb);
+        for (int k = 0; k < 3; k++) { s.mF[b][k] = wb[k]; s.mN[b][k] = vb[k]; }
+      }
+    }
+    __syncwarp();
+  }
   for (int b = 1 + lane; b < NB; b += 32) {
-    float ip[7], Jb[10], wl[3], vl[3], nb[3], fb[3];
+    float ip[3], Jb[10], wl[3], vl[3], nb[3], fb[3];
     body_ipos(b, s.com, ip);
     body_inertia(b, s.Q[b], s.X[b], s.X[b], ip, Jb);
-    for (int k = 0; k < 3; k++) { wl[k] = s.Wl[b][k] * inv_h; vl[k] = s.Vl[b][k] * inv_h; }
+    for (int k = 0; k < 3; k++) { wl[k] = s.mF[b][k]; vl[k] = s.mN[b][k]; }
     apply_inertia(Jb, wl, vl, nb, fb);
     for (int k = 0; k < 3; k++) { s.mF[b][k] = fb[k]; s.mN[b][k] = nb[k]; }
   }
@@ -1651,7 +1666,7 @@ def apply_engine(src, m, icfg, max_contacts=None):
         "                  dim == 4 ? PMUS(pair) : 0.f, AWv, AWa, AWl);\n"
     )
     impl_call = (
-        "  contact_impl_vjp(Vv, Va, Vl, fr, mu, d, s.con_meff[c], s.con_anc_S[c], Wv, Wa, Wl, cot, cot + 4);\n"
+        "  contact_impl_vjp(Vv, Va, Vl, fr, mu, dim, d, s.con_meff[c], s.con_anc_S[c], Wv, Wa, Wl, cot, cot + 4);\n"
     )
     if psi_call4 in src:
         src = _patch.sub(src, psi_call4,

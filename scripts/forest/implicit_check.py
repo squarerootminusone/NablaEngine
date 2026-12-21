@@ -122,9 +122,10 @@ class CpuImplicitRef:
         d.qpos[:], d.qvel[:], d.ctrl[:] = qp, v0, ctrl
         mujoco.mj_fwdPosition(m, d)
         mujoco.mj_fwdVelocity(m, d)
+        mujoco.mj_passive(m, d)
         mujoco.mj_fullM(m, d, self.M_buf)
         M = self.M_buf.copy()
-        fb = d.qfrc_bias.copy()
+        fb = d.qfrc_bias - d.qfrc_gravcomp
         nc = d.ncon
         Jn = np.zeros((nc, nv))
         Jt = np.zeros((nc, 2, nv))
@@ -143,7 +144,7 @@ class CpuImplicitRef:
             Jt[i] = F[1:] @ J
             # True distance (MuJoCo's c.dist is true geometric distance even with margin)
             phi0[i] = -float(c.dist)
-            mu[i] = float(c.friction[0])
+            mu[i] = float(c.friction[0]) if int(c.dim) >= 3 else 0.0
             key = (min(g1, g2), max(g1, g2))
             keys.append(key)
             pos_l.append(c.pos.copy())

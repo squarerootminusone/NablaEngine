@@ -134,21 +134,11 @@ static_assert(NB <= 31, "the contact reduction: lanes 0 and 31 take two of the r
 #endif
 static_assert(NAPROF <= 32, "one profile counter per lane");
 
-// Shared memory per world (10108 B on mjlab's G1, against 15740 B without the unions and the register-held contact
-// words below: 9 instead of 6 worlds per SM on the 100 KB SMs of sm_86 / sm_120 (1 KB reserved per block, 128 B
-// granularity: <= 10240 B for 9; the native sm_120 build, NVVM 20, has about 237 registers, which allow 8) and 16
-// instead of 13 on sm_90a, where 128 registers then cap it): what is live through a whole substep, then two unions of
-// arrays whose lifetimes within a substep are disjoint (the phases in adj_substep's order, a __syncwarp() between the
-// last read of one alternative and the first write of the next; no function touches two alternatives of a union that
-// overlap), and a contact batch's per-contact words in the registers of the contacts' lanes (adj_contacts: shuffles
-// instead of a 3.2 KB scratch). The arithmetic and its order are unchanged: the gradients are bitwise the same.
-//   UA: V, aadv (A0 .. A1: V only inside adj_poses' recursion, aadv until adj_integrator) | L, y, abar (A1 .. A2,
-//       adj_solves) | the cotangents b*, fb, tb (A4 .. A7: adj_tree_down to adj_tree_up)
-//   UB: A, A2, Vl, Vy (A3 .. A4: adj_poses / adj_tree_down to body_local_vjp) | {gx, gq, zr (A5 / A6: adj_contacts) |
-//       rb (A7: adj_tree_up)} with P_q, P_v (A5 .. A8: adj_tree_down sets them to 0 after its last read of A .. Vy)
-// Body 0's entries of the union arrays are never read (the root's recursions do not read their parent's). A caller
-// that runs adj_tree_down again after adj_contacts needs A again, and P across adj_tree_down: -DDK_ADJ_DEBUG keeps A,
-// zr, P_q, P_v outside UB (its pass by source does that); the U11 unit test (docs/verification.md) reruns adj_poses
+// Per-world adjoint shared memory: live substep state plus two disjoint-lifetime unions (UA, UB), separated by
+// __syncwarp() between phases; per-contact words stay in lane registers via shuffles.
+//   UA: V, aadv (A0..A1) | L, y, abar (A1..A2, adj_solves) | cotangents b*, fb, tb (A4..A7)
+//   UB: A, A2, Vl, Vy (A3..A4) | {gx, gq (A5..A6) | rb (A7)} + Pq, Pv (A5..A8)
+// Under -DDK_ADJ_DEBUG, A, Pq, Pv remain outside UB so debug passes can re-run adj_tree_down after adj_contacts.
 struct Adj {
   // the substep (A0: from the record) and the adjoint's vectors, dof (NV) or qpos (NQ) indexed
   float q[NQ], v[NV], a[NV], at[NV];  // input state, a*, a~ = a* - a_adv

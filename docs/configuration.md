@@ -42,7 +42,7 @@ knobs. There are two kinds of `DK_*` knobs:
 | `DK_DEFER_BOX` | `0` | forest: `1` computes box-box and capsule-box pairs in the deferred collision kernel | yes (contact order) |
 | `DK_ENVS_FK` | `auto` | PyTorch envs kinematics form: `batched`, `bodies`, `auto` | rounding |
 | `DK_CCD_NT` | `4` | tangents per pass in the native-CCD contact VJP: 1, 2, 3, 4, 6 or 12; larger is faster and uses more local memory | n > 1: rounding |
-| `DK_TREE_CHOL_EMIT` (experimental) | `straight` | form of the tree engine's `DK_TREE_CHOL` code: `straight`, or `recip` (reciprocal pivots; set by the Metal build) | `straight`: no; `recip`: rounding |
+| `DK_TREE_CHOL_EMIT` (experimental) | `straight` | form of the tree engine's `DK_TREE_CHOL` code: `straight`, or `recip` (reciprocal pivots) | `straight`: no; `recip`: rounding |
 | `DK_FOREST_CHOL_BLK` (experimental) | `0` | `1`: register-blocked Cholesky for forest models with 44-64 dofs (faster from 44 dofs on V100) | 49-64 dofs on V100: no; otherwise rounding |
 | `DK_FP64` | `0` | `1`: the whole engine in float64 (`forest_engine.fp64`; the JAX side needs `jax_enable_x64`). Set it explicitly: older engines (`legacy/p2p*`) default to float64 | yes |
 | `DK_CCD_DOUBLE` | `0` | `1`: the convex collision routine (GJK / EPA) in float64 inside a float32 build | rounding (contacts near ties) |
@@ -54,27 +54,9 @@ knobs. There are two kinds of `DK_*` knobs:
 | `DK_CY_POOL` | `0` | `1`: cylinder pairs' dual passes pooled over worlds and substeps before `k_adjoint` | no |
 | `DK_DEFER_CYL` | `0` | `1`: cylinder pairs run in the split forward's `k_ccd` queue instead of on their world's lanes | rounding (contact order) |
 | `DK_IW_HOIST` | `0` | `1`: per-world `invweight0` cached once per step (`k_iw`); its gradient skipped without COM cotangents | no |
-| `DK_TREE_CHOL` | `0` | the tree-sparse Cholesky mode a PyTorch artifact or Metal build was made with (set by the Metal build); a different value at load time is refused | rounding |
+| `DK_TREE_CHOL` | `0` | the tree-sparse Cholesky mode a PyTorch artifact was made with; a different value at load time is refused | rounding |
 | `DK_FFI_CMDBUF` | `0` | `1`: FFI handlers XLA may record into command buffers (CUDA graphs); constants upload eagerly per device | no |
 | `DK_ENVS_REUSE_FRAMES` | `1` | `nablaengine.envs`: reuse frame buffers between steps; `0` allocates each step | no |
-
-### Apple GPUs (Metal)
-
-| variable | default | effect | changes results? |
-|---|---|---|---|
-| `DK_BACKEND` | `metal` on macOS arm64, else `cuda` | the backend behind `nablaengine.torch_ffi`: `cuda` (the CUDA library) or `metal` (Apple GPUs, `docs/api_torch.md`) | yes: the backends are not bitwise the same |
-| `DK_METAL_CACHE` | `~/.cache/nablaengine_metal` | where the Metal builds are kept | no |
-| `DK_METAL_FFI_SLOTS` | `40` | tape slots per pool; pools are added as a differentiable window needs them | no |
-| `DK_METAL_RUNTIME` | `0` | `1`: compile the Metal source at run time even where Xcode's offline compiler is installed (without it, always) | no |
-| `DK_METAL_ADJ_DEVICE` | `auto` | Adj's unions in a per-world device record instead of threadgroup memory (`1`), or automatic by size | no |
-| `DK_METAL_CCD` | `1` | `0`: deferred convex pairs collided in `k_pre` instead of their own pass | rounding (contact order) |
-| `DK_METAL_CHOL` | `0` | `1`: the Metal port's Cholesky variant; `noop` (timing only) | `noop`: yes |
-| `DK_METAL_NEWTON_REUSE` | `1` | reuse the Newton factor while no row changes zone; `0` off | rounding |
-| `DK_METAL_SPLIT_ORDER` | `1` | `k_post` dispatch ordered by row count; `0` off | no |
-| `DK_METAL_WPT` | unset | worlds per threadgroup: `n` for every kernel, or `substep=a,adjoint=b,pre=c,post=d` | no |
-| `DK_METAL_PREBUILT_HOST` | `0` | `1`: use the prebuilt host library only (no Swift build) | no |
-| `DK_METAL_FFI_DEFINES` | empty | extra `-D` options of the Metal FFI host | depends |
-| `DK_DEFINES` | empty | extra `-D` options of the Metal translation | depends |
 
 ### Per-architecture code generation
 

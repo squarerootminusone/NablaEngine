@@ -2113,26 +2113,13 @@ __device__ __noinline__ bool terrain_hfield_point(int j, int gt, const float* sz
 }
 
 #if TERRAIN_HF_NATIVE
-// ---- native heightfield contacts (TerrainConfig.mode = "native"): MuJoCo's prisms (mjc_ConvexHField / MuJoCo Warp's
-// ccd_hfield_kernel: the cells under the geom's bounding box, two triangular prisms per cell from the triangle down to
-// the heightfield's bottom), each measured exactly in closed form instead of GJK / EPA, and MuJoCo's choice of at most 4
-// contacts per geom and heightfield (the deepest, the farthest from it, the farthest from their line, the fourth)
-// among the penetrating candidates. Per prism, the geom's core (sphere: its centre; capsule: its axis segment):
-//  - disjoint from the prism: for every prism face whose face region the core's points project into, the two ends of
-//    that part of the core (each one's exact distance to the prism is its height above the face); and the closest
-//    pair when it lies on a prism edge or vertex (point-to-point normal);
-//  - intersecting the prism: the minimum translation by the separating axes (face normals, axis x edge directions),
-//    at the core's deepest point along it (the middle of the core where the core is parallel to the face).
-// On a flat heightfield this gives the plane's contacts (a capsule: its two ends). Contact types for the adjoint:
-// HF_FACE (constant normal), HF_POINT (normal from a fixed prism point q to the core point), HF_DEEP (constant normal).
-// The geom's core, the prisms' vertices, the prism routine (hf_prism) and a chosen contact's geometry are written with
-// the explicit roundings (RMUL, RADD, RFMA: source.py) and inlined into the forward (hfield_native) and the adjoint's
-// replay (hfield_native_one): each copy computes the same bits in any kernel, compilation unit or -fmad setting. Inlined,
-// the prism's arrays (indexed by constants once unrolled) stay in registers; the forward keeps only its candidates in
-// local memory
+// ---- native heightfield contacts (TerrainConfig.mode = "native"): MuJoCo's prisms (mjc_ConvexHField: two triangular
+// prisms per cell under the geom's bounding box, from the surface triangle down to the heightfield bottom). Returns
+// one contact per penetrating prism (deepest point) in prism order, up to HF_MAXCON = 50 (mjMAXCONPAIR).
+// Contact types for the adjoint: HF_FACE (constant normal), HF_POINT (point-to-point normal from prism q), HF_DEEP
+// (penetrating prism core, resolved by GJK/EPA when HF_DEEP_CCD=1).
+// Core, prism vertices, and hf_prism use explicit rounding (RMUL/RADD/RFMA) so forward and adjoint replay match bit-for-bit.
 #define HF_MAXCAND 24
-// (NablaMimic, as MuJoCo C's mjc_ConvexHField) one contact per penetrating prism, its deepest point (C's per-prism
-// penetration with one contact), in prism order, at most mjMAXCONPAIR = 50 per geom and heightfield, no selection
 #define HF_MAXCON 50
 #ifndef HF_DEEP_CCD
 #define HF_DEEP_CCD 1  // (NablaMimic 0012) HF_DEEP by GJK and EPA, as MuJoCo C

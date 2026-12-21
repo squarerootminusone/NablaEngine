@@ -127,7 +127,6 @@ NablaEngine/
 │   ├── g1_engine/            code generator for one free tree: the G1 and other legged robots
 │   ├── jax_ffi.py            JAX interface (XLA FFI)
 │   ├── torch_ffi.py          PyTorch interface
-│   ├── mlx_ffi.py, metal/    Apple GPUs (experimental)
 │   ├── sources.py            CUDA source generation
 │   ├── compiler.py           build and cache of the CUDA library
 │   ├── config.py             every DK_* switch in one place

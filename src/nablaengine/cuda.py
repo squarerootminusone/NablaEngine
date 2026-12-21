@@ -184,7 +184,7 @@ def _warn_test(var, virt):
 def virtual_arch(unit=None, target=None, nvcc_path=None):
     """The virtual architecture whose PTX a compilation unit is built from, or None for the native build
     (-arch=<target>). unit 'forward': the forward / kinematics unit; anything else: the adjoint units, the FFI unit and
-    test programs. sm_120 (see the module docstring): compute_90 for every unit with $DK_SM120_FRONTEND n7 (the
+    test programs. On sm_120: compute_90 for every unit with $DK_SM120_FRONTEND n7 (the
     default), for the forward unit only with split, none with native (n7 / split only where the PTX headers confirm
     it). sm_103: compute_90 for every unit but the forward one with $DK_SM103_FRONTEND adjoint (the default), every
     unit with n7, none with native. The testing switches take precedence on any target: $DK_TEST_FORWARD_VIRTUAL_ARCH for the forward unit,
@@ -212,7 +212,7 @@ def forward_virtual_arch(target=None, nvcc_path=None):
 def arch_flags(unit=None, target=None, nvcc_path=None):
     """nvcc's architecture flags for a compilation unit (unit 'forward': the forward / kinematics kernels; anything
     else: the adjoint units, the FFI unit, test programs): ['-arch=<virtual>', '-code=<target>'] where virtual_arch gives
-    one (sm_120: every unit by default, see the module docstring), else ['-arch=<target>']."""
+    one (sm_120: every unit by default under $DK_SM120_FRONTEND=n7), else ['-arch=<target>']."""
     target = target or arch()
     virt = virtual_arch(unit, target, nvcc_path)
     return [f"-arch={virt}", f"-code={target}"] if virt else [f"-arch={target}"]
@@ -271,7 +271,7 @@ FOREST_POST_DROP = ("sm_90", "sm_90a")
 
 def forest_post_cap(target=None):
     """$DK_FOREST_POST_CAP: True for 1 (the forest engine keeps k_post's __maxnreg__ cap), False for 0; unset: the
-    target's default, False on sm_90 / sm_90a (ptxas's lane rematerialization, module docstring), True elsewhere
+    target's default, False on sm_90 / sm_90a (avoids a ptxas lane-rematerialization miscompile), True elsewhere
     (sm_103: bitwise the uncapped forward, and a faster k_post)."""
     v = (config.env.get(FOREST_POST_VAR) or "").strip()
     if v not in ("", "0", "1"):
@@ -283,12 +283,12 @@ def forest_post_cap(target=None):
 
 def unit_defines(unit=None, target=None, options=(), nvcc_path=None, forest=False):
     """The -D options a compilation unit gets for its build target besides the caller's nvcc options: unit 'forward'
-    (the split forward kernels' unit; see the module docstring) gets the target's register caps (REG_CAPS: sm_90 /
+    (the split forward kernels' unit) gets the target's register caps (REG_CAPS: sm_90 /
     sm_90a and sm_103 ['-DSPLIT_PRE_MINB=16', '-DSPLIT_POST_MAXNREG=128'], sm_120 with the NVVM 7 forward
     ['-DSPLIT_PRE_MINB=16'])
     where its switch is 1 (the default), each unless `options` already bound that kernel; every other unit and target:
     none. forest: a forest-engine unit, which gets no SPLIT_POST_MAXNREG where forest_post_cap(target) is False (by
-    default on sm_90 / sm_90a: ptxas's miscompile, module docstring)."""
+    default on sm_90 / sm_90a to avoid a ptxas miscompile)."""
     if unit != "forward":
         return []
     target = target or arch()

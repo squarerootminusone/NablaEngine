@@ -41,7 +41,7 @@ def grab_windows(sc):
     scene's own placement of it (meta obj_shift: `away` and the lift onto tilted or plank terrain, recorded before the
     scene settles, so a hand that knocks the object while settling does not count as placement), so GRAB's object path
     and the scene's object share a frame."""
-    from .scenes5 import DATA
+    from .scenes.scenes5 import DATA
     W = np.load(DATA / sc.meta["obj"] / "windows.npz")
     B, T = sc.qpos0.shape[0], sc.ctrl.shape[0]
     out = {}
@@ -440,7 +440,7 @@ def main():
     ap.add_argument("--timeline", action="store_true")
     a = ap.parse_args()
     sc = scenes.get(a.scene)
-    from .scenes5 import DATA
+    from .scenes.scenes5 import DATA
     W = grab_windows(sc)
     B = sc.qpos0.shape[0]
     rise = W["obj_pos"][:B, :, 2].max(1) - W["obj_pos"][:B, 0, 2]

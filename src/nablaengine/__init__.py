@@ -12,7 +12,3 @@ def engine_commit():
     if not f.exists():
         return None
     return dict(line.split(" ", 1) for line in f.read_text().split("\n") if " " in line)
-
-from nablaengine import _backend
-
-_backend.install()

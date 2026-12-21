@@ -2424,18 +2424,10 @@ __device__ __forceinline__ void substep(S& s, const float* ctrl, int iterations,
   substep_post(s, iterations, lane, niter_out, rec);
 }
 
-// The split forward (host.py: k_pre, k_post, dk_forward_split): substep_pre and substep_post as two kernels, each
-// with its own state (SimP, SimN: only what that half uses, so more worlds fit an SM, and each kernel's code is about
-// half of k_substep's). Their members have struct Sim's names, so the device code above runs unchanged on all three;
-// arrays that live in global memory are pointers there (struct Hand, one per world: what substep_pre hands to
-// substep_post).
-// substep_post runs on SimNT<SPLIT_NCON, SPLIT_NEFC> in shared memory when the world's contacts and rows fit (corpora:
-// at most 31 contacts and 122 rows), else on a full-capacity SimN in Hand (global memory, the same code).
-// Beyond 64 contacts (tabletop scenes: some 90 contacts at rest), the full capacity (SimN of 17 KB at 128 contacts).
-// At a capacity of 64 (65 to 4096 pairs: the hand-on-arm scenes) 64 contacts and 256 rows: P2P's capsule-handle
-// objects overflow 32 / 128 in some worlds, and the overflow path made k_post 9% slower (Clariden GH200, 1,024 worlds:
-// 0.410 ms per launch at 32 / 128, 0.376 at 64 / 256, 0.446 with every world on the global-memory path; the cube
-// 0.305 / 0.309; same results to the bit). DK_FP32_DEFINES="CV_EPA_C=1 SPLIT_NCON=32 SPLIT_NEFC=128" restores 32 / 128.
+// The split forward (host.py: k_pre, k_post, dk_forward_split): substep_pre (SimP) and substep_post (SimN) run as
+// separate kernels communicating via per-world Hand in global memory. substep_post uses shared-memory SimNT<SPLIT_NCON,
+// SPLIT_NEFC> when a world's contacts/rows fit and falls back to global SimN otherwise.
+// Override via DK_FP32_DEFINES="CV_EPA_C=1 SPLIT_NCON=32 SPLIT_NEFC=128" if tighter shared memory is needed.
 #ifndef SPLIT_NCON
 #define SPLIT_NCON (MAXCON >= 64 ? MAXCON : MAXCON < 32 ? MAXCON : 32)  // k_post's shared-memory capacity: contacts
 #endif

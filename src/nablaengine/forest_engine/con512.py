@@ -1,16 +1,17 @@
-"""Contact capacities above 255 per world (max_contacts 256 .. 511), constraint rows still at most 1023.
+"""Contact capacities above 255 per world (max_contacts 256 .. 511), with constraint rows up to 1023 (or up to 4095
+when combined with forest_engine.rows4095).
 
 A build of at most 255 contacts is not touched: apply() returns its text unchanged, so it stays byte-identical. Above
 255, the edits on adjoint.cuda_source's final text:
   - a row's contact index (efc_a) in 16 bits instead of 8; uniform_int's contact-count width CON_BITS 9;
   - the tape header ncon(9) | nefc(10) << 9 | nlim(6) << 19 | niter(7, saturating at 127) << 25 (nv128: nlim in the
-    reserved word, ncon | nefc << 9 | niter << 25), and every device read of it;
+    reserved word, ncon | nefc << 9 | niter << 25; rows4095 widens nefc to 12 bits), and every device read of it;
   - k_post's shared-memory state at the capacity of 128 contacts and 512 rows: a world with more uses the
     full-capacity state in global memory (Hand::big), the same code (DK_SPLIT_ALL_BIG's path), so the shared memory
     per world stays that of a 128-contact build.
 Refused above 255 (check()): noslip (its pass packs contact indices in 8 bits and caps its directions at 128), terrain
-builds (their slot tables), and rows above 1023 (the line search's 2-bit piece codes in 64 bits, one zone word per
-lane). tape.decode reads the header with header_shifts()."""
+builds (their slot tables), and rows above 4095 (forest_engine.rows4095's cap). tape.decode reads the header with
+header_shifts()."""
 import re
 
 MAX_CONTACTS = 511

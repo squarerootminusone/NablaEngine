@@ -1,5 +1,63 @@
 # Changelog
 
+## Unreleased: this fork (squarerootminusone/NablaEngine), m0 to m29
+
+Changes on top of 1.0.5. Each merge on `main` has a tag (`m0`, `m1`, ...) and was checked against MuJoCo C in float64
+(`parity/`) before it was merged; the [status board](https://paulm.ist/NablaEngine/) lists each one's results.
+
+Closer to MuJoCo C:
+- m0: primitive pairs (plane-cylinder, capsule-box, sphere-capsule, plane-capsule) give MuJoCo C's contacts; meshes,
+  cylinders and ellipsoids use MuJoCo C's convex collision, with its tolerances.
+- m2: a box on a plane gets at most 4 contacts, as in MuJoCo C.
+- m4 to m6, m9: heightfields match MuJoCo C and touch every shape type, gradients included, also on models with more
+  than 2,048 contact pairs.
+
+New:
+- m0: double precision for the whole engine (`DK_FP64=1`; unset means float32). m29: queries and backward options in
+  double precision too.
+- m1: a time step per world (`DK_HSCALE`); friction anchors (`DK_ANCHOR`). m21: anchors on twisting (condim 4)
+  contacts. m23: fingertip twist that grows with the load (`DK_ANCHOR_SPIN`).
+- m3: a different object in each world (shape, mass, inertia, inverse weights). m20: per-world parameters with the
+  elliptic cone.
+- m10: capsule-shaped objects.
+- m14: no-slip with the elliptic cone, on models up to 128 joints.
+- m24: soft joints (`DK_SOFT_JOINT`; joint user words `k3`, `eta`): a cubic spring and friction loss that grows with
+  the spring force, the spring implicit.
+- m25: deformable objects (geom numerics `dent_modes`, `dent_law`, `dent_law_end`, `dent_bend`, `dent_tube`): a
+  smooth sphere or hollow cylinder with whole-body shape modes in the contact rows and a force law per contact.
+  m27: the hollow cylinder's ring modes (`dent_modes` `[2, b]`), so a squeeze flattens it and widens it across.
+- m26: a fixed contact order (contacts sorted by pair), so collision code can change without changing a bit.
+
+Bigger models:
+- m12: more than 256 collision shapes (terrain scenes up to 254).
+- m16, m17: up to 511 contacts and 4,095 constraint rows per world.
+- m19: up to 16 child bodies per body.
+
+Fixes:
+- m7: gradients of ellipsoid contacts are right in every direction (were 98.8%); models of 55 to 64 joints fit in
+  fast memory in double precision.
+- m8: no gradient crash with converged collision. m11: gradient checks of large mesh scenes start and run.
+- m27: with deferred contact pairs, the split forward's last kernel computes the geom poses itself (it read stale
+  ones for the shape modes' Jacobian columns).
+- m28: the elliptic cone with the cylinder job pool (`DK_CY_POOL=1`).
+
+Faster, with bitwise the same results:
+- m10: cylinder and box contact gradients use the whole warp (backward 2.2x faster with cylinders, 1.5x with a cube).
+- m13, m15, m18, m22: speed switches for Play2Perfect training (`DK_FFI_CMDBUF`, `DK_IW_HOIST`, `DK_CY_POOL`,
+  `DK_CCD_NT`, `DK_DEFER_CYL`, `DK_CONTACT_ROLL=1`): 458 -> 308 ms per update at 1,024 worlds, then a faster forward
+  solve with many contacts, a smaller backward kernel and cheaper friction anchors. m26: 12% faster updates with box
+  contacts batched across worlds.
+
+Tooling:
+- `parity/`: a ladder of scenes from one object on a table to two hands and the G1 among furniture, run against
+  MuJoCo C in float64 (one step, free run, gradients against finite differences), and the status board
+  (`parity/report/status.py`).
+- `parity/bench_diffsim/`: speed against MJX, MuJoCo Warp, Genesis, DiffMJX and MuJoCo C (finite differences) on
+  Play2Perfect's scene.
+- `nablaengine.config` and a documented list of every switch (`docs/configuration.md`); CI generates the engine's
+  code for every model, option and switch and diffs it against the base branch.
+- Cluster scripts take paths from `$SCRATCH` and `$USER`; recorded results write them as `$SCRATCH` and `$HOME`.
+
 ## 1.0.5
 
 - Experimental: the PyTorch interface on Apple GPUs (Metal). On macOS 14 or later on arm64,

@@ -26,7 +26,7 @@ from subset import install
 install()
 from hoi import pool, scenes  # noqa: E402
 
-P = os.environ.get("PARITY_TIMES") or "/iopsstor/scratch/cscs/paulmist/nablaengine-parity/times"
+P = os.environ.get("PARITY_TIMES")
 
 
 def main():
@@ -45,7 +45,7 @@ def main():
     a = ap.parse_args()
     out = Path(a.out)
     ext = ".grad.json" if a.mode == "gradcheck" else ".json"
-    tf = Path(P) / f"{a.mode}.json"
+    tf = (Path(P) if P else out.parent.parent / "times") / f"{a.mode}.json"
     try:
         times = json.loads(tf.read_text())
     except (OSError, ValueError):

@@ -11,10 +11,11 @@ N=$(git rev-list --count main..upstream/main)
 [ "$N" = 0 ] && { echo "main already has all of upstream"; exit 0; }
 U=$(git rev-parse --short upstream/main)
 git merge --no-ff upstream/main -m "Sync with sailab-ai/NablaEngine main ($U)"
+M=$(git rev-parse HEAD)
 git show upstream/main:README.md > docs/upstream-README.md
 git add docs/upstream-README.md
 git diff --cached --quiet || git commit -qm "docs: upstream README at $U"
 echo "merged $N upstream commits ($U)"
-C=$(git diff --name-only HEAD^1 HEAD -- src | grep -v -e '^src/nablaengine/metal/' -e '^src/nablaengine/mlx_ffi.py$' || true)
+C=$(git diff --name-only "$M^1" "$M" -- src | grep -v -e '^src/nablaengine/metal/' -e '^src/nablaengine/mlx_ffi.py$' || true)
 if [ -n "$C" ]; then echo "engine code changed, run the parity chain (25% first) before pushing:"; echo "$C"
 else echo "no CUDA engine code changed; push with tools/push_mirrors.sh"; fi

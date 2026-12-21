@@ -53,8 +53,9 @@ fi
 touch "$T/.nojekyll"
 git -C "$T" checkout -q --orphan publish
 git -C "$T" add -A
+REV="$(git rev-parse --short origin/main 2>/dev/null || git rev-parse --short HEAD)"
 git -C "$T" -c user.name="$(git config user.name)" -c user.email="$(git config user.email)" \
-  commit -qm "status page at main $(git rev-parse --short main)$([ -n "$CLIPS" ] && echo ", clips replaced")"
+  commit -qm "status page at main $REV$([ -n "$CLIPS" ] && echo ", clips replaced")"
 if [ -n "$OLD" ]; then
   git -C "$T" push -q --force-with-lease="refs/heads/gh-pages:$OLD" "$URL" publish:refs/heads/gh-pages
 else

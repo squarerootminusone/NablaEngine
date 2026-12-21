@@ -5,7 +5,7 @@
 # With a commit, that commit's nabla/hoi is exported by git archive (the checkout's working tree is not read).
 set -euo pipefail
 cd "$(dirname "$0")/.."
-R="${1:-$HOME/Documents/source/supermimic-ew/upstream/supermimic-nabla}"
+R="${1:-${SUPERMIMIC_NABLA:?pass path to supermimic-nabla checkout or set SUPERMIMIC_NABLA}}"
 N="$R/nabla"
 if [ -n "${2:-}" ]; then
   SRC=$(git -C "$R" rev-parse --short "$2")

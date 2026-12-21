@@ -7,7 +7,7 @@ The default fixtures shipped with the `nablaengine` wheel, so that the quick sta
 | `mjlab/g1_train.mjb`, `mjlab/g1_meta.json` | The Unitree G1 model (mjlab configuration) and its metadata, copied from `fixtures/mjlab` of the repository. |
 | `mjlab/LICENSE` | The licence of the Unitree G1 description (BSD 3-Clause), from MuJoCo Menagerie. |
 | `mjlab/README.md` | The model's provenance and the changes made. |
-| `data/mf_s0.npz` | The benchmark corpus `mf_s0` (4096 states of this G1 model), copied from `benchmarks/data`. |
+| `data/mf_s0.npz` | Optional (`NABLA_PACKAGE_CORPUS=1` at wheel build time): the benchmark corpus `mf_s0` (4096 states of this G1 model), copied from `benchmarks/data`. |
 
 Lookup order (`nablaengine.fixtures`): `$DK_FIXTURES` / `$DK_BENCH_DATA`, then `fixtures/mjlab` / `benchmarks/data` of
 a source checkout, then this copy.

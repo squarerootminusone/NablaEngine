@@ -6,8 +6,7 @@ of this repo.
 
 ## Branches
 
-- `main`: NablaEngine 1.0.5 (8050a65) and the three MuJoCo C parity changes, the same as squarerootminusone/NablaMimic
-  `patches/nablaengine/0001-0003` and the draft PRs sailab-ai/NablaMimic #1-#3. Tag `mimic-v1`.
+- `main`: upstream `sailab-ai/NablaEngine` plus every merged fork change (`m0` through `m28`, starting from `mimic-v1`).
 - `feat/<name>`: one change per branch, off `main`. It goes into `main` only after the parity chain (`parity/`) shows no
   scene getting worse, in float64 on Clariden.
 - `legacy/*` (tags; branches until 15 Dec): frozen, never merged. They rebuild the engines that past results used, patch by patch:
@@ -18,8 +17,6 @@ of this repo.
   - `legacy/p2p-anchor`: `legacy/p2p` + 0102 friction anchor (`DK_ANCHOR`). Clariden `engines/NablaEngine-anc-26c8c908`.
   - `legacy/p2p-objects`: `legacy/p2p` + 0102-0110 (per-world objects). Clariden `p2p-obj-20261214/NablaEngine`.
   The trees equal those dirs except the `.patched` marker file that `setup.sh` wrote.
-- `snap/<cluster>/<root>/<dir>` (tags; branches until 15 Dec): an exact copy of every engine dir found on 14 Dec 2026 (tracked changes and untracked
-  files, one commit on the upstream base), including probes and candidates that have no patch file.
 
 e1ec350 is 1.0.5 plus six upstream commits (Metal and MLX fixes, README), not an older engine.
 
@@ -67,5 +64,5 @@ refreshed from a machine with GitHub access by `tools/push_mirrors.sh` (safe for
 to GitHub, and the mirrors copy GitHub, not the local clone). By hand:
 
 ```bash
-bash tools/push_mirrors.sh     # Clariden /iopsstor/scratch/cscs/paulmist/NablaEngine.git, Lyra /scratch/misterka/NablaEngine.git
+bash tools/push_mirrors.sh     # copies GitHub code branches & tags (excluding gh-pages) to cluster mirrors
 ```

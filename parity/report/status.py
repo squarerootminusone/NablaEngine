@@ -144,7 +144,8 @@ CHANGES = [
                 "split forward's last pre kernel read stale geom poses for the modes' Jacobian columns",
          now="New: the ring's two n = 2 modes along the length (the radial part of the contact's outward normal times "
              "cos 2 theta, sin 2 theta; the bore at 0.86), stiffness fitted to the FE roll between plates: 12 mm widen "
-             "it 5.0 mm across (FE 5.1 mm) at 82 N (FE 87 N); fingers against numpy exact, VJP median 0 in float64; "
+             "it 5.0 mm across (FE 5.1 mm) at 82 N (FE 87 N; redone with the plates pushing along their normal, 55 N "
+             "and 4.7 mm, which the refit P2P numerics give as 53 N and 4.5 mm); fingers against numpy exact, VJP median 0 in float64; "
              "P2P roll 1.33 / 0.55 M steps/s, gradient p99 24 / 18 (tools 1.37 / 0.64); the geom poses computed in that kernel for dent builds; without the "
              "numerics: unchanged, so MuJoCo C parity is m26's"),
     dict(tag="m28", name="Elliptic cone with the cylinder job pool", applies="fix (elliptic models with DK_CY_POOL=1)",
@@ -188,9 +189,11 @@ OPEN = [
      "m18 shrank it (1.8% faster); with contacts in a fixed order the rest shrinks too (4% faster)"),
     ("Contact order", "12%", "faster P2P updates with the hand's box contacts batched across worlds", "open",
      "m26 adds the fixed order (opt-in) and P2P uses it; next, make it the default for every scene"),
-    ("Flat plate along a deformable roll", "0.94×", "the roll's plate force at 12 mm (82 N) against the finite-element "
-     "roll it is fitted to (87 N); it widens 5.0 mm across (FE 5.1 mm)", "done",
-     "m27's ring modes; the bench's column-model curve (11 N) is the soft roll's, not the firm one P2P uses"),
+    ("Flat plate along a deformable roll", "0.96×", "the roll's plate force at 12 mm (53 N) against the finite-element "
+     "roll it is fitted to (55 N); it widens 4.5 mm across (FE 4.7 mm)", "done",
+     "m27's ring modes, refitted on 21 Dec: the FE plate test had pushed the end faces near the rims along the roll's "
+     "axis, which no plate can do (87 N; pushed along the plate's normal: 55 N); ring stiffness 66 -> 47 kN/m, P2P speed "
+     "unchanged; the bench's column-model curve (11 N) is the soft roll's, not the firm one P2P uses"),
     ("Elliptic cone in P2P", "0", "P2P elliptic builds that stop with its default switches (2 copies of a patched line "
      "before m28)", "done",
      "m28 patches the cylinder job pool's copy too; float64 against MuJoCo C: tool position p99 2.5e-9 m (pyramidal "

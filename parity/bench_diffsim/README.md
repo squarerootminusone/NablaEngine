@@ -6,7 +6,7 @@ job added DiffMJX and JaxSim on the GPUs and MuJoCo C with finite-difference gra
 four Grace CPUs; Rewarped was tried on a login node and left out (below). A third job ran MuJoCo Warp with the
 backward passes of two pull requests, with a gradient check against MuJoCo C; a later job ran MuJoCo Warp as ∇PO
 trains through it (last two sections).
-The README chart (`docs/assets/readme/speed_vs_diffsim.svg`) comes from `chart.py`; the numbers are in
+The README chart (`docs/assets/readme/speed-*.svg`) comes from `tools/readme_charts.py`; the numbers are in
 `results/clariden_gh200.json` (made by `summarize.py` from the raw lines in `results/*.jsonl`).
 
 ## Scene and work

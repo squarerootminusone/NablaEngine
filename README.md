@@ -5,9 +5,12 @@
 [![status page](https://img.shields.io/badge/status%20page-paulm.ist%2FNablaEngine-6a4ce2)](https://paulm.ist/NablaEngine/)
 
 Dexterous manipulation version of [sailab-ai/NablaEngine](https://github.com/sailab-ai/NablaEngine), a differentiable GPU physics engine with MuJoCo's
-physics and exact gradiets. We extend the engine to hands, arms, tools, assembly, and humanoids among objects and terrain. Every
+physics and exact gradients. We extend the engine to hands, arms, tools, assembly, and humanoids among objects and terrain. Every
 change on `main` is checked against MuJoCo C first. Results per scene, speed and open problems are on the
 [status board](https://paulm.ist/NablaEngine/).
+
+<p align="center"><img src="docs/assets/readme/policies.webp" alt="Two trained policies: a Sharpa hand on a KUKA arm picks up a hammer and moves it to target poses; the same arm and hand, drawn as collision shapes, puts a screw in its hole in a box and turns it" width="880"></p>
+<p align="center"><sub>Policies trained by backpropagation through the engine: moving a hammer to target poses (2× speed) and driving a screw into a box (2.5×).</sub></p>
 
 <p align="center"><img src="docs/assets/readme/scenes.webp" alt="Nine scenes: a baseball and a tennis ball dented under the fingertips in recorded grasps; a Sharpa hand on a KUKA arm picking up a hammer; a toilet roll squeezed between plates, its stress and shape in section; a peg going into a socket; a hand dragging a cabinet; the G1 carrying a box over bumps; a hand lifting a mug off pebbles; the G1 holding a ball in both hands" width="880"></p>
 
@@ -23,6 +26,19 @@ change on `main` is checked against MuJoCo C first. Results per scene, speed and
 
 Benchmarked on [Play2Perfect](https://arxiv.org/abs/2606.26428) with 1,024 worlds and a 6.67 ms physics step. [∇Mimic](https://github.com/sailab-ai/NablaMimic)'s BONES-SEED and LAFAN1 performance
 matches upstream NablaEngine 1.0.5.
+
+Gradient error on the same scene, against central differences of MuJoCo C in float64:
+
+| | cosine, median | relative error, median |
+|---|---|---|
+| This fork (m28), exact mode (`clamp_kv=1`) | 1.000 | 0.09% |
+| Upstream 1.0.5, exact mode (`clamp_kv=1`) | 1.000 | 0.04% |
+| MuJoCo Warp [#1535](https://github.com/google-deepmind/mujoco_warp/pull/1535) | 1.000 | 0.3% |
+| This fork and upstream, default (`clamp_kv=0`) | 0.991 | 9.5% |
+
+Over 16 steps in float32, on the 12 of 16 worlds where finite differences are well defined. The default keeps the damping
+of servos at their force limit, as MuJoCo Warp's adjoint does; the chart's gradient bars use the exact mode, which is as
+fast. Methods: [`parity/bench_diffsim`](parity/bench_diffsim/README.md).
 
 ## What this fork adds to NablaEngine 1.0.5
 
@@ -85,9 +101,41 @@ To pin a commit for experiments, build it into its own directory (`ENGINE_COMMIT
 bash tools/build_ref.sh <full sha> <engine dir>
 ```
 
-Options, PyTorch only, Apple GPUs and a manual installation: [`docs/install.md`](docs/install.md).
+Options, PyTorch only and a manual installation: [`docs/install.md`](docs/install.md).
 
 ## Quick start
+
+A hand on an arm closed on a tool: 256 grasps in parallel, and the gradient of the tool's spin through every contact.
+
+```python
+import jax, jax.numpy as jnp, numpy as np
+from nablaengine import jax_ffi
+from nablaengine.envs.convert import to_engine
+
+m = to_engine(open("parity/bench_diffsim/p2p_sharpa_iiwa.xml").read()).model   # any MJCF
+jax_ffi.VARIANTS = (jax_ffi.FWD_VARIANT, (1, 0))         # also build the exact gradient
+info = jax_ffi.init(model=m, foot_pairs=[])              # compiles the scene's kernels on first use
+
+z, B = np.load("parity/bench_diffsim/states.npz"), 256   # 128 grasps
+qpos, qvel, ctrl = (jnp.asarray(z[k][np.arange(B) % 128], jnp.float32) for k in ("qpos", "qvel", "ctrl"))
+warm, friction, com = jnp.zeros((B, jax_ffi.warm_words())), jnp.ones(B), jnp.zeros((B, info["com_words"]))
+
+
+def spin(targets):                                       # servo targets: (steps, worlds, servos)
+    def step(state, u):
+        return jax_ffi.step(*state, u, friction, com, substeps=1, clamp_kv=1, normal=0)[:3], None
+    (q, v, _), _ = jax.lax.scan(step, (qpos, qvel, warm), targets)
+    return v[:, m.joint("obj").dofadr[0] + 5]            # the tool's angular velocity about its own z axis
+
+
+targets = jnp.tile(ctrl, (16, 1, 1))
+g = jax.jit(jax.grad(lambda t: spin(t).sum()))(targets)  # (16, 256, 30)
+```
+
+[`examples/hand_grasp.py`](examples/hand_grasp.py) is the same script with a check against finite differences: 0.2% median
+error over the 256 grasps, in float32.
+
+The G1, with the states that ship in the package:
 
 ```python
 import jax
@@ -113,6 +161,20 @@ g = jax.jit(jax.grad(loss))(ctrl)      # through the analytic adjoint
 
 PyTorch: [`docs/api_torch.md`](docs/api_torch.md). Upstream's full README: [`docs/upstream-README.md`](docs/upstream-README.md).
 
+## Limitations
+
+- 507 of 524 validation scenes match MuJoCo C or stay within its tolerance, and 466 pass the gradient check (last
+  validated at `m26`, on a quarter of the steps). Open cases include piles of objects with nearly tied contacts and
+  curved shapes on bumpy terrain.
+- The default gradient mode is approximate for servos at their force limit, which is common with hands. Use
+  `clamp_kv=1, normal=0` for the exact derivative.
+- Gradients grow over long rollouts through contact: the median error is 0.1 over 10 steps, but unusable over 150.
+- Some hand scenes with stiff contacts differ from MuJoCo C in float32 and match in float64.
+- On the G1, the gradient is 8% slower than upstream 1.0.5.
+
+The [status board](https://paulm.ist/NablaEngine/) lists every open problem. Found another?
+[Open an issue](https://github.com/squarerootminusone/NablaEngine/issues).
+
 ## Repository layout
 
 ```text
@@ -122,7 +184,6 @@ NablaEngine/
 │   ├── g1_engine/            code generator for one free tree: the G1 and other legged robots
 │   ├── jax_ffi.py            JAX interface (XLA FFI)
 │   ├── torch_ffi.py          PyTorch interface
-│   ├── mlx_ffi.py, metal/    Apple GPUs (experimental)
 │   ├── sources.py            CUDA source generation
 │   ├── compiler.py           build and cache of the CUDA library
 │   ├── config.py             every DK_* switch in one place
@@ -132,12 +193,11 @@ NablaEngine/
 │   └── actuators/            the BAM servo model
 ├── parity/                   checks against MuJoCo C in float64
 │   ├── hoi/                  the ladder of scenes
-│   ├── clariden/             Slurm scripts: parity chain and speed bench
 │   ├── results/              one summary per engine commit
 │   └── report/               the status board (status.py)
 ├── scripts/                  setup_env.sh, verify.sh and the checks it runs
 ├── benchmarks/               accuracy and speed benchmarks
-├── examples/                 train_bptt.py
+├── examples/                 hand_grasp.py, train_bptt.py
 ├── fixtures/                 the G1 model and the other robots
 ├── docs/                     documentation
 └── tools/                    build a pinned engine, publish the board, sync upstream and cluster mirrors

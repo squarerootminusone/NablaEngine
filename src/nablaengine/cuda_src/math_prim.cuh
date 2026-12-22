@@ -20,6 +20,28 @@ __device__ __forceinline__ void cross(const float* a, const float* b, float* o) 
   o[0] = a[1] * b[2] - a[2] * b[1]; o[1] = a[2] * b[0] - a[0] * b[2]; o[2] = a[0] * b[1] - a[1] * b[0];
 }
 __device__ __forceinline__ float dot3(const float* a, const float* b) { return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]; }
+__device__ __forceinline__ void q2m_fma(const float* q, float* R) {  // row-major 3x3 from unit quaternion (allows FMA)
+  const float q00 = q[0] * q[0], q01 = q[0] * q[1], q02 = q[0] * q[2], q03 = q[0] * q[3], q11 = q[1] * q[1];
+  const float q12 = q[1] * q[2], q13 = q[1] * q[3], q22 = q[2] * q[2], q23 = q[2] * q[3], q33 = q[3] * q[3];
+  R[0] = q00 + q11 - q22 - q33; R[1] = 2.f * (q12 - q03); R[2] = 2.f * (q13 + q02);
+  R[3] = 2.f * (q12 + q03); R[4] = q00 - q11 + q22 - q33; R[5] = 2.f * (q23 - q01);
+  R[6] = 2.f * (q13 - q02); R[7] = 2.f * (q23 + q01); R[8] = q00 - q11 - q22 + q33;
+}
+__device__ __forceinline__ void sym3_from_qd(const float* q, const float* d, float* I) {  // I = R diag(d) R' (xx yy zz xy xz yz)
+  float R[9];
+  q2m_fma(q, R);
+  I[0] = d[0] * R[0] * R[0] + d[1] * R[1] * R[1] + d[2] * R[2] * R[2];
+  I[1] = d[0] * R[3] * R[3] + d[1] * R[4] * R[4] + d[2] * R[5] * R[5];
+  I[2] = d[0] * R[6] * R[6] + d[1] * R[7] * R[7] + d[2] * R[8] * R[8];
+  I[3] = d[0] * R[0] * R[3] + d[1] * R[1] * R[4] + d[2] * R[2] * R[5];
+  I[4] = d[0] * R[0] * R[6] + d[1] * R[1] * R[7] + d[2] * R[2] * R[8];
+  I[5] = d[0] * R[3] * R[6] + d[1] * R[4] * R[7] + d[2] * R[5] * R[8];
+}
+__device__ __forceinline__ void sym3_mul(const float* I, const float* x, float* o) {
+  o[0] = I[0] * x[0] + I[3] * x[1] + I[4] * x[2];
+  o[1] = I[3] * x[0] + I[1] * x[1] + I[5] * x[2];
+  o[2] = I[4] * x[0] + I[5] * x[1] + I[2] * x[2];
+}
 
 // Explicit roundings. The adjoint replays the forward's body poses, collision-geom poses and contact geometry (dist,
 // pos, frame) and needs them bitwise (adjoint.py adj_poses / adj_contacts), in another kernel and, in the JAX library,

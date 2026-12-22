@@ -272,6 +272,13 @@ __device__ __forceinline__ void hf_prism(const float (*v)[3], float zb, const fl
     if (t0 <= t1 && RMUL(RFMA(t0, hd[f], hA[f]), RFMA(t1, hd[f], hA[f])) < 0.f) hit = true;  // the core pierces f
   }
   if (hit) {  // minimum translation: axes fn (faces) and normalize(d x edge); push the core out along +u
+#if HF_DEEP_CCD
+    {  // (NablaMimic 0012) MuJoCo C's contact for the deep case: GJK and EPA on the prism and the full shape
+      float cd, cn[3], ct;
+      if (hfc_deep(P, a, d, r, &cd, cn, &ct)) emit(HF_DEEP, cd, cn, ct, 11);
+      return;
+    }
+#else
     const float dd = dot3_rn(d, d);
     float best = 3.4e38f, bu[3] = {0.f, 0.f, 1.f};
 #pragma unroll
@@ -312,15 +319,9 @@ __device__ __forceinline__ void hf_prism(const float (*v)[3], float zb, const fl
     }
     float tdeep = ud > tol ? 0.f : (ud < -tol ? 1.f : 0.5f);
     if (tin <= tout) tdeep = ud > tol ? tin : (ud < -tol ? tout : 0.5f * (tin + tout));
-#if HF_DEEP_CCD
-    {  // (NablaMimic 0012) MuJoCo C's contact for the deep case: GJK and EPA on the prism and the full shape
-      float cd, cn[3], ct;
-      if (hfc_deep(P, a, d, r, &cd, cn, &ct)) emit(HF_DEEP, cd, cn, ct, 11);
-      return;
-    }
-#endif
     emit(HF_DEEP, RSUB(-best, r), bu, tdeep, 11);
     return;
+#endif
   }
   // disjoint: the face-region ends in front of their face (exact distances), then the closest edge pair if it is closer
   float dmin = 3.4e38f;

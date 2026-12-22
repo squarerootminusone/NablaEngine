@@ -516,17 +516,7 @@ __device__ __noinline__ int adj_terrain_geom(int slot, unsigned aux, int gt, con
     const float h = fmaxf(1e-3f, sqrtf(HFC_CCD_TOLERANCE));
 #endif
     bool ok = true;
-    float vc = 0.f;  // (NablaMimic 0019) the value at the unshifted pose: a replay whose GJK or EPA ends elsewhere on one
-    {                // side (a jump, not a slope) shows as one-sided differences that disagree
-      HfCon o[1];
-      ok = hfield_native_one(jh, gt, sz, p2, q2, aux, o);
-      if (ok) {
-        float pp[3], nn[3];
-        hf_world_point(hh, o[0].pos, pp);
-        hf_mv3(hh + 3, o[0].n, nn);
-        vc = cot[0] * o[0].dist + dot3(pb, pp) + dot3(nbar, nn);
-      }
-    }
+    const float vc = cot[0] * (*dist) + dot3(pb, pos) + dot3(nbar, n);  // value at the unshifted pose (already replayed above)
     for (int dir = 0; dir < 6 && ok; dir++) {
       float val[2] = {0.f, 0.f};
       for (int sg = 0; sg < 2 && ok; sg++) {

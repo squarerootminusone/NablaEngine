@@ -696,14 +696,21 @@ __device__ DK_INL_COLLIDE void collide_pair(S& s, int pair) {
     }
 #if HAS_BOX
     else if (t2 == 3) {
-      float fr[9], cd = dot3(p2, n) - dot3(p1, n);
+      float fr[9], R2[9], cd = dot3(p2, n) - dot3(p1, n);
       make_frame(n, fr);
+      quat2mat(q2, R2);
+      const float ax0[3] = {R2[0] * sz2[0], R2[3] * sz2[0], R2[6] * sz2[0]};
+      const float ax1[3] = {R2[1] * sz2[1], R2[4] * sz2[1], R2[7] * sz2[1]};
+      const float ax2[3] = {R2[2] * sz2[2], R2[5] * sz2[2], R2[8] * sz2[2]};
       for (int i = 0; i < 8; i++) {
-        float cl[3] = {(i & 1) ? sz2[0] : -sz2[0], (i & 2) ? sz2[1] : -sz2[1], (i & 4) ? sz2[2] : -sz2[2]}, cw[3];
-        qrot(q2, cl, cw);
-        float dist = cd + dot3(n, cw), pos[3];
+        const float s0 = (i & 1) ? 1.f : -1.f, s1 = (i & 2) ? 1.f : -1.f, s2 = (i & 4) ? 1.f : -1.f;
+        float cw[3] = {s0 * ax0[0] + s1 * ax1[0] + s2 * ax2[0],
+                       s0 * ax0[1] + s1 * ax1[1] + s2 * ax2[1],
+                       s0 * ax0[2] + s1 * ax1[2] + s2 * ax2[2]};
+        float ld = dot3(n, cw);
+        float dist = cd + ld, pos[3];
         for (int k = 0; k < 3; k++) pos[k] = cw[k] + p2[k] - 0.5f * n[k] * dist;
-        if (dist < 0.f && dot3(n, cw) <= 0.f) add_contact(s, pair, i, dist, pos, fr);  // MuJoCo's mjc_PlaneBox: the bottom 4 (corners pointing up skipped)
+        if (dist < 0.f && ld <= 0.f) add_contact(s, pair, i, dist, pos, fr);  // MuJoCo's mjc_PlaneBox: the bottom 4 (corners pointing up skipped)
       }
     }
 #endif
@@ -1187,19 +1194,28 @@ __device__ void substep_pre(S& s, const float* ctrl, int lane, float* rec) {
 #pragma unroll
     for (int a = 0; a < 12; a++)
       if (a < na) s.M[TRI(j, ad[a])] = dot3(aw[a], n) + dot3(av[a], f);
-    for (int t = 0; t < 6; t++) {
-      dof_motion(1, t, q1, O, O, kw, kv);
-      s.M[TRI(j, t)] = dot3(kw, n) + dot3(kv, f);
+    float R1[9];
+    q2m_fma(q1, R1);
+    for (int t = 0; t < 3; t++) {
+      s.M[TRI(j, t)] = f[t];
+      s.M[TRI(j, 3 + t)] = R1[t] * n[0] + R1[3 + t] * n[1] + R1[6 + t] * n[2];
     }
   }
   if (b == 1) {
-    float J1[10];
+    float J1[10], R1[9];
     for (int k = 0; k < 10; k++) J1[k] = s.J[1][k];
+    q2m_fma(q1, R1);
     for (int j = 0; j < 6; j++) {
-      dof_motion(1, j, q1, O, O, sw, sv);
+      for (int k = 0; k < 3; k++) {
+        sw[k] = j >= 3 ? R1[3 * k + j - 3] : 0.f;
+        sv[k] = j < 3 && k == j ? 1.f : 0.f;
+      }
       apply_inertia(J1, sw, sv, n, f);
       for (int i = 0; i <= j; i++) {
-        dof_motion(1, i, q1, O, O, kw, kv);
+        for (int k = 0; k < 3; k++) {
+          kw[k] = i >= 3 ? R1[3 * k + i - 3] : 0.f;
+          kv[k] = i < 3 && k == i ? 1.f : 0.f;
+        }
         s.M[TRI(j, i)] = dot3(kw, n) + dot3(kv, f) + (i == j ? c_armature[j] : 0.f);
       }
     }
@@ -1503,6 +1519,7 @@ __device__ void substep_post(S& s, int iterations, int lane, int* niter_out, flo
     float alpha = 0.f, lo = 0.f, hi = 1e30f, d0 = 0.f;
     unsigned zprev = 0u;
     bool newton = false;
+    decltype(zprev) z0mask = 0u;
     for (int k = 0; k <= 40; k++) {
       float fd = 0.f, fdd = 0.f;
       unsigned z = 0u;
@@ -1513,6 +1530,7 @@ __device__ void substep_post(S& s, int iterations, int lane, int* niter_out, flo
         z |= (unsigned)row_piece(lane + 32 * t, rx[t] + alpha * jv, rD[t], rF[t], &ds, &dd) << (2 * t);
         fd += ds * jv; fdd += dd * jv * jv;
       }
+      if (k == 0) z0mask = z;
       if (__all_sync(0xffffffffu, newton && z == zprev)) break;  // the last Newton step kept every row on its piece
       if (k == 40) break;
 #ifdef DK_PROFILE
@@ -1544,7 +1562,7 @@ __device__ void substep_post(S& s, int iterations, int lane, int* niter_out, flo
       if (32 * t >= nefc) break;
       if (r < nefc) {
         float xn = rx[t] + alpha * rj[t], ds, dd;
-        int z0 = row_piece(r, rx[t], rD[t], rF[t], &ds, &dd), z1 = row_piece(r, xn, rD[t], rF[t], &ds, &dd);
+        int z0 = (int)((z0mask >> (2 * t)) & 3u), z1 = row_piece(r, xn, rD[t], rF[t], &ds, &dd);
         chg |= z0 != z1;
         g += row_cost(z1, xn, rD[t], rF[t]);
         s.efc_jar[r] = xn;

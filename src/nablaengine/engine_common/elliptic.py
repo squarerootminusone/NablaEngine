@@ -256,8 +256,8 @@ LS_NEW = r"""    constexpr int RT = (NEFC + 31) / 32;
 #pragma unroll
     for (int h2 = 0; h2 < 2; h2++) ell_ls_load(s, lane + 32 * h2, ncon_e, el[h2]);
     float alpha = 0.f, lo = 0.f, hi = 1e30f, d0 = 0.f;
-    unsigned long long zprev = 0ull;  // the rows' pieces, 2 bits each (up to 32 per lane)
-    unsigned zeprev = 0u;  // the contacts' zones
+    unsigned long long zprev = 0ull, z0mask = 0ull;  // the rows' pieces, 2 bits each (up to 32 per lane)
+    unsigned zeprev = 0u, ze0 = 0u;  // the contacts' zones
     bool newton = false;
     for (int k = 0; k <= 40; k++) {
       float fd = 0.f, fdd = 0.f;
@@ -280,6 +280,7 @@ LS_NEW = r"""    constexpr int RT = (NEFC + 31) / 32;
         cone |= zz == 2;
         fd += e1; fdd += e2;
       }
+      if (k == 0) { z0mask = z; ze0 = ze; }
       if (__all_sync(0xffffffffu, newton && z == zprev && ze == zeprev && !cone)) break;  // every row / contact kept
       if (k == 40) break;
 #ifdef DK_PROFILE
@@ -313,7 +314,7 @@ LS_NEW = r"""    constexpr int RT = (NEFC + 31) / 32;
         float xn = rx[t] + alpha * rj[t], ds, dd;
         s.efc_jar[r] = xn;
         if ((ellm >> t) & 1u) continue;
-        int z0 = row_piece(r, rx[t], rD[t], rF[t], &ds, &dd), z1 = row_piece(r, xn, rD[t], rF[t], &ds, &dd);
+        int z0 = (int)((z0mask >> (2 * t)) & 3u), z1 = row_piece(r, xn, rD[t], rF[t], &ds, &dd);
         chg |= z0 != z1;
         g += row_cost(z1, xn, rD[t], rF[t]);
         s.efc_jv[r] = -ds;  // the line search's J p is not needed any more
@@ -323,8 +324,8 @@ LS_NEW = r"""    constexpr int RT = (NEFC + 31) / 32;
     bool econe = false;
 #pragma unroll
     for (int h2 = 0; h2 < 2; h2++) {
-      float e1, e2, ec0, ec;
-      const int z0 = ell_ls_eval(el[h2], 0.f, &e1, &e2, &ec0), z1 = ell_ls_eval(el[h2], alpha, &e1, &e2, &ec);
+      float e1, e2, ec;
+      const int z0 = (int)((ze0 >> (2 * h2)) & 3u), z1 = ell_ls_eval(el[h2], alpha, &e1, &e2, &ec);
       chg |= z0 != z1;
       econe |= z1 == 2;
       g += ec;

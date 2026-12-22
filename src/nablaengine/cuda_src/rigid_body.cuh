@@ -7,14 +7,15 @@ __device__ __forceinline__ void body_force(int b, const float* Q, const float* W
   cross(AL, cvec, u);
   cross(W, cvec, wc);
   cross(W, wc, u2);
-@@FORCE_LINES@@  float qi[4], l[3], Iw[3], Ia[3], cf[3];
+@@FORCE_LINES@@  float qi[4], R[9], l[3], Iw[3], Ia[3], cf[3];
   qmul(Q, c_iquat + 4 * b, qi);
-  qrot_inv(qi, W, l);
+  q2m_fma(qi, R);
+  for (int k = 0; k < 3; k++) l[k] = R[k] * W[0] + R[3 + k] * W[1] + R[6 + k] * W[2];
   for (int k = 0; k < 3; k++) l[k] *= c_inert[3 * b + k];
-  qrot(qi, l, Iw);
-  qrot_inv(qi, AL, l);
+  for (int k = 0; k < 3; k++) Iw[k] = R[3 * k] * l[0] + R[3 * k + 1] * l[1] + R[3 * k + 2] * l[2];
+  for (int k = 0; k < 3; k++) l[k] = R[k] * AL[0] + R[3 + k] * AL[1] + R[6 + k] * AL[2];
   for (int k = 0; k < 3; k++) l[k] *= c_inert[3 * b + k];
-  qrot(qi, l, Ia);
+  for (int k = 0; k < 3; k++) Ia[k] = R[3 * k] * l[0] + R[3 * k + 1] * l[1] + R[3 * k + 2] * l[2];
   cross(W, Iw, u);
   cross(cvec, F, cf);
   for (int k = 0; k < 3; k++) N[k] = Ia[k] + u[k] + cf[k];
@@ -30,20 +31,10 @@ __device__ __forceinline__ void accumulate(const float* Xb, const float* Xc, con
 // spatial inertia of body b about the point O, packed as J (xx yy zz xy xz yz), h = m c (3), m; c = com - O
 __device__ __forceinline__ void body_inertia(int b, const float* Q, const float* X, const float* O, const float* ipos,
                                              float* J) {
-  float qi[4], R[9], c[3], t[3];
+  float qi[4], c[3], t[3];
   qmul(Q, c_iquat + 4 * b, qi);
-  for (int k = 0; k < 3; k++) {
-    float e[3] = {0.f, 0.f, 0.f};
-    e[k] = 1.f;
-    qrot(qi, e, R + 3 * k);  // column k of the inertia frame
-  }
   const float* I = c_inert + 3 * b;
-  J[0] = I[0] * R[0] * R[0] + I[1] * R[3] * R[3] + I[2] * R[6] * R[6];
-  J[1] = I[0] * R[1] * R[1] + I[1] * R[4] * R[4] + I[2] * R[7] * R[7];
-  J[2] = I[0] * R[2] * R[2] + I[1] * R[5] * R[5] + I[2] * R[8] * R[8];
-  J[3] = I[0] * R[0] * R[1] + I[1] * R[3] * R[4] + I[2] * R[6] * R[7];
-  J[4] = I[0] * R[0] * R[2] + I[1] * R[3] * R[5] + I[2] * R[6] * R[8];
-  J[5] = I[0] * R[1] * R[2] + I[1] * R[4] * R[5] + I[2] * R[7] * R[8];
+  sym3_from_qd(qi, I, J);
   qrot(Q, ipos, t);
   for (int k = 0; k < 3; k++) c[k] = X[k] + t[k] - O[k];
   float m = c_mass[b], cc = dot3(c, c);

@@ -384,6 +384,7 @@ __device__ void box_box(S& s, int pair, const float* p1, const float* R1, const 
     mmt3(bi ? R2 : R1, rm, rw);
     for (int k = 0; k < 3; k++) { pw[k] = bi ? p2[k] : p1[k]; nrm[k] = (bi ? -1.f : 1.f) * rw[3 * k + 2]; }
   } else {  // edge-edge
+#if !BOX_BOX_CCD
     int e1 = (code - 12) / 3, e2 = (code - 12) % 3;
     int ax1 = 1 - (e2 & 1), ax2 = 2 - (e2 & 2), pax1 = 1 - (e1 & 1), pax2 = 2 - (e1 & 2);
     if (a21[3 * e1 + ax1] < a21[3 * e1 + ax2]) { int t = ax1; ax1 = ax2; ax2 = t; }
@@ -489,4 +490,10 @@ __device__ void box_box(S& s, int pair, const float* p1, const float* R1, const 
     float t2[3];
     mv3(rw, rn, t2);
     for (int k = 0; k < 3; k++) { pw[k] = p1[k]; nrm[k] = sg * t2[k]; }
+#else
+    float t2[3];
+    mv3(R1, clnorm, t2);
+    const float sg = inv ? -1.f : 1.f;
+    for (int k = 0; k < 3; k++) { pw[k] = p1[k]; nrm[k] = sg * t2[k]; }
+#endif
   }

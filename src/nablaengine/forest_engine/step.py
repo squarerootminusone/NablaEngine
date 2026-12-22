@@ -921,24 +921,30 @@ __device__ __noinline__ void box_pair(int g1, int t1, const float* p1, const flo
 template <class S>
 __device__ __forceinline__ bool cv_defer(S&, int) { return false; }
 
+// scatter one per-contact array through registers using precomputed ranks (1 CPL-sized buffer at a time: avoids 150-reg
+// simultaneous holding of pair/slot/dim/mu/dist/pos/frame in sort_contacts)
+template <class T>
+__device__ __forceinline__ void sort_perm(T* arr, const int (&rank)[CPL], int n, int lane) {
+  T v[CPL];
+#pragma unroll
+  for (int h = 0; h < CPL; h++) if (lane + 32 * h < n) v[h] = arr[lane + 32 * h];
+  __syncwarp();
+#pragma unroll
+  for (int h = 0; h < CPL; h++) if (lane + 32 * h < n) arr[rank[h]] = v[h];
+  __syncwarp();
+}
+
 // the contacts in canonical order: by (pair, slot) (unique keys), so that the order does not depend on the order in
-// which they were found (k_ccd's atomics); lane l moves its contacts l, l + 32, .. through registers
+// which they were found (k_ccd's atomics); lane l moves its contacts l, l + 32, .. through registers one field at a time
 template <class S>
 __device__ void sort_contacts(S& s, int lane) {
   const int n = min(s.ncon, MAXCON);
-  int key[CPL], rank[CPL], pr[CPL], dm[CPL];
-  unsigned char sl[CPL];
-  float mu[CPL], ds[CPL], ps[CPL][3], fr[CPL][9];
+  int key[CPL], rank[CPL];
 #pragma unroll
   for (int h = 0; h < CPL; h++) {
     const int c = lane + 32 * h;
     key[h] = c < n ? (s.con_pair[c] << 5 | s.con_slot[c]) : 0x7fffffff;
     rank[h] = 0;
-    if (c < n) {
-      pr[h] = s.con_pair[c]; sl[h] = s.con_slot[c]; dm[h] = s.con_dim[c]; mu[h] = s.con_mu[c]; ds[h] = s.con_dist[c];
-      for (int k = 0; k < 3; k++) ps[h][k] = s.con_pos[c][k];
-      for (int k = 0; k < 9; k++) fr[h][k] = s.con_frame[c][k];
-    }
   }
   for (int j = 0; j < n; j++) {
     const int kj = s.con_pair[j] << 5 | s.con_slot[j];
@@ -946,16 +952,29 @@ __device__ void sort_contacts(S& s, int lane) {
     for (int h = 0; h < CPL; h++) rank[h] += (kj < key[h] || (kj == key[h] && j < lane + 32 * h)) ? 1 : 0;
   }
   __syncwarp();
+  sort_perm(s.con_pair, rank, n, lane);
+  sort_perm(s.con_slot, rank, n, lane);
+  sort_perm(s.con_dim, rank, n, lane);
+  sort_perm(s.con_mu, rank, n, lane);
+  sort_perm(s.con_dist, rank, n, lane);
+  for (int k = 0; k < 3; k++) {
+    float v[CPL];
 #pragma unroll
-  for (int h = 0; h < CPL; h++) {
-    if (lane + 32 * h < n) {
-      const int r = rank[h];
-      s.con_pair[r] = pr[h]; s.con_slot[r] = sl[h]; s.con_dim[r] = dm[h]; s.con_mu[r] = mu[h]; s.con_dist[r] = ds[h];
-      for (int k = 0; k < 3; k++) s.con_pos[r][k] = ps[h][k];
-      for (int k = 0; k < 9; k++) s.con_frame[r][k] = fr[h][k];
-    }
+    for (int h = 0; h < CPL; h++) if (lane + 32 * h < n) v[h] = s.con_pos[lane + 32 * h][k];
+    __syncwarp();
+#pragma unroll
+    for (int h = 0; h < CPL; h++) if (lane + 32 * h < n) s.con_pos[rank[h]][k] = v[h];
+    __syncwarp();
   }
-  __syncwarp();
+  for (int k = 0; k < 9; k++) {
+    float v[CPL];
+#pragma unroll
+    for (int h = 0; h < CPL; h++) if (lane + 32 * h < n) v[h] = s.con_frame[lane + 32 * h][k];
+    __syncwarp();
+#pragma unroll
+    for (int h = 0; h < CPL; h++) if (lane + 32 * h < n) s.con_frame[rank[h]][k] = v[h];
+    __syncwarp();
+  }
 }
 
 template <class S>
@@ -989,15 +1008,21 @@ __device__ DK_INL_COLLIDE void collide_pair(S& s, int pair) {
     }
 #if HAS_BOX
     else if (t2 == 3) {
-      float fr[9], cd = dot3(p2, n) - dot3(p1, n);
+      float fr[9], R2[9], cd = dot3(p2, n) - dot3(p1, n);
       make_frame(n, fr);
+      quat2mat(q2, R2);
+      const float ax0[3] = {R2[0] * sz2[0], R2[3] * sz2[0], R2[6] * sz2[0]};
+      const float ax1[3] = {R2[1] * sz2[1], R2[4] * sz2[1], R2[7] * sz2[1]};
+      const float ax2[3] = {R2[2] * sz2[2], R2[5] * sz2[2], R2[8] * sz2[2]};
       // (NablaMimic, as MuJoCo C's mjc_PlaneBox) a corner on the far side of the box's centre from the plane is
       // skipped, and at most 4 corners are taken, in corner order: they differ from all 8 only when the box has sunk
       // past its centre (a thin plate under a load), where MuJoCo Warp's rule gives 5 to 8
       int pb_n = 0;
       for (int i = 0; i < 8 && pb_n < 4; i++) {
-        float cl[3] = {(i & 1) ? sz2[0] : -sz2[0], (i & 2) ? sz2[1] : -sz2[1], (i & 4) ? sz2[2] : -sz2[2]}, cw[3];
-        qrot(q2, cl, cw);
+        const float s0 = (i & 1) ? 1.f : -1.f, s1 = (i & 2) ? 1.f : -1.f, s2 = (i & 4) ? 1.f : -1.f;
+        float cw[3] = {s0 * ax0[0] + s1 * ax1[0] + s2 * ax2[0],
+                       s0 * ax0[1] + s1 * ax1[1] + s2 * ax2[1],
+                       s0 * ax0[2] + s1 * ax1[2] + s2 * ax2[2]};
         float ld = dot3(n, cw);
         if (ld > 0.f) continue;
         float dist = cd + ld, pos[3];
@@ -1623,21 +1648,30 @@ __device__ void substep_pre(S& s, const float* ctrl, int lane, float* rec) {
       if (a < na) s.M[TRI(j, ad[a])] = dot3(aw[a], n) + dot3(av[a], f);
     if (rfree) {
       const int r0 = c_dadr[rt];
-      for (int t = 0; t < 6; t++) {
-        dof_motion(rt, t, q1, O, O, kw, kv);
-        s.M[TRI(j, r0 + t)] = dot3(kw, n) + dot3(kv, f);
+      float R1[9];
+      q2m_fma(q1, R1);
+      for (int t = 0; t < 3; t++) {
+        s.M[TRI(j, r0 + t)] = f[t];
+        s.M[TRI(j, r0 + 3 + t)] = R1[t] * n[0] + R1[3 + t] * n[1] + R1[6 + t] * n[2];
       }
     }
   }
   if (b >= 1 && b < NB && JT_OF(b) == JFREE) {
-    float J1[10];
+    float J1[10], R1[9];
     const int r0 = c_dadr[b];
     for (int k = 0; k < 10; k++) J1[k] = s.J[b][k];
+    q2m_fma(q1, R1);
     for (int j = 0; j < 6; j++) {
-      dof_motion(b, j, q1, O, O, sw, sv);
+      for (int k = 0; k < 3; k++) {
+        sw[k] = j >= 3 ? R1[3 * k + j - 3] : 0.f;
+        sv[k] = j < 3 && k == j ? 1.f : 0.f;
+      }
       apply_inertia(J1, sw, sv, n, f);
       for (int i = 0; i <= j; i++) {
-        dof_motion(b, i, q1, O, O, kw, kv);
+        for (int k = 0; k < 3; k++) {
+          kw[k] = i >= 3 ? R1[3 * k + i - 3] : 0.f;
+          kv[k] = i < 3 && k == i ? 1.f : 0.f;
+        }
         s.M[TRI(r0 + j, r0 + i)] = dot3(kw, n) + dot3(kv, f) + (i == j ? c_armature[r0 + j] : 0.f);
       }
     }
@@ -2061,7 +2095,7 @@ __device__ void substep_post(S& s, int iterations, int lane, int* niter_out, flo
       rF[t] = row_floss(s, r);
     }
     float alpha = 0.f, lo = 0.f, hi = 1e30f, d0 = 0.f;
-    ZT zprev = 0u;
+    ZT zprev = 0u, z0mask = 0u;
     bool newton = false;
     for (int k = 0; k <= 40; k++) {
       float fd = 0.f, fdd = 0.f;
@@ -2073,6 +2107,7 @@ __device__ void substep_post(S& s, int iterations, int lane, int* niter_out, flo
         z |= (ZT)row_piece(lane + 32 * t, rx[t] + alpha * jv, rD[t], rF[t], &ds, &dd) << (2 * t);
         fd += ds * jv; fdd += dd * jv * jv;
       }
+      if (k == 0) z0mask = z;
       if (__all_sync(0xffffffffu, newton && z == zprev)) break;  // the last Newton step kept every row on its piece
       if (k == 40) break;
 #ifdef DK_PROFILE
@@ -2104,7 +2139,7 @@ __device__ void substep_post(S& s, int iterations, int lane, int* niter_out, flo
       if (32 * t >= nefc) break;
       if (r < nefc) {
         float xn = rx[t] + alpha * rj[t], ds, dd;
-        int z0 = row_piece(r, rx[t], rD[t], rF[t], &ds, &dd), z1 = row_piece(r, xn, rD[t], rF[t], &ds, &dd);
+        int z0 = (int)((z0mask >> (2 * t)) & 3u), z1 = row_piece(r, xn, rD[t], rF[t], &ds, &dd);
         chg |= z0 != z1;
         g += row_cost(z1, xn, rD[t], rF[t]);
         s.efc_jar[r] = xn;

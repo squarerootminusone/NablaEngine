@@ -594,8 +594,8 @@ def sec_text():
     mg, mgt = g1()
     engines.prefer_forest(mg)
     ug, _, _ = jax_ffi.library_sources(mg, mgt["foot_pairs"])
-    res["free_gyro_text"] = dict(arm="(forest_engine.free_gyro" in tf,
-                                 g1="(forest_engine.free_gyro" in "".join(ug.values()))
+    res["free_gyro_text"] = dict(arm="#define FEAT_FREE_GYRO 1" in tf,
+                                 g1="#define FEAT_FREE_GYRO 1" in "".join(ug.values()))
     ok_k &= res["free_gyro_text"] == dict(arm=True, g1=False)
     ok = (ok_k and res["bam_text"] == {"forest": True, "tree": True}
           and res["spatial_text"] == {"muscle": dict(act=True, packed=False), "packed": dict(act=False, packed=True)}

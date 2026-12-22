@@ -177,7 +177,8 @@ def _init(model_dir=None, model=None, foot_pairs=None, terrain=None, com_body=No
         E = engines.modules(m)
         actuators.check_engine(act, E.forest, "jax_ffi.init")
         actuators.check_bam_build(act, "jax_ffi.init", terrain, params,
-                                  contact_forces or foot_wrench not in (None, False) or contact_frame)
+                                  contact_forces or foot_wrench not in (None, False) or contact_frame,
+                                  surrogate=contact_surrogate)
         m = actuators.prepare_model(act, m)
         bam = act.bam if act is not None else None
         g1_kin, g1_step, g1_tape = E.kinematics, E.step, E.tape

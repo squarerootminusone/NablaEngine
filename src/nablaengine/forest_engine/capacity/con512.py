@@ -59,8 +59,8 @@ EDITS = (  # (anchor, replacement, at least this many times; all replaced)
      "                    | (unsigned)min(it, 127) << 25;" + NOTE, 0),
     ("unsigned hd = (unsigned)ncon | (unsigned)s.nefc << 8 | (unsigned)min(it, 255) << 24;",
      "unsigned hd = (unsigned)ncon | (unsigned)s.nefc << 9 | (unsigned)min(it, 127) << 25;" + NOTE, 0),
-    ("#ifndef SPLIT_NCON\n", "#define SPLIT_NCON 128" + NOTE + ": more contacts or rows: Hand::big\n"
-     "#define SPLIT_NEFC 512\n#ifndef SPLIT_NCON\n", 1),
+    ("#ifndef SPLIT_NCON\n", "#ifndef SPLIT_NCON\n#define SPLIT_NCON 128" + NOTE + ": more contacts or rows: Hand::big\n"
+     "#endif\n#ifndef SPLIT_NEFC\n#define SPLIT_NEFC 512\n#endif\n#ifndef SPLIT_NCON\n", 1),
 )
 NCON_RE = re.compile(r"\bs\.hdr & 255\b")
 NCON8_RE = re.compile(r"uniform_int\(s\.hdr & 511, 8\)")

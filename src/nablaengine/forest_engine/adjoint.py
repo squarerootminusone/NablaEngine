@@ -1304,11 +1304,12 @@ def cuda_source(m, max_contacts=None, terrain=None, max_rows=None, params=None, 
     src = elliptic.apply(model_hooks.apply(src, m, damped=world_params.damped(m, params)), m)
     src = equality.apply(src, m, step.nefc(max_contacts or step.maxcon(m), m, max_rows))
     src = invweight.apply(src, m, step.collision_geoms(m))
-    from nablaengine.forest_engine.features import noslip
+    from nablaengine.forest_engine.features import anchor as _anchor, noslip
     if noslip.enabled(m):
         noslip.check(m)
         bad = [k for k, v in (("terrain", terrain), ("motor", motor), ("bam", bam),
-                              ("surrogate with params", surrogate and params)) if v]
+                              ("surrogate with params", surrogate and params),
+                              ("DK_ANCHOR (friction anchors)", _anchor.enabled())) if v]
         if bad:
             raise ValueError(f"noslip (opt.noslip_iterations > 0): not with {', '.join(bad)} (not verified)")
         noslip.check_params(m, params, noslip_pairs)
@@ -1329,6 +1330,8 @@ def cuda_source(m, max_contacts=None, terrain=None, max_rows=None, params=None, 
         if noslip.enabled(m):
             src = noslip.surrogate_hooks(src)
     if bam is not None:
+        if surrogate:
+            raise ValueError("BAM on the forest engine: not with contact_surrogate=True")
         from nablaengine._optional import BAM, load
         fbam = load("nablaengine.forest_engine.features", BAM, "bam_hooks")
         fbam.check(m)

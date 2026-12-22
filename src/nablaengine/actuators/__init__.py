@@ -143,13 +143,14 @@ def check_engine(spec, forest, where):
     return
 
 
-def check_bam_build(spec, where, terrain=None, params=None, contact_forces=False):
+def check_bam_build(spec, where, terrain=None, params=None, contact_forces=False, surrogate=False):
     """Refuse the build options BAM does not support yet (ValueError): a terrain build, per-world parameters, the
-    contact-force table."""
+    contact-force table, contact_surrogate."""
     if spec is None or spec.bam is None:
         return
     bad = [what for on, what in ((terrain is not None, "a terrain build"), (bool(params), "per-world parameters "
-                                 "(params=)"), (bool(contact_forces), "contact_forces=True")) if on]
+                                 "(params=)"), (bool(contact_forces), "contact_forces=True"),
+                                 (bool(surrogate), "contact_surrogate=True")) if on]
     if bad:
         raise ValueError(f"{where}: actuator='bam' is not available with {', '.join(bad)} yet")
 

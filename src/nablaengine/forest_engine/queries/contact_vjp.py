@@ -56,6 +56,13 @@ def _geom_poses(src):
     return src[j:k].rstrip("\n")
 
 
+def _ncon_nlim(src):
+    i = src.index("void adj_contacts(Adj& s, int lane, float* dbg_in) {")
+    j = src.index("  const int ncon = uniform_int(", i)
+    k = src.index("\n", j)
+    return src[j:k]
+
+
 def engine(src, spec, m):
     """The engine text (adjoint.cuda_source's unit after forest_engine.contact_forces.engine) with the contact output's
     VJP."""
@@ -152,8 +159,8 @@ def engine(src, spec, m):
                "      }\n"
                "    }\n"
                "#endif\n" + red, 1, what="adj_contacts' batch end")
-    pre = (PRE.replace("@GEOM_POSES@", _geom_poses(src)).replace("@PAIR_SLOT@", _pair_slot(src))
-           .replace("@ROW0@", _row_line(src))
+    pre = (PRE.replace("@GEOM_POSES@", _geom_poses(src)).replace("@NCON_NLIM@", _ncon_nlim(src))
+           .replace("@PAIR_SLOT@", _pair_slot(src)).replace("@ROW0@", _row_line(src))
            .replace("@PP_DECL@", "".join(f"      float {x}_[8] = {{0.f, 0.f, 0.f, 0.f, 0.f, 0.f, 0.f, 0.f}};\n"
                                          for x in extra).rstrip("\n"))
            .replace("@PP_ARG@", "".join(f", {x}_" for x in extra)))
@@ -164,10 +171,11 @@ def engine(src, spec, m):
     lam = "  for (int i = lane; i < NV; i += 32) s.lam[i] = s.abar[i];\n"
     src = _patch.sub(src, lam, "  for (int i = lane; i < NV; i += 32)  // (contact_vjp) + the contacts' a* bar term\n"
                "    s.lam[i] = s.cgt || s.cgw ? s.abar[i] + s.cga[i] : s.abar[i];\n", 1, what="adj_solves' lambda")
-    end = "\n#endif\n\n#ifdef DK_ADJ_DEBUG\n__device__ void dbg_put("
+    end = ("\n#endif\n\n// (forest_engine.surrogate: adj_sur_hessian, generated for the build)\n"
+           "// @slot surrogate_hessian\n#ifdef DK_ADJ_DEBUG\n__device__ void dbg_put(")
     stub = ("#else\n__device__ void cg_pre(Adj& s, int lane) {  // (contact_vjp; DK_ADJ_STAGE 1: no contacts)\n"
             "  for (int i = lane; i < NV; i += 32) s.cga[i] = 0.f;\n  __syncwarp();\n}\n")
-    src = _patch.sub(src, end, "\n" + pre + stub + "#endif\n\n#ifdef DK_ADJ_DEBUG\n__device__ void dbg_put(", 1, what="cg_pre's place")
+    src = _patch.sub(src, end, "\n" + pre + stub + end[1:], 1, what="cg_pre's place")
     kp = "                          const float* ctrl ADJ_SOFT_PARAM) {"
     src = _patch.sub(src, kp, "                          const float* ctrl ADJ_SOFT_PARAM, const float* gcon) {", 1, what="k_adjoint's signature")
     kr = "    const size_t r = (size_t)w * nsub + k;\n"

@@ -140,6 +140,11 @@ def _apply(src, hooks):
             # per-world inertia (world_params' torso / body_inertial edits) widens the COM buffer to ip[7] (position,
             # mass, moments) before these edits run: the same anchor with the wide buffer
             a, b = a.replace("float ip[3]", "float ip[7]"), b.replace("float ip[3]", "float ip[7]")
+        if src.count(a) == 0 and "c_armature[r0 + j]" in a:
+            # per-world dof_armature (world_params) replaces c_armature[r0 + j] before nb64 runs
+            arm_old = "(i == j ? c_armature[r0 + j] : 0.f);"
+            arm_new = "(i == j ? s.pw[(PW_ARM >= 0 ? PW_ARM : 0) + r0 + j] : 0.f);  // (world_params)"
+            a, b = a.replace(arm_old, arm_new), b.replace(arm_old, arm_new)
         if src.count(a) != n:
             raise RuntimeError(f"nb64 hook anchor found {src.count(a)} times, expected {n}: {a[:70]!r}")
         src = src.replace(a, b)

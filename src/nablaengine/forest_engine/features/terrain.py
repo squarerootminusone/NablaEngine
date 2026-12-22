@@ -57,6 +57,8 @@ def com_words(m, terrain):
 def const_layout(m, terrain):
     """step.const_layout(m) with NTG more pairs (c_pword) and one more collision-geom row (the pseudo geom)."""
     ntg, ng = len(terrain[1]), len(step.collision_geoms(m))
+    if ng == 0:
+        raise ValueError("terrain build: the model has no collision geoms (floor pairs)")
     geom_syms = {s for s, _, _ in step.GEOM_LAYOUT} | {"c_ginvw"}
     out = []
     for s, k, n in step.const_layout(m):

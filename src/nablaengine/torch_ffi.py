@@ -140,7 +140,8 @@ def _build(arch, model_dir=None, model=None, foot_pairs=None, set_current=True, 
     E = engines.modules(m)
     actuators.check_engine(act, E.forest, "torch_ffi.build")
     actuators.check_bam_build(act, "torch_ffi.build", terrain, params,
-                              contact_forces or foot_wrench not in (None, False) or contact_frame)
+                              contact_forces or foot_wrench not in (None, False) or contact_frame,
+                              surrogate=contact_surrogate)
     m = actuators.prepare_model(act, m)
     bam = act.bam if act is not None else None
     g1_kin, g1_step, g1_tape = E.kinematics, E.step, E.tape

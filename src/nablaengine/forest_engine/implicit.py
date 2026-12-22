@@ -1745,10 +1745,11 @@ def apply_engine(src, m, icfg, max_contacts=None):
         PRE_SMOOTH_NEW,
         "substep_pre smooth block",
     )
+    _rows_end = "\n#ifndef DK_FREE_GYRO\n" if "\n#ifndef DK_FREE_GYRO\n" in src else "\ntemplate <bool NARROW> struct ZWord"
     src = _replace_block(
         src,
         "  // constraint rows: dof frictionloss rows (dof order)",
-        "\ntemplate <bool NARROW> struct ZWord",
+        _rows_end,
         PRE_ROWS_NEW,
         "substep_pre rows block",
     )

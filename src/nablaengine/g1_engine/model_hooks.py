@@ -188,6 +188,7 @@ def terrain_box_geom_hooks(m):
     if box_pairs(m)[2]:
         return TERRAIN_BOX_GEOMS
     from nablaengine import ccd
+    from nablaengine.g1_engine import step
     orig, fn = box_box_hook(step.STEP_DEVICE)
     return ((orig, fn, 1),
             ("__device__ __noinline__ int adj_contact_geom(", ccd.ADJ_DEVICE + "__device__ __noinline__ int adj_contact_geom(",

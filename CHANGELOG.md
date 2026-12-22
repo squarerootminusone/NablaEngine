@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased: this fork (squarerootminusone/NablaEngine), m0 to m29
+## Unreleased: this fork (squarerootminusone/NablaEngine), m0 to m30
 
 Changes on top of 1.0.5. Each merge on `main` has a tag (`m0`, `m1`, ...) and was checked against MuJoCo C in float64
 (`parity/`) before it was merged; the [status board](https://paulm.ist/NablaEngine/) lists each one's results.
@@ -47,6 +47,11 @@ Faster, with bitwise the same results:
   `DK_CCD_NT`, `DK_DEFER_CYL`, `DK_CONTACT_ROLL=1`): 458 -> 308 ms per update at 1,024 worlds, then a faster forward
   solve with many contacts, a smaller backward kernel and cheaper friction anchors. m26: 12% faster updates with box
   contacts batched across worlds.
+- m30: pooled box-box and sphere/capsule-box contact-geometry adjoint (`DK_ADJ_GEOM_POOL=1`, opt-in, `nv <= 64`): lifts
+  those dual passes out of `k_adjoint` (255 -> 181 regs, 1,632 -> 368 B stack, 358 -> 244 KB SASS; ~86 MB pool VRAM
+  per 1,024 worlds at 3 substeps). P2P training updates 23% faster at 1,024 worlds and 32% at 2,048; `bench_diffsim`
+  gradient 1.39 -> 1.55 M steps/s (1,024) and 1.39 -> 2.07 M/s (4,096) bitwise on m28 switches, 2.68 / 1.70 M/s
+  (1,024) and 4.22 / 2.59 M/s (4,096) with P2P's full switch set.
 
 Tooling:
 - `examples/hand_grasp.py`: a hand on an arm closed on a tool, with the gradient checked against finite differences.

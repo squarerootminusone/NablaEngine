@@ -14,7 +14,7 @@ change on `main` is checked against MuJoCo C first. Results per scene, speed and
 
 <p align="center"><img src="docs/assets/readme/scenes.webp" alt="Nine scenes: a baseball dented under the fingertips in a recorded grasp; a Sharpa hand on a KUKA arm holding a screwdriver, with the contact points and forces drawn; a toilet roll squeezed flat under a plate; a KUKA arm with the hand putting a peg into a socket; two hands with a hammer and a stapler; a hand dragging a cabinet; the G1 carrying a box over bumps; a hand lifting a mug off pebbles; the G1 holding a ball in both hands" width="880"></p>
 
-- **Exact gradients through contact, fast**: 1.4 M steps/s with gradients on one GH200, 100× MJX on the same scene.
+- **Exact gradients through contact, fast**: 1.7 M steps/s with gradients on one GH200, 120× MJX on the same scene.
 - **MuJoCo's physics, checked against MuJoCo C on every merge** in float64, from one object on a table to two hands and
   the G1 among furniture.
 - **Policies trained through its gradients**: tool use and assembly with a hand on an arm (a hammer, a peg with 0.5 mm
@@ -22,7 +22,7 @@ change on `main` is checked against MuJoCo C first. Results per scene, speed and
 - **Deformable objects**: a squash ball and a toilet roll that dent and change shape under contact, at nearly the speed
   of rigid ones.
 
-<p align="center"><img src="docs/assets/readme/speed_vs_diffsim.svg" alt="Million steps per second at 1,024 worlds: NablaEngine m28 2.30 forward and 1.39 with gradients; upstream NablaEngine 1.0.5 2.06 and 0.99; MuJoCo Warp with pull request 1535 0.90 and 0.34; MuJoCo C on 288 CPU cores 0.51 forward and 0.061 with gradients by finite differences; Genesis 0.37 and 0.0088; MJX 0.078 and 0.014; DiffMJX 0.022 and 0.0084" width="880"></p>
+<p align="center"><img src="docs/assets/readme/speed_vs_diffsim.svg" alt="Million steps per second at 1,024 worlds: NablaEngine m30 2.68 forward and 1.70 with gradients; upstream NablaEngine 1.0.5 2.06 and 0.99; MuJoCo Warp with pull request 1535 0.90 and 0.34; MuJoCo C on 288 CPU cores 0.51 forward and 0.061 with gradients by finite differences; Genesis 0.37 and 0.0088; MJX 0.078 and 0.014; DiffMJX 0.022 and 0.0084" width="880"></p>
 
 Benchmarked on [Play2Perfect](https://arxiv.org/abs/2606.26428) with 1,024 worlds and a 6.67 ms physics step. [∇Mimic](https://github.com/sailab-ai/NablaMimic)'s BONES-SEED and LAFAN1 performance
 matches upstream NablaEngine 1.0.5.
@@ -31,7 +31,7 @@ Gradient error on the same scene, against central differences of MuJoCo C in flo
 
 | | cosine, median | relative error, median |
 |---|---|---|
-| This fork (m28), exact mode (`clamp_kv=1`) | 1.000 | 0.09% |
+| This fork (m30), exact mode (`clamp_kv=1`) | 1.000 | 0.09% |
 | Upstream 1.0.5, exact mode (`clamp_kv=1`) | 1.000 | 0.04% |
 | MuJoCo Warp [#1535](https://github.com/google-deepmind/mujoco_warp/pull/1535) | 1.000 | 0.3% |
 | This fork and upstream, default (`clamp_kv=0`) | 0.991 | 9.5% |
@@ -66,7 +66,8 @@ Faster, with bitwise the same results:
 - Cylinder and box contact gradients use the whole warp: the backward pass is 2.2× faster with cylinders, 1.5× with a
   cube.
 - Speed switches for Play2Perfect training: 458 → 308 ms per update at 1,024 worlds, then a faster forward solve with many
-  contacts and a smaller backward kernel.
+  contacts, a smaller backward kernel, and pooled box-box / capsule-box contact-geometry adjoints (`DK_ADJ_GEOM_POOL=1`:
+  23% faster updates at 1,024 worlds, 32% at 2,048).
 
 Tooling:
 - `parity/`: a ladder of scenes from one object on a table to two hands and the G1 among furniture, run against MuJoCo

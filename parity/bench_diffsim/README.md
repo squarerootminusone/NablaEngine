@@ -27,10 +27,13 @@ C: 3 calls and 5 s). All in float32 but MuJoCo C, which runs float64 only.
 
 ## How each simulator runs
 
-- NablaEngine (main, engine commit 4df7d60, m28): `jax_ffi.step` once per step in a `lax.scan`, the gradient through
-  its own adjoint. The MJCF goes through `nablaengine.envs.convert.to_engine` (the arm's base and the hand on link 7
-  fused, the contype / conaffinity contacts written as pairs). Play2Perfect's opt-in speed switches are on
-  (`DK_FFI_CMDBUF DK_IW_HOIST DK_CY_POOL DK_CCD_NT=2 DK_DEFER_CYL DK_FOREST_CHOL_WIDE`, bitwise the same as without).
+- NablaEngine (main, m30, job 4259048): `jax_ffi.step` once per step in a `lax.scan`, the gradient through its own
+  adjoint. The MJCF goes through `nablaengine.envs.convert.to_engine` (the arm's base and the hand on link 7 fused, the
+  contype / conaffinity contacts written as pairs). Play2Perfect's opt-in speed switches are on (`DK_FFI_CMDBUF
+  DK_IW_HOIST DK_CY_POOL DK_CCD_NT=2 DK_DEFER_CYL DK_FOREST_CHOL_WIDE DK_DEFER_BOX DK_CONTACT_ROLL=3 DK_RF_DIV_OOL
+  DK_ADJ_GEOM_POOL`). With only `DK_ADJ_GEOM_POOL=1` added to m28's switches (bitwise equal `0.000e+00` on 16-world
+  gradcheck): forward 2.29 / 2.99 M steps/s and exact gradient (`clamp_kv=1`) 1.55 / 2.07 M steps/s at 1,024 / 4,096
+  worlds (`results/m30_agp_4259048.jsonl`).
 - MJX (MuJoCo 4.2, JAX 0.12.1): vmapped `mjx.step` in a `lax.scan`, `jax.value_and_grad`. MJX's solver loop is a
   `lax.while_loop`, which reverse mode cannot go through, so the gradient runs it as MJX's own scan-based loop (the one
   its line search uses) with the same 10-iteration cap, and rematerializes each step. Matmuls in full float32
@@ -86,7 +89,8 @@ Float32 on one GH200 per simulator; MuJoCo C in float64 on the node's 288 Grace 
 
 | | forward, 1,024 | forward, 4,096 | gradient, 1,024 | gradient, 4,096 | GPU memory, gradient 4,096 |
 |---|---|---|---|---|---|
-| NablaEngine (gradient: clamp_kv=0; clamp_kv=1 below) | 2.30 | 3.01 | 1.39 | 1.41 | 1.8 GB |
+| NablaEngine m30 (`clamp_kv=1`; `m30_4259048.jsonl`) | 2.68 | 4.22 | 1.70 | 2.59 | 1.8 GB |
+| NablaEngine m28 (`clamp_kv=0`; `clamp_kv=1` below) | 2.30 | 3.01 | 1.39 | 1.41 | 1.8 GB |
 | MuJoCo Warp | 1.18 | 2.28 | none | none | (forward: 1.3 GB) |
 | MuJoCo Warp #1535 (pull request) | 0.90 | 1.92 | 0.34 | 0.75 | 3.0 GB |
 | MuJoCo Warp, ∇PO 0.1.1's patched tree | 0.43 | 0.90 | refuses the scene's tendon (below) | | |

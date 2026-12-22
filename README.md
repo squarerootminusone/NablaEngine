@@ -22,29 +22,10 @@ change on `main` is checked against MuJoCo C first. Results per scene, speed and
 - **Deformable objects**: a squash ball and a toilet roll that dent and change shape under contact, at nearly the speed
   of rigid ones.
 
-<p align="center"><img src="docs/assets/readme/speed_vs_diffsim.svg" alt="Million steps per second at 1,024 worlds: NablaEngine m30 2.68 forward and 1.70 with gradients; upstream NablaEngine 1.0.5 2.06 and 0.99; MuJoCo Warp with pull request 1535 0.90 and 0.34; MuJoCo C on 288 CPU cores 0.51 forward and 0.061 with gradients by finite differences; Genesis 0.37 and 0.0088; MJX 0.078 and 0.014; DiffMJX 0.022 and 0.0084" width="880"></p>
+<p align="center"><img src="docs/assets/readme/speed_vs_diffsim.svg" alt="Differentiable simulation speed (steps/s with gradients) at 1,024 vs 4,096 worlds on one GH200: NablaEngine m30 1.70 M and 2.59 M; upstream NablaEngine 1.0.5 0.99 M at 1,024; MuJoCo Warp #1535 342k and 752k; MuJoCo C on 288 CPU cores 61k and 73k; Genesis 9k and 31k; MJX 14k and 18k; DiffMJX 8k and over 7 min. Multi-GPU Play2Perfect training: 4x1,024 (4 GPUs) 869k env-steps/s (3.33x, 83% scaling efficiency) vs 1x1,024 (1 GPU) 261k env-steps/s." width="880"></p>
 
 Benchmarked on [Play2Perfect](https://arxiv.org/abs/2606.26428) with a 6.67 ms physics step (float32 on one GH200 each; MuJoCo C in float64 on 288 CPU cores). [∇Mimic](https://github.com/sailab-ai/NablaMimic)'s BONES-SEED and LAFAN1 performance
 matches upstream NablaEngine 1.0.5.
-
-Speed at 1,024 vs 4,096 worlds (million steps/s, forward / forward + backward; exact gradient mode for NablaEngine):
-
-| | 1,024 worlds (fwd / grad) | 4,096 worlds (fwd / grad) |
-|---|---|---|
-| **NablaEngine m30** | **2.68 / 1.70** | **4.22 / 2.59** |
-| NablaEngine 1.0.5 (upstream) | 2.06 / 0.99 | — |
-| MuJoCo Warp [#1535](https://github.com/google-deepmind/mujoco_warp/pull/1535) | 0.90 / 0.34 | 1.92 / 0.75 |
-| MuJoCo C (288 CPU cores, FD) | 0.51 / 0.061 | 1.58 / 0.073 |
-| Genesis 1.7 | 0.37 / 0.009 | 0.96 / 0.031 |
-| MJX | 0.078 / 0.014 | 0.104 / 0.018 |
-| DiffMJX | 0.022 / 0.008 | 0.028 / >7 min |
-
-Multi-GPU Play2Perfect training on Clariden GH200 (`jax.pmap` over NVLink, full 32-step update including rollout, adjoint, critic and target regression):
-
-| | time / update | env-steps / s | scaling efficiency |
-|---|---|---|---|
-| **4×1,024 (4 GPUs)** | **0.151 s** | **869k** (3.33×) | **83%** |
-| 1×1,024 (1 GPU) | 0.126 s | 261k (1.00×) | — |
 
 Gradient error on the same scene, against central differences of MuJoCo C in float64:
 

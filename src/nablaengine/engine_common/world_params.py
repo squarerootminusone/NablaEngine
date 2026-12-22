@@ -359,13 +359,11 @@ def _torso(src, part):
     return src.replace(*TORSO_LOAD)
 
 
-DIRECT_SOLREF = (
-    ("  *k = 1.f / fmaxf(1e-15f, RMUL(RMUL(RMUL(RMUL(RMUL(dmax, dmax), tc), tc), dr), dr));\n"
-     "  *b = 2.f / fmaxf(1e-15f, RMUL(dmax, tc));\n",
-     "  *k = solref[0] <= 0.f ? -solref[0] / fmaxf(1e-15f, RMUL(dmax, dmax))  // direct form (world_params: foot_solref)\n"
-     "                       : 1.f / fmaxf(1e-15f, RMUL(RMUL(RMUL(RMUL(RMUL(dmax, dmax), tc), tc), dr), dr));\n"
-     "  *b = solref[1] <= 0.f ? -solref[1] / fmaxf(1e-15f, dmax) : 2.f / fmaxf(1e-15f, RMUL(dmax, tc));\n", 1),
-)
+def enable_direct_solref(src, tag="(world_params: foot_solref)"):
+    """Enable FEAT_DIRECT_SOLREF in kbimp (idempotent)."""
+    if "#define FEAT_DIRECT_SOLREF 1" in src:
+        return src
+    return f"#define FEAT_DIRECT_SOLREF 1  // {tag}\n" + src
 
 
 COMPOSE_MOTOR = "__device__ void adj_compose(Adj& s, int lane, const float* rec) {\n"
@@ -424,7 +422,7 @@ def apply_params(src, m, params, part, pw_off=3):
                 raise RuntimeError(f"world_params: {a} not found (foot_torsional)")
             src = src.replace(a, b)
     if "foot_solref" in params.fields:
-        src = _patch.apply(src, DIRECT_SOLREF)
+        src = enable_direct_solref(src)
     if "dof_damping" in params.fields:
         if source.has_damping(m):
             if src.count("c_damp[i]") != 6:

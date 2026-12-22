@@ -20,3 +20,5 @@ scripts/robots/microduck/drops_results.json
 ENGINE_COMMIT
 parity/report/site/
 parity/results/-*.json
+parity/clariden/
+parity/*/clariden/

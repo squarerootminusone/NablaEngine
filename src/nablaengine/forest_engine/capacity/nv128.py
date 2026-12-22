@@ -231,8 +231,8 @@ FORWARD = (
     ("  float M[NTRI], L[NTRI];  // overlap share storage (unions), the read-only ones the loop seldom reads stay in Hand\n",
      "  const float* M;  // (nv128: in Hand; SimN within the 48 KB of dynamic shared memory k_post gets without an opt-in)\n"
      "  float L[NTRI];  // overlap share storage (unions), the read-only ones the loop seldom reads stay in Hand\n", 1),
-    ('    static_assert(NV <= 64 && MAXCON <= 255, "two dofs per lane; contact counts in 8 bits");\n',
-     '    static_assert(NV <= 128 && MAXCON <= 255, "NDL dofs per lane (nv128); contact counts in 8 bits");\n', 1),
+    ('    static_assert(NV <= 64 && MAXCON <= MAXCON_CAP, "two dofs per lane; contact counts fit header width");\n',
+     '    static_assert(NV <= 128 && MAXCON <= MAXCON_CAP, "NDL dofs per lane (nv128); contact counts fit header width");\n', 1),
     ("    float dw[2][3], dv[2][3], dO[2][3];\n    int dbody[2];\n",
      "    float dw[NDL][3], dv[NDL][3], dO[NDL][3];" + NOTE + "\n    int dbody[NDL];\n", 1),
     ("    for (int h = 0; h < 2; h++) {\n      int i = lane + 32 * h;\n      dbody[h] = ",

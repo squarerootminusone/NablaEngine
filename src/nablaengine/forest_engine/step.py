@@ -19,7 +19,7 @@ from nablaengine.forest_engine import convex
 from nablaengine import engines as _engines
 from nablaengine.model import invweight as _invw
 from nablaengine._shared import dof_body_root6  # noqa: F401 (also this module's API)
-from nablaengine import config
+from nablaengine import config, cuda_src as _cu
 from nablaengine.engine_common import rigid_body as _rb, structs as _structs
 
 NEFC = 192
@@ -487,7 +487,13 @@ def step_header(m, max_contacts=None, max_rows=None):
 #define HAS_CONDIM4 {int(bool((m.pair_dim == 4).any()))}  // pairs with torsional friction: 6 pyramid rows, a 4th frame row
 #define CD (HAS_CONDIM4 ? 4 : 3)  // frame rows per contact: normal, two tangents (, the normal's angular row)
 #define CC (HAS_CONDIM4 ? 7 : 5)  // Hessian coefficients per contact
+#ifdef CON512
+#define CON_BITS 9
+#define MAXCON_CAP 511
+#else
 #define CON_BITS (MAXCON > 127 ? 8 : 7)  // uniform_int's widths of a contact count (at most MAXCON) and a row count
+#define MAXCON_CAP 255
+#endif
 #define KDOF {kdof}
 #define HSETS {len(hs)}  // Hessian assembly (hess_columns(KDOF)): sets of 3 passes, their first rows, pairs per lane
 #define HSET_LO {{{", ".join(str(lo) for lo, _, _ in hs)}}}
@@ -1858,7 +1864,7 @@ __device__ void substep_pre(S& s, const float* ctrl, int lane, float* rec) {
   {  // contact Jacobians: frame rows of J(body2, pos) - J(body1, pos) on the dofs on exactly one chain, packed in
      // ascending order. Lane l keeps the motion subspaces (w, v about O) of dofs l and l + 32, and the two bodies'
      // ancestor masks of contacts l, l + 32, .. (CPL of them; shuffled to all lanes per contact)
-    static_assert(NV <= 64 && MAXCON <= 255, "two dofs per lane; contact counts in 8 bits");
+    static_assert(NV <= 64 && MAXCON <= MAXCON_CAP, "two dofs per lane; contact counts fit header width");
     float dw[2][3], dv[2][3], dO[2][3];
     int dbody[2];
     unsigned am1[CPL], am2[CPL];
@@ -2020,8 +2026,6 @@ __device__ void substep_pre(S& s, const float* ctrl, int lane, float* rec) {
 }
 
 // @slot free_gyro_defs
-template <bool NARROW> struct ZWord { typedef unsigned T; };  // the line search's row piece codes
-template <> struct ZWord<false> { typedef unsigned long long T; };
 
 template <class S>
 __device__ void substep_post(S& s, int iterations, int lane, int* niter_out, float* rec) {
@@ -2113,71 +2117,7 @@ __device__ void substep_post(S& s, int iterations, int lane, int* niter_out, flo
     // the lane's rows r = lane + 32 t stay in registers for all steps (jar, J p, D, frictionloss bound; zeros past
     // nefc: inactive, no contribution), their pieces as 2-bit codes; a Newton step's test whether it kept every row on
     // its piece (then it landed on the exact minimizer) is done by the next pass over the rows
-    constexpr int RT = (NEFC + 31) / 32;
-    typedef typename ZWord<(RT <= 16)>::T ZT;  // 2 bits per row
-    static_assert(RT <= 32, "the rows' piece codes in 64 bits");
-    const int nefc = s.nefc;
-    float rx[RT], rj[RT], rD[RT], rF[RT];
-#pragma unroll
-    for (int t = 0; t < RT; t++) {
-      int r = lane + 32 * t;
-      bool v = r < nefc;
-      rx[t] = v ? s.efc_jar[r] : 0.f; rj[t] = v ? s.efc_jv[r] : 0.f; rD[t] = v ? s.efc_D[r] : 0.f;
-      rF[t] = row_floss(s, r);
-    }
-    float alpha = 0.f, lo = 0.f, hi = 1e30f, d0 = 0.f;
-    ZT zprev = 0u;
-    bool newton = false;
-    for (int k = 0; k <= 40; k++) {
-      float fd = 0.f, fdd = 0.f;
-      ZT z = 0u;
-#pragma unroll
-      for (int t = 0; t < RT; t++) {
-        if (32 * t >= nefc) break;
-        float ds, dd, jv = rj[t];
-        z |= (ZT)row_piece(lane + 32 * t, rx[t] + alpha * jv, rD[t], rF[t], &ds, &dd) << (2 * t);
-        fd += ds * jv; fdd += dd * jv * jv;
-      }
-      if (__all_sync(0xffffffffu, newton && z == zprev)) break;  // the last Newton step kept every row on its piece
-      if (k == 40) break;
-#ifdef DK_PROFILE
-      if (lane == 0) s.prof[13]++;
-#endif
-      fd = warp_sum(fd) + a1 + alpha * a2;
-      fdd = warp_sum(fdd) + a2;
-      if (k == 0) { d0 = fd; if (UNIFORM(d0 >= 0.f)) break; }
-      if (UNIFORM(fabsf(fd) <= 1e-7f * fabsf(d0))) break;
-      if (fd < 0.f) lo = alpha; else hi = alpha;
-      float nx = alpha - fd / fdd;
-      newton = nx > lo && nx < hi;
-      if (!newton) nx = hi < 1e29f ? 0.5f * (lo + hi) : 2.f * fmaxf(alpha, 1e-6f);
-      zprev = z;
-      alpha = nx;
-    }
-    // move along p: qacc, M qacc and J qacc - aref are linear in alpha; with the new cost (as total_cost) and the rows'
-    // forces for newton_grad
-    float g = 0.f;
-    for (int i = lane; i < NV; i += 32) {
-      float qa = s.qacc[i] + alpha * s.p[i], ma = s.Ma[i] + alpha * s.Mp[i];
-      s.qacc[i] = qa; s.Ma[i] = ma;
-      g += 0.5f * (ma - s.qsm[i]) * (qa - s.qacc0[i]);
-    }
-    bool chg = false;  // a row of this lane changes its zone (tape: the Hessian factored above is then out of date)
-#pragma unroll
-    for (int t = 0; t < RT; t++) {
-      int r = lane + 32 * t;
-      if (32 * t >= nefc) break;
-      if (r < nefc) {
-        float xn = rx[t] + alpha * rj[t], ds, dd;
-        int z0 = row_piece(r, rx[t], rD[t], rF[t], &ds, &dd), z1 = row_piece(r, xn, rD[t], rF[t], &ds, &dd);
-        chg |= z0 != z1;
-        g += row_cost(z1, xn, rD[t], rF[t]);
-        s.efc_jar[r] = xn;
-        s.efc_jv[r] = -ds;  // the line search's J p is not needed any more
-      }
-    }
-    zsame = !__any_sync(0xffffffffu, chg);  // then the next H is this one
-    PROF(9);
+""" + _cu.load("newton_ls.cuh") + r"""    PROF(9);
 #if DK_GRAD_COST
     PROF(10);
     const float2 gc = newton_grad(s, lane, false, g);  // gradient at the new point (the stopping test and the next
@@ -2294,10 +2234,18 @@ __device__ __forceinline__ void substep(S& s, const float* ctrl, int iterations,
 // SPLIT_NEFC> when a world's contacts/rows fit and falls back to global SimN otherwise.
 // Override via DK_FP32_DEFINES="CV_EPA_C=1 SPLIT_NCON=32 SPLIT_NEFC=128" if tighter shared memory is needed.
 #ifndef SPLIT_NCON
+#ifdef CON512
+#define SPLIT_NCON 128  // (con512): more contacts or rows: Hand::big
+#else
 #define SPLIT_NCON (MAXCON >= 64 ? MAXCON : MAXCON < 32 ? MAXCON : 32)  // k_post's shared-memory capacity: contacts
 #endif
+#endif
 #ifndef SPLIT_NEFC
+#ifdef CON512
+#define SPLIT_NEFC 512
+#else
 #define SPLIT_NEFC (MAXCON > 64 ? NEFC : MAXCON == 64 ? (NEFC < 256 ? NEFC : 256) : NEFC < 128 ? NEFC : 128)  // and rows
+#endif
 #endif
 """ + _structs.split_structs(forest=True)
 

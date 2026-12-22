@@ -174,3 +174,6 @@ __device__ DK_INL_MATVEC void matvec(const float* A, const float* v, float* out,
   }
   __syncwarp();
 }
+
+template <bool NARROW> struct ZWord { typedef unsigned T; };  // the line search's row piece codes
+template <> struct ZWord<false> { typedef unsigned long long T; };

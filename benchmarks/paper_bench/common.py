@@ -245,21 +245,16 @@ def _ranges(xs):
 
 
 def gpu_info():
-    """name, compute capability, driver, memory of the first visible GPU (nvidia-smi; CUDA_VISIBLE_DEVICES[0])."""
-    q = ["nvidia-smi", "--query-gpu=name,compute_cap,driver_version,memory.total,pci.bus_id", "--format=csv,noheader"]
-    idx = os.environ.get("CUDA_VISIBLE_DEVICES", "").split(",")[0].strip()
-    for cmd in ([*q, "-i", idx] if idx else None, q):
-        if cmd is None:
-            continue
-        try:
-            r = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, universal_newlines=True,
-                               timeout=20)
-        except (OSError, subprocess.SubprocessError):
-            continue
-        if r.returncode == 0 and r.stdout.strip():
-            p = [x.strip() for x in r.stdout.splitlines()[0].split(",")]
-            return dict(name=p[0], compute_cap=p[1], driver=p[2], memory=p[3])
-    return None
+    """name, compute_cap, driver, memory of the first visible GPU (delegates to benchmarks.bench.prov._smi)."""
+    if str(REPO) not in sys.path:
+        sys.path.insert(0, str(REPO))
+    from benchmarks.bench import prov
+    q = prov._smi(("name", "compute_cap", "driver_version", "memory.total"))
+    if q is None:
+        return None
+    mem = q["memory.total"]
+    return dict(name=q["name"], compute_cap=q["compute_cap"], driver=q["driver_version"],
+                memory=f"{mem} MiB" if mem.isdigit() else mem)
 
 
 def basic_env(pkgs=()):

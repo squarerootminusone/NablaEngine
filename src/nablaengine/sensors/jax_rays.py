@@ -7,7 +7,8 @@ from pathlib import Path
 import numpy as np
 
 from nablaengine.sensors import raycore, raygrad
-from nablaengine.sensors._rays_common import ROBOT_FIELDS, TERRAIN_FIELDS, _Scene, cell_tops, cone  # noqa: F401
+from nablaengine.sensors._rays_common import (ROBOT_FIELDS, TERRAIN_FIELDS, VJP_PARAM_NAMES, _Scene, cell_tops, cone,
+                                              mbody_array, populate_scene, world_shift)  # noqa: F401
 
 _STATE = {}
 
@@ -57,27 +58,9 @@ def setup(terrain=None, cell=1.0, floor_z=None, robot=None, nbody=0, exclude_bod
     for d in devices or [d for d in jax.local_devices() if d.platform == "gpu"]:
         put = lambda x, dt: jax.device_put(jnp.asarray(np.ascontiguousarray(x).reshape(-1) if np.size(x) else
                                                        np.zeros(1), dt), d)
-        s = _Scene()
-        arrs = []
-        if terrain is not None:
-            pk = terrain.pack(cell)
-            ct = cell_tops(terrain, pk)
-            s.zmax = float(np.max(ct))
-            for attr, key, is_int in TERRAIN_FIELDS:
-                a = put(pk[key], jnp.int32 if is_int else jnp.float32)
-                arrs.append(a)
-                setattr(s, attr, a.unsafe_buffer_pointer())
-            a = put(ct, jnp.float32)
-            arrs.append(a)
-            s.cellz = a.unsafe_buffer_pointer()
-        s.has_floor, s.floor_z = int(floor_z is not None), float(floor_z or 0.0)
-        if robot is not None:
-            for attr, is_int in ROBOT_FIELDS:
-                a = put(robot[attr], jnp.int32 if is_int else jnp.float32)
-                arrs.append(a)
-                setattr(s, attr, a.unsafe_buffer_pointer())
-            s.nmesh = len(robot["mgeom"])
-        s.nbody, s.exclude_body = int(nbody), int(exclude_body)
+        s, arrs = populate_scene(terrain, cell, floor_z, robot, nbody, exclude_body,
+                                 lambda x: put(x, jnp.float32), lambda x: put(x, jnp.int32),
+                                 lambda a: a.unsafe_buffer_pointer())
         for a in arrs:
             a.block_until_ready()
         rc = lib.dk_rays_set_scene(int(d.local_hardware_id), ctypes.byref(s))
@@ -115,18 +98,11 @@ def setup(terrain=None, cell=1.0, floor_z=None, robot=None, nbody=0, exclude_bod
             _STATE["extent"] = ext
         keep.append(arrs)
     _STATE.update(keep=keep, nmesh=int(robot is not None and len(robot["mgeom"])), nbody=int(nbody),
-                  mbody=(np.asarray(robot["mgeom"])[:, 0].astype(np.int32) if robot is not None
-                         else np.zeros(1, np.int32)),
-                  backend="optix" if use_optix else "software")
+                  mbody=mbody_array(robot), backend="optix" if use_optix else "software")
 
 
 def _shift(B, maxd):
-    lo, hi = _STATE["extent"]
-    size = (hi - lo) + 2 * float(maxd) + 4.0
-    n = int(np.ceil(B ** (1 / 3)))
-    i = np.arange(B)
-    g = np.stack([i % n, (i // n) % n, i // (n * n)], 1) - (n - 1) / 2
-    return (g * size).astype(np.float32)
+    return world_shift(_STATE["extent"], B, maxd)
 
 
 def cast(pos, rot, off, dirs, xpos=None, xquat=None, objects=None, max_distance=10.0, cone_cs=None, robot=True,
@@ -225,11 +201,10 @@ def ray_vjp(coef, pos, rot, off, dirs, xpos, xquat, objects, dist, gid, nrm, spe
     B, nb, K = pos.shape[0], xpos.shape[1], objects.shape[1]
     ptype, par = raygrad_cuda.params(spec, min_cos, light)
     S = 12 + 12 * (nb + K)
-    names = ("p0", "p1", "min_cos", "ac0", "ac1", "ac2", "aw0", "aw1", "aw2", "l0", "l1", "l2")
     out = jax.ffi.ffi_call("dk_ray_vjp", jax.ShapeDtypeStruct((B, S), jnp.float32))(
         pos, rot.reshape(B, 3, 3), off, dirs, xpos, xquat, objects, jnp.asarray(_STATE["mbody"], jnp.int32),
         dist, gid, nrm, jnp.asarray(coef, jnp.float32), ptype=np.int32(ptype),
-        nmesh=np.int32(_STATE["nmesh"]), **{k: np.float32(v) for k, v in zip(names, par)})
+        nmesh=np.int32(_STATE["nmesh"]), **{k: np.float32(v) for k, v in zip(VJP_PARAM_NAMES, par)})
     bod = out[:, 12:12 + 12 * nb].reshape(B, nb, 12)
     cq = jax.vjp(lambda q: raygrad.qmat(jnp, q), xquat)[1](bod[..., 3:].reshape(B, nb, 3, 3))[0]
     co = jnp.concatenate([out[:, 12 + 12 * nb:].reshape(B, K, 12), jnp.zeros((B, K, 3), jnp.float32)], -1)

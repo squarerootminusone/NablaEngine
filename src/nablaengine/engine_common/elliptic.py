@@ -30,189 +30,7 @@ def isq(m):
     return np.float32(1.0 / np.sqrt(max(float(m.opt.impratio), mujoco.mjMINVAL)))
 
 
-def cone_hessian_c(n_expr="n", guard_ell_nt=True):
-    """Shared elliptic-cone Hessian block C[0..9] computation used by engine_common.elliptic and forest_engine.noslip."""
-    c69 = (
-        "  if (nr > 3) {\n"
-        + ("    const float w3 = u3 * it;\n" if guard_ell_nt else "")
-        + "    C[6] = -dm * mu2 * f3 * w3;\n"
-        "    C[7] = dm * f3 * f3 * (mnt * w3 * w3 + td);\n"
-        "    C[8] = dm * f * f3 * mnt * w1 * w3;\n"
-        "    C[9] = dm * f * f3 * mnt * w2 * w3;\n"
-        "  }\n"
-    )
-    if guard_ell_nt:
-        c69 = "#if ELL_NT == 4\n" + c69 + "#endif\n"
-    return (
-        f"  const float mnt = mu * {n_expr} * it, td = mu2 - mnt, ff = f * f;\n"
-        "  C[0] = dm * mu2;\n"
-        "  C[1] = -dm * mu2 * f * w1;\n"
-        "  C[3] = -dm * mu2 * f * w2;\n"
-        "  C[2] = dm * ff * (mnt * w1 * w1 + td);\n"
-        "  C[4] = dm * ff * (mnt * w2 * w2 + td);\n"
-        "  C[5] = dm * ff * mnt * w1 * w2;\n"
-        + c69
-    )
-
-
-DEVICE = r"""
-// ---- elliptic friction cones (g1_engine.elliptic; MuJoCo Warp 3.17's solver.py) ----
-// MuJoCo Warp's _eval_constraint for elliptic row r (kind 4) at the rows' jar in s: its force and cost (the cone's on
-// the normal row), returns the contact's zone (0 top, 1 bottom: quadratic, 2 cone)
-template <class S>
-__device__ __forceinline__ int ell_row(const S& s, int r, float* force, float* cost) {
-  const int c = s.efc_a[r], t = s.efc_b[r], r0 = r - t, nr = s.con_nrow[c];
-  const float f = s.con_mu[c], mu = f * ELL_ISQ, N = s.efc_jar[r0] * mu;
-  float TT = 0.f, uf = 0.f;
-#pragma unroll
-  for (int j = 1; j < ELL_NT; j++)
-    if (j < nr) {
-#if ELL_NT == 4
-      const float fj = j == 3 ? PMUS(s.con_pair[c]) : f;  // (condim 4: the torsional row's friction)
-#else
-      const float fj = f;
-#endif
-      const float u = s.efc_jar[r0 + j] * fj;
-      TT += u * u;
-      if (j == t) uf = u * fj;
-    }
-  const float T = TT <= 0.f ? 0.f : sqrtf(TT), x = s.efc_jar[r], D = s.efc_D[r];
-  if (N >= mu * T || (T <= 0.f && N >= 0.f)) { *force = 0.f; *cost = 0.f; return 0; }
-  if (mu * N + T <= 0.f || (T <= 0.f && N < 0.f)) { *force = -D * x; *cost = 0.5f * D * x * x; return 1; }
-  const float dm = s.efc_D[r0] / (mu * mu * (1.f + mu * mu)), nmt = N - mu * T, fn = -dm * nmt * mu;
-  if (t == 0) { *force = fn; *cost = 0.5f * dm * nmt * nmt; }
-  else { *force = -(fn / T) * uf; *cost = 0.f; }
-  return 2;
-}
-
-// contact c's Hessian coefficients C (n n, n t1, t1 t1, n t2, t2 t2, t1 t2; condim 4 also n r, r r, t1 r, t2 r) at the
-// rows' jar: condim 1 the normal row's D when active; elliptic: the bottom zone's diagonal D, the cone's block
-// (curvature_terms and _elliptic_hessian_entry_from_projections on the frame rows). Returns whether C is nonzero
-template <class S>
-__device__ __forceinline__ bool ell_coef(const S& s, int c, float* C) {
-  const int r0 = s.con_row[c], nr = s.con_nrow[c];
-#pragma unroll
-  for (int k = 0; k < ELL_NC; k++) C[k] = 0.f;
-  if (nr <= 0) return false;
-  const float D0 = s.efc_D[r0];
-  if (s.con_dim[c] < 3) {
-    C[0] = s.efc_jar[r0] < 0.f ? D0 : 0.f;
-    return C[0] != 0.f;
-  }
-  float fo, co;
-  const int z = ell_row(s, r0, &fo, &co);
-  if (z == 0) return false;
-  if (z == 1) {
-    C[0] = D0;
-    C[2] = nr > 1 ? s.efc_D[r0 + 1] : 0.f;
-    C[4] = nr > 2 ? s.efc_D[r0 + 2] : 0.f;
-#if ELL_NT == 4
-    C[7] = nr > 3 ? s.efc_D[r0 + 3] : 0.f;
-#endif
-    return true;
-  }
-  const float f = s.con_mu[c], mu = f * ELL_ISQ, mu2 = mu * mu, dm = D0 / (mu2 * (1.f + mu2));
-  if (dm == 0.f) return false;
-  const float n = s.efc_jar[r0] * mu, u1 = nr > 1 ? s.efc_jar[r0 + 1] * f : 0.f, u2 = nr > 2 ? s.efc_jar[r0 + 2] * f : 0.f;
-#if ELL_NT == 4
-  const float f3 = nr > 3 ? PMUS(s.con_pair[c]) : 0.f, u3 = nr > 3 ? s.efc_jar[r0 + 3] * f3 : 0.f;
-  const float t = fmaxf(sqrtf(u1 * u1 + u2 * u2 + u3 * u3), 1e-15f), it = 1.f / t, w1 = u1 * it, w2 = u2 * it;
-#else
-  const float t = fmaxf(sqrtf(u1 * u1 + u2 * u2), 1e-15f), it = 1.f / t, w1 = u1 * it, w2 = u2 * it;
-#endif
-""" + cone_hessian_c(n_expr="n", guard_ell_nt=True) + r"""  return true;
-}
-
-// an elliptic contact in the line search: its rows' jar x and J p j at alpha = 0, their D, the cone's mu, the friction f
-struct EllLs {
-  float x[ELL_NT], j[ELL_NT], D[ELL_NT], mu, f;
-#if ELL_NT == 4
-  float f3;  // the torsional row's friction (condim 4)
-#endif
-  int nr;  // 0: not an elliptic contact (or none)
-};
-template <class S>
-__device__ __forceinline__ void ell_ls_load(const S& s, int c, int ncon, EllLs& e) {
-  e.nr = 0;
-  e.mu = e.f = 0.f;
-#if ELL_NT == 4
-  e.f3 = 0.f;
-#endif
-#pragma unroll
-  for (int k = 0; k < ELL_NT; k++) e.x[k] = e.j[k] = e.D[k] = 0.f;
-  if (c >= ncon || s.con_dim[c] < 3 || s.con_nrow[c] <= 0) return;
-  const int r0 = s.con_row[c];
-  e.nr = s.con_nrow[c];
-  e.f = s.con_mu[c];
-  e.mu = e.f * ELL_ISQ;
-#if ELL_NT == 4
-  e.f3 = PMUS(s.con_pair[c]);
-#endif
-#pragma unroll
-  for (int k = 0; k < ELL_NT; k++)
-    if (k < e.nr) { e.x[k] = s.efc_jar[r0 + k]; e.j[k] = s.efc_jv[r0 + k]; e.D[k] = s.efc_D[r0 + k]; }
-}
-// the contact's cost derivative d1, curvature d2 and cost at alpha (MuJoCo Warp's _eval_elliptic_*); returns its zone
-__device__ __forceinline__ int ell_ls_eval(const EllLs& e, float alpha, float* d1, float* d2, float* cost) {
-  *d1 = *d2 = *cost = 0.f;
-  if (e.nr == 0) return 0;
-  float xa[ELL_NT];
-#pragma unroll
-  for (int k = 0; k < ELL_NT; k++) xa[k] = e.x[k] + alpha * e.j[k];
-#if ELL_NT == 4
-  const float N = xa[0] * e.mu, u1 = xa[1] * e.f, u2 = xa[2] * e.f, u3 = xa[3] * e.f3, TT = u1 * u1 + u2 * u2 + u3 * u3;
-#else
-  const float N = xa[0] * e.mu, u1 = xa[1] * e.f, u2 = xa[2] * e.f, TT = u1 * u1 + u2 * u2;
-#endif
-  const float T = TT <= 0.f ? 0.f : sqrtf(TT);
-  if (N >= e.mu * T || (T <= 0.f && N >= 0.f)) return 0;
-  if (e.mu * N + T <= 0.f || (T <= 0.f && N < 0.f)) {
-#pragma unroll
-    for (int k = 0; k < ELL_NT; k++) {
-      *d1 += e.D[k] * xa[k] * e.j[k];
-      *d2 += e.D[k] * e.j[k] * e.j[k];
-      *cost += 0.5f * e.D[k] * xa[k] * xa[k];
-    }
-    return 1;
-  }
-  const float dm = e.D[0] / (e.mu * e.mu * (1.f + e.mu * e.mu));
-#if ELL_NT == 4
-  const float v1 = e.j[1] * e.f, v2 = e.j[2] * e.f, v3 = e.j[3] * e.f3, T1 = (u1 * v1 + u2 * v2 + u3 * v3) / T,
-              T2 = (v1 * v1 + v2 * v2 + v3 * v3 - T1 * T1) / T;
-#else
-  const float v1 = e.j[1] * e.f, v2 = e.j[2] * e.f, T1 = (u1 * v1 + u2 * v2) / T, T2 = (v1 * v1 + v2 * v2 - T1 * T1) / T;
-#endif
-  const float r = N - e.mu * T, r1 = e.j[0] * e.mu - e.mu * T1;
-  *d1 = dm * r * r1;
-  *d2 = dm * (r1 * r1 - e.mu * r * T2);
-  *cost = 0.5f * dm * r * r;
-  return 2;
-}
-// contact c's rows' forces at the rows' jar into efc_jv (ell_row each)
-template <class S>
-__device__ __forceinline__ void ell_forces(S& s, int c, int ncon) {
-  if (c >= ncon || s.con_dim[c] < 3) return;
-  const int r0 = s.con_row[c], nr = s.con_nrow[c];
-  for (int k = 0; k < nr; k++) {
-    float fo, co;
-    ell_row(s, r0 + k, &fo, &co);
-    s.efc_jv[r0 + k] = fo;
-  }
-}
-// any contact on its cone zone at the rows' jar (warp vote)
-template <class S>
-__device__ __forceinline__ bool ell_any_cone(const S& s, int lane) {
-  bool cone = false;
-  const int ncon = min(s.ncon, MAXCON);
-  for (int c = lane; c < ncon; c += 32)
-    if (s.con_dim[c] >= 3 && s.con_nrow[c] > 0) {
-      float fo, co;
-      cone |= ell_row(s, s.con_row[c], &fo, &co) == 2;
-    }
-  return __any_sync(0xffffffffu, cone);
-}
-
-"""
+DEVICE = _cu.section("elliptic.cuh", "fwd_device")
 
 ROWS3 = """        int nr = max(0, min(tri ? 3 : 1, NEFC - r0));  // rows beyond NEFC are dropped
         s.con_row[c] = r0; s.con_nrow[c] = nr;
@@ -240,20 +58,13 @@ ROWS4 = """        int nr = max(0, min(tri ? (s.con_dim[c] == 4 ? 4 : 3) : 1, NE
 """
 
 
-LS_NEW = _cu.section("elliptic.cuh", "ls")
-
-
-def hooks(m, step_text):
-    """(anchor, replacement) edits of the composed forward + adjoint text for an elliptic model (step_text: step.py's
-    STEP_DEVICE + STEP_KERNEL, the line search's anchor); () otherwise."""
+def hooks(m, step_text=None):
+    """(anchor, replacement) edits of the composed forward + adjoint text for an elliptic model; () otherwise."""
     if not applies(m):
         return ()
     ok, why = supported(m)
     if not ok:
         raise ValueError(f"elliptic cone: {why}")
-    i = step_text.index("    constexpr int RT = (NEFC + 31) / 32;\n    const int nefc = s.nefc;\n")
-    j = step_text.index("    zsame = !__any_sync(0xffffffffu, chg);  // then the next H is this one\n", i)
-    ls_old = step_text[i:j] + "    zsame = !__any_sync(0xffffffffu, chg);  // then the next H is this one\n"
     v = isq(m)
     c4 = bool((np.asarray(m.pair_dim) == 4).any())
     nt, nc = (4, 10) if c4 else (3, 6)
@@ -325,15 +136,14 @@ def hooks(m, step_text):
          if c4 else
          ("        float g0 = C[0] * j0 + C[1] * j1 + C[3] * j2, g1 = C[1] * j0 + C[2] * j1 + C[5] * j2,\n"
           "              g2 = C[3] * j0 + C[4] * j2 + C[5] * j1;  // (elliptic: the cone's t1 t2 coupling)\n")),
-        (ls_old, LS_NEW),
         ("        refact = zchanged;\n",
          "        refact = zchanged || ell_any_cone(s, lane);  // (a cone contact's curvature: re-factor at the final point)\n"),
     )
 
 
-ADJ_DEVICE = _cu.section("elliptic.cuh", "adj")
-
-ADJ_DEVICE4 = _cu.section("elliptic.cuh", "adj4")
+ADJ_CORE = _cu.section("elliptic.cuh", "adj_core")
+ADJ_DEVICE = ADJ_CORE + _cu.section("elliptic.cuh", "adj")
+ADJ_DEVICE4 = ADJ_CORE + _cu.section("elliptic.cuh", "adj4")
 
 
 def adj_hooks(m):

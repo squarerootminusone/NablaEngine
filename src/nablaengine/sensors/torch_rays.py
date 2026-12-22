@@ -7,7 +7,8 @@ import weakref
 import numpy as np
 
 from nablaengine.sensors import raycore, raygrad
-from nablaengine.sensors._rays_common import ROBOT_FIELDS, TERRAIN_FIELDS, _Scene, cell_tops  # noqa: F401
+from nablaengine.sensors._rays_common import (ROBOT_FIELDS, TERRAIN_FIELDS, _Scene, cell_tops,
+                                              mbody_array, populate_scene)  # noqa: F401
 
 
 _LIB = {}
@@ -37,30 +38,10 @@ class SceneRays:
         cc = torch.cuda.get_device_capability(self.device)
         self.lib = _lib(f"sm_{cc[0]}{cc[1]}")
         t = lambda x, dt: torch.as_tensor(np.ascontiguousarray(x), dtype=dt, device=self.device)
-        self._keep = []
-        s = _Scene()
-        if terrain is not None:
-            pk = terrain.pack(cell)
-            ct = cell_tops(terrain, pk)
-            s.zmax = float(ct.max())
-            for attr, key, is_int in TERRAIN_FIELDS:
-                arr = t(pk[key].reshape(-1) if pk[key].size else np.zeros(1), torch.int32 if is_int else torch.float32)
-                self._keep.append(arr)
-                setattr(s, attr, arr.data_ptr())
-            arr = t(ct, torch.float32)
-            self._keep.append(arr)
-            s.cellz = arr.data_ptr()
-        s.has_floor, s.floor_z = int(floor_z is not None), float(floor_z or 0.0)
-        if robot is not None:
-            for attr, is_int in ROBOT_FIELDS:
-                arr = t(robot[attr], torch.int32 if is_int else torch.float32)
-                self._keep.append(arr)
-                setattr(s, attr, arr.data_ptr())
-            s.nmesh = len(robot["mgeom"])
-        s.nbody, s.exclude_body = int(nbody), int(exclude_body)
-        self.scene = s
-        self.mbody = t(np.asarray(robot["mgeom"])[:, 0].astype(np.int32) if robot is not None
-                       else np.zeros(1, np.int32), torch.int64)
+        self.scene, self._keep = populate_scene(terrain, cell, floor_z, robot, nbody, exclude_body,
+                                                lambda x: t(x, torch.float32), lambda x: t(x, torch.int32),
+                                                lambda a: a.data_ptr())
+        self.mbody = t(mbody_array(robot), torch.int64)
         self.mbody32 = self.mbody.to(torch.int32)
         self.arch = f"sm_{cc[0]}{cc[1]}"
 

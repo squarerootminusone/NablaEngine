@@ -6,104 +6,6 @@ adjoint.cuda_source after model_hooks, only for a model with opt.cone = elliptic
 step.pair_param_sets floors the friction values at MJ_MINMU = 1e-5 for elliptic models (as MuJoCo Warp's contacts are)."""
 import numpy as np
 from nablaengine.engine_common import elliptic as E
-LS_START = "    constexpr int RT = (NEFC + 31) / 32;\n    typedef typename ZWord<(RT <= 16)>::T ZT;  // 2 bits per row\n"
-LS_END = "    zsame = !__any_sync(0xffffffffu, chg);  // then the next H is this one\n"
-
-LS_NEW = r"""    constexpr int RT = (NEFC + 31) / 32;
-    typedef typename ZWord<(RT <= 16)>::T ZT;  // 2 bits per row
-    static_assert(RT <= 32, "the rows' piece codes in 64 bits");
-    const int nefc = s.nefc;
-    float rx[RT], rj[RT], rD[RT], rF[RT];
-    unsigned ellm = 0u;  // the lane's elliptic rows (kind 4): their cost per contact (EllLs) below
-#pragma unroll
-    for (int t = 0; t < RT; t++) {
-      int r = lane + 32 * t;
-      bool v = r < nefc;
-      rx[t] = v ? s.efc_jar[r] : 0.f; rj[t] = v ? s.efc_jv[r] : 0.f; rD[t] = v ? s.efc_D[r] : 0.f;
-      rF[t] = row_floss(s, r);
-      if (v && s.efc_kind[r] == 4) ellm |= 1u << t;
-    }
-    const int ncon_e = min(s.ncon, MAXCON);
-    EllLs el[CPL];  // the lane's contacts lane + 32 h (up to 8 per lane at MAXCON 255, 16 at MAXCON 511 under con512)
-#pragma unroll
-    for (int h2 = 0; h2 < CPL; h2++) ell_ls_load(s, lane + 32 * h2, ncon_e, el[h2]);
-    float alpha = 0.f, lo = 0.f, hi = 1e30f, d0 = 0.f;
-    ZT zprev = 0u;
-    unsigned zeprev = 0u;  // the contacts' zones, 2 bits each (CPL <= 16)
-    bool newton = false;
-    for (int k = 0; k <= 40; k++) {
-      float fd = 0.f, fdd = 0.f;
-      ZT z = 0u;
-      bool cone = false;
-#pragma unroll
-      for (int t = 0; t < RT; t++) {
-        if (32 * t >= nefc) break;
-        if ((ellm >> t) & 1u) continue;
-        float ds, dd, jv = rj[t];
-        z |= (ZT)row_piece(lane + 32 * t, rx[t] + alpha * jv, rD[t], rF[t], &ds, &dd) << (2 * t);
-        fd += ds * jv; fdd += dd * jv * jv;
-      }
-      unsigned ze = 0u;
-#pragma unroll
-      for (int h2 = 0; h2 < CPL; h2++) {
-        float e1, e2, ec;
-        const int zz = ell_ls_eval(el[h2], alpha, &e1, &e2, &ec);
-        ze |= (unsigned)zz << (2 * h2);
-        cone |= zz == 2;
-        fd += e1; fdd += e2;
-      }
-      if (__all_sync(0xffffffffu, newton && z == zprev && ze == zeprev && !cone)) break;  // every row / contact kept
-      if (k == 40) break;
-#ifdef DK_PROFILE
-      if (lane == 0) s.prof[13]++;
-#endif
-      fd = warp_sum(fd) + a1 + alpha * a2;
-      fdd = warp_sum(fdd) + a2;
-      if (k == 0) { d0 = fd; if (UNIFORM(d0 >= 0.f)) break; }
-      if (UNIFORM(fabsf(fd) <= 1e-7f * fabsf(d0))) break;
-      if (fd < 0.f) lo = alpha; else hi = alpha;
-      float nx = alpha - fd / fdd;
-      newton = nx > lo && nx < hi;
-      if (!newton) nx = hi < 1e29f ? 0.5f * (lo + hi) : 2.f * fmaxf(alpha, 1e-6f);
-      zprev = z; zeprev = ze;
-      alpha = nx;
-    }
-    // move along p: qacc, M qacc and J qacc - aref are linear in alpha; with the new cost (as total_cost) and the rows'
-    // forces for newton_grad (the elliptic rows' per contact, after their rows' jar are all written)
-    float g = 0.f;
-    for (int i = lane; i < NV; i += 32) {
-      float qa = s.qacc[i] + alpha * s.p[i], ma = s.Ma[i] + alpha * s.Mp[i];
-      s.qacc[i] = qa; s.Ma[i] = ma;
-      g += 0.5f * (ma - s.qsm[i]) * (qa - s.qacc0[i]);
-    }
-    bool chg = false;  // a row of this lane changes its zone (tape: the Hessian factored above is then out of date)
-#pragma unroll
-    for (int t = 0; t < RT; t++) {
-      int r = lane + 32 * t;
-      if (32 * t >= nefc) break;
-      if (r < nefc) {
-        float xn = rx[t] + alpha * rj[t], ds, dd;
-        if ((ellm >> t) & 1u) { s.efc_jar[r] = xn; continue; }
-        int z0 = row_piece(r, rx[t], rD[t], rF[t], &ds, &dd), z1 = row_piece(r, xn, rD[t], rF[t], &ds, &dd);
-        chg |= z0 != z1;
-        g += row_cost(z1, xn, rD[t], rF[t]);
-        s.efc_jar[r] = xn;
-        s.efc_jv[r] = -ds;  // the line search's J p is not needed any more
-      }
-    }
-    __syncwarp();
-    bool econe = false;
-#pragma unroll
-    for (int h2 = 0; h2 < CPL; h2++) {
-      float e1, e2, ec0, ec;
-      const int z0 = ell_ls_eval(el[h2], 0.f, &e1, &e2, &ec0), z1 = ell_ls_eval(el[h2], alpha, &e1, &e2, &ec);
-      chg |= z0 != z1;
-      econe |= z1 == 2;
-      g += ec;
-      ell_forces(s, lane + 32 * h2, ncon_e);
-    }
-    zsame = !__any_sync(0xffffffffu, chg || econe);  // then the next H is this one (a cone contact's changes with jar)
-"""
 
 CON_FORCE_OLD = """  float mu = s.con_dim[c] >= 3 ? s.con_mu[c] : 0.f;
   g[0] = f0 + f1 + f2 + f3; g[1] = mu * (f0 - f1); g[2] = mu * (f2 - f3);
@@ -208,7 +110,6 @@ def hooks(m):
         (ROWS_OLD, E.ROWS4 if c4 else E.ROWS3),
         (COEF_OLD, COEF_NEW),
         (ASM_OLD, asm_new),
-        ("LS", None),
         ("        refact = zchanged;\n",
          "        refact = zchanged || ell_any_cone(s, lane);  // (a cone contact's curvature: re-factor at the final point)\n"),
     )
@@ -284,12 +185,6 @@ def apply(src, m):
         pre, src = src[i:j], src[:i] + PRE_MARK + src[j:]
     ah = adj_hooks(m, src)
     for a, b in hooks(m) + ah:
-        if a == "LS":
-            assert src.count(LS_START) == 1 and src.count(LS_END) == 1, "the line search's span"
-            i = src.index(LS_START)
-            j = src.index(LS_END, i) + len(LS_END)
-            src = src[:i] + LS_NEW + src[j:]
-            continue
         k = src.count(a)
         if k != 1:
             raise RuntimeError(f"forest elliptic: anchor found {k} times, expected 1: {a[:100]!r}")

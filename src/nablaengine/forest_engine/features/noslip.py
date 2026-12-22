@@ -7,7 +7,6 @@ copied). After the Newton solve, with the Newton forces f* of every row:"""
 import mujoco
 import numpy as np
 from nablaengine import _patch
-from nablaengine.engine_common.elliptic import cone_hessian_c as _cone_hessian_c
 from nablaengine import cuda_src as _cu
 
 NS_FLAG_NONCONV = 1 << 8
@@ -377,8 +376,8 @@ __device__ __forceinline__ void ns_ell_C(const float* jar, int nr, int dim, floa
   }
   const float mu2 = mu * mu, dm = D0 / (mu2 * (1.f + mu2));
   if (dm == 0.f) return;
-  const float t = fmaxf(T, 1e-15f), it = 1.f / t, w1 = u1 * it, w2 = u2 * it, w3 = u3 * it;
-""" + _cone_hessian_c(n_expr="N", guard_ell_nt=False) + r"""}
+  ell_cone_hessian_c<true>(dm, mu, mu2, f, f3, N, u1, u2, u3, nr, C);
+}
 
 // M~ = M + sum over the contacts on their ellipse of J_c' P_c J_c, factored into s.L (s.L holds chol(M) on entry, and
 // keeps it when no contact is on its ellipse)

@@ -176,37 +176,18 @@ def _init(model_dir=None, model=None, foot_pairs=None, terrain=None, com_body=No
                 and foot_wrench is None and not contact_frame and not contact_grad
                 and noslip_pairs is None and not foot_normal and not capacity_diag):
             return _STATE["info"]
-        m, fp, com = _model(model_dir, model, foot_pairs, com_body)
-        E = engines.modules(m)
-        actuators.check_engine(act, E.forest, "jax_ffi.init")
-        actuators.check_bam_build(act, "jax_ffi.init", terrain, params,
-                                  contact_forces or foot_wrench not in (None, False) or contact_frame,
-                                  surrogate=contact_surrogate)
-        m = actuators.prepare_model(act, m)
-        bam = act.bam if act is not None else None
-        g1_kin, g1_step, g1_tape = E.kinematics, E.step, E.tape
-        engines.require(m, fp, com, "jax_ffi.init")
         arch = _arch()
-        mc_in, mr_in, mc, nefc = capacity(m, terrain, max_contacts, max_rows)
-        mkey = motor.key(m) if motor is not None else None
-        akey = act.key(m) if act is not None else None
-        cspec = contact_spec(m, contact_forces, foot_wrench, contact_frame, terrain, foot_normal)
-        if cspec is None and contact_grad:
-            from nablaengine.engine_common import contact_forces as _cf
-            cspec = _cf.as_spec("last", None, False, terrain is not None, m)
-        if cspec is not None:
-            contact_forces = cspec
-        nsp = _noslip_pairs(m, fp, noslip_pairs)
-        plan = build_plan(m, fp, arch, terrain, com, params, mc_in, mr_in, motor, contact_forces,
-                          **({"bam": bam} if bam is not None else {}),
-                          **({"surrogate": True} if contact_surrogate else {}),
-                          **({"contact_grad": True} if contact_grad else {}),
-                          **({"noslip_pairs": nsp} if nsp is not None else {}),
-                          **({"capacity_diag": True} if capacity_diag else {}))
+        ctx = _ffi_common.prepare_build(
+            "jax_ffi.init", arch, model_dir, model, foot_pairs, terrain, com_body, params, max_contacts, max_rows,
+            motor_limits, contact_forces, actuator, contact_surrogate, foot_wrench, contact_frame, contact_grad,
+            noslip_pairs, foot_normal, capacity_diag, resolved=(params, act))
+        m, fp, com, E, bam = ctx["m"], ctx["fp"], ctx["com"], ctx["E"], ctx["bam"]
+        mc, nefc, mkey, akey, cspec = ctx["mc"], ctx["nefc"], ctx["mkey"], ctx["akey"], ctx["cspec"]
+        contact_forces, nsp, plan, rec, chash = (ctx["contact_forces"], ctx["nsp"], ctx["plan"], ctx["rec"],
+                                                 ctx["chash"])
+        g1_tape = E.tape
         units, consts, defines, unit_arch = plan["units"], plan["consts"], plan["defines"], plan["unit_arch"]
-        fwd_flags, adj_flags, split = plan["arch_flags"]["forward"], plan["arch_flags"]["adjoint"], plan["split"]
-        fwd_defines = plan["forward_defines"]
-        chash = hashlib.sha256(consts.tobytes()).hexdigest()
+        split = plan["split"]
         if _STATE:
             if (_STATE["consts_hash"] != chash or _STATE["info"].get("terrain") != (terrain.key() if terrain else None)
                     or _STATE["info"].get("params") != (params.key() if params else None)
@@ -234,10 +215,6 @@ def _init(model_dir=None, model=None, foot_pairs=None, terrain=None, com_body=No
         sz = np.zeros(9 * len(VARIANTS), np.int64)
         lib.dk_sizes(ctypes.c_void_p(sz.ctypes.data))
         sz = sz.reshape(len(VARIANTS), 9)
-        rec = g1_tape.rec_words(m, mc, g1_tape.kind(terrain), mr_in, **({"motor": True} if motor else {}))
-        if bam is not None:
-            rec += _bam_tape_words(m)
-        rec += _gain_tape_words(m, params) + _iw_tape_words(m, params)
         for v, row in zip(VARIANTS, sz):
             assert tuple(row[2:9]) == (rec, m.nq, m.nv, mc, v[0], v[1], g1_tape.layout(m)["flags"][0]), (v, row)
         lib.dk_launch_info.argtypes = [ctypes.c_int, ctypes.c_void_p]
@@ -279,38 +256,12 @@ def _init(model_dir=None, model=None, foot_pairs=None, terrain=None, com_body=No
             for u in lib_units:
                 getattr(lib, f"{u}_set_terrain").argtypes = [ctypes.c_int, ctypes.c_void_p]
         torso = mujoco.mj_name2id(m, mujoco.mjtObj.mjOBJ_BODY, com) if com else -1
-        try:
-            g1_kin.check_model(m)
-            kin_error = None
-        except AssertionError as e:
-            kin_error = f"the model does not meet the kinematics outputs' assumptions ({e!r})"
         commit, dirty = provenance.source_commit()
-        info = dict(config=config.snapshot(), path=str(path), key=key, arch=arch, built=built, version=nablaengine.__version__, commit=commit,
-                    dirty=dirty, engine=E.name, adj_stage=adj_stage(E, m), com_body=com,
-                    com_layout=com_layout(m, terrain, params), rec_words=rec, nq=m.nq, nv=m.nv, nu=m.nu,
-                    nbody=m.nbody, kinematics_error=kin_error, maxcon=mc, nefc=nefc, anchor_words=_anchor_words(mc),
-                    terrain=terrain.key() if terrain is not None else None,
-                    elliptic=bool(int(m.opt.cone) == int(mujoco.mjtCone.mjCONE_ELLIPTIC)),
-                    com_words=(((g1_step.com_words(m) if E.forest else 3) + (terrain.com_words() - 3 if terrain is not None else 0))
-                               + params.width(m.nv)),
-                    params=params.key() if params else None, param_words=params.width(m.nv) if params else 0,
-                    obj_vel_words=terrain.velocity_words() if terrain is not None else 0,
-                    obj_mat_words=terrain.material_words() if terrain is not None else 0,
-                    motor_limits=mkey, actuator=akey, **_act_info(m, bam),
-                    tree_chol=_tree_chol_info(E, m),
-                    con_words=con_words(m, contact_forces), contact_forces=contact_info(m, cspec),
-                    contact_surrogate=bool(contact_surrogate), contact_grad=bool(contact_grad),
-                    noslip_pairs=list(nsp) if nsp is not None else None,
-                    capacity_diag=bool(capacity_diag), info_words=6 if capacity_diag else 4,
-                    terrain_units=lib_units if terrain is not None else None,
+        info = dict(ctx["base_info"], path=str(path), key=key, built=built, commit=commit, dirty=dirty,
+                    anchor_words=_anchor_words(mc), terrain_units=lib_units if terrain is not None else None,
                     sizeof_sim=int(sz[0, 0]), sizeof_adj={_tag(v): int(r[1]) for v, r in zip(VARIANTS, sz)},
-                    variants=[list(v) for v in VARIANTS], timestep=float(m.opt.timestep), torso_id=int(torso),
-                    foot_pairs=[int(p) for p in fp], consts_sha256=chash,
-                    arch_flags=dict(forward=fwd_flags, adjoint=adj_flags), forward_defines=fwd_defines,
-                    forward_unit=FWD_UNIT if split else _tag(FWD_VARIANT),
-                    forward="fused" if "-DDK_SPLIT=0" in fwd_defines else "split", ffi_cmdbuf=cmdbuf,
-                    iw_hoist=_iw_hoist(m, params), cy_pool=hasattr(lib, "dk_cyp_reserve"),
-                    adj_geom_pool=hasattr(lib, "dk_agp_reserve"))
+                    torso_id=int(torso), ffi_cmdbuf=cmdbuf, iw_hoist=_iw_hoist(m, params),
+                    cy_pool=hasattr(lib, "dk_cyp_reserve"), adj_geom_pool=hasattr(lib, "dk_agp_reserve"))
         if unit_arch or arch in cuda.N7_VIRTUAL:
             info["front_end"] = {k: cuda.nvvm_version(cuda.virtual_arch(u, arch) or "compute_" + arch[3:])
                                  for k, u in (("forward", "forward"), ("adjoint", None))}
@@ -659,14 +610,8 @@ def kinematics(qpos, qvel, com):
 
 
 def _soft(clamp_kv, clamp_soft):
-    if int(clamp_kv) != 2:
-        if clamp_soft is not None:
-            raise ValueError(f"nablaengine.jax_ffi: clamp_soft is the soft clamp's (clamp_kv=2), not clamp_kv={clamp_kv}")
-        return None
-    d = float(np.float32(CLAMP_SOFT if clamp_soft is None else clamp_soft))
-    if not (np.isfinite(d) and d >= 0.0):
-        raise ValueError(f"nablaengine.jax_ffi: clamp_soft must be finite and >= 0, got {clamp_soft}")
-    return d
+    return _ffi_common.validate_soft(clamp_kv, clamp_soft, CLAMP_SOFT,
+                                     lambda msg: ValueError(f"nablaengine.jax_ffi: {msg}"), float32=True)
 
 
 def _sur(cone_mu, impulse_clip):

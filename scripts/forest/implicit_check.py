@@ -285,7 +285,7 @@ class CpuImplicitRef:
         for _ in range(iterations):
             Dn = 1.0 / np.sqrt(np.maximum(h_spd, 1e-12))
             n0 = np.linalg.norm(r * Dn)
-            if n0 <= 1e-6:
+            if n0 <= 1e-12:
                 break
             H_use = H + np.diag(lm * h_spd) if lm > 0.0 else H
             dv = -np.linalg.solve(H_use, r)

@@ -212,6 +212,7 @@ def main():
     ap.add_argument("--friction", default="anchor", choices=("anchor", "reg"))
     ap.add_argument("--dt", type=float, default=0.02)
     ap.add_argument("--K", type=int, default=4, help="Number of random cotangents (k=0 is object-only)")
+    ap.add_argument("--iters", type=int, default=4, help="Production iteration count to compare against converged 20")
     ap.add_argument("--max-states", type=int, default=128)
     ap.add_argument("--out", default="")
     args = ap.parse_args()
@@ -295,10 +296,11 @@ def main():
             out[:, :, j] = (fp - fm) / (2.0 * eps)
         return out
 
-    ift4 = get_ift_dir(4)
+    ip = int(args.iters)
+    ift4 = get_ift_dir(ip)
     ift20 = get_ift_dir(20)
-    fd4_1u = get_fd_dir(4, 1e-6)
-    fd4_100u = get_fd_dir(4, 1e-4)   # 0.1 mm smoothness probe
+    fd4_1u = get_fd_dir(ip, 1e-6)
+    fd4_100u = get_fd_dir(ip, 1e-4)   # 0.1 mm smoothness probe
     fd20_1u = get_fd_dir(20, 1e-6)
 
     def summarize(a, r, mask):
@@ -314,7 +316,7 @@ def main():
         return dict(n=len(errs), p50=float(np.median(errs)), p95=float(np.percentile(errs, 95)))
 
     summary = {"counts": counts, "phases": {}}
-    print("\nPhase     |  n  | IFT20 vs FD20 (p50/p95) | IFT4 vs FD4/unroll (p50/p95) | IFT4 vs FD20 (p50/p95) | Smooth 0.1mm (p50/p95)")
+    print(f"\nPhase     |  n  | IFT20 vs FD20 (p50/p95) | IFT{ip} vs FD{ip}/unroll (p50/p95) | IFT{ip} vs FD20 (p50/p95) | Smooth 0.1mm (p50/p95)")
     print("-" * 124)
     for ph in (*PHASES, "ALL"):
         mask = np.ones(B, bool) if ph == "ALL" else np.array([p == ph for p in phases])

@@ -40,7 +40,7 @@ class ImplicitContact:
     kt_ratio: float = 1.0
     klim: float = 1e3
     delta_lim: float = 5e-3
-    dm: float = 5e-3
+    dm: float = 2e-3
     friction: str = "anchor"
     eps: float = 1e-2
     anchor_tol: float = 2e-3

@@ -551,7 +551,7 @@ and rotated with the reference body). Non-converged solves are recorded in `diag
 | `friction` | `"anchor"` | `"anchor"` (body-local sticking spring carried in `warm`) or `"reg"` (velocity-regularized Coulomb, `eps=0.01`) |
 | `couple` | `"lu"` | `"lu"` (exact coupled warp-parallel partial-pivoted LU with SPD merit scaling + LM fallback), `"dc1"` (Cholesky + 1-step defect correction), `"sym"` (uncoupled Cholesky) |
 | `klim`, `delta_lim` | `1e3`, `5e-3` | smooth joint-limit penalty stiffness and ramp half-width |
-| `dm` | `5e-3` | extra collision detection margin beyond `delta` (m; prevents table-bounce / tunneling at `dt = 20 ms`) |
+| `dm` | `2e-3` | extra collision detection margin beyond `delta` (m; prevents table-bounce / tunneling at `dt = 20 ms` without overflowing `max_contacts`) |
 
 The backward pass uses the implicit function theorem (one transposed solve with the exact coupled `H_exact(v*)^T`,
 including normal-to-friction coupling and ramp `s''` curvature). Supports `jax_ffi` and `torch_ffi`, CUDA graphs

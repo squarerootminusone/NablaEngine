@@ -900,6 +900,11 @@ __device__ __forceinline__ float impl_res_norm(const float* r, const float* dn, 
 // substep_post_impl: Coupled Newton solve (fixed iterations) + cached Armijo backtracking
 //                    + anchor update + ocon force write + q+ = q0 (+) h v+ + tape write
 // ===========================================================================
+#ifdef DK_FP64_UNIT
+#define IMPL_CONV_TOL 1e-12f
+#else
+#define IMPL_CONV_TOL 1e-6f
+#endif
 template <class S>
 __device__ void substep_post_impl(S& s, int iterations, int lane, int* niter_out, float* rec) {
   const float h = c_misc[0];
@@ -991,7 +996,7 @@ __device__ void substep_post_impl(S& s, int iterations, int lane, int* niter_out
     }
     __syncwarp();
     const float n0 = impl_res_norm(s.r, s.dn, lane);
-    if (UNIFORM(n0 <= 1e-6f)) {
+    if (UNIFORM(n0 <= IMPL_CONV_TOL)) {
       if (conv_it == n_it) conv_it = it;
       break;
     }
@@ -1008,7 +1013,7 @@ __device__ void substep_post_impl(S& s, int iterations, int lane, int* niter_out
     }
     __syncwarp();
     const float n0 = impl_res_norm(s.r, s.dn, lane);
-    if (UNIFORM(n0 <= 1e-6f)) {
+    if (UNIFORM(n0 <= IMPL_CONV_TOL)) {
       if (conv_it == n_it) conv_it = it;
       break;
     }

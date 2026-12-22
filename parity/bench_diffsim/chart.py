@@ -77,7 +77,7 @@ o = []
 # ---- Main section: 1,024 vs 4,096 worlds (forward + backward, 1 GH200) ----
 y = 28
 o.append(f'<text x="{PAD}" y="{y + 12}" font-size="15" font-weight="600" fill="#e6edf3">'
-         f'Differentiable simulation speed (steps/s with gradients)</text>')
+         f'Million samples per second (with gradients)</text>')
 o.append(f'<text x="{W - PAD}" y="{y + 12}" font-size="11.5" fill="#8b949e" text-anchor="end">'
          f'longer is faster · 16-step rollout + backward · float32 on one GH200</text>')
 
@@ -111,7 +111,7 @@ for i, (name, detail, r1, r4) in enumerate(ROWS):
             v = M(r)
             bw = max(v * scale, 2.5)
             o.append(f'<rect x="{cx}" y="{by}" width="{bw:.1f}" height="{BH}" rx="4" fill="{col}">'
-                     f'<title>{name}, {wlbl} worlds (forward + backward): {v:.3f} M steps/s</title></rect>')
+                     f'<title>{name}, {wlbl} worlds (forward + backward): {v:.3f} M samples/s</title></rect>')
             o.append(f'<text x="{cx + bw + 7:.1f}" y="{by + 13.5}" font-size="12.5" font-weight="600" '
                      f'fill="#e6edf3">{fmt(v)}</text>')
         else:
@@ -122,7 +122,7 @@ y = grid_bot + 34
 o.append(f'<line x1="{PAD}" y1="{y}" x2="{W - PAD}" y2="{y}" stroke="#30363d" stroke-width="1"/>')
 y += 24
 o.append(f'<text x="{PAD}" y="{y}" font-size="14" font-weight="600" fill="#e6edf3">'
-         f'Multi-GPU Play2Perfect training (env-steps/s)</text>')
+         f'Multi-GPU Play2Perfect training (samples/s)</text>')
 o.append(f'<text x="{W - PAD}" y="{y}" font-size="11.5" fill="#8b949e" text-anchor="end">'
          f'NablaEngine m30 · jax.pmap over GH200 NVLink · full 32-step update</text>')
 
@@ -147,7 +147,7 @@ for i, (name, detail, val, vtxt, note, col) in enumerate(MGPU_ROWS):
     by = cy + 8
     bw = max(val * mscale, 2.5)
     o.append(f'<rect x="{X1}" y="{by}" width="{bw:.1f}" height="{BH}" rx="4" fill="{col}">'
-             f'<title>{name}: {vtxt} env-steps/s ({note})</title></rect>')
+             f'<title>{name}: {vtxt} samples/s ({note})</title></rect>')
     o.append(f'<text x="{X1 + bw + 8:.1f}" y="{by + 13.5}" font-size="12.5" font-weight="600" fill="#e6edf3">'
              f'{vtxt}<tspan dx="6" font-weight="400" fill="#8b949e">· {note}</tspan></text>')
 

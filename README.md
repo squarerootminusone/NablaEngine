@@ -22,7 +22,7 @@ change on `main` is checked against MuJoCo C first. Results per scene, speed and
 - **Deformable objects**: a squash ball and a toilet roll that dent and change shape under contact, at nearly the speed
   of rigid ones.
 
-<p align="center"><img src="docs/assets/readme/speed_vs_diffsim.svg" alt="Differentiable simulation speed (steps/s with gradients) at 1,024 vs 4,096 worlds on one GH200: NablaEngine m30 1.70 M and 2.59 M; upstream NablaEngine 1.0.5 0.99 M at 1,024; MuJoCo Warp #1535 342k and 752k; MuJoCo C on 288 CPU cores 61k and 73k; Genesis 9k and 31k; MJX 14k and 18k; DiffMJX 8k and over 7 min. Multi-GPU Play2Perfect training: 4x1,024 (4 GPUs) 869k env-steps/s (3.33x, 83% scaling efficiency) vs 1x1,024 (1 GPU) 261k env-steps/s." width="880"></p>
+<p align="center"><img src="docs/assets/readme/speed_vs_diffsim.svg" alt="Million samples per second (with gradients) at 1,024 vs 4,096 worlds on one GH200: NablaEngine m30 1.70 M and 2.59 M; upstream NablaEngine 1.0.5 0.99 M at 1,024; MuJoCo Warp #1535 342k and 752k; MuJoCo C on 288 CPU cores 61k and 73k; Genesis 9k and 31k; MJX 14k and 18k; DiffMJX 8k and over 7 min. Multi-GPU Play2Perfect training: 4x1,024 (4 GPUs) 869k samples/s (3.33x, 83% scaling efficiency) vs 1x1,024 (1 GPU) 261k samples/s." width="880"></p>
 
 Benchmarked on [Play2Perfect](https://arxiv.org/abs/2606.26428) with a 6.67 ms physics step (float32 on one GH200 each; MuJoCo C in float64 on 288 CPU cores). [∇Mimic](https://github.com/sailab-ai/NablaMimic)'s BONES-SEED and LAFAN1 performance
 matches upstream NablaEngine 1.0.5.

@@ -64,7 +64,10 @@ def _info_words():
 def _model(model_dir=None, model=None, foot_pairs=None, com_body=None):
     if model is not None:
         assert foot_pairs is not None, "init(model=...) needs foot_pairs (the foot-floor pair indices)"
-        if engines.is_forest(model) and not engines.tree_defaults(model):
+        if engines.is_forest(model):
+            if com_body is None and engines.tree_defaults(model) and mujoco.mj_name2id(
+                    model, mujoco.mjtObj.mjOBJ_BODY, capability.COM_BODY) >= 1:
+                com_body = capability.COM_BODY
             return model, [int(p) for p in foot_pairs], com_body
         return model, [int(p) for p in foot_pairs], com_body or capability.COM_BODY
     d = model_dir or fixtures.fixtures_dir()

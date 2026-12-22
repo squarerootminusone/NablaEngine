@@ -34,7 +34,7 @@ def enabled():
 
 def active(m, terrain=None, surrogate=False, noslip=False):
     """True when DK_ADJ_GEOM_POOL=1 applies to forest model m."""
-    if not enabled() or terrain is not None or surrogate or noslip:
+    if not enabled() or terrain is not None or surrogate or noslip or m.nv > 64:
         return False
     from nablaengine.forest_engine import model_hooks
     return bool(model_hooks.box_prim(m) or model_hooks.has_sphere_box(m) or model_hooks.has_capsule_box(m))

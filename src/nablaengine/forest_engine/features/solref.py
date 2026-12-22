@@ -66,9 +66,4 @@ def apply(src, m):
     if not needed(m):
         return src
     from nablaengine.engine_common import world_params as G
-    (old, new, _), = G.DIRECT_SOLREF
-    if src.count(new) == 1 and old not in src:
-        return src
-    if src.count(old) != 1:
-        raise RuntimeError(f"forest_engine.solref: kbimp's k / b lines found {src.count(old)} times, expected 1")
-    return src.replace(old, new.replace("(world_params: foot_solref)", "(forest_engine.solref)"))
+    return G.enable_direct_solref(src, "(forest_engine.solref)")

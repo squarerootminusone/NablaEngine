@@ -86,7 +86,7 @@ def main():
         bad.append(f"read but not in config.KNOBS: {n} ({r[n][0]})")
     for n in sorted(k - d):
         bad.append(f"in config.KNOBS but not in docs/configuration.md: {n}")
-    src = "\n".join(p.read_text() for p in SRC.rglob("*.py") if p.name != "config.py")
+    src = "\n".join(p.read_text() for pat in ("*.py", "*.cuh") for p in SRC.rglob(pat) if p.name != "config.py")
     for n in sorted(k):
         if n not in r and n not in src:
             bad.append(f"in config.KNOBS but never read: {n}")

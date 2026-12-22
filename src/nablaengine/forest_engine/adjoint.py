@@ -696,6 +696,9 @@ __device__ __forceinline__ float adj_contact_one(Adj& s, int c, int pair, int sl
 // of its body. Adds to s.fb, s.tb (bodies) and s.Pv (dofs): a fixed order, independent of scheduling. DK_ADJ_STAGE 2:
 // plane contacts only (records with self contacts set ADJ_ROWS_SKIPPED). DBG: the debug build's pass by source, which
 // writes every contact's debug entries (also without a quadratic row) to dbg; production: <false> (see adj_limits)
+#ifndef FEAT_ROOT_SPREAD
+#define FEAT_ROOT_SPREAD 0
+#endif
 template <bool DBG>
 __device__ __noinline__ void adj_contacts(Adj& s, int lane, float* dbg_in) {
   LANE_BOUND(lane);
@@ -731,6 +734,25 @@ __device__ __noinline__ void adj_contacts(Adj& s, int lane, float* dbg_in) {
   APROF(APROF_CONTACT_SETUP);
   const unsigned below = (1u << lane) - 1u;
   const bool body = lane >= 1 && lane < NB;
+#if FEAT_ROOT_SPREAD && DK_ADJ_SPREAD
+  // (root_spread) the spare lanes 0, 31, 30, .. in pairs: rotation dofs 1, 2 of the free bodies ADJ_SPREAD_BODY(k)
+  const int sx = lane == 0 ? 0 : (lane >= NB ? 32 - lane : 2 * ADJ_SPREAD_N);
+  const bool rot = sx < 2 * ADJ_SPREAD_N;  // a helper lane
+  const int rb = body ? lane : (rot ? ADJ_SPREAD_BODY(sx >> 1) : 1), jt = JT_OF(rb), di = c_dadr[rb];
+  const bool own = body && ((ADJ_SPREAD >> rb) & 1u);  // a spread free body's lane: rotation dof 0
+  const int e0 = rot ? 1 + (sx & 1) : 0, nr = rot || own ? 1 : 3;  // a free joint's first rotation dof, count
+  float zl[3][3];  // the lane's rotation axes: a free body's R e_k (k = e0 ..), a hinge / slide's z
+  for (int e = 0; e < 3; e++)
+    for (int k = 0; k < 3; k++) zl[e][k] = 0.f;
+  if ((body || rot) && jt == JFREE)
+    for (int e = 0; e < nr; e++) {
+      const int x = e0 + e;
+      const float ek[3] = {x == 0 ? 1.f : 0.f, x == 1 ? 1.f : 0.f, x == 2 ? 1.f : 0.f};
+      qrot(s.Q[rb], ek, zl[e]);
+    }
+  else if (body)
+    for (int k = 0; k < 3; k++) zl[0][k] = s.z[rb][k];
+#else
   const int rb = body ? lane : 1, jt = JT_OF(rb), di = c_dadr[rb];  // the lane's body, its joint and first dof
   float zl[3][3];  // the lane's rotation axes: a free body's R e_k, a hinge / slide's z
   for (int e = 0; e < 3; e++)
@@ -742,6 +764,7 @@ __device__ __noinline__ void adj_contacts(Adj& s, int lane, float* dbg_in) {
     }
   else if (body)
     for (int k = 0; k < 3; k++) zl[0][k] = s.z[rb][k];
+#endif
   int ntri = 0, nquad = 0;  // condim-3 / 4 contacts before the batch (condim 4: 6 rows)
   for (int c0 = 0; c0 < ncon; c0 += 32) {
     const int c = c0 + lane, nb = min(32, ncon - c0);
@@ -795,9 +818,15 @@ __device__ __noinline__ void adj_contacts(Adj& s, int lane, float* dbg_in) {
       for (int k = 24; k < 33; k++) w[k] = __shfl_sync(0xffffffffu, cw[k], j);
 #endif
       const unsigned i2 = (c_ancmask[c2] >> rb) & 1u, i1 = (c_ancmask[c1] >> rb) & 1u;
+#if FEAT_ROOT_SPREAD && DK_ADJ_SPREAD
+      if ((body || rot) && i1 != i2) {  // this lane's dofs in the support (contact_dof_vjp)
+        const float sg = i2 ? 1.f : -1.f;
+        const int nrot = jt == JFREE ? nr : 1, dr = jt == JFREE ? di + 3 + e0 : di;
+#else
       if (body && i1 != i2) {  // this lane's dofs in the support (contact_dof_vjp)
         const float sg = i2 ? 1.f : -1.f;
         const int nrot = jt == JFREE ? 3 : 1, dr = jt == JFREE ? di + 3 : di;
+#endif
         float wv[3], r[3];
         for (int k = 0; k < 3; k++) { wv[k] = w[k]; r[k] = w[9 + k] - s.X[rb][k]; }
         for (int e = 0; e < nrot; e++) {
@@ -827,8 +856,13 @@ __device__ __noinline__ void adj_contacts(Adj& s, int lane, float* dbg_in) {
           }
 #endif
         }
+#if FEAT_ROOT_SPREAD && DK_ADJ_SPREAD
+        if (jt == JFREE && body)
+          for (int k = 0; k < 3; k++) pt[k] += sg * wv[k];  // the free body's translations: columns e_k, no pose term
+#else
         if (jt == JFREE)
           for (int k = 0; k < 3; k++) pt[k] += sg * wv[k];  // the free body's translations: columns e_k, no pose term
+#endif
       }
       if (UNIFORM(c1 != 0)) {  // the floor, body 0, takes no pose cotangent
 #pragma unroll
@@ -841,6 +875,30 @@ __device__ __noinline__ void adj_contacts(Adj& s, int lane, float* dbg_in) {
       if (body && rb == c2)
         for (int k = 0; k < 3; k++) { f[k] += w[18 + k]; t[k] += w[21 + k]; }
     }
+#if FEAT_ROOT_SPREAD && DK_ADJ_SPREAD
+    {  // (root_spread) a spread free body's lane adds its helpers' f bar, tau bar (lanes l1: dof 1, l2: dof 2)
+      const int k = __popc(ADJ_SPREAD & ((1u << lane) - 1u));
+      const int l1 = own ? (k == 0 ? 0 : 32 - 2 * k) : lane, l2 = own ? 31 - 2 * k : lane;
+      float o1[6], o2[6];
+      for (int q = 0; q < 3; q++) {
+        o1[q] = __shfl_sync(0xffffffffu, f[q], l1); o1[3 + q] = __shfl_sync(0xffffffffu, t[q], l1);
+        o2[q] = __shfl_sync(0xffffffffu, f[q], l2); o2[3 + q] = __shfl_sync(0xffffffffu, t[q], l2);
+      }
+      if (own)
+        for (int q = 0; q < 3; q++) { f[q] += o1[q] + o2[q]; t[q] += o1[3 + q] + o2[3 + q]; }
+    }
+    if (body) {
+      for (int k = 0; k < 3; k++) { s.fb[rb][k] += f[k]; s.tb[rb][k] += t[k]; }
+      if (jt == JFREE)
+        for (int k = 0; k < 3; k++) {
+          s.Pv[di + k] += pt[k];
+          if (k < nr) s.Pv[di + 3 + k] += pv[k];
+        }
+      else
+        s.Pv[di] += pv[0];
+    } else if (rot)
+      s.Pv[di + 3 + e0] += pv[0];
+#else
     if (body) {
       for (int k = 0; k < 3; k++) { s.fb[rb][k] += f[k]; s.tb[rb][k] += t[k]; }
       if (jt == JFREE)
@@ -848,6 +906,7 @@ __device__ __noinline__ void adj_contacts(Adj& s, int lane, float* dbg_in) {
       else
         s.Pv[di] += pv[0];
     }
+#endif
     __syncwarp();
     APROF(APROF_CONTACT_REDUCE);
   }

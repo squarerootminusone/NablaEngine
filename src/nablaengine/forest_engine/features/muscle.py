@@ -424,7 +424,7 @@ def _host_items():
             "    for (int i = lane; i < NMACT; i += 32) T_[TS_ACT + i] = bam[(size_t)w * NMACT + i]; }\n")
     store = ("  { const float* T_ = ts_base(s);  // the activation state out (forest_engine.muscle)\n"
              "    for (int i = lane; i < NMACT; i += 32) obam[(size_t)w * NMACT + i] = T_[TS_ACT + i]; }\n")
-    a1 = T.HOST[1][0]
+    a1 = items[1][0]
     items[1] = (a1, a1 + load, 1)
     a2 = T.HOST[2][0]
     items[2] = (a2, a2 + store, 1)

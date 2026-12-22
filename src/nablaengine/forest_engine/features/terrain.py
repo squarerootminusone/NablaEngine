@@ -661,8 +661,7 @@ def material_engine(src, m, terrain):
     src = src.replace(_MAT_MU, _MAT_MU_NEW)
     src = _patch.sub(src, decl, decl.replace(_EL_MU_AT, _EL_MU), what="forward (contact material: el_mu)")
     src = _patch.sub(src, _MAT_KB, _MAT_KB_NEW + _MAT_KB, what="forward (contact material impedance)")
-    if G.DIRECT_SOLREF[0][0] in src:
-        src = _patch.sub(src, G.DIRECT_SOLREF[0][0], G.DIRECT_SOLREF[0][1], what="kbimp (contact material)")
+    src = G.enable_direct_solref(src, "(terrain: contact material)")
     src = _patch.sub(src, _MAT_ADJ_MU, _MAT_ADJ_MU_NEW, what="adjoint (contact material mu)")
     if _MAT_ADJ_IMP_P in src:
         src = _patch.sub(src, _MAT_ADJ_IMP_P, _MAT_ADJ_SEL + _MAT_ADJ_IMP_P, what="adjoint (contact material impedance)")

@@ -257,7 +257,7 @@ def apply_params(src, m, params, part, pw_off):
             raise RuntimeError(f"world_params (forest): {old!r} found {src.count(old)} times, expected 2")
         src = src.replace(old, "dim == 4 ? " + MUS_FOOT.format(p="pair") + " : 0.f")
     if "foot_solref" in params.fields:
-        src = _patch.apply(src, G.DIRECT_SOLREF)
+        src = G.enable_direct_solref(src)
     if "dof_damping" in params.fields:
         nd, want = src.count("c_damp[i]"), {"explicit": 2, "euler": 4, "implicitfast": 4}[integ]
         if nd != want:

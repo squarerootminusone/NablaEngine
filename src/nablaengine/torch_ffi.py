@@ -25,8 +25,8 @@ FWD_UNIT = "dk_fwd"
 ARTIFACT_VERSION = 1
 SOURCES = ("cuda.py", "jax_ffi.py", "torch_ffi.py", "sources.py", "compiler.py", "config.py", "ffi_cmdbuf.py",
            "_ffi_common.py", "_shared.py", "_cuda_shared.py", "_patch.py", "fixtures.py", "engines.py", "ccd.py",
-           "boxbox.py", "dual.py", "params.py", "terrain.py", "engine_common/*.py", "g1_engine/*.py",
-           "forest_engine/*.py", "model/*.py")
+           "boxbox.py", "dual.py", "params.py", "terrain.py", "cuda_src/*.cuh", "engine_common/*.py", "g1_engine/*.py",
+           "forest_engine/*.py", "forest_engine/*/*.py", "model/*.py")
 _tag = sources._tag
 
 

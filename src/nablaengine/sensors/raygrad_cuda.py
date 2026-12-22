@@ -56,10 +56,12 @@ __global__ void __launch_bounds__(VJP_BLOCK) k_ray_vjp(VjpArgs A, const float* p
     float s[3] = {av * A.acam[0], av * A.acam[1], av * A.acam[2]};
     if (bu != 0.f || bv != 0.f) {
       if (A.ptype == 0) {
-        const float iX = 1.f / xcam[0];
-        s[0] += (bu * A.p0 * xcam[1] + bv * A.p1 * xcam[2]) * iX * iX;
-        s[1] -= bu * A.p0 * iX;
-        s[2] -= bv * A.p1 * iX;
+        if (fabsf(xcam[0]) > 1e-6f) {
+          const float iX = 1.f / xcam[0];
+          s[0] += (bu * A.p0 * xcam[1] + bv * A.p1 * xcam[2]) * iX * iX;
+          s[1] -= bu * A.p0 * iX;
+          s[2] -= bv * A.p1 * iX;
+        }
       } else {
         s[0] += bu * A.p0;
         s[1] += bv * A.p0;

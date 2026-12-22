@@ -165,16 +165,21 @@ def _name(m, objtype, i):
     return mujoco.mj_id2name(m, objtype, int(i)) or str(int(i))
 
 
-def check(m, foot_pairs=None, com_body=COM_BODY, scope="engine"):
+_UNSET = object()
+
+
+def check(m, foot_pairs=None, com_body=_UNSET, scope="engine"):
     """The CapabilityReport of model m for a build scope ("forward", "engine", "kinematics": the G1 engine's;
     "forest": the forest engine's, check_forest; module docstring). foot_pairs: the contact pairs that take the
     per-world friction (jax_ffi's foot_pairs; None: not checked, and U4 counts the plane pairs); com_body: the body that
-    takes the per-world COM offset (None: not checked; the forest scope reads the G1 default torso_link as None)."""
+    takes the per-world COM offset (None: not checked; defaults to COM_BODY for G1 scopes and None for forest)."""
     from nablaengine.g1_engine import step
     if scope not in SCOPES:
         raise ValueError(f"scope {scope!r}: one of {', '.join(SCOPES)}")
     if scope == "forest":
-        return check_forest(m, foot_pairs, None if com_body == COM_BODY else com_body)
+        return check_forest(m, foot_pairs, None if com_body is _UNSET else com_body)
+    if com_body is _UNSET:
+        com_body = COM_BODY
     want = set(SCOPES[scope])
     out = []
 
@@ -621,7 +626,7 @@ def allowed_codes():
     return {c.strip() for c in v.split(",") if c.strip()}
 
 
-def require(m, foot_pairs=None, com_body=COM_BODY, scope="engine", context=""):
+def require(m, foot_pairs=None, com_body=_UNSET, scope="engine", context=""):
     """check(), then raise UnsupportedModel if it has errors (except the codes $DK_ALLOW_UNSUPPORTED lets through,
     which become a RuntimeWarning). Returns the report."""
     rep = check(m, foot_pairs, com_body, scope)
@@ -665,7 +670,7 @@ def main(argv=None):
                                              "capability: the input validation of jax_ffi.init and the checks)")
     ap.add_argument("--model", required=True, help="an .mjb or MJCF (.xml) file")
     ap.add_argument("--foot-pairs", default="", help="comma-separated friction (foot) pair indices, or a g1_meta.json")
-    ap.add_argument("--com-body", default=COM_BODY)
+    ap.add_argument("--com-body", default=None)
     ap.add_argument("--scope", default="engine", choices=sorted(SCOPES))
     ap.add_argument("--all", action="store_true", help="print the passing checks too")
     ap.add_argument("--json", default="", help="write the report here")
@@ -677,7 +682,7 @@ def main(argv=None):
         fp = json.loads(Path(args.foot_pairs).read_text())["foot_pairs"]
     elif args.foot_pairs:
         fp = [int(x) for x in args.foot_pairs.split(",")]
-    rep = check(m, fp, args.com_body, args.scope)
+    rep = check(m, fp, _UNSET if args.com_body is None else args.com_body, args.scope)
     print(rep.table(args.all) or "(no findings)")
     print(rep.summary())
     if args.json:

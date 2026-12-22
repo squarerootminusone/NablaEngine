@@ -2,6 +2,7 @@
 object capacity, robot meshes) and casts batched rays; cast(..., grad="first_order") makes the hit distance
 differentiable (raygrad: w.r.t. the sensor pose, the robot's body poses and the object slots' poses)."""
 import ctypes
+import weakref
 
 import numpy as np
 
@@ -107,10 +108,13 @@ class SceneRays:
         return img, aux
 
     def _cone(self, dirs):
-        key = (dirs.data_ptr(), tuple(dirs.shape))
-        if getattr(self, "_cone_key", None) != key:
+        key = (dirs.data_ptr(), tuple(dirs.shape), dirs._version)
+        ref = getattr(self, "_cone_ref", None)
+        if getattr(self, "_cone_key", None) != key or ref is None or ref() is not dirs:
             cx = float(dirs[:, 0].min().clamp(-1, 1))
-            self._cone_key, self._cone_val = key, (cx, float(np.sqrt(max(0.0, 1 - cx * cx))))
+            self._cone_key = key
+            self._cone_ref = weakref.ref(dirs)
+            self._cone_val = (cx, float(np.sqrt(max(0.0, 1 - cx * cx))))
         return self._cone_val
 
     def cast(self, pos, rot, off, dirs, max_distance=10.0, xpos=None, xquat=None, objects=None, normals=False,

@@ -25,8 +25,8 @@ FWD_UNIT = "dk_fwd"
 ARTIFACT_VERSION = 1
 SOURCES = ("cuda.py", "jax_ffi.py", "torch_ffi.py", "sources.py", "compiler.py", "config.py", "ffi_cmdbuf.py",
            "_ffi_common.py", "_shared.py", "_cuda_shared.py", "_patch.py", "fixtures.py", "engines.py", "ccd.py",
-           "boxbox.py", "dual.py", "params.py", "terrain.py", "cuda_src/*.cuh", "engine_common/*.py", "g1_engine/*.py",
-           "forest_engine/*.py", "forest_engine/*/*.py", "model/*.py")
+           "boxbox.py", "dual.py", "params.py", "terrain.py", "actuators/*.py", "cuda_src/*.cuh",
+           "engine_common/*.py", "g1_engine/*.py", "forest_engine/*.py", "forest_engine/*/*.py", "model/*.py")
 _tag = sources._tag
 
 
@@ -99,6 +99,14 @@ def sources_sha256():
     return h.hexdigest()
 
 
+def _check_supported_env():
+    if config.env.get("DK_FP64", "0").strip() not in ("", "0"):
+        raise _err("DK_FP64=1 is not supported by torch_ffi (use jax_ffi for float64 builds)", NotImplementedError)
+    if config.env.get("DK_ANCHOR", "0").strip() not in ("", "0"):
+        raise _err("DK_ANCHOR is not supported by torch_ffi (warm buffer is fixed to nv words; use jax_ffi)",
+                   NotImplementedError)
+
+
 def _build(arch, model_dir=None, model=None, foot_pairs=None, set_current=True, terrain=None, com_body=None,
           params=None, max_contacts=None, max_rows=None, motor_limits=None, contact_forces=False, actuator=None,
           contact_surrogate=False, foot_wrench=None, contact_frame=False, contact_grad=False, noslip_pairs=None,
@@ -117,6 +125,7 @@ def _build(arch, model_dir=None, model=None, foot_pairs=None, set_current=True, 
     surrogates (as jax_ffi.init; never made current). contact_grad: the contact output's VJP (as jax_ffi.init; never
     made current). foot_normal: the foot / toe-weight contact words (as jax_ffi.init; never made current).
     capacity_diag: the forward info's capacity counts, info (B, 6) (as jax_ffi.init; never made current)."""
+    _check_supported_env()
     import nablaengine
     from nablaengine import jax_ffi
     from nablaengine import compiler, sources
@@ -242,6 +251,9 @@ def _artifact_path(arch, artifact):
     return cache_dir() / json.loads(ptr.read_text())["artifact"] if ptr.exists() else None
 
 
+_STALE_IGNORE = frozenset(("DK_CACHE_DIR", "DK_TORCH_ARTIFACT", "DK_OVERFLOW_WARN", "DK_FIXTURES"))
+
+
 def _stale(js, arch):
     if js is None or not js.exists():
         return "no artifact"
@@ -259,6 +271,11 @@ def _stale(js, arch):
         return f"built for the {meta['engine']} engine, $DK_ENGINE selects the {want} engine"
     if meta.get("tree_chol_mode", "0") != (config.env.get("DK_TREE_CHOL") or "0"):
         return f"built with DK_TREE_CHOL={meta.get('tree_chol_mode', '0')}, the environment has another value"
+    saved_cfg = {k: v for k, v in (meta.get("config") or {}).items() if k not in _STALE_IGNORE}
+    cur_cfg = {k: v for k, v in config.snapshot().items() if k not in _STALE_IGNORE}
+    if saved_cfg != cur_cfg:
+        diff = sorted({k for k in set(saved_cfg) | set(cur_cfg) if saved_cfg.get(k) != cur_cfg.get(k)})
+        return f"built with different DK_* environment ({', '.join(diff)}): rebuild"
     for k, what in (("forest_fused_mode", "DK_FOREST_FUSED"), ("forest_tree_chol_mode", "DK_FOREST_TREE_CHOL")):
         if meta.get(k, "0") != "0":  # (switches since removed)
             return f"built with {what}={meta[k]}, which this version no longer has: rebuild"
@@ -303,8 +320,9 @@ def init(device=None, artifact=None, model_dir=None, model=None, foot_pairs=None
               or noslip_pairs is not None or foot_normal or capacity_diag):
             raise _err("init(artifact / model ...) after the library is loaded: one library per process", RuntimeError)
         cc = torch.cuda.get_device_capability(dev)
-        if f"sm_{cc[0]}{cc[1]}" != _STATE["info"]["arch"]:
-            raise _err(f"cuda:{dev} is sm_{cc[0]}{cc[1]}, the loaded library is {_STATE['info']['arch']} (one "
+        want_arch = config.env.get("DK_ARCH") or f"sm_{cc[0]}{cc[1]}"
+        if want_arch != _STATE["info"]["arch"]:
+            raise _err(f"cuda:{dev} wants {want_arch}, the loaded library is {_STATE['info']['arch']} (one "
                        "architecture per process)", RuntimeError)
         if dev not in _READY:
             _upload(dev)
@@ -315,6 +333,7 @@ def _load(torch, dev, artifact, model_dir, model, foot_pairs, terrain=None, com_
           max_contacts=None, max_rows=None, motor_limits=None, contact_forces=False, actuator=None,
           contact_surrogate=False, foot_wrench=None, contact_frame=False, contact_grad=False, noslip_pairs=None,
           foot_normal=False, capacity_diag=False):
+    _check_supported_env()
     cc = torch.cuda.get_device_capability(dev)
     arch = config.env.get("DK_ARCH") or f"sm_{cc[0]}{cc[1]}"
     if (model_dir is not None or model is not None or terrain is not None or params or max_contacts is not None

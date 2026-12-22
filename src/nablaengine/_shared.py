@@ -31,14 +31,13 @@ def _yaw_rotation(rot):
     x[:, 2] = 0
     xn = x.norm(dim=1)
     sing = xn < 0.1
-    if sing.any():
-        y = rot[:, :, 1].clone()
-        y[:, 2] = 0
-        y = y / y.norm(dim=1).clamp(min=1e-6).unsqueeze(-1)
-        xy = torch.zeros_like(y)
-        xy[:, 0], xy[:, 1] = y[:, 1], -y[:, 0]
-        x[sing] = xy[sing]
-        xn[sing] = 1.0
+    y = rot[:, :, 1].clone()
+    y[:, 2] = 0
+    y = y / y.norm(dim=1).clamp(min=1e-6).unsqueeze(-1)
+    xy = torch.zeros_like(y)
+    xy[:, 0], xy[:, 1] = y[:, 1], -y[:, 0]
+    x = torch.where(sing.unsqueeze(-1), xy, x)
+    xn = torch.where(sing, torch.ones_like(xn), xn)
     x = x / xn.clamp(min=1e-6).unsqueeze(-1)
     out = torch.zeros((rot.shape[0], 3, 3), device=rot.device, dtype=rot.dtype)
     out[:, 0, 0], out[:, 1, 0], out[:, 0, 1], out[:, 1, 1], out[:, 2, 2] = x[:, 0], x[:, 1], -x[:, 1], x[:, 0], 1

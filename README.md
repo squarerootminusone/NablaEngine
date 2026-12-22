@@ -39,6 +39,13 @@ Speed at 1,024 vs 4,096 worlds (million steps/s, forward / forward + backward; e
 | MJX | 0.078 / 0.014 | 0.104 / 0.018 |
 | DiffMJX | 0.022 / 0.008 | 0.028 / >7 min |
 
+Multi-GPU Play2Perfect training on Clariden GH200 (`jax.pmap` over NVLink, full 32-step update including rollout, adjoint, critic and target regression):
+
+| | time / update | env-steps / s | scaling efficiency |
+|---|---|---|---|
+| **4×1,024 (4 GPUs)** | **0.151 s** | **869k** (3.33×) | **83%** |
+| 1×1,024 (1 GPU) | 0.126 s | 261k (1.00×) | — |
+
 Gradient error on the same scene, against central differences of MuJoCo C in float64:
 
 | | cosine, median | relative error, median |

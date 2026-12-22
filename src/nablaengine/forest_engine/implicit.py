@@ -334,26 +334,37 @@ __device__ __forceinline__ void impl_contact_meff(S& s, int ncon, int lane) {
   __syncwarp();
 }
 
-// Lookup friction anchor in compact table anc_tab[MAXCON][7] by (pair, nearest pos within IMPL_ATOL2)
+// Lookup friction anchor in compact table anc_tab[MAXCON][7] by (pair, nearest body-local pos within IMPL_ATOL2).
+// Anchors are stored in reference body b_ref = (b2 != 0 ? b2 : b1)'s local frame so rigid carry motion/rotation preserves them!
 template <class S>
 __device__ __forceinline__ void impl_anchor_lookup(S& s, int ncon, int lane) {
   for (int c = lane; c < ncon; c += 32) {
     float sw[3] = {0.f, 0.f, 0.f};
 #if IMPL_ANCHOR
-    const float key = (float)(s.con_pair[c] + 1);
+    const int pr = s.con_pair[c];
+    const int b2 = c_gbody[PG2(pr)], b1 = c_gbody[PG1(pr)];
+    const int bref = b2 != 0 ? b2 : b1;
     const float* p = s.con_pos[c];
+    const float* Xb = s.X[bref];
+    const float* Qb = s.Q[bref];
+    float dp[3] = {p[0] - Xb[0], p[1] - Xb[1], p[2] - Xb[2]}, ploc[3];
+    qrot_inv(Qb, dp, ploc);
+    s.con_ploc[c][0] = ploc[0]; s.con_ploc[c][1] = ploc[1]; s.con_ploc[c][2] = ploc[2];
+    for (int k = 0; k < 4; k++) s.con_qref[c][k] = Qb[k];
+    const float key = (float)(pr + 1);
     float best_d2 = IMPL_ATOL2;
     int best = -1;
     for (int e = 0; e < MAXCON; e++) {
       const float ek = s.anc_tab[e][0];
       if (ek == 0.f) break;  // compactly packed table
       if (ek != key) continue;
-      const float dx = s.anc_tab[e][1] - p[0], dy = s.anc_tab[e][2] - p[1], dz = s.anc_tab[e][3] - p[2];
+      const float dx = s.anc_tab[e][1] - ploc[0], dy = s.anc_tab[e][2] - ploc[1], dz = s.anc_tab[e][3] - ploc[2];
       const float d2 = dx * dx + dy * dy + dz * dz;
       if (d2 < best_d2) { best_d2 = d2; best = e; }
     }
     if (best >= 0) {
-      sw[0] = s.anc_tab[best][4]; sw[1] = s.anc_tab[best][5]; sw[2] = s.anc_tab[best][6];
+      const float sloc[3] = {s.anc_tab[best][4], s.anc_tab[best][5], s.anc_tab[best][6]};
+      qrot(Qb, sloc, sw);
     }
 #endif
     s.con_anc_S[c][0] = sw[0]; s.con_anc_S[c][1] = sw[1]; s.con_anc_S[c][2] = sw[2];
@@ -560,15 +571,19 @@ __device__ void impl_con_jtf(S& s, const float (*fcon)[3], float* out, int lane)
 
 // Assemble full coupled H[NV * NV] = M + diag(h_diag) + sum_c J_c^T C_c J_c, where C_c has 6 scalars:
 //   C = [C0, 0, 0; C4, C1, C2; C5, C2, C3]  (C0=C_nn, C1=C_11, C2=C_12, C3=C_22, C4=C_1n, C5=C_2n).
+// Also writes the strictly positive SPD diagonal h_spd[NV] (excluding indefinite C4, C5) when h_spd != nullptr.
 // Visits only the lower triangle of each contact's support using c_hcol and writes BOTH H[da, db] and H[db, da] in one pass!
 template <class S>
 __device__ void impl_hessian_full(S& s, int ncon, const unsigned (&world)[CPL], const unsigned (&grp)[CPL],
-                                  const float* h_diag, float* H, int lane) {
+                                  const float* h_diag, float* H, float* h_spd, int lane) {
   // 1. Copy symmetric M into full row-major H + add h_diag on diagonal
   for (int idx = lane; idx < NV * NV; idx += 32) {
     const int r = idx / NV, c = idx - r * NV;
     float v = r >= c ? s.M[TRI(r, c)] : s.M[TRI(c, r)];
-    if (r == c) v += h_diag[r];
+    if (r == c) {
+      v += h_diag[r];
+      if (h_spd) h_spd[r] = v;
+    }
     H[idx] = v;
   }
   int ha[HSETS][3], hb[HSETS], hthr[HSETS][3];
@@ -605,11 +620,11 @@ __device__ void impl_hessian_full(S& s, int ncon, const unsigned (&world)[CPL], 
       if (nd <= hlo[k]) break;
       const int db = dof[hb[k]];
       int da_a[3];
-      float hab[3], hba[3];
+      float hab[3], hba[3], hsd[3];
 #pragma unroll
       for (int t = 0; t < 3; t++) {
         da_a[t] = dof[ha[k][t]];
-        hab[t] = 0.f; hba[t] = 0.f;
+        hab[t] = 0.f; hba[t] = 0.f; hsd[t] = 0.f;
       }
       for (unsigned mm = gm; mm;) {
         const int i = __ffs(mm) - 1;
@@ -631,6 +646,8 @@ __device__ void impl_hessian_full(S& s, int ncon, const unsigned (&world)[CPL], 
           const float j0a = Jn[a], j1a = Ja[a], j2a = Jb[a];
           hab[t] = fmaf(j2a, g2, fmaf(j1a, g1, fmaf(j0a, g0, hab[t])));
           hba[t] = fmaf(j2a, t2, fmaf(j1a, t1, fmaf(j0a, t0, hba[t])));
+          if (h_spd && a == b)
+            hsd[t] = fmaf(j2a, t2, fmaf(j1a, t1, fmaf(j0a, g0, hsd[t])));
         }
       }
 #pragma unroll
@@ -639,6 +656,7 @@ __device__ void impl_hessian_full(S& s, int ncon, const unsigned (&world)[CPL], 
           const int da = da_a[t];
           H[da * NV + db] += hab[t];
           if (da != db) H[db * NV + da] += hba[t];
+          else if (h_spd) h_spd[da] += hsd[t];
         }
       }
     }
@@ -944,6 +962,9 @@ __device__ void substep_post_impl(S& s, int iterations, int lane, int* niter_out
   // Initial residual + Hessian coefficients at v = v0
   impl_eval<true, false>(s, ncon, h, s.v, s.Mv_diff, s.jv_cur, s.r, s.h_diag, s.fcon, fg_p, fg_R, fg_hg0, lane);
   const int n_it = iterations > 0 ? iterations : 0;
+  float lm = 0.f;
+  bool any_reject = false;
+  int conv_it = n_it;
 #if IMPL_BWD_UNROLL
   int nhist = 0;
 #endif
@@ -955,30 +976,42 @@ __device__ void substep_post_impl(S& s, int iterations, int lane, int* niter_out
     }
 #endif
 #if IMPL_COUPLE == 2
-    // Exact coupled asymmetric H solved by warp-parallel partial-pivoted LU
-    impl_hessian_full(s, ncon, world, grp, s.h_diag, s.H, lane);
+    // Exact coupled asymmetric H solved by warp-parallel partial-pivoted LU;
+    // merit scaling dn uses strictly positive SPD diagonal h_spd (immune to negative diag(H) from C4/C5/G!)
+    impl_hessian_full(s, ncon, world, grp, s.h_diag, s.H, s.h_spd, lane);
 #ifdef DK_FREE_GYRO
 #if DK_FREE_GYRO
     impl_hessian_fg(fg_p, fg_R, s.v, h, s.H, lane);
 #endif
 #endif
     for (int i = lane; i < NV; i += 32) {
-      s.dn[i] = rsqrtf(fmaxf(s.H[i * NV + i], 1e-12f));
+      s.dn[i] = rsqrtf(fmaxf(s.h_spd[i], 1e-12f));
+      if (lm > 0.f) s.H[i * NV + i] += lm * s.h_spd[i];
       s.dv[i] = -s.r[i];
     }
     __syncwarp();
     const float n0 = impl_res_norm(s.r, s.dn, lane);
+    if (UNIFORM(n0 <= 1e-6f)) {
+      if (conv_it == n_it) conv_it = it;
+      break;
+    }
     impl_lu_factor(s.H, s.piv, lane);
     impl_lu_solve(s.H, s.piv, s.dv, lane);
 #else
     // Symmetric SPD H_sym solved by Cholesky (+ optional 1-step normal-tangent defect correction for IMPL_COUPLE == 1)
     impl_hessian_sym(s, ncon, world, grp, s.h_diag, s.L, lane);
     for (int i = lane; i < NV; i += 32) {
-      s.dn[i] = rsqrtf(fmaxf(s.L[TRI(i, i)], 1e-12f));
+      const float di = s.L[TRI(i, i)];
+      s.dn[i] = rsqrtf(fmaxf(di, 1e-12f));
+      if (lm > 0.f) s.L[TRI(i, i)] = di * (1.f + lm);
       s.dv[i] = -s.r[i];
     }
     __syncwarp();
     const float n0 = impl_res_norm(s.r, s.dn, lane);
+    if (UNIFORM(n0 <= 1e-6f)) {
+      if (conv_it == n_it) conv_it = it;
+      break;
+    }
 #if IMPL_COUPLE == 1
     CHOL_SOLVE(s.L, s.L, s.dv, lane, s.cbuf);
 #else
@@ -1019,7 +1052,8 @@ __device__ void substep_post_impl(S& s, int iterations, int lane, int* niter_out
     // Cache M * dv and J * dv ONCE for backtracking!
     matvec(s.M, s.dv, s.Mdv, lane);
     con_jv(s, s.dv, lane);  // s.con_dot = J * dv
-    float alpha = 1.f;
+    float alpha = 1.f, n_best = 1e30f;
+    bool accepted = false;
     for (int ls = 0; ls < IMPL_MAX_LS; ls++) {
       for (int i = lane; i < NV; i += 32) {
         s.v_t[i] = fmaf(alpha, s.dv[i], s.v[i]);
@@ -1034,15 +1068,18 @@ __device__ void substep_post_impl(S& s, int iterations, int lane, int* niter_out
       // Build Hessian coefficients right away on trial (when alpha=1 accepts, zero recomputation for next iter!)
       impl_eval<true, false>(s, ncon, h, s.v_t, s.Mv_t, s.jv_t, s.r_t, s.h_diag, s.fcon, fg_p, fg_R, fg_hg0, lane);
       const float n1 = impl_res_norm(s.r_t, s.dn, lane);
-      if (UNIFORM((n1 == n1) && (n1 <= (1.f - IMPL_ARMIJO * alpha) * n0 || (ls == IMPL_MAX_LS - 1 && n1 <= n0)))) break;
+      n_best = n1;
+      if (UNIFORM((n1 == n1) && (n1 <= (1.f - IMPL_ARMIJO * alpha) * n0 || (ls == IMPL_MAX_LS - 1 && n1 <= n0)))) {
+        accepted = true;
+        break;
+      }
       alpha *= 0.5f;
     }
 #if IMPL_BWD_UNROLL
     if (rec && it < IMPL_MAX_UNROLL && lane == 0) __stcs(rec + OFF_AHIST + it, alpha);
 #endif
-    // Accept trial state only if finite and non-worsening (otherwise keep previous iterate and restore eval state)
-    const float n_chk = impl_res_norm(s.r_t, s.dn, lane);
-    if (UNIFORM((n_chk == n_chk) && (n_chk <= n0 || n0 == 0.f))) {
+    // Accept trial state only if finite and non-worsening; on rejection, increase LM damping for next iteration
+    if (UNIFORM(accepted || n0 == 0.f)) {
       for (int i = lane; i < NV; i += 32) {
         s.v[i] = s.v_t[i]; s.Mv_diff[i] = s.Mv_t[i]; s.r[i] = s.r_t[i];
       }
@@ -1050,11 +1087,17 @@ __device__ void substep_post_impl(S& s, int iterations, int lane, int* niter_out
         s.jv_cur[c][0] = s.jv_t[c][0]; s.jv_cur[c][1] = s.jv_t[c][1]; s.jv_cur[c][2] = s.jv_t[c][2];
       }
       __syncwarp();
+      lm = alpha >= 0.5f ? 0.f : lm * 0.5f;
+      if (UNIFORM(n_best <= 1e-2f) && conv_it == n_it) conv_it = it;
     } else {
+      any_reject = true;
+      lm = lm == 0.f ? 1e-2f : fminf(lm * 10.f, 1e4f);
       impl_eval<true, false>(s, ncon, h, s.v, s.Mv_diff, s.jv_cur, s.r, s.h_diag, s.fcon, fg_p, fg_R, fg_hg0, lane);
     }
   }
-  if (niter_out && lane == 0) *niter_out = n_it;
+  const float n_final = n_it > 0 ? impl_res_norm(s.r, s.dn, lane) : 0.f;
+  const bool nonconv = n_it > 0 && (!(n_final <= 1e-2f) || !(n_final == n_final));
+  if (niter_out && lane == 0) *niter_out = nonconv ? n_it : (conv_it < n_it ? conv_it : (n_it > 0 ? n_it - 1 : 0));
   // Write contact forces to oforce (Hand::con_force / Sim::con_fo)
   if (s.oforce) {
     for (int c = lane; c < ncon; c += 32) {
@@ -1088,11 +1131,16 @@ __device__ void substep_post_impl(S& s, int iterations, int lane, int* niter_out
         }
         const float* fr = s.con_frame[c];
         float* tab = s.anc_tab[dst];
+        const float sw_new[3] = {
+          un1 * fr[3] + un2 * fr[6],
+          un1 * fr[4] + un2 * fr[7],
+          un1 * fr[5] + un2 * fr[8],
+        };
+        float sloc_new[3];
+        qrot_inv(s.con_qref[c], sw_new, sloc_new);
         tab[0] = (float)(s.con_pair[c] + 1);
-        tab[1] = s.con_pos[c][0]; tab[2] = s.con_pos[c][1]; tab[3] = s.con_pos[c][2];
-        tab[4] = un1 * fr[3] + un2 * fr[6];
-        tab[5] = un1 * fr[4] + un2 * fr[7];
-        tab[6] = un1 * fr[5] + un2 * fr[8];
+        tab[1] = s.con_ploc[c][0]; tab[2] = s.con_ploc[c][1]; tab[3] = s.con_ploc[c][2];
+        tab[4] = sloc_new[0]; tab[5] = sloc_new[1]; tab[6] = sloc_new[2];
       }
       n_out += __popc(bal);
     }
@@ -1104,7 +1152,7 @@ __device__ void substep_post_impl(S& s, int iterations, int lane, int* niter_out
 #endif
   if (rec) {  // tape: assemble EXACT H_exact(v*) (including s'' curvature), LU-factor, stream to rec
     impl_eval<true, true>(s, ncon, h, s.v, s.Mv_diff, s.jv_cur, s.r_t, s.h_diag, s.fcon, fg_p, fg_R, fg_hg0, lane);
-    impl_hessian_full(s, ncon, world, grp, s.h_diag, s.H, lane);
+    impl_hessian_full(s, ncon, world, grp, s.h_diag, s.H, nullptr, lane);
 #ifdef DK_FREE_GYRO
 #if DK_FREE_GYRO
     impl_hessian_fg(fg_p, fg_R, s.v, h, s.H, lane);
@@ -1138,7 +1186,10 @@ __device__ void substep_post_impl(S& s, int iterations, int lane, int* niter_out
 #endif
     if (lane == 0) {
       const float nu = __int_as_float(s.min_nu_bits);
-      const unsigned fl = (unsigned)(s.unsupported & 31) | (nu < TAPE_SINGULAR_NU ? TAPE_SINGULAR : 0u);
+      const unsigned fl = (unsigned)(s.unsupported & 31)
+                        | (nu < TAPE_SINGULAR_NU ? TAPE_SINGULAR : 0u)
+                        | (nonconv ? TAPE_NONCONV : 0u)
+                        | (any_reject ? TAPE_REFACT : 0u);
       const unsigned hd = (unsigned)ncon | ((unsigned)min(n_it, 255) << 24);
       __stcs(rec + OFF_HDR, __uint_as_float(hd));
       __stcs(rec + OFF_FLAGS, __uint_as_float(fl));
@@ -1557,8 +1608,9 @@ def _replace_block(src, start_anchor, end_anchor, replacement, what):
 SIM_EXTRA = (
     "  float q0_save[NQ];  // (implicit) save q0 across q_pred kinematics in fused k_substep\n"
     "  float anc_tab[MAXCON][IMPL_ANC_TW], con_anc_S[MAXCON][3], con_sproj[MAXCON][2];  // (implicit)\n"
+    "  float con_ploc[MAXCON][3], con_qref[MAXCON][4];  // (implicit: body-local anchor coords & frame)\n"
     "  float con_meff[MAXCON], phi_tilde[MAXCON], con_cn[MAXCON], con_ct[MAXCON];\n"
-    "  float H[NV * NV], v0[NV], v[NV], q0_h[NV], Mv_diff[NV], r[NV], h_diag[NV], dn[NV], dv[NV], Mdv[NV];\n"
+    "  float H[NV * NV], v0[NV], v[NV], q0_h[NV], Mv_diff[NV], r[NV], h_diag[NV], h_spd[NV], dn[NV], dv[NV], Mdv[NV];\n"
     "  float v_t[NV], Mv_t[NV], r_t[NV];\n"
     "  float jv_cur[MAXCON][3], jv_t[MAXCON][3], fcon[MAXCON][3], fcon_t[MAXCON][3];\n"
     "  unsigned char piv[NV];\n"
@@ -1566,12 +1618,14 @@ SIM_EXTRA = (
 
 HAND_EXTRA = (
     "  float anc_tab[MAXCON][IMPL_ANC_TW], con_anc_S[MAXCON][3], con_sproj[MAXCON][2];  // (implicit)\n"
+    "  float con_ploc[MAXCON][3], con_qref[MAXCON][4];  // (implicit: body-local anchor coords & frame)\n"
     "  float con_meff[MAXCON], phi_tilde[MAXCON];\n"
 )
 
 SIMP_EXTRA = (
     "  float q0_save[NQ];  // (implicit)\n"
     "  float (*anc_tab)[IMPL_ANC_TW], (*con_anc_S)[3], (*con_sproj)[2];  // (implicit) in Hand\n"
+    "  float (*con_ploc)[3], (*con_qref)[4];  // (implicit) in Hand\n"
     "  float *con_meff, *phi_tilde;\n"
 )
 
@@ -1583,7 +1637,7 @@ struct SimNT {  // (implicit) compact substep_post state: no efc_* arrays!
 #else
   union { float H[NV * NV]; float L[NTRI]; };
 #endif
-  float qacc[NV], v0[NV], v[NV], q0_h[NV], Mv_diff[NV], r[NV], h_diag[NV], dn[NV], dv[NV], Mdv[NV];
+  float qacc[NV], v0[NV], v[NV], q0_h[NV], Mv_diff[NV], r[NV], h_diag[NV], h_spd[NV], dn[NV], dv[NV], Mdv[NV];
   float v_t[NV], Mv_t[NV], r_t[NV], tmp[NV];
   float phi_tilde[NC], con_meff[NC], con_cn[NC], con_ct[NC], con_sproj[NC][2];
   float jv_cur[NC][3], jv_t[NC][3], fcon[NC][3];
@@ -1606,7 +1660,7 @@ struct SimNT {  // (implicit) compact substep_post state: no efc_* arrays!
   const unsigned char (*con_dof)[KDOF];
   const unsigned long long* con_mask;
   const unsigned* kvoff;
-  const float (*con_pos)[3], (*con_frame)[9];
+  const float (*con_pos)[3], (*con_frame)[9], (*con_ploc)[3], (*con_qref)[4];
   float (*anc_tab)[IMPL_ANC_TW];
   float (*oforce)[3];
 #ifdef DK_PROFILE
@@ -1866,6 +1920,7 @@ def apply_host(host_kernel, icfg):
         "    s.M = g.M; s.con_dist = g.con_dist; s.con_pos = g.con_pos; s.con_frame = g.con_frame;\n",
         "    s.M = g.M; s.con_dist = g.con_dist; s.con_pos = g.con_pos; s.con_frame = g.con_frame;\n"
         "    s.anc_tab = g.anc_tab; s.con_anc_S = g.con_anc_S; s.con_sproj = g.con_sproj;\n"
+        "    s.con_ploc = g.con_ploc; s.con_qref = g.con_qref;\n"
         "    s.con_meff = g.con_meff; s.phi_tilde = g.phi_tilde;\n",
         what="pre_world Hand ptrs",
     )
@@ -1900,6 +1955,7 @@ def apply_host(host_kernel, icfg):
         "    s.qpos = q; s.qvel = v; s.qsm = g.qsm; s.qacc0 = g.qacc0; s.con_mu = g.con_mu;\n"
         "    s.con_pair = g.con_pair; s.con_J = g.con_J; s.con_dof = g.con_dof; s.con_mask = g.con_mask;\n"
         "    s.kvoff = g.kvoff; s.con_pos = g.con_pos; s.con_frame = g.con_frame;\n"
+        "    s.con_ploc = g.con_ploc; s.con_qref = g.con_qref;\n"
         "    s.anc_tab = const_cast<Hand&>(g).anc_tab;\n"
     )
     t = _patch.sub(t, post_old, post_new, what="post_world_on load")

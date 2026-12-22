@@ -40,7 +40,7 @@ class ImplicitContact:
     kt_ratio: float = 1.0
     klim: float = 1e3
     delta_lim: float = 5e-3
-    dm: float = 0.0
+    dm: float = 5e-3
     friction: str = "anchor"
     eps: float = 1e-2
     anchor_tol: float = 2e-3
@@ -79,8 +79,12 @@ class ImplicitContact:
             raise ValueError(f"ImplicitContact.max_ls must be in 1..16, got {self.max_ls}")
         if self.bwd_mode not in ("ift", "unroll"):
             raise ValueError(f"ImplicitContact.bwd_mode must be 'ift' or 'unroll', got {self.bwd_mode!r}")
+        if self.bwd_mode != "ift":
+            raise NotImplementedError("ImplicitContact.bwd_mode='unroll' is not implemented yet (use 'ift')")
         if int(self.adj_meff) not in (0, 1):
             raise ValueError(f"ImplicitContact.adj_meff must be 0 or 1, got {self.adj_meff}")
+        if int(self.adj_meff) != 0:
+            raise NotImplementedError("ImplicitContact.adj_meff=1 is not implemented yet (use 0)")
 
     @property
     def margin_shift(self):

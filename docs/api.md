@@ -539,17 +539,19 @@ q1, v1, w1 = jax_ffi.step(qpos, qvel, warm, ctrl, friction, com, iterations=4, s
 
 Replaces MuJoCo's per-substep constraint solve with one smooth backward-Euler Newton step per control step (e.g.
 `dt = 20 ms`, `substeps = 1`, `iterations = 4`) using frozen geometry at `q_pred = q0 (+) h v0`, a C¹ normal penalty
-ramp over `[-delta, +delta]` with critical damping `c = 2 zeta sqrt(k m_eff)`, and tangential friction springs anchored
-across steps in the `warm` buffer (matched by `(pair, pos < 2 mm)`). The default `contact="mujoco"` is unchanged.
+ramp over `[-delta, +delta]` with critical damping `c = 2 zeta sqrt(k m_eff)`, implicit free-body gyroscopic torque,
+and tangential friction springs anchored across steps in the `warm` buffer (matched by `(pair, body-local pos < 2 mm)`
+and rotated with the reference body). Non-converged solves are recorded in `diagnostics()["nonconv_records"]` and
+`diagnostics()["fwd_iteration_limit_worlds"]`. The default `contact="mujoco"` is unchanged.
 
 | `ImplicitContact` field | default | meaning |
 |---|---|---|
 | `k`, `delta`, `zeta` | `1e4`, `5e-4`, `1.0` | normal stiffness (N/m), ramp half-width (m), damping ratio |
 | `kt_ratio` | `1.0` | tangential spring stiffness ratio `k_t / k` |
-| `friction` | `"anchor"` | `"anchor"` (sticking spring carried in `warm`) or `"reg"` (velocity-regularized Coulomb, `eps=0.01`) |
-| `couple` | `"lu"` | `"lu"` (exact coupled warp-parallel partial-pivoted LU), `"dc1"` (Cholesky + 1-step defect correction), `"sym"` (uncoupled Cholesky) |
-| `klim`, `delta_lim` | `1e4`, `5e-3` | smooth joint-limit penalty stiffness and ramp half-width |
-| `dm` | `0.0` | extra collision margin beyond `delta` (m) |
+| `friction` | `"anchor"` | `"anchor"` (body-local sticking spring carried in `warm`) or `"reg"` (velocity-regularized Coulomb, `eps=0.01`) |
+| `couple` | `"lu"` | `"lu"` (exact coupled warp-parallel partial-pivoted LU with SPD merit scaling + LM fallback), `"dc1"` (Cholesky + 1-step defect correction), `"sym"` (uncoupled Cholesky) |
+| `klim`, `delta_lim` | `1e3`, `5e-3` | smooth joint-limit penalty stiffness and ramp half-width |
+| `dm` | `5e-3` | extra collision detection margin beyond `delta` (m; prevents table-bounce / tunneling at `dt = 20 ms`) |
 
 The backward pass uses the implicit function theorem (one transposed solve with the exact coupled `H_exact(v*)^T`,
 including normal-to-friction coupling and ramp `s''` curvature). Supports `jax_ffi` and `torch_ffi`, CUDA graphs

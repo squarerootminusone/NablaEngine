@@ -1,3 +1,4 @@
+import math
 """Stage 2 & Stage 3 verification for NablaEngine implicit penalty contact (init(contact="implicit")).
 
 Suites:
@@ -131,7 +132,7 @@ class CpuImplicitRef:
         Jt = np.zeros((nc, 2, nv))
         phi0 = np.zeros(nc)
         mu = np.zeros(nc)
-        keys, pos_l, frames, sproj = [], [], [], np.zeros((nc, 2))
+        keys, plocs, qrefs, frames, sproj = [], [], [], [], np.zeros((nc, 2))
         for i in range(nc):
             c = d.contact[i]
             g1, g2 = int(c.geom1), int(c.geom2)
@@ -146,10 +147,15 @@ class CpuImplicitRef:
             phi0[i] = -float(c.dist)
             mu[i] = float(c.friction[0]) if int(c.dim) >= 3 else 0.0
             key = (min(g1, g2), max(g1, g2))
+            bref = b2 if b2 != 0 else b1
+            Rb = d.xmat[bref].reshape(3, 3)
+            ploc = Rb.T @ (c.pos - d.xpos[bref])
             keys.append(key)
-            pos_l.append(c.pos.copy())
+            plocs.append(ploc)
+            qrefs.append(Rb.copy())
             frames.append(F.copy())
-            S = self._lookup_anchor(key, c.pos)
+            S_loc = self._lookup_anchor(key, ploc)
+            S = Rb @ S_loc
             sproj[i] = F[1:] @ S
         if nc:
             L = np.linalg.cholesky(M)
@@ -157,6 +163,32 @@ class CpuImplicitRef:
             meff = 1.0 / np.maximum((X * X).sum(0), 1e-12)
         else:
             meff = np.zeros(0)
+
+        # Standalone free bodies for implicit gyro (matching forest_engine.free_gyro)
+        from nablaengine.forest_engine import free_gyro as _fg
+        fg_bs = _fg.bodies(m)
+        fg_rows = _fg.constants(m) if fg_bs else np.zeros((0, 10))
+        fg_R = [d.xmat[b].reshape(3, 3).copy() for b in fg_bs]
+        fg_dofs = [int(m.body_dofadr[b]) for b in fg_bs]
+
+        def _fg_G(p, w, R):
+            mb, s_v = p[0], p[1:4]
+            Ic = np.array([[p[4], p[7], p[8]], [p[7], p[5], p[9]], [p[8], p[9], p[6]]])
+            ws = float(np.dot(w, s_v))
+            x = np.cross(w, s_v)
+            K = np.outer(s_v, w) - ws * np.eye(3) + np.array([[0, -x[2], x[1]], [x[2], 0, -x[0]], [-x[1], x[0], 0]])
+            Iw = Ic @ w
+            sx = np.array([[0, -s_v[2], s_v[1]], [s_v[2], 0, -s_v[0]], [-s_v[1], s_v[0], 0]])
+            wx = np.array([[0, -w[2], w[1]], [w[2], 0, -w[0]], [-w[1], w[0], 0]])
+            Iwx = np.array([[0, -Iw[2], Iw[1]], [Iw[2], 0, -Iw[0]], [-Iw[1], Iw[0], 0]])
+            C = -mb * (sx @ K) + wx @ Ic - Iwx
+            G = np.zeros((6, 3))
+            G[:3, :] = -h * mb * (R @ K)
+            G[3:, :] = h * C
+            return G
+
+        fg_hg0 = [0.5 * (_fg_G(fg_rows[i], v0[d0 + 3:d0 + 6], fg_R[i]) @ v0[d0 + 3:d0 + 6])
+                  for i, d0 in enumerate(fg_dofs)]
 
         def eval_v(v):
             q_h = q0.copy()
@@ -193,6 +225,7 @@ class CpuImplicitRef:
             fn = np.zeros(nc)
             ft = np.zeros((nc, 2))
             unew = np.zeros((nc, 2))
+            H_cpl = np.zeros((nv, nv))
             if nc:
                 phi = phi0 - h * (Jn @ (v - v0))
                 vn = Jn @ v
@@ -218,11 +251,13 @@ class CpuImplicitRef:
                     if o.friction == "anchor":
                         u = sproj[i] + h * vt[i]
                         ftr = -(kt * u + ct[i] * vt[i])
-                        gi = 1.0 / np.sqrt(1.0 + (ftr @ ftr) / (Lc[i] ** 2))
+                        den = math.hypot(Lc[i], math.hypot(ftr[0], ftr[1]))
+                        gi = Lc[i] / den
+                        uv = ftr / den
                         ft[i] = gi * ftr
                         unew[i] = gi * u
-                        G[i] = (gi * np.eye(2) - gi ** 3 * np.outer(ftr, ftr) / (Lc[i] ** 2)) * (kt * h + ct[i])
-                        dL[i] = ftr * gi ** 3 * (ftr @ ftr) / (Lc[i] ** 3)
+                        G[i] = gi * (np.eye(2) - np.outer(uv, uv)) * (kt * h + ct[i])
+                        dL[i] = uv * float(uv @ uv)
                     else:
                         w = np.sqrt(vt[i] @ vt[i] + o.eps ** 2)
                         ft[i] = -Lc[i] * vt[i] / w
@@ -232,30 +267,47 @@ class CpuImplicitRef:
                 JG = np.einsum("cij,cjv->civ", G, Jt)
                 Cv += np.einsum("civ,ciw->vw", Jt, JG)
                 if o.couple != "sym":
-                    Cv += np.einsum("civ,ci,cw->vw", Jt, dL * (mu * (wc + h * wk))[:, None], Jn)
+                    H_cpl += h * np.einsum("civ,ci,cw->vw", Jt, dL * (mu * (wc + h * wk))[:, None], Jn)
             r = M @ (v - v0) - h * f
-            H = M + h * Cv + h * h * Kq
-            return r, H, fn, ft, unew
+            H_sym = M + h * Cv + h * h * Kq
+            H = H_sym + H_cpl
+            for i, d0 in enumerate(fg_dofs):
+                w = v[d0 + 3:d0 + 6]
+                G_fg = _fg_G(fg_rows[i], w, fg_R[i])
+                r[d0:d0 + 6] += 0.5 * (G_fg @ w) - fg_hg0[i]
+                if o.couple != "sym":
+                    H[d0:d0 + 6, d0 + 3:d0 + 6] += G_fg
+            return r, H, np.diag(H_sym).copy(), fn, ft, unew
 
         v = v0.copy()
-        r, H, fn, ft, unew = eval_v(v)
+        r, H, h_spd, fn, ft, unew = eval_v(v)
+        lm = 0.0
         for _ in range(iterations):
-            Dn = 1.0 / np.sqrt(np.maximum(np.diag(H), 1e-12))
+            Dn = 1.0 / np.sqrt(np.maximum(h_spd, 1e-12))
             n0 = np.linalg.norm(r * Dn)
-            dv = -np.linalg.solve(H, r)
-            a = 1.0
+            if n0 <= 1e-6:
+                break
+            H_use = H + np.diag(lm * h_spd) if lm > 0.0 else H
+            dv = -np.linalg.solve(H_use, r)
+            a, accepted = 1.0, False
             for ls in range(o.max_ls):
-                r1, H1, fn1, ft1, un1 = eval_v(v + a * dv)
-                if np.linalg.norm(r1 * Dn) <= (1.0 - o.armijo * a) * n0 or a < 1e-2 or ls == o.max_ls - 1:
+                r1, H1, h_spd1, fn1, ft1, un1 = eval_v(v + a * dv)
+                n1 = np.linalg.norm(r1 * Dn)
+                if np.isfinite(n1) and (n1 <= (1.0 - o.armijo * a) * n0 or (ls == o.max_ls - 1 and n1 <= n0)):
+                    accepted = True
                     break
                 a *= 0.5
-            v, r, H, fn, ft, unew = v + a * dv, r1, H1, fn1, ft1, un1
+            if accepted or n0 == 0.0:
+                v, r, H, h_spd, fn, ft, unew = v + a * dv, r1, H1, h_spd1, fn1, ft1, un1
+                lm = 0.0 if a >= 0.5 else lm * 0.5
+            else:
+                lm = 1e-2 if lm == 0.0 else min(lm * 10.0, 1e4)
         self.anchors = []
         if o.friction == "anchor":
             for i in range(nc):
                 if fn[i] > 0:
                     S = frames[i][1:].T @ unew[i]
-                    self.anchors.append((keys[i], pos_l[i], S))
+                    self.anchors.append((keys[i], plocs[i], qrefs[i].T @ S))
         q1 = q0.copy()
         mujoco.mj_integratePos(m, q1, v, h)
         return q1, v, fn, ft

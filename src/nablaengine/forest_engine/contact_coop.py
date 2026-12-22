@@ -38,7 +38,7 @@ HEAD = r"""#if @BB@ && !BOX_BOX_CCD
 #endif
 #define CY_PRE_ON (CY_COOP_ON && CY_PRE)
 #ifndef CY_POOL
-#define CY_POOL 0  // (DK_CY_POOL=1: cy_pre's jobs pooled over all worlds and substeps before k_adjoint, cy_pool below)
+#define CY_POOL 0  // (1 with CY_NT >= 2: cy_pre's jobs pooled over all worlds and substeps before k_adjoint, cy_pool below)
 #endif
 #define CY_POOL_ON (CY_PRE_ON && CY_POOL)
 #define CY_PRE_R 3  // rounds of 32 jobs cy_pre keeps (a batch with more takes the replay and cy_coop's passes)
@@ -344,7 +344,7 @@ __device__ __noinline__ void cy_job(const float (*gx)[3], const float (*gq)[4], 
 // pairs by leader lane, CY_NJ direction groups each); k_cyp_job runs cy_job on them; cy_pre then loads the values and
 // tangents in place of running cy_job (the same function on the same inputs: the same bits)
 #if CY_NT == 1
-#error "DK_CY_POOL=1 needs DK_CCD_NT >= 2 (with CY_NT 1 k_cyp_job stops on an illegal instruction)"
+#error "cy_pool needs DK_CCD_NT >= 2 (with CY_NT 1 k_cyp_job stops on an illegal instruction)"
 #endif
 #define CYP_NBT ((MAXCON + 31) / 32)  // contact batches per substep
 #define CYP_JW (4 * 14 + 4 * 7 * CY_NT)  // a job's results: the pair's contacts' values and tangents
@@ -570,7 +570,7 @@ def apply(src, bb, cy):
     src = one(src, SKIP, CALLS + SKIP)
     head = HEAD.replace("@BB@", str(int(bool(bb)))).replace("@CY@", str(int(bool(cy)))).replace("@CYL_T@", CYL_T)
     if cy and pool_enabled():
-        head = "#define CY_POOL 1  // (DK_CY_POOL)\n" + head
+        head = "#define CY_POOL 1  // (contact_coop.pool_enabled)\n" + head
     if cy:  # (ahead of cyc_adj, which reads CY_PRE_ON)
         src = one(src, CYC_FN, head + CYC_FN)
     else:
@@ -579,15 +579,33 @@ def apply(src, bb, cy):
     return pool(src) if cy and pool_enabled() else src
 
 
-# ---- cy_pool (DK_CY_POOL=1): the pre pass and its launch ---------------------------------------------------------
-POOL_VAR = "DK_CY_POOL"
+# ---- cy_pool (CY_NT >= 2): the pre pass and its launch --------------------------------------------------------------
 
 
 def pool_enabled():
-    v = (config.env.get(POOL_VAR) or "0").strip()
-    if v not in ("0", "1"):
-        raise ValueError(f"${POOL_VAR}={v!r}: must be 0 or 1")
-    return v == "1"
+    """cy_pool on: with CY_NT >= 2 ($DK_CCD_NT, default 4); k_cyp_job needs 2 tangents per pass. ($DK_CY_POOL=0, the
+    dual passes inside k_adjoint at any CY_NT, was removed 21 Dec 2026.)"""
+    from nablaengine.g1_engine import cylccd
+    return int(cylccd.ccd_nt()) > 1
+
+
+PRE_HDR = "__device__ __noinline__ void cyp_pre(Adj& s, const float* rec, int lane, int wk) {"
+PRE_MARK = "// (forest_engine.contact_coop: cy_pool's pre pass goes back here)\n"
+
+
+def pre_aside(src):
+    """(src without cy_pool's pre pass, the pre pass; "" if there is none), for edits of adj_substep's record loads that
+    the pre pass repeats but does not need; put it back with pre_back."""
+    if PRE_HDR not in src:
+        return src, ""
+    assert src.count(PRE_HDR) == 1 and PRE_MARK not in src, "cy_pool's pre pass"
+    i = src.index(PRE_HDR)
+    j = src.index("\n}\n", i) + len("\n}\n")
+    return src[:i] + PRE_MARK + src[j:], src[i:j]
+
+
+def pre_back(src, pre):
+    return src.replace(PRE_MARK, pre) if pre else src
 
 
 PRE_PASS = r"""#if CY_POOL_ON

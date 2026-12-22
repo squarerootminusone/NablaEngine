@@ -35,9 +35,6 @@ SHA="$(git -C "$REPO" rev-parse --short=12 HEAD 2>/dev/null || echo local)"
 
 export PYTHONPATH="$REPO/src:$REPO/parity${PYTHONPATH:+:$PYTHONPATH}"
 export DK_FP64="${DK_FP64:-1}"
-export DK_CCD_DOUBLE="${DK_CCD_DOUBLE:-1}"
-export DK_FOREST_FREE_GYRO="${DK_FOREST_FREE_GYRO:-1}"
-export DK_FOREST_CCD_COOP="${DK_FOREST_CCD_COOP:-1}"
 export DK_CACHE_DIR="${DK_CACHE_DIR:-${XDG_CACHE_HOME:-$HOME/.cache}/nablaengine/dk-$SHA-fp$DK_FP64}"
 export XLA_PYTHON_CLIENT_PREALLOCATE=false
 export MUJOCO_GL="${MUJOCO_GL:-egl}"

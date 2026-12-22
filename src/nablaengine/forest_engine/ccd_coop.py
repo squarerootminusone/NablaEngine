@@ -1,9 +1,6 @@
-"""The cooperative VJP pass of the forest engine's native-CCD box-box contacts (DK_CCD_COOP, default 1)."""
+"""The cooperative VJP pass of the forest engine's native-CCD box-box contacts (with CY_NT > 1)."""
 
-HEAD = r"""#ifndef DK_CCD_COOP
-#define DK_CCD_COOP 1  // (forest_engine.ccd_coop; sm_90: nablaengine.cuda.forest_hold_defines)
-#endif
-#define CC_COOP_ON (DK_CCD_COOP && CY_NT > 1)
+HEAD = r"""#define CC_COOP_ON (CY_NT > 1)
 #ifndef CC_TEST_RECHECK
 #define CC_TEST_RECHECK 0  // (tests: 1 fails every record's check in cc_dir: cc_full's path)
 #endif

@@ -151,11 +151,14 @@ def apply(src, m, params, part, integ):
             _count(src, a, n, what)
             src = src.replace(a, b)
     if kp:
+        from nablaengine.forest_engine import contact_coop
+        src, pre = contact_coop.pre_aside(src)  # (the pre pass reads no controls)
         for a, b, n, what in ((FWD_U, FWD_U_NEW, 1, "substep_pre's clamped ctrl"),
                               (FWD_PAD, FWD_PAD_NEW, 1, "substep_pre's clamp-mask record"),
                               (ADJ_STATE, ADJ_STATE_NEW, 1, "Adj's clamp mask"), (ADJ_REC, ADJ_REC_NEW, 1, "A0's zones")):
             _count(src, a, n, what)
             src = src.replace(a, b)
+        src = contact_coop.pre_back(src, pre)
         mt = re.search(r"^#define REC_WORDS (\d+)", src, re.M)
         if mt is None or len(re.findall(r"^#define REC_WORDS ", src, re.M)) != 1:
             raise RuntimeError("forest_engine.actuator_gains: the tape's REC_WORDS")

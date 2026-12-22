@@ -292,8 +292,8 @@ def limit_hooks(m):
             ("        sref = fl ? c_dsolref : c_jsolref; simp = fl ? c_dsolimp : c_jsolimp;\n",
              "        sref = fl ? c_dsolref : c_jsolrefv + 2 * i;  // (step.limit_hooks: per dof)\n"
              "        simp = fl ? c_dsolimp : c_jsolimpv + 5 * i;\n", 1),
-            ("      adj_row_impedance(c_jsolref, c_jsolimp, pos, c_dinvw[i], ri);\n",
-             "      adj_row_impedance(c_jsolrefv + 2 * i, c_jsolimpv + 5 * i, pos, c_dinvw[i], ri);  // (step.limit_hooks)\n",
+            ("      if (act || dbg) adj_row_impedance(c_jsolref, c_jsolimp, pos, c_dinvw[i], ri);\n",
+             "      if (act || dbg) adj_row_impedance(c_jsolrefv + 2 * i, c_jsolimpv + 5 * i, pos, c_dinvw[i], ri);  // (step.limit_hooks)\n",
              1))
 
 
@@ -374,18 +374,9 @@ def defer_boxes():
     return config.env.get("DK_DEFER_BOX", "0") not in ("", "0")
 
 
-def sort_contacts_on():
-    """$DK_SORT_CONTACTS (default 0): 1 sorts the fused forward's contact table into the canonical order (pair, slot)
-    that the split forward (k_ccd) uses. Without it the order is that in which collide_pair's lanes
-    arrive at add_contact, which the compiled code decides (box_pair's branches, the lanes' return from it): any change
-    of that code permutes the contacts and with them the solver's rows (rounding). With it the results do not depend on
-    the collision code's layout, and the split forward ($DK_DEFER_BOX=1) computes the same contacts in the same order."""
-    return config.env.get("DK_SORT_CONTACTS", "0") not in ("", "0")
-
-
 def has_defer(m):
     """Whether the model has pairs the split forward computes in k_ccd (host.py): mesh pairs, with defer_boxes()
-    box-box and capsule-box pairs, with $DK_DEFER_CYL the convex cylinder pairs (forest_engine.defer_cyl)."""
+    box-box and capsule-box pairs, the convex cylinder pairs (forest_engine.defer_cyl)."""
     for p in range(m.npair):
         t = sorted((GEOM_TYPE[int(m.geom_type[m.pair_geom1[p]])], GEOM_TYPE[int(m.geom_type[m.pair_geom2[p]])]))
         if convex.MESH in t or (defer_boxes() and t in ([3, 3], [2, 3])):
@@ -506,7 +497,6 @@ __device__ const unsigned c_hcol[{len(hcol or [0])}] = {{{", ".join(map(str, hco
 #define FLOOR_G {floor_geom(m)}  // the geom table index of the only plane (-1: none or several)
 {convex.header(m, collision_geoms(m))}#define HAS_DEFER {int(has_defer(m))}  // pairs for the split forward's k_ccd (step.has_defer)
 #define DEFER_BOX {int(defer_boxes())}  // box-box and capsule-box pairs among them ($DK_DEFER_BOX)
-#define SORT_CONTACTS {int(sort_contacts_on())}  // the fused forward's contacts in canonical order ($DK_SORT_CONTACTS)
 #define NEFC {nefc(max_contacts or maxcon(m), m, max_rows)}
 #define EFC_BITS (NEFC > 255 ? 10 : 8)
 #define CON_WORDS 12  // the forward's contact table per contact: pair, dist, pos 3, normal 3, force 3 (world), normal force
@@ -1835,12 +1825,9 @@ __device__ void substep_pre(S& s, const float* ctrl, int lane, float* rec) {
   }
   __syncwarp();
   if constexpr (PHASE == 1) return;  // (k_pre_a: the caller hands the contacts and geom poses to k_ccd)
-#if HAS_DEFER
-  sort_contacts(s, lane);  // (the order of the split forward's, whose k_ccd appends in no fixed order)
-#endif
-#if SORT_CONTACTS && !HAS_DEFER
-  sort_contacts(s, lane);  // ($DK_SORT_CONTACTS: the same canonical order in the fused forward, step.sort_contacts_on)
-#endif
+  // the canonical contact order (pair, slot): the split forward's k_ccd appends in no fixed order, and the fused
+  // forward's lanes reach add_contact in an order the compiled code decides (any change of it would permute the rows)
+  sort_contacts(s, lane);
   }  // PHASE != 2
   PROF(2);
   if (lane == 0 && s.ncon > MAXCON) s.unsupported |= 4;

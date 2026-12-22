@@ -90,11 +90,7 @@ def _defs(m, damp, pw=False):
     qad = ", ".join(str(int(m.jnt_qposadr[m.body_jntadr[b]])) for b in bs)
     vals = ",\n  ".join(", ".join(_f(x) for x in row) for row in c)
     bid = ", ".join(str(int(b)) for b in bs)
-    return rf"""#ifndef DK_FREE_GYRO
-#define DK_FREE_GYRO 1  // (forest_engine.free_gyro; sm_90: nablaengine.cuda.forest_hold_defines)
-#endif
-#if DK_FREE_GYRO
-// forest_engine.free_gyro: the standalone free bodies (MuJoCo 3.17's implicit free-body block): dof and qpos
+    return rf"""// forest_engine.free_gyro: the standalone free bodies (MuJoCo 3.17's implicit free-body block): dof and qpos
 // addresses, mass, COM offset, inertia about the COM (body frame: xx yy zz xy xz yz)
 #define NFG {len(bs)}
 __device__ const int c_fg_dof[NFG] = {{{dof}}}, c_fg_qadr[NFG] = {{{qad}}}, c_fg_body[NFG] = {{{bid}}};
@@ -212,12 +208,10 @@ __device__ __forceinline__ void fg_solve(S& s, int f, float h) {{
   }}
   for (int i = 0; i < 6; i++) s.tmp[d0 + i] = A[i][6];
 }}
-#endif
 """
 
 
-ADJ_DEVICE = r"""#if DK_FREE_GYRO
-// adjoint (forest_engine.free_gyro), A1: columns k of Z = Q0^-1 (h G_c) of every body in zk (k = 0, 1, 2), then
+ADJ_DEVICE = r"""// adjoint (forest_engine.free_gyro), A1: columns k of Z = Q0^-1 (h G_c) of every body in zk (k = 0, 1, 2), then
 // u = Q0 y from (I + h Z)' u = a_adv bar, written over a_adv bar's angular entries (lane f: body f)
 __device__ __forceinline__ void fg_adj_cols(Adj& s, float* z0, float* z1, float* z2, int lane) {
   const float h = c_misc[0];
@@ -289,7 +283,6 @@ __device__ __forceinline__ void fg_adj_compose(Adj& s, int lane) {
   }
   __syncwarp();
 }
-#endif
 """
 
 
@@ -317,18 +310,16 @@ def apply(src, m):
         w = "CIPW" if "#define CIPW" in src else "7"
         src = _patch.sub(src, HAND_HEAD, HAND_HEAD + f"  float fgcom[{w}];  // (free_gyro: the world's com words, for SimN)\n")
     src = _patch.sub(src, ADJ_DEF_ANCHOR, ADJ_DEVICE + ADJ_DEF_ANCHOR)
-    src = _patch.sub(src, FWD_ANCHOR, "#if DK_FREE_GYRO  // (forest_engine.free_gyro: a_adv of the standalone free bodies)\n"
-                "  __syncwarp();\n  for (int f = lane; f < NFG; f += 32) fg_solve(s, f, h);\n  __syncwarp();\n#endif\n"
+    src = _patch.sub(src, FWD_ANCHOR, "  __syncwarp();  // (forest_engine.free_gyro: a_adv of the standalone free bodies)\n"
+                "  for (int f = lane; f < NFG; f += 32) fg_solve(s, f, h);\n  __syncwarp();\n"
                 + FWD_ANCHOR)
     i = src.index(ADJ_Y_ANCHOR) + len(ADJ_Y_ANCHOR)
     line = src[i:src.index("\n", i) + 1]
     if "s.L" not in line or "s.y" not in line:
         raise RuntimeError(f"free_gyro: adj_solves' solve line: {line!r}")
     solves = "".join(line.replace("s.y", z) for z in ("s.y", "s.lam", "s.ny"))
-    src = _patch.sub(src, ADJ_Y_ANCHOR, "#if DK_FREE_GYRO  // (forest_engine.free_gyro: a_adv bar -> u = Q0 y)\n"
-                "  fg_adj_cols(s, s.y, s.lam, s.ny, lane);\n" + solves + "  __syncwarp();\n"
-                "  fg_adj_u(s, s.y, s.lam, s.ny, lane);\n#endif\n" + ADJ_Y_ANCHOR)
+    src = _patch.sub(src, ADJ_Y_ANCHOR, "  fg_adj_cols(s, s.y, s.lam, s.ny, lane);  // (forest_engine.free_gyro: a_adv bar -> u = Q0 y)\n" + solves
+                + "  __syncwarp();\n  fg_adj_u(s, s.y, s.lam, s.ny, lane);\n" + ADJ_Y_ANCHOR)
     head = ADJ_COMPOSE_ANCHOR if ADJ_COMPOSE_ANCHOR in src else ADJ_COMPOSE_MOTOR
-    src = _patch.sub(src, head, head + "#if DK_FREE_GYRO  // (forest_engine.free_gyro)\n"
-                "  fg_adj_compose(s, lane);\n#endif\n")
+    src = _patch.sub(src, head, head + "  fg_adj_compose(s, lane);  // (forest_engine.free_gyro)\n")
     return src

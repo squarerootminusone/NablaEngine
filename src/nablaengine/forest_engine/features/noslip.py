@@ -1581,6 +1581,14 @@ COMPOSE_NEW = COMPOSE_OLD + """  // pass B (forest_engine.noslip): lam1' M(q) (a
 """
 SUBSTEP_ANCHOR = "// one substep's VJP (A0-A8)"
 
+# contact_coop's cy_pool pre pass (cyp_pre, with cylinder pairs and CY_NT >= 2) repeats adj_substep's A0 loads, the
+# zone line A0_ANCHOR among them; it replays the substep's geometry only, so noslip's a_ns / a* swap stays in adj_substep
+def _a0(src):
+    """A0_ANCHOR -> A0_ADD in adj_substep, not in cy_pool's pre pass."""
+    from nablaengine.forest_engine import contact_coop
+    src, pre = contact_coop.pre_aside(src)
+    return contact_coop.pre_back(_patch.sub(src, A0_ANCHOR, A0_ADD), pre)
+
 
 def apply_adjoint(src, m, surrogate=False):
     ell, fl = elliptic(m), bool((m.dof_frictionloss > 0).any())
@@ -1612,7 +1620,7 @@ def apply_adjoint(src, m, surrogate=False):
     if fl:
         src = _patch.sub(src, "        s.Pv[i] += ri[4] * ri[1] * s.lam[i];\n", "        s.Pv[i] += ri[4] * ri[1] * (s.lam[i] - s.ns_l1[i]);  // (noslip: the row's Newton force"
                    " is replaced; pass A only)\n")
-    src = _patch.sub(src, A0_ANCHOR, A0_ADD)
+    src = _a0(src)
     src = _patch.sub(src, FLAGS_ANCHOR, FLAGS_ADD)
     src = _patch.sub(src, PASSES_OLD, PASSES_NEW)
     compose = COMPOSE_NEW

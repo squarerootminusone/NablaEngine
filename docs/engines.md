@@ -131,8 +131,7 @@ error 1.6e-6.
 ### Standalone free bodies
 
 A free body without jointed children (a manipulated object) gets MuJoCo's implicit gyroscopic term under implicitfast,
-forward and gradients. Per-world inertials on such a body are not used in this term. Not enabled on sm_90 by default
-(`DK_FOREST_FREE_GYRO`).
+forward and gradients. Per-world inertials on such a body are not used in this term.
 
 ### Contact margins
 

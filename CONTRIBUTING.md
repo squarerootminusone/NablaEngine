@@ -41,8 +41,7 @@ Every `DK_*` variable the engine reads is listed in `docs/configuration.md` and 
 (CI: `scripts/check_knobs.py`). A new knob goes into both.
 
 
-`DK_FP64`, `DK_CCD_DOUBLE`, `DK_FOREST_FREE_GYRO` (needed on sm_90, GH200), `DK_FOREST_CCD_COOP`, `DK_FOREST_CHOL_WIDE`,
-`DK_HSCALE` (`legacy/p2p*`), `DK_ANCHOR` (`legacy/p2p-anchor`). Record them with the commit.
+`DK_FP64`, `DK_HSCALE` (`legacy/p2p*`), `DK_ANCHOR` (`legacy/p2p-anchor`). Record them with the commit.
 
 ## Terrain traps
 

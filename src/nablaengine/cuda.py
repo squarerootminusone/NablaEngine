@@ -33,9 +33,6 @@ TREE_ADJ_CAPS = {"sm_90": ("ADJ_MAXNREG=168",), "sm_90a": ("ADJ_MAXNREG=168",)}
 TREE_ADJ_VAR = "DK_SM90_ADJ_CAP"
 FOREST_TER_CAP_VAR = "DK_SM90_FOREST_ADJ_CAP"
 FOREST_HOLD_TARGETS = ("sm_90", "sm_90a")
-FOREST_WIDE_VAR = "DK_FOREST_CHOL_WIDE"
-FOREST_CCD_COOP_VAR = "DK_FOREST_CCD_COOP"
-FOREST_FREE_GYRO_VAR = "DK_FOREST_FREE_GYRO"
 CAP_BOUNDS = {"SPLIT_PRE_MINB": ("SPLIT_PRE_MINB",), "SPLIT_POST_MAXNREG": ("SPLIT_POST_MAXNREG", "SPLIT_POST_MINB"),
               "ADJ_MAXNREG": ("ADJ_MAXNREG",)}
 MAXNREG_NVCC = (12, 4)
@@ -309,13 +306,7 @@ def forest_hold_defines(target=None, text="", options=()):
     decided by the target (not __CUDA_ARCH__: sm_120's and sm_103's units from compute_90 PTX see 900 too):
     ['-DDK_FOREST_HESS_UNROLL=0'] for a text with the forest hessian()'s unrolled contact-mask loops (DK_HESS_UNROLLED);
     ['-DDK_FOREST_SM90_SMALL=1'] (the earlier chol_solve_small for NV <= 32 instead of chol_solve_reg) for a
-    text with CHOL_SMALL's choice; ['-DCHOL_BCAST_WIDE=0'] (36 <= NV <= 48: the
-    previous CHOL_SOLVE instead of chol_solve_bcast_wide, and with it no NEWTON_REUSE for those sizes) for a text with
-    chol_solve_bcast_wide unless $DK_FOREST_CHOL_WIDE is 1; ['-DDK_CCD_COOP=0'] (native-CCD box-box contacts: their VJP
-    passes on the contact's lane as before, forest_engine.ccd_coop) for a text with that pass unless $DK_FOREST_CCD_COOP
-    is 1; ['-DDK_FREE_GYRO=0'] (standalone free bodies in implicitfast without MuJoCo 3.17's gyroscopic block, as
-    before, forest_engine.free_gyro) for a text with that block unless $DK_FOREST_FREE_GYRO is 1. A caller's own option
-    of the same macro wins. [] on every other target."""
+    text with CHOL_SMALL's choice. A caller's own option of the same macro wins. [] on every other target."""
     target = target or arch()
     if target not in FOREST_HOLD_TARGETS:
         return []
@@ -325,23 +316,6 @@ def forest_hold_defines(target=None, text="", options=()):
         out.append("-DDK_FOREST_HESS_UNROLL=0")
     if "DK_FOREST_SM90_SMALL" in text and not own("DK_FOREST_SM90_SMALL") and not own("CHOL_SMALL"):
         out.append("-DDK_FOREST_SM90_SMALL=1")
-    w = (config.env.get(FOREST_WIDE_VAR) or "0").strip()
-    if w not in ("0", "1"):
-        raise ValueError(f"${FOREST_WIDE_VAR}={w!r}: must be 0 or 1")
-    nv = re.search(r"^#define NV (\d+)", text, re.M)
-    if "chol_solve_bcast_wide" in text and w == "0" and not own("CHOL_BCAST_WIDE") and nv \
-            and 36 <= int(nv.group(1)) <= 48:
-        out.append("-DCHOL_BCAST_WIDE=0")
-    c = (config.env.get(FOREST_CCD_COOP_VAR) or "0").strip()
-    if c not in ("0", "1"):
-        raise ValueError(f"${FOREST_CCD_COOP_VAR}={c!r}: must be 0 or 1")
-    if "DK_CCD_COOP" in text and c == "0" and not own("DK_CCD_COOP"):
-        out.append("-DDK_CCD_COOP=0")
-    g = (config.env.get(FOREST_FREE_GYRO_VAR) or "0").strip()
-    if g not in ("0", "1"):
-        raise ValueError(f"${FOREST_FREE_GYRO_VAR}={g!r}: must be 0 or 1")
-    if "DK_FREE_GYRO" in text and g == "0" and not own("DK_FREE_GYRO"):
-        out.append("-DDK_FREE_GYRO=0")
     return out
 
 

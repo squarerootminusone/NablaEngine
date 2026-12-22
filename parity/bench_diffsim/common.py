@@ -14,7 +14,8 @@ from pathlib import Path
 import numpy as np
 
 HERE = Path(__file__).resolve().parent
-XML = HERE / "p2p_sharpa_iiwa.xml"
+BASE_XML = HERE / "p2p_sharpa_iiwa.xml"
+XML = Path(os.environ.get("BENCH_XML") or BASE_XML)        # BENCH_XML: a variant of the scene (make_notendon.py)
 H = 16
 
 
@@ -30,11 +31,17 @@ def controls(m, ctrl0, seed=0):
     step (clipped to it). The arm holds its targets: noise on the arm's stiff servos throws the tool in MuJoCo C at
     this step in nearly every world."""
     import mujoco
+    cols = slice(None)
+    if ctrl0.shape[-1] != m.nu:     # a variant with fewer servos: the scene's controls, noise included, at their columns
+        base = mujoco.MjModel.from_xml_path(str(BASE_XML))
+        names = [mujoco.mj_id2name(base, mujoco.mjtObj.mjOBJ_ACTUATOR, i) for i in range(base.nu)]
+        cols = [names.index(mujoco.mj_id2name(m, mujoco.mjtObj.mjOBJ_ACTUATOR, i)) for i in range(m.nu)]
+        m = base
     lo, hi = m.actuator_ctrlrange[:, 0], m.actuator_ctrlrange[:, 1]
     fing = np.array([mujoco.mj_id2name(m, mujoco.mjtObj.mjOBJ_ACTUATOR, i).startswith("a_left") for i in range(m.nu)])
     rng = np.random.default_rng(seed)
     u = ctrl0[None] + 0.01 * (hi - lo) * fing * rng.standard_normal((H,) + ctrl0.shape)
-    return np.clip(u, lo, hi)
+    return np.clip(u, lo, hi)[..., cols]
 
 
 def tool_z(m):
@@ -84,7 +91,7 @@ def timeit(call, sync, min_reps=10, min_s=5.0, max_reps=500):
 def record(out, sim, mode, B, first, per_call, ts, **extra):
     r = dict(sim=sim, mode=mode, worlds=B, horizon=H, steps_per_s=B * H / per_call, s_per_call=per_call,
              s_per_call_min=float(np.min(ts)), s_per_call_max=float(np.max(ts)), reps=len(ts), first_call_s=first,
-             gpu_mem_mb=gpu_mem_mb(), host=socket.gethostname(), cluster="Clariden (CSCS), GH200", **extra)
+             gpu_mem_mb=gpu_mem_mb(), host=socket.gethostname(), cluster=os.environ.get("BENCH_CLUSTER", socket.gethostname()), **extra)
     print("RESULT " + json.dumps(r), flush=True)
     if out:
         with open(out, "a") as f:
@@ -94,7 +101,7 @@ def record(out, sim, mode, B, first, per_call, ts, **extra):
 
 def fail(out, sim, mode, B, err, **extra):
     r = dict(sim=sim, mode=mode, worlds=B, horizon=H, error=f"{type(err).__name__}: {err}"[:2000],
-             host=socket.gethostname(), cluster="Clariden (CSCS), GH200", **extra)
+             host=socket.gethostname(), cluster=os.environ.get("BENCH_CLUSTER", socket.gethostname()), **extra)
     print("RESULT " + json.dumps(r), flush=True)
     if out:
         with open(out, "a") as f:
@@ -109,4 +116,11 @@ def args():
     ap.add_argument("--worlds", type=int, default=1024)
     ap.add_argument("--mode", choices=("fwd", "grad"), default="fwd")
     ap.add_argument("--min-s", type=float, default=5.0)
+    ap.add_argument("--dump", help="grad mode: save the gradient, (H, worlds, nu), to this .npy (gradcheck.py)")
     return ap.parse_args()
+
+
+def dump(path, g):
+    """The gradient with respect to the controls, (H, B, nu) float64, for gradcheck.py."""
+    if path:
+        np.save(path, np.asarray(g, np.float64))

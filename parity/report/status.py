@@ -159,10 +159,24 @@ CHANGES = [
                 "kinematics of multi-tree models) and in the backward pass's soft clamp, contact gradients and "
                 "cone_mu / impulse_clip surrogates",
          now="Fix: these run in double precision and match float32 to about 1e-6; float32 builds unchanged (bitwise)"),
+    dict(tag="m30", name="Pooled box-box and capsule-box contact adjoint", applies="opt-in (DK_ADJ_GEOM_POOL=1, nv <= 64)",
+         before="Compiling box-box and sphere/capsule-box dual passes inside k_adjoint pushed it to 255 registers, "
+                "1,632 B stack and 358 KB SASS (above Hopper's 128 KB L1 I-cache, 8 worlds/SM = 1,056 worlds/wave)",
+         now="Faster (perf patch, bitwise equal in JAX and PyTorch): lifts those dual passes into standalone pooled "
+             "kernels before k_adjoint (181 regs, 368 B stack, 244 KB SASS; ~86 MB pool VRAM per 1,024 worlds at 3 "
+             "substeps). P2P training updates 23% faster at 1,024 worlds (0.164 -> 0.126 s/u) and 32% at 2,048 "
+             "(0.251 -> 0.170 s/u); bench_diffsim exact grad 1.39 -> 1.55 M/s (1,024) and 1.39 -> 2.07 M/s (4,096) "
+             "bitwise on m28 switches, 2.68 / 1.70 M/s (1,024) and 4.22 / 2.59 M/s (4,096) with P2P's full switches; "
+             "source matrix 2,050 ok / 90 refused / 0 patch errors; fp64 q4 gradcheck 126/126 available scenes "
+             "(110 passed, 0 regressions vs main)"),
 ]
 
 # Open upgrade directions: (direction, metric key, metric label, status, next step). Metrics come from tracker.json.
 OPEN = [
+    ("G1 gradient against upstream 1.0.5", "0.92×", "this fork's forward + backward on ∇Mimic's G1 against upstream "
+     "1.0.5 (1.35 vs 1.47 M steps/s at 8,192 worlds, 1.19 vs 1.31 at 2,048; Clariden GH200, parity/bench_mimic); the "
+     "forward is equal (2.55 vs 2.54 M), training updates 2-3% slower, tracking the same", "open",
+     "find which merge since 1.0.5 slows the G1's backward (time each tag m0..m29 on bench_g1.py)"),
     ("Per-world armature on big models", "4", "models over 32 bodies whose per-world armature build fails", "open",
      "fix the edit the 33-64 body build misses"),
     ("Contact margins", "4", "margin test scenes the engine refuses (contact tests left without the margin)", "open",
@@ -189,8 +203,8 @@ OPEN = [
      "cheaper cylinder contacts, or reuse contacts across substeps"),
     ("Forward solve speed", "9%", "GPU occupancy of the forward solve in P2P training", "open",
      "two warps per world and fewer solver iterations were tried and rejected; next, fewer registers"),
-    ("Backward kernel size", "71%", "of the backward kernel's stalls wait for instructions", "open",
-     "m18 shrank it (1.8% faster); with contacts in a fixed order the rest shrinks too (4% faster)"),
+    ("Backward kernel size", "244 KB", "k_adjoint SASS with DK_ADJ_GEOM_POOL=1 (down from 358 KB / 255 regs to 244 KB / 181 regs)", "open",
+     "m30 pooled box-box and capsule-box duals out of k_adjoint (-23% at 1k, -32% at 2k P2P updates); next, shrink remaining cylinder/solver code under 128 KB L1 I-cache"),
     ("Contact order", "12%", "faster P2P updates with the hand's box contacts batched across worlds", "open",
      "m26 adds the fixed order (opt-in) and P2P uses it; next, make it the default for every scene"),
     ("Flat plate along a deformable roll", "0.96×", "the roll's plate force at 12 mm (53 N) against the finite-element "
@@ -295,18 +309,21 @@ def diffsim(w):
     def get(sim, mode, n, **kw):
         return next((r for r in runs if r["sim"] == sim and r["mode"] == mode and r["worlds"] == n
                      and "steps_per_s" in r and all(r.get(k) == v for k, v in kw.items())), None)
-    rows = [("NablaEngine", "m28 · jax_ffi, its own adjoint", {}, None),
-            ("MuJoCo Warp", "4.2 · one CUDA graph per rollout", {}, "no gradient: step has no adjoint"),
+    rows = [("NablaEngine", "m28 · P2P speed switches · gradient: exact servo adjoint (clamp_kv=1)", {"clamp_kv": 1},
+             None),
+            ("NablaEngine 1.0.5 (upstream)", "upstream (sailab-ai), job 4253108 · gradient: clamp_kv=1", {"clamp_kv": 1},
+             None),
+            ("MuJoCo Warp #1535", "open pull request · analytic backward, checkpointed per step",
+             {"cone": "pyramidal", "scene": None},
+             None),
             ("MuJoCo C (CPU, FD)", "4.2 · 288 Grace cores, float64 · gradient by finite differences", {}, None),
             ("Genesis", "1.7 · gradient with its approximate integrator", {"integrator": "implicitfast"}, None),
             ("MJX", "MuJoCo 4.2 · solver loop as a scan for the gradient", {"matmul_precision": "highest"}, None),
-            ("DiffMJX", "MJX fork on MuJoCo 3.3.1 · contacts from distance, fixed step", {"variant": "cfd"},
-             "gradient at 4,096 over the 7-minute limit (1,024 worlds: {g1})")]
-    g1 = get("DiffMJX", "grad", 1024, variant="cfd")
+            ("DiffMJX", "MJX fork on MuJoCo 3.3.1 · contacts from distance, fixed step", {"variant": "cfd"}, None)]
     fmt = lambda v: f"{v / 1e6:.2f} M" if v >= 5e5 else f"{v / 1e3:.0f}k" if v >= 1e4 else f"{v / 1e3:.1f}k"
-    mx = max(r["steps_per_s"] for r in runs if r.get("worlds") == 4096 and "steps_per_s" in r)
+    mx = max(r["steps_per_s"] for r in runs if r.get("worlds") == 1024 and "steps_per_s" in r)
     w('<section class="stack" aria-labelledby="h-diffsim"><h2 id="h-diffsim">Against other differentiable simulators</h2>')
-    w('<p class="meta">steps per second · 4,096 worlds · float32 on one GH200 per simulator, MuJoCo C in float64 on '
+    w('<p class="meta">steps per second · 1,024 worlds · float32 on one GH200 per simulator, MuJoCo C in float64 on '
       'the node\'s CPUs (Clariden) · '
       "Play2Perfect's Sharpa hand and KUKA arm on a tool, 6.67 ms steps, 16-step rollouts · "
       '<code>parity/bench_diffsim</code></p>')
@@ -316,7 +333,8 @@ def diffsim(w):
     for name, detail, kw, nograd in rows:
         w(f'<div class="tr"><div class="tl"><code>{esc(name.split(" (")[0])}</code><span>{esc(detail)}</span></div><div>')
         for mode, col in (("fwd", "var(--accent)"), ("grad", "var(--eng)")):
-            r = get(name, mode, 4096, **(kw if mode == "fwd" or "variant" in kw else {}))
+            r = get(name, mode, 1024, **{k: v for k, v in kw.items()
+                                         if (mode == "fwd" and k != "clamp_kv") or (mode == "grad" and k != "integrator")})
             if r:
                 v = r["steps_per_s"]
                 w(f'<div class="tb" title="{"forward" if mode == "fwd" else "forward + backward"}: {v:,.0f} steps/s, '
@@ -325,19 +343,55 @@ def diffsim(w):
                   f'<b>{fmt(v)}</b></i></div>')
             else:
                 w(f'<div class="tb"><span style="font-size:12.5px;color:var(--muted);align-self:center">'
-                  f'{esc((nograd or "not run").format(g1=fmt(g1["steps_per_s"]) if g1 else "none"))}</span></div>')
+                  f'{esc(nograd or "not run")}</span></div>')
         w("</div></div>")
     w("</div>")
     w('<p class="meta">Left out because they could not hold the scene: Newton 1.9 (its penalty contacts let the tool '
       "fall through the table at 8 and 32 substeps), JaxSim 0.10 (the arm and hand as SDF against a ground plane; its "
       "explicit integrator cannot take the wrist servo's damping at 6.67 ms and the states go non-finite) and Rewarped "
-      "1.3.3 (warp.sim; its import of the scene goes non-finite even at rest without contacts). DiffMJX's adaptive "
-      "integrator gave no result within 7 minutes a run. Brax's generalized pipeline refuses the scene's integrator.</p>")
+      "1.3.3 (warp.sim; its import of the scene goes non-finite even at rest without contacts). MuJoCo Warp's release "
+      "(1.18 M steps/s forward) has no adjoint; with pull request #1423 (closed) it runs forward, but under its tape the "
+      "step goes non-finite once contacts are on. "
+      "DiffMJX's adaptive integrator and its gradient at 4,096 worlds gave no result within 7 minutes a run. Brax's "
+      "generalized pipeline refuses the scene's integrator.</p>")
+    gc = DIFFSIM.parent / "gradcheck_4253635.json"
+    if gc.exists():
+        G = json.loads(gc.read_text())["sims"]
+        part = lambda k, n: (f"{n} median cosine {G[k]['fd_cos_median']:.3f}, relative error "
+                             f"{100 * G[k]['fd_rel_err_median']:.1f}%") if k in G and G[k].get("fd_cos_median") else ""
+        w('<p class="meta">Gradient check on 16 worlds against central differences of the rollout in MuJoCo C '
+          f'(the 12 where they are well defined): {part("nablaengine_kv1", "NablaEngine with clamp_kv=1")}; '
+          f'{part("mjw1535", "MuJoCo Warp #1535")}; #1423 no finite gradient. NablaEngine\'s default adjoint, '
+          'clamp_kv=0, is MuJoCo Warp\'s surrogate: it keeps the −kv term of a servo whose force sits at its limit, '
+          f'which the Sharpa\'s servos often do, so it departs by about 10% here ({part("nablaengine", "")[1:]}) at the '
+          'same speed (1.38 M against 1.39 M steps/s with gradients at 1,024 worlds, one node, job 4253635) '
+          '(<code>parity/bench_diffsim/gradcheck.py</code>).</p>')
+    gp = DIFFSIM.parent / "gradcheck_4254686.json"
+    if gp.exists():
+        P = json.loads(gp.read_text())["sims"]
+        fw = get("MuJoCo Warp, NablaPO patch", "fwd", 1024, scene=None)
+        gr = get("MuJoCo Warp, NablaPO patch", "grad", 1024, scene="p2p_sharpa_iiwa_notendon")
+        if fw and gr and "mjwnablapo" in P:
+            w('<p class="meta">MuJoCo Warp as ∇PO 0.1.1 trains through it (an older state of pull request #1535 with '
+              f'two fixes and ∇PO\'s own patches) runs the scene forward at {fmt(fw["steps_per_s"])} steps/s, but its '
+              "backward refuses the scene's one tendon, an inert one on the arm's mounting pad. Without that tendon "
+              f'(MuJoCo C\'s derivative is unchanged) its gradient runs at {fmt(gr["steps_per_s"])} steps/s and is '
+              f'{100 * P["mjwnablapo"]["fd_rel_err_median"]:.0f}% off MuJoCo C (median cosine '
+              f'{P["mjwnablapo"]["fd_cos_median"]:.3f}, mostly at the wrist servo), where the head of #1535 is '
+              f'{100 * P["mjw1535head"]["fd_rel_err_median"]:.1f}% off; so it is not in the chart (job 4254686).</p>')
     w('<details class="older"><summary>Every run: both world counts, time to the first result, GPU memory</summary>'
       '<div class="scroll"><table><thead><tr><th>Simulator</th><th>Mode</th><th>Worlds</th><th>Steps/s</th>'
       "<th>First result</th><th>GPU memory</th><th>Note</th></tr></thead><tbody>")
     for r in runs:
         note = r.get("error") or ", ".join(str(r[k]) for k in ("integrator", "matmul_precision", "variant") if r.get(k))
+        if r.get("clamp_kv") is not None:
+            note = f'clamp_kv={r["clamp_kv"]}' + (f"; {note}" if note else "")
+        if r.get("cone") == "elliptic":
+            note = "elliptic cone (side note)" + (f"; {note}" if note else "")
+        if r.get("scene"):
+            note = "scene without its pad tendon" + (f"; {note}" if note else "")
+        if (r.get("switches") or {}).get("MJW_CLAMP_KV_FIX") == "1":
+            note = "servo switch on" + (f"; {note}" if note else "")
         if r.get("procs"):
             note = f'{r["procs"]} CPU processes, {r.get("precision", "")}'
         if r.get("sphere_points"):
@@ -352,6 +406,46 @@ def diffsim(w):
         w(f"<tr><td>{esc(r['sim'])}</td><td>{'forward' if r['mode'] == 'fwd' else 'gradient'}</td>"
           f"<td>{r['worlds']:,}</td><td>{sps}</td><td>{fr}</td><td>{mem}</td><td>{esc(note)}</td></tr>")
     w("</tbody></table></div></details></section>")
+
+
+MIMIC = ROOT / "parity" / "bench_mimic" / "results" / "clariden_gh200.json"
+
+
+def mimic(w):
+    """Performance tab: ∇Mimic (∇PO 0.1.1) trained on upstream NablaEngine 1.0.5 and on this fork (parity/bench_mimic)."""
+    if not MIMIC.exists():
+        return
+    R = json.loads(MIMIC.read_text())
+    A, B = R["arms"], R.get("bench", [])
+    target = {"lafan1": "0.866", "bones": "0.95"}
+    w('<section class="stack" aria-labelledby="h-mimic"><h2 id="h-mimic">∇Mimic training on upstream 1.0.5 and on this '
+      'fork</h2>')
+    w(f'<p class="meta">∇PO 0.1.1 with its own LAFAN1 and BONES-SEED configs, seed 0 · one GH200 per run (Clariden) · '
+      f'{esc(R["budget"])} of training · evaluation in MuJoCo Warp, the same for both · '
+      '<code>parity/bench_mimic</code></p>')
+    w('<div class="scroll"><table><thead><tr><th>Motions</th><th>Engine</th><th>Seconds per update</th><th>Updates</th>'
+      '<th>Return at end</th><th>Failed clips</th><th>Target return reached</th></tr></thead><tbody>')
+    for k in ("up_lafan1", "fork_lafan1", "up_bones", "fork_bones"):
+        if k not in A:
+            continue
+        a, (e, d) = A[k], k.split("_", 1)
+        f, t = a.get("final") or {}, target[d]
+        lv = (a.get("to_level") or {}).get(t)
+        to = f"{t} at update {lv[0]:,} ({lv[1] / 60:.1f} min)" if lv else f"{t} not reached"
+        w(f'<tr><td>{"LAFAN1" if d == "lafan1" else "BONES-SEED"}</td>'
+          f'<td>{"upstream" if e == "up" else "this fork"} {esc(a["engine"].get("sha") or "")[:7]}</td>'
+          f'<td>{a["s_per_update"]:.3f}</td><td>{a["updates"]:,}</td><td>{f.get("ret", 0):.3f}</td>'
+          f'<td>{f.get("failed", "–")} of {R["clips"][d]:,}</td><td>{esc(to)}</td></tr>')
+    w("</tbody></table></div>")
+    if B:
+        g = {(b["label"], b["mode"], b["worlds"]): b["steps_per_s"] for b in B}
+        nw = max(b["worlds"] for b in B)
+        w(f'<p class="meta">Engine alone on ∇PO\'s G1, 32 control steps from LAFAN1 states, {nw:,} worlds: forward '
+          f'{g[("up", "fwd", nw)] / 1e6:.2f} M steps/s upstream and {g[("fork", "fwd", nw)] / 1e6:.2f} M on this fork; '
+          f'with the gradient {g[("up", "grad", nw)] / 1e6:.2f} M and {g[("fork", "grad", nw)] / 1e6:.2f} M. The LAFAN1 '
+          'runs cross 0.866 between updates 1,000 and 1,500 on both engines (evaluations every 500 updates); the '
+          'upstream BONES-SEED run lost about two minutes to host-side stalls between updates.</p>')
+    w("</section>")
 
 
 def scope_css(css, root="#tab-p2p"):
@@ -651,6 +745,7 @@ def main():
               f"<td>{esc(r['eng'])}, {esc(r['gpu'])}</td></tr>")
         w("</tbody></table></div></details></section>")
     diffsim(w)
+    mimic(w)
 
     w("</div>")
     w('<div class="panel stack" id="tab-upd" role="tabpanel" aria-labelledby="t-upd" hidden>')

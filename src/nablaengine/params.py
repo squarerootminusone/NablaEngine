@@ -246,15 +246,15 @@ class PhysicsParams:
         body's body_mass, body_inertia and a zero COM offset, (k, 7); sole_thickness: 0; foot_offset: zeros;
         actuator_kp: gainprm[:, 0]; actuator_kv: -biasprm[:, 2])."""
         import mujoco
-        from nablaengine.g1_engine import source
+        from nablaengine.engine_common import helpers as _ec_helpers
         fp = list(foot_pairs)
         if not fp and {"foot_solref", "foot_solimp", "foot_torsional"} & set(self.fields):
             raise ValueError("PhysicsParams.defaults: the foot fields need foot pairs")
         out = {}
         if "torso_mass" in self.fields or "torso_inertia" in self.fields:
-            b = mujoco.mj_name2id(m, mujoco.mjtObj.mjOBJ_BODY, com_body or source.COM_BODY)
+            b = mujoco.mj_name2id(m, mujoco.mjtObj.mjOBJ_BODY, com_body or _ec_helpers.COM_BODY)
             if b < 1:
-                raise ValueError(f"PhysicsParams.defaults: no body {com_body or source.COM_BODY!r}")
+                raise ValueError(f"PhysicsParams.defaults: no body {com_body or _ec_helpers.COM_BODY!r}")
             if "torso_mass" in self.fields:
                 out["torso_mass"] = np.asarray([m.body_mass[b]], np.float32)
             if "torso_inertia" in self.fields:
@@ -306,7 +306,7 @@ class PhysicsParams:
             out["actuator_kv"] = np.asarray(-m.actuator_biasprm[:, 2], np.float32)
         if "object_size" in self.fields:
             from nablaengine._optional import FOREST, load
-            object_size = load("nablaengine.forest_engine", FOREST, "object_size")
+            object_size = load("nablaengine.forest_engine.params", FOREST, "object_size")
             if self.osize_multi():
                 gs = object_size.size_geoms(m, self, com_body)
                 out["object_size"] = np.concatenate([np.concatenate([m.geom_size[g], m.geom_pos[g], [1.0]])

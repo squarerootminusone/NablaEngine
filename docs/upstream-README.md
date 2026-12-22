@@ -195,7 +195,7 @@ fall) drops the extra ones and is flagged and counted (`docs/api.md`, Diagnostic
 - `docs/actuators.md`: the BAM servo model.
 - `docs/configuration.md`: environment variables and build switches.
 - `docs/orin.md`: build notes for Jetson Orin (sm_87).
-- `benchmarks/README.md`, `scripts/paper_bench/README.md`: reproduce the accuracy tables and the timings.
+- `benchmarks/README.md`, `benchmarks/paper_bench/README.md`: reproduce the accuracy tables and the timings.
 
 ## Licence
 

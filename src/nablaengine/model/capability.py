@@ -301,7 +301,7 @@ def check(m, foot_pairs=None, com_body=COM_BODY, scope="engine"):
         [_name(m, mujoco.mjtObj.mjOBJ_PAIR, p) for p in mg[:8]])
     cd = sorted({int(x) for x in m.pair_dim} - {1, 3, 4})
     add("H17", not cd, "error", "pair condim 1, 3 or 4 (others would be simulated as frictionless)", cd)
-    from nablaengine.g1_engine import elliptic as _ell
+    from nablaengine.engine_common import elliptic as _ell
     ell_ok = _ell.applies(m) and _ell.supported(m)[0]
     add("H18", m.opt.cone == mujoco.mjtCone.mjCONE_PYRAMIDAL or ell_ok, "error",
         "pyramidal friction cone, or elliptic with condim 1 / 3 pairs, isotropic sliding friction and no "
@@ -477,9 +477,9 @@ def check_forest(m, foot_pairs=None, com_body=None):
     add("T4", na_max <= _src.MAX_ANC, f"at most {_src.MAX_ANC} hinge / slide ancestors per body (c_anc)", na_max)
 
     bad, seen = [], set()
-    _ten = load("nablaengine.forest_engine", FOREST, "tendon")
+    _ten = load("nablaengine.forest_engine.features", FOREST, "tendon")
     tbad_act = {n for n, why in _ten.check_actuators(m)}
-    _mus = load("nablaengine.forest_engine", FOREST, "muscle")
+    _mus = load("nablaengine.forest_engine.features", FOREST, "muscle")
     general = _mus.general(m)
     gbad = _mus.check(m) if general else []
     for a in range(int(m.nu)):
@@ -540,7 +540,7 @@ def check_forest(m, foot_pairs=None, com_body=None):
     add("H17", not cdbad, "pair condim 1, 3 or 4 (the forest engine has no rolling friction: condim 6 would run as "
         "condim 3; nablaengine.envs.convert.to_engine(condim6_to=3) converts it explicitly)",
         dict(n=len(cdbad), pairs=cdbad[:8]))
-    _mg = load("nablaengine.forest_engine", FOREST, "margin")
+    _mg = load("nablaengine.forest_engine.features", FOREST, "margin")
     mgbad = _mg.problems(m)
     add("T10", not mgbad, "no pair adhesion; contact margins / gaps >= 0 on pair types the forest engine collides "
         "(forest_engine.margin, forest_engine.margin_convex: not two pairs of the same geoms with different margins, "
@@ -563,12 +563,12 @@ def check_forest(m, foot_pairs=None, com_body=None):
         "implicitfast or Euler integrator", mujoco.mjtIntegrator(int(m.opt.integrator)).name)
     add("H24a", m.opt.solver == mujoco.mjtSolver.mjSOL_NEWTON, "Newton solver",
         mujoco.mjtSolver(int(m.opt.solver)).name)
-    nsbad = load("nablaengine.forest_engine", FOREST, "noslip").problems(m)
+    nsbad = load("nablaengine.forest_engine.features", FOREST, "noslip").problems(m)
     add("T9", not nsbad and m.opt.disableactuator == 0, "no disabled actuator groups; noslip (opt.noslip_iterations "
         "> 0) only where forest_engine.noslip takes it (pyramidal or elliptic cone up to condim 4, joint and connect "
         "equalities within one tree, no tendon constraint rows, at most 63 bodies and 128 dofs, islands on)", dict(noslip_iterations=int(m.opt.noslip_iterations),
                                                disableactuator=int(m.opt.disableactuator), noslip=nsbad[:4]))
-    tendon = load("nablaengine.forest_engine", FOREST, "tendon")
+    tendon = load("nablaengine.forest_engine.features", FOREST, "tendon")
     tbad = tendon.check(m)
     spatial = [t for t, why in tbad if why.startswith("spatial")]
     add("H25", not spatial and m.nmocap == 0 and m.nflex == 0 and m.nplugin == 0,
@@ -581,7 +581,7 @@ def check_forest(m, foot_pairs=None, com_body=None):
         f"{tendon.MAX_LIMITED} limited tendons, margin >= 0), stiffness with "
         "its deadband, damping, armature, tendon equalities; no tendon frictionloss (forest_engine.tendon; tendon "
         "actuators: T5)", dict(ntendon=int(m.ntendon), bad=[b for b in tbad if not b[1].startswith("spatial")][:8]))
-    equality = load("nablaengine.forest_engine", FOREST, "equality")
+    equality = load("nablaengine.forest_engine.features", FOREST, "equality")
     eqbad = equality.check(m)
     add("H25e", not eqbad, "equality constraints: joint equalities (mjEQ_JOINT) between hinge / slide joints with ref 0, "
         "connect equalities (mjEQ_CONNECT, body or site objects, active at build, at most 32 dofs on their chains) and "
@@ -589,7 +589,7 @@ def check_forest(m, foot_pairs=None, com_body=None):
         "(forest_engine.equality, forest_engine.tendon; no weld or flex equalities yet)",
         dict(neq=int(m.neq), bad=eqbad[:8]))
 
-    _sr = load("nablaengine.forest_engine", FOREST, "solref")
+    _sr = load("nablaengine.forest_engine.features", FOREST, "solref")
     srbad = _sr.problems(m)
     add("T13", not srbad, "solref in MuJoCo's standard (time constant, damping ratio: both > 0) or direct (-stiffness, "
         "-damping: both <= 0) form on every row the engine builds (contact pairs, joint limits, frictionloss rows, "
@@ -597,7 +597,7 @@ def check_forest(m, foot_pairs=None, com_body=None):
         "MuJoCo Warp reads each entry on its own); refsafe on (or every time constant >= 2 h); no contact override "
         "(mjENBL_OVERRIDE)", dict(n=len(srbad), bad=srbad[:8]))
     if int(m.opt.cone) == int(mujoco.mjtCone.mjCONE_ELLIPTIC):
-        from nablaengine.g1_engine import elliptic as _ell
+        from nablaengine.engine_common import elliptic as _ell
         ell_ok, ell_why = _ell.supported(m)
         add("T14", ell_ok, "elliptic cone: condim 1, 3 or 4 pairs, isotropic sliding friction, no solreffriction "
             "(forest_engine.elliptic: the friction rows take the pair's solref)", ell_why)

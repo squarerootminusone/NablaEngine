@@ -1,0 +1,585 @@
+{
+ "cluster": "Clariden (CSCS), GH200, one GPU per arm",
+ "job": "full-4253521",
+ "arms": {
+  "fork_bones": {
+   "engine": {
+    "version": "1.0.5+m28",
+    "commit": null,
+    "dirty": null,
+    "engine": "g1",
+    "arch": "sm_90",
+    "sha": "e9aafa14165b"
+   },
+   "library_digest": "8c123150d11a5788",
+   "library_clips": 129418,
+   "gpu": "NVIDIA GH200 120GB",
+   "updates": 4119,
+   "train_s": 922.9327895641327,
+   "s_per_update": 0.2146739959716797,
+   "env_steps_per_update": 65536.0,
+   "env_steps_per_s": 305281.50232339115,
+   "peak_gb": 73.29,
+   "eval": [
+    {
+     "update": 1000,
+     "train_s": 210.61066341400146,
+     "ret": 0.9302225584200748,
+     "failed": 15,
+     "alive": 0.9984028697063279,
+     "joint_err": 0.05716896551724138
+    },
+    {
+     "update": 2000,
+     "train_s": 418.1144230365753,
+     "ret": 0.9456892683184702,
+     "failed": 7,
+     "alive": 0.9990195948265179,
+     "joint_err": 0.05236896551724138
+    },
+    {
+     "update": 3000,
+     "train_s": 650.6382238864899,
+     "ret": 0.9523833754485396,
+     "failed": 0,
+     "alive": 1.0,
+     "joint_err": 0.051837931034482754
+    },
+    {
+     "update": 4000,
+     "train_s": 874.1623811721802,
+     "ret": 0.9558908023070776,
+     "failed": 1,
+     "alive": 0.999877070037412,
+     "joint_err": 0.05074482758620689
+    },
+    {
+     "update": 4119,
+     "train_s": 922.9327895641327,
+     "ret": 0.9568055383817445,
+     "failed": 0,
+     "alive": 1.0,
+     "joint_err": 0.05022413793103448
+    }
+   ],
+   "to_level": {
+    "0.8": [
+     1000,
+     210.61066341400146
+    ],
+    "0.9": [
+     1000,
+     210.61066341400146
+    ],
+    "0.95": [
+     3000,
+     650.6382238864899
+    ]
+   },
+   "final": {
+    "update": 4119,
+    "train_s": 922.9327895641327,
+    "ret": 0.9568055383817445,
+    "failed": 0,
+    "alive": 1.0,
+    "joint_err": 0.05022413793103448
+   },
+   "wall_per_update_by_500": {
+    "0": 0.2085,
+    "500": 0.2085,
+    "1000": 0.2072,
+    "1500": 0.2078,
+    "2000": 0.2524,
+    "2500": 0.2127,
+    "3000": 0.2366,
+    "3500": 0.2107,
+    "4000": 0.2185
+   },
+   "train_rc": "0"
+  },
+  "fork_lafan1": {
+   "engine": {
+    "version": "1.0.5+m28",
+    "commit": null,
+    "dirty": null,
+    "engine": "g1",
+    "arch": "sm_90",
+    "sha": "e9aafa14165b"
+   },
+   "library_digest": "bd71a6dced93a3d3",
+   "library_clips": 40,
+   "gpu": "NVIDIA GH200 120GB",
+   "updates": 1974,
+   "train_s": 540.3533482551575,
+   "s_per_update": 0.2551436424255371,
+   "env_steps_per_update": 131072.0,
+   "env_steps_per_s": 513718.46366210346,
+   "peak_gb": 21.07,
+   "eval": [
+    {
+     "update": 500,
+     "train_s": 133.3612196445465,
+     "ret": 0.826536398740787,
+     "failed": 0,
+     "alive": 1.0,
+     "joint_err": 0.06350689655172415
+    },
+    {
+     "update": 1000,
+     "train_s": 268.9092712402344,
+     "ret": 0.8624681342259238,
+     "failed": 0,
+     "alive": 1.0,
+     "joint_err": 0.05803448275862069
+    },
+    {
+     "update": 1500,
+     "train_s": 413.3038740158081,
+     "ret": 0.8765851026513088,
+     "failed": 0,
+     "alive": 1.0,
+     "joint_err": 0.05526206896551724
+    },
+    {
+     "update": 1974,
+     "train_s": 540.3533482551575,
+     "ret": 0.8866609439284059,
+     "failed": 0,
+     "alive": 1.0,
+     "joint_err": 0.05728275862068966
+    }
+   ],
+   "to_level": {
+    "0.721": [
+     500,
+     133.3612196445465
+    ],
+    "0.866": [
+     1500,
+     413.3038740158081
+    ],
+    "0.89": null
+   },
+   "final": {
+    "update": 1974,
+    "train_s": 540.3533482551575,
+    "ret": 0.8866609439284059,
+    "failed": 0,
+    "alive": 1.0,
+    "joint_err": 0.05728275862068966
+   },
+   "wall_per_update_by_500": {
+    "0": 0.2627,
+    "500": 0.2711,
+    "1000": 0.2888,
+    "1500": 0.2674
+   },
+   "train_rc": "0"
+  },
+  "up_bones": {
+   "engine": {
+    "version": "1.0.5",
+    "commit": null,
+    "dirty": null,
+    "engine": "g1",
+    "arch": "sm_90",
+    "sha": "906577d9da71"
+   },
+   "library_digest": "8c123150d11a5788",
+   "library_clips": 129418,
+   "gpu": "NVIDIA GH200 120GB",
+   "updates": 3591,
+   "train_s": 900.2371454238892,
+   "s_per_update": 0.21081912517547607,
+   "env_steps_per_update": 65536.0,
+   "env_steps_per_s": 310863.63699427585,
+   "peak_gb": 73.24,
+   "eval": [
+    {
+     "update": 1000,
+     "train_s": 205.50676083564758,
+     "ret": 0.9311247683280884,
+     "failed": 14,
+     "alive": 0.9982733982349323,
+     "joint_err": 0.05592758620689656
+    },
+    {
+     "update": 2000,
+     "train_s": 409.75909900665283,
+     "ret": 0.9453845546182791,
+     "failed": 8,
+     "alive": 0.9989195090060814,
+     "joint_err": 0.05160000000000001
+    },
+    {
+     "update": 3000,
+     "train_s": 764.9646589756012,
+     "ret": 0.9522604000915754,
+     "failed": 0,
+     "alive": 1.0,
+     "joint_err": 0.05071034482758621
+    },
+    {
+     "update": 3591,
+     "train_s": 900.2371454238892,
+     "ret": 0.9544955119708469,
+     "failed": 0,
+     "alive": 1.0,
+     "joint_err": 0.051182758620689654
+    }
+   ],
+   "to_level": {
+    "0.8": [
+     1000,
+     205.50676083564758
+    ],
+    "0.9": [
+     1000,
+     205.50676083564758
+    ],
+    "0.95": [
+     3000,
+     764.9646589756012
+    ]
+   },
+   "final": {
+    "update": 3591,
+    "train_s": 900.2371454238892,
+    "ret": 0.9544955119708469,
+    "failed": 0,
+    "alive": 1.0,
+    "joint_err": 0.051182758620689654
+   },
+   "wall_per_update_by_500": {
+    "0": 0.2034,
+    "500": 0.2033,
+    "1000": 0.2042,
+    "1500": 0.2042,
+    "2000": 0.3023,
+    "2500": 0.4081,
+    "3000": 0.2259,
+    "3500": 0.2397
+   },
+   "train_rc": "0"
+  },
+  "up_lafan1": {
+   "engine": {
+    "version": "1.0.5",
+    "commit": null,
+    "dirty": null,
+    "engine": "g1",
+    "arch": "sm_90",
+    "sha": "906577d9da71"
+   },
+   "library_digest": "bd71a6dced93a3d3",
+   "library_clips": 40,
+   "gpu": "NVIDIA GH200 120GB",
+   "updates": 2088,
+   "train_s": 545.5813999176025,
+   "s_per_update": 0.24725723266601562,
+   "env_steps_per_update": 131072.0,
+   "env_steps_per_s": 530103.8056065538,
+   "peak_gb": 21.06,
+   "eval": [
+    {
+     "update": 500,
+     "train_s": 129.7796881198883,
+     "ret": 0.8068676407305198,
+     "failed": 2,
+     "alive": 0.9789394264069807,
+     "joint_err": 0.0701896551724138
+    },
+    {
+     "update": 1000,
+     "train_s": 256.23770689964294,
+     "ret": 0.8687982095955716,
+     "failed": 0,
+     "alive": 1.0,
+     "joint_err": 0.05519655172413793
+    },
+    {
+     "update": 1500,
+     "train_s": 381.81560921669006,
+     "ret": 0.8775333728050644,
+     "failed": 0,
+     "alive": 1.0,
+     "joint_err": 0.05765517241379311
+    },
+    {
+     "update": 2000,
+     "train_s": 508.2995638847351,
+     "ret": 0.8868471301566585,
+     "failed": 0,
+     "alive": 1.0,
+     "joint_err": 0.06277931034482757
+    },
+    {
+     "update": 2088,
+     "train_s": 545.5813999176025,
+     "ret": 0.8886768655267682,
+     "failed": 0,
+     "alive": 1.0,
+     "joint_err": 0.06357586206896551
+    }
+   ],
+   "to_level": {
+    "0.721": [
+     500,
+     129.7796881198883
+    ],
+    "0.866": [
+     1000,
+     256.23770689964294
+    ],
+    "0.89": null
+   },
+   "final": {
+    "update": 2088,
+    "train_s": 545.5813999176025,
+    "ret": 0.8886768655267682,
+    "failed": 0,
+    "alive": 1.0,
+    "joint_err": 0.06357586206896551
+   },
+   "wall_per_update_by_500": {
+    "0": 0.2556,
+    "500": 0.253,
+    "1000": 0.2512,
+    "1500": 0.253,
+    "2000": 0.3588
+   },
+   "train_rc": "0"
+  }
+ },
+ "budget": "LAFAN1 9 min, BONES-SEED 15 min",
+ "clips": {
+  "bones": 4096,
+  "lafan1": 40
+ },
+ "bench": [
+  {
+   "label": "fork",
+   "mode": "fwd",
+   "worlds": 2048,
+   "horizon": 32,
+   "steps_per_s": 1982767.4466662002,
+   "s_per_window": 0.03305279200048972,
+   "reps": 91,
+   "first_call_s": 0.08498738500020409,
+   "build_s": 2.0653077229999326,
+   "finite": true,
+   "engine": {
+    "version": "1.0.5+m28",
+    "commit": null,
+    "dirty": null,
+    "key": "216d8ae23e4a16d8dff9",
+    "arch": "sm_90",
+    "built": false,
+    "consts_sha256": "695812e392a4ce393d462b8b89efd54f1d564371a37c2ded41d6e542515c4c80",
+    "engine": "g1"
+   },
+   "peak_gb": 0.161480448,
+   "gpu": "NVIDIA GH200 120GB",
+   "host": "nid006110",
+   "cluster": "Clariden (CSCS)",
+   "jax": "0.12.0.1",
+   "engine_sha": "e9aafa14165b"
+  },
+  {
+   "label": "fork",
+   "mode": "grad",
+   "worlds": 2048,
+   "horizon": 32,
+   "steps_per_s": 1187164.393638708,
+   "s_per_window": 0.05520381200039992,
+   "reps": 55,
+   "first_call_s": 0.18287011799930042,
+   "build_s": 2.0653077229999326,
+   "finite": true,
+   "engine": {
+    "version": "1.0.5+m28",
+    "commit": null,
+    "dirty": null,
+    "key": "216d8ae23e4a16d8dff9",
+    "arch": "sm_90",
+    "built": false,
+    "consts_sha256": "695812e392a4ce393d462b8b89efd54f1d564371a37c2ded41d6e542515c4c80",
+    "engine": "g1"
+   },
+   "peak_gb": 1.728859392,
+   "gpu": "NVIDIA GH200 120GB",
+   "host": "nid006110",
+   "cluster": "Clariden (CSCS)",
+   "jax": "0.12.0.1",
+   "engine_sha": "e9aafa14165b"
+  },
+  {
+   "label": "fork",
+   "mode": "fwd",
+   "worlds": 8192,
+   "horizon": 32,
+   "steps_per_s": 2550052.7770350925,
+   "s_per_window": 0.10279944100011562,
+   "reps": 30,
+   "first_call_s": 0.1482637059998524,
+   "build_s": 2.0653077229999326,
+   "finite": true,
+   "engine": {
+    "version": "1.0.5+m28",
+    "commit": null,
+    "dirty": null,
+    "key": "216d8ae23e4a16d8dff9",
+    "arch": "sm_90",
+    "built": false,
+    "consts_sha256": "695812e392a4ce393d462b8b89efd54f1d564371a37c2ded41d6e542515c4c80",
+    "engine": "g1"
+   },
+   "peak_gb": 1.728859392,
+   "gpu": "NVIDIA GH200 120GB",
+   "host": "nid006110",
+   "cluster": "Clariden (CSCS)",
+   "jax": "0.12.0.1",
+   "engine_sha": "e9aafa14165b"
+  },
+  {
+   "label": "fork",
+   "mode": "grad",
+   "worlds": 8192,
+   "horizon": 32,
+   "steps_per_s": 1354123.0703341754,
+   "s_per_window": 0.1935894940002072,
+   "reps": 16,
+   "first_call_s": 0.3693220219993236,
+   "build_s": 2.0653077229999326,
+   "finite": true,
+   "engine": {
+    "version": "1.0.5+m28",
+    "commit": null,
+    "dirty": null,
+    "key": "216d8ae23e4a16d8dff9",
+    "arch": "sm_90",
+    "built": false,
+    "consts_sha256": "695812e392a4ce393d462b8b89efd54f1d564371a37c2ded41d6e542515c4c80",
+    "engine": "g1"
+   },
+   "peak_gb": 6.64622976,
+   "gpu": "NVIDIA GH200 120GB",
+   "host": "nid006110",
+   "cluster": "Clariden (CSCS)",
+   "jax": "0.12.0.1",
+   "engine_sha": "e9aafa14165b"
+  },
+  {
+   "label": "up",
+   "mode": "fwd",
+   "worlds": 2048,
+   "horizon": 32,
+   "steps_per_s": 1984757.2604671884,
+   "s_per_window": 0.03301965500031656,
+   "reps": 91,
+   "first_call_s": 0.08538126199982798,
+   "build_s": 1.6981516559999363,
+   "finite": true,
+   "engine": {
+    "version": "1.0.5",
+    "commit": null,
+    "dirty": null,
+    "key": "7237d23839926301133c",
+    "arch": "sm_90",
+    "built": false,
+    "consts_sha256": "695812e392a4ce393d462b8b89efd54f1d564371a37c2ded41d6e542515c4c80",
+    "engine": "g1"
+   },
+   "peak_gb": 0.161480448,
+   "gpu": "NVIDIA GH200 120GB",
+   "host": "nid006110",
+   "cluster": "Clariden (CSCS)",
+   "jax": "0.12.0.1",
+   "engine_sha": "906577d9da71"
+  },
+  {
+   "label": "up",
+   "mode": "grad",
+   "worlds": 2048,
+   "horizon": 32,
+   "steps_per_s": 1307404.970104898,
+   "s_per_window": 0.05012677900003837,
+   "reps": 60,
+   "first_call_s": 0.17851908800003002,
+   "build_s": 1.6981516559999363,
+   "finite": true,
+   "engine": {
+    "version": "1.0.5",
+    "commit": null,
+    "dirty": null,
+    "key": "7237d23839926301133c",
+    "arch": "sm_90",
+    "built": false,
+    "consts_sha256": "695812e392a4ce393d462b8b89efd54f1d564371a37c2ded41d6e542515c4c80",
+    "engine": "g1"
+   },
+   "peak_gb": 1.728859392,
+   "gpu": "NVIDIA GH200 120GB",
+   "host": "nid006110",
+   "cluster": "Clariden (CSCS)",
+   "jax": "0.12.0.1",
+   "engine_sha": "906577d9da71"
+  },
+  {
+   "label": "up",
+   "mode": "fwd",
+   "worlds": 8192,
+   "horizon": 32,
+   "steps_per_s": 2541958.314332113,
+   "s_per_window": 0.10312678950003829,
+   "reps": 30,
+   "first_call_s": 0.14746270700015884,
+   "build_s": 1.6981516559999363,
+   "finite": true,
+   "engine": {
+    "version": "1.0.5",
+    "commit": null,
+    "dirty": null,
+    "key": "7237d23839926301133c",
+    "arch": "sm_90",
+    "built": false,
+    "consts_sha256": "695812e392a4ce393d462b8b89efd54f1d564371a37c2ded41d6e542515c4c80",
+    "engine": "g1"
+   },
+   "peak_gb": 1.728859392,
+   "gpu": "NVIDIA GH200 120GB",
+   "host": "nid006110",
+   "cluster": "Clariden (CSCS)",
+   "jax": "0.12.0.1",
+   "engine_sha": "906577d9da71"
+  },
+  {
+   "label": "up",
+   "mode": "grad",
+   "worlds": 8192,
+   "horizon": 32,
+   "steps_per_s": 1470176.3402960578,
+   "s_per_window": 0.17830786199920112,
+   "reps": 17,
+   "first_call_s": 0.3581992640001772,
+   "build_s": 1.6981516559999363,
+   "finite": true,
+   "engine": {
+    "version": "1.0.5",
+    "commit": null,
+    "dirty": null,
+    "key": "7237d23839926301133c",
+    "arch": "sm_90",
+    "built": false,
+    "consts_sha256": "695812e392a4ce393d462b8b89efd54f1d564371a37c2ded41d6e542515c4c80",
+    "engine": "g1"
+   },
+   "peak_gb": 6.64622976,
+   "gpu": "NVIDIA GH200 120GB",
+   "host": "nid006110",
+   "cluster": "Clariden (CSCS)",
+   "jax": "0.12.0.1",
+   "engine_sha": "906577d9da71"
+  }
+ ]
+}

@@ -7,7 +7,7 @@ from pathlib import Path
 import numpy as np
 
 from nablaengine.sensors import raycore, raygrad
-from nablaengine.sensors.torch_rays import _Scene, cell_tops
+from nablaengine.sensors._rays_common import ROBOT_FIELDS, TERRAIN_FIELDS, _Scene, cell_tops, cone  # noqa: F401
 
 _STATE = {}
 
@@ -61,21 +61,21 @@ def setup(terrain=None, cell=1.0, floor_z=None, robot=None, nbody=0, exclude_bod
         arrs = []
         if terrain is not None:
             pk = terrain.pack(cell)
-            ent = dict(box=(pk["boxes"], jnp.float32), hfh=(pk["hf_head"], jnp.float32),
-                       hfd=(pk["hf_data"], jnp.float32), grid=(pk["grid"], jnp.float32),
-                       cellz=(cell_tops(terrain, pk), jnp.float32), hfi=(pk["hf_int"], jnp.int32),
-                       cstart=(pk["cell_start"], jnp.int32), citems=(pk["cell_items"], jnp.int32))
-            s.zmax = float(np.max(ent["cellz"][0]))
-            for k, (x, dt) in ent.items():
-                a = put(x, dt)
+            ct = cell_tops(terrain, pk)
+            s.zmax = float(np.max(ct))
+            for attr, key, is_int in TERRAIN_FIELDS:
+                a = put(pk[key], jnp.int32 if is_int else jnp.float32)
                 arrs.append(a)
-                setattr(s, k, a.unsafe_buffer_pointer())
+                setattr(s, attr, a.unsafe_buffer_pointer())
+            a = put(ct, jnp.float32)
+            arrs.append(a)
+            s.cellz = a.unsafe_buffer_pointer()
         s.has_floor, s.floor_z = int(floor_z is not None), float(floor_z or 0.0)
         if robot is not None:
-            for k in ("mgeom", "mroot", "nodeb", "nodei", "tri"):
-                a = put(robot[k], jnp.int32 if k in ("mroot", "nodei") else jnp.float32)
+            for attr, is_int in ROBOT_FIELDS:
+                a = put(robot[attr], jnp.int32 if is_int else jnp.float32)
                 arrs.append(a)
-                setattr(s, k, a.unsafe_buffer_pointer())
+                setattr(s, attr, a.unsafe_buffer_pointer())
             s.nmesh = len(robot["mgeom"])
         s.nbody, s.exclude_body = int(nbody), int(exclude_body)
         for a in arrs:
@@ -127,14 +127,6 @@ def _shift(B, maxd):
     i = np.arange(B)
     g = np.stack([i % n, (i // n) % n, i // (n * n)], 1) - (n - 1) / 2
     return (g * size).astype(np.float32)
-
-
-def cone(dirs, off=None):
-    """(cos, sin, offset_max): the half angle about the sensor x axis that holds every direction of dirs (N, 3), and
-    the largest offset norm of off (N, 3) (NumPy; the mesh culling's constants of a ray pattern)."""
-    cx = float(np.clip(np.min(np.asarray(dirs)[:, 0]), -1, 1))
-    om = float(np.max(np.linalg.norm(np.asarray(off), axis=1))) if off is not None and len(off) else 0.0
-    return cx, float(np.sqrt(max(0.0, 1 - cx * cx))), om
 
 
 def cast(pos, rot, off, dirs, xpos=None, xquat=None, objects=None, max_distance=10.0, cone_cs=None, robot=True,

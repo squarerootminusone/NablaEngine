@@ -1,4 +1,4 @@
-"""Helpers both engines (and both PyTorch / Metal interfaces) use unchanged: pure functions of their arguments."""
+"""Helpers both engines (and JAX / PyTorch interfaces) use unchanged: pure functions of their arguments."""
 
 import numpy as np
 

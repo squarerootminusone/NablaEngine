@@ -6,37 +6,10 @@ import ctypes
 import numpy as np
 
 from nablaengine.sensors import raycore, raygrad
-
-
-class _Scene(ctypes.Structure):
-    _fields_ = [("box", ctypes.c_void_p), ("hfh", ctypes.c_void_p), ("hfd", ctypes.c_void_p), ("grid", ctypes.c_void_p),
-                ("cellz", ctypes.c_void_p),
-                ("hfi", ctypes.c_void_p), ("cstart", ctypes.c_void_p), ("citems", ctypes.c_void_p),
-                ("has_floor", ctypes.c_int), ("floor_z", ctypes.c_float), ("zmax", ctypes.c_float),
-                ("nobj", ctypes.c_int),
-                ("obj", ctypes.c_void_p), ("nmesh", ctypes.c_int), ("nbody", ctypes.c_int),
-                ("exclude_body", ctypes.c_int), ("mgeom", ctypes.c_void_p), ("mroot", ctypes.c_void_p),
-                ("nodeb", ctypes.c_void_p), ("nodei", ctypes.c_void_p), ("tri", ctypes.c_void_p),
-                ("xpos", ctypes.c_void_p), ("xquat", ctypes.c_void_p), ("mpose", ctypes.c_void_p),
-                ("mmask", ctypes.c_void_p)]
+from nablaengine.sensors._rays_common import ROBOT_FIELDS, TERRAIN_FIELDS, _Scene, cell_tops  # noqa: F401
 
 
 _LIB = {}
-
-
-def cell_tops(terrain, pk):
-    """The highest point of each broad-phase cell's elements (nx ny,): a box's top corner, a heightfield's top
-    (pos z + size z); -inf for an empty cell."""
-    tops = [b[2] + float(np.abs(np.asarray(b[3:12]).reshape(3, 3)[2]) @ np.asarray(b[12:15])) for b in terrain.boxes]
-    tops += [h[2] + abs(h[11]) * h[14] + abs(h[9]) * h[12] + abs(h[10]) * h[13] for h in terrain.hf_head]
-    tops = np.asarray(tops + [0.0], np.float64)
-    nx, ny = int(pk["grid"][3]), int(pk["grid"][4])
-    start, items = pk["cell_start"], pk["cell_items"]
-    out = np.full(nx * ny, -1e30, np.float32)
-    for c in range(nx * ny):
-        if start[c + 1] > start[c]:
-            out[c] = tops[items[start[c]:start[c + 1]]].max() + 1e-4
-    return out
 
 
 def _lib(arch):
@@ -67,23 +40,22 @@ class SceneRays:
         s = _Scene()
         if terrain is not None:
             pk = terrain.pack(cell)
-            arrs = {k: t(pk[k].reshape(-1) if pk[k].size else np.zeros(1), torch.int32 if pk[k].dtype == np.int32
-                         else torch.float32) for k in ("boxes", "hf_head", "hf_data", "grid", "hf_int", "cell_start",
-                                                       "cell_items")}
             ct = cell_tops(terrain, pk)
-            arrs["cellz"] = t(ct, torch.float32)
             s.zmax = float(ct.max())
-            self._keep += list(arrs.values())
-            s.box, s.hfh, s.hfd, s.grid, s.cellz = (arrs[k].data_ptr() for k in ("boxes", "hf_head", "hf_data", "grid",
-                                                                                  "cellz"))
-            s.hfi, s.cstart, s.citems = (arrs[k].data_ptr() for k in ("hf_int", "cell_start", "cell_items"))
+            for attr, key, is_int in TERRAIN_FIELDS:
+                arr = t(pk[key].reshape(-1) if pk[key].size else np.zeros(1), torch.int32 if is_int else torch.float32)
+                self._keep.append(arr)
+                setattr(s, attr, arr.data_ptr())
+            arr = t(ct, torch.float32)
+            self._keep.append(arr)
+            s.cellz = arr.data_ptr()
         s.has_floor, s.floor_z = int(floor_z is not None), float(floor_z or 0.0)
         if robot is not None:
-            r = {k: t(robot[k], torch.int32 if k in ("mroot", "nodei") else torch.float32)
-                 for k in ("mgeom", "mroot", "nodeb", "nodei", "tri")}
-            self._keep += list(r.values())
+            for attr, is_int in ROBOT_FIELDS:
+                arr = t(robot[attr], torch.int32 if is_int else torch.float32)
+                self._keep.append(arr)
+                setattr(s, attr, arr.data_ptr())
             s.nmesh = len(robot["mgeom"])
-            s.mgeom, s.mroot, s.nodeb, s.nodei, s.tri = (r[k].data_ptr() for k in ("mgeom", "mroot", "nodeb", "nodei", "tri"))
         s.nbody, s.exclude_body = int(nbody), int(exclude_body)
         self.scene = s
         self.mbody = t(np.asarray(robot["mgeom"])[:, 0].astype(np.int32) if robot is not None

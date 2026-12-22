@@ -38,7 +38,7 @@ TARGETS_ALL = ("sm_70", "sm_86", "sm_90", "sm_120")
 TARGETS_CASE = ("sm_86", "sm_90")  # option and environment cases (base cases: every target)
 # knobs that never change generated source (paths, caches, run time, test fixtures)
 NOT_SOURCE = {"DK_CACHE_DIR", "DK_BUILD_JOBS", "DK_KEEP_WORK", "DK_FIXTURES", "DK_BENCH_DATA", "DK_DIGESTS",
-              "DK_BACKEND", "DK_METAL_CACHE", "DK_TORCH_ARTIFACT", "DK_OVERFLOW_WARN", "DK_ENVS_FK",
+              "DK_TORCH_ARTIFACT", "DK_OVERFLOW_WARN", "DK_ENVS_FK",
               "DK_ENVS_REUSE_FRAMES", "DK_TAPE_IN", "DK_ALLOW_UNSUPPORTED", "DK_ARCH"}
 PATCH_ERROR = re.compile(r"found \d+ times|\d+ anchors, expected|PatchError")
 HEX = re.compile(r"0x[0-9a-fA-F]+")
@@ -184,7 +184,7 @@ def option_cases(name):
     for feat, kw in COMBINE:
         out += [(f"{feat}+{n}", (lambda b, kw: lambda m, fp: dict(b(m, fp), **kw))(b, kw))
                 for n, b in list(out) if n not in ("base", feat) and "+" not in n]
-    out += [("lib_dyn", k(__lib="dyn")), ("lib_dist", k(__lib="dist")), ("lib_metal", k(__lib="metal"))]
+    out += [("lib_dyn", k(__lib="dyn")), ("lib_dist", k(__lib="dist"))]
     return out
 
 
@@ -222,8 +222,7 @@ class _Done(Exception):
 
 
 def _other_library(kind, m, fp, com, pp_units=None):
-    """The query libraries' and the Metal port's generated source (no build target; the Metal port's is CUDA text
-    before its translation). pp_units: also the preprocessed hashes of these units."""
+    """The query libraries' generated source (no build target). pp_units: also the preprocessed hashes of these units."""
     import numpy as np
 
     def rec(units, consts, defines, extra=None):
@@ -237,15 +236,11 @@ def _other_library(kind, m, fp, com, pp_units=None):
     if kind == "dyn":
         from nablaengine import dyn_query
         return rec(*dyn_query.library_sources(m, com))
-    if kind == "dist":
-        from nablaengine import dist_query
-        geoms = [g for g in range(m.ngeom) if m.geom_contype[g] or m.geom_conaffinity[g]][:2]
-        slots, _ = dist_query.resolve(m, [tuple(geoms)])
-        units, consts, defines, qg = dist_query.library_sources(m, fp, com, slots)
-        return rec(units, consts, defines, qg)
-    from nablaengine.metal.ffi_source import metal_source
-    src, consts, defs, meta = metal_source(m, fp, com)
-    return rec({"metal": src}, consts, defs, meta)
+    from nablaengine import dist_query
+    geoms = [g for g in range(m.ngeom) if m.geom_contype[g] or m.geom_conaffinity[g]][:2]
+    slots, _ = dist_query.resolve(m, [tuple(geoms)])
+    units, consts, defines, qg = dist_query.library_sources(m, fp, com, slots)
+    return rec(units, consts, defines, qg)
 
 
 class Captured(Exception):
@@ -463,7 +458,7 @@ def cmd_run(a):
     import pkgutil
     import nablaengine  # noqa: F401 (from --src)
     for mod in pkgutil.walk_packages(nablaengine.__path__, "nablaengine."):
-        if mod.name.split(".")[1] in ("forest_engine", "g1_engine", "jax_ffi", "cuda", "engines", "metal", "params",
+        if mod.name.split(".")[1] in ("forest_engine", "g1_engine", "engine_common", "jax_ffi", "cuda", "engines", "params",
                                       "terrain", "motor", "model", "actuators"):
             try:
                 importlib.import_module(mod.name)

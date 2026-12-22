@@ -1,8 +1,9 @@
 """NablaEngine through its JAX FFI (nablaengine.jax_ffi), float32: H calls of jax_ffi.step (one substep each) in a
 lax.scan; the gradient through the engine's own adjoint (its custom VJP). The MJCF goes through the engine's converter
 (nablaengine.envs.convert.to_engine: the arm's base and the hand welded to link 7 fused into their parents, the
-contype / conaffinity contacts written as explicit pairs; the same physics, the same joint and actuator order). Run in
-the parity environment (parity/clariden/env.sh) with DK_FP64=0."""
+contype / conaffinity contacts written as explicit pairs; the same physics, the same joint and actuator order). Run
+with DK_FP64=0. NABLA_CLAMP_KV=1: the exact adjoint for servos at their force limit (jax_ffi's clamp_kv=1, built as a
+second adjoint variant); the default, clamp_kv=0, keeps their -kv term, as MuJoCo Warp's adjoint does (docs/api.md)."""
 import os
 import sys
 import time
@@ -25,7 +26,9 @@ def main(a):
     conv = to_engine(common.XML.read_text())
     m = conv.model
     convert_s = time.perf_counter() - t0
-    jax_ffi.VARIANTS = (tuple(jax_ffi.FWD_VARIANT),)   # build only the default adjoint (as parity/hoi/engine.py)
+    kv = int(os.environ.get("NABLA_CLAMP_KV", "0"))
+    fv = tuple(jax_ffi.FWD_VARIANT)                     # build only the adjoints used (as parity/hoi/engine.py)
+    jax_ffi.VARIANTS = (fv,) if kv == fv[0] else (fv, (kv, fv[1]))
     t0 = time.perf_counter()
     info = jax_ffi.init(model=m, foot_pairs=[])
     build_s = time.perf_counter() - t0
@@ -41,7 +44,7 @@ def main(a):
 
     def roll(q, v, w, U):
         def body(c, u):
-            return tuple(jax_ffi.step(*c, u, fr, com, substeps=1, iterations=it)[:3]), None
+            return tuple(jax_ffi.step(*c, u, fr, com, substeps=1, iterations=it, clamp_kv=kv)[:3]), None
         return jax.lax.scan(body, (q, v, w), U)[0][:2]
 
     def loss(U, q, v, w):
@@ -54,13 +57,14 @@ def main(a):
     out = call()
     fin = bool(np.all(np.isfinite(np.asarray(out[0] if a.mode == "fwd" else out[1]))))
     extra = dict(finite=fin, build_s=build_s, convert_s=convert_s, npair=int(m.npair), engine=info.get("engine"), maxcon=info.get("maxcon"),
-                 engine_commit=os.environ.get("ENGINE_SHA"), jax=jax.__version__, iterations=it,
+                 engine_commit=os.environ.get("ENGINE_SHA"), jax=jax.__version__, iterations=it, clamp_kv=kv,
                  peak_bytes=jax.devices()[0].memory_stats().get("peak_bytes_in_use"),
                  switches={k: v for k, v in os.environ.items() if k.startswith("DK_") and k != "DK_CACHE_DIR"})
     if a.mode == "fwd":
         extra.update(common.plausible(np.asarray(out[0])[:, z], st["qpos"][:, z]))
     else:
         extra["grad_abs_mean"] = float(np.mean(np.abs(np.asarray(out[1]))))
+        common.dump(a.dump, np.asarray(out[1]))
     print("diagnostics", jax_ffi.read_diagnostics(reset=True) if hasattr(jax_ffi, "read_diagnostics") else None)
     common.record(a.out, "NablaEngine", a.mode, B, first, per, ts, **extra)
 

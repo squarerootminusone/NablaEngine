@@ -6,6 +6,7 @@ default; bitwise the same results), and loader(), the host code that copies the 
 kernels' DKC arrays (scripts/engine_step_check.py re-exports both)."""
 
 from nablaengine._shared import loader  # noqa: F401 (also this module's API)
+from nablaengine.engine_common import rigid_body as _rb
 
 
 KERNEL = r"""
@@ -59,44 +60,12 @@ __global__ void k_substep(int nw, const float* qpos, const float* qvel, const fl
   }
 }
 
-// The split forward: every substep as two halves, substep_pre on struct SimP and substep_post on struct SimN (step.py),
-// what crosses between them in struct Hand (global memory, work[w] for world w). The pre half reads the substep's input
-// state (the inputs for substep 0, then the outputs), the post half the warm start (warm, then owarm) and writes the
-// state after the substep to the outputs, so no other buffer is needed. Each half writes its part of the substep's tape
-// record (substep_pre / substep_post, as in k_substep). Results, tape and contacts are bitwise those of k_substep.
-// Two kernels per substep, k_pre and k_post (2 nsub launches, dk_forward_split). Every launch ends on a tail: per world
-// 3.67 / 3.57 / 3.51 us at 1280 / 4096 / 8192 worlds on V100, 1.55 / 1.21 us at 1804 / 4096 on RTX 3090 (2 and 4.5
-// waves; 4096 worlds on the target GPUs are about 2 waves). A persistent single-launch variant (blocks taking (half,
-// world) tasks from a counter, per-world release / acquire waits) was 20% slower on V100 and was dropped.
-// DK_SPLIT_ORDER 1 (default): k_post runs the worlds with the most constraint rows first (SPLIT_NBUCKET buckets of
-// 2^SPLIT_ROW_SHIFT rows, counted by k_pre), so the launch does not end on a late expensive world (rows correlate 0.6
-// with the Newton iterations); the results do not depend on the order (nor on the two bucket parameters). At about 2
-// waves (4096 worlds on the target GPUs, 1787 on the RTX 3090) k_post's makespan is then the duration of its slowest
-// world, which starts in the first wave. RTX 3090 (a 4096-state corpus, 10 iterations, alternating runs): 64 buckets
-// of 2 rows with the warp-parallel lookup (dk_order_world) against 16 buckets of 8 rows with a serial lookup on
-// lane 0: forward -4.1% at 1787 worlds (a second corpus -2.1%), -2.3% at 4096 (cycles -3.0%); the faster lookup alone
-// -0.5%;
-// 32 buckets of 4 rows -3.3%, 128 of 1 row -3.8%. Measured-cost keys lose: the world's k_post(k - 1) cycles +5..6%
-// (Spearman 0.79 with k_post(k)'s cycles, the rows 0.89: a world's cycles depend on its SM's load), its k_post(k - 1)
-// Newton iterations x rows +3.2%; ordering k_pre(k) by the world's k_pre(k - 1) cycles -0.4 / 0.0% (not kept).
-// Worlds per SM: the register file is split over the SM's 4 schedulers (16K registers each), so 1-warp blocks fit
-// 8 / 12 / 16 per SM at <= 255 / 168 / 128 registers; SPLIT_PRE_MINB / SPLIT_POST_MINB (__launch_bounds__ minimum
-// blocks per SM, 0: none) make ptxas fit a kernel's registers to that many blocks. Default 12 (RTX 3090: k_pre 12,
-// k_post 11 worlds per SM, 5.61 ms against 6.32 ms uncapped at 8 / 8). V100 (uncapped: k_pre 151, k_post 190
-// registers, 12 / 8 per SM; capped: 159 / 168, 12 / 12 per SM): 6.05 against 6.35 ms (a 4096-state corpus, 10
-// iterations; 1787 worlds 2.55 / 2.65, a second corpus 6.18 / 6.55, with the tape 6.26 / 6.54), the same results. In
-// the current code k_post has no spills at 168 registers (20 / 52 bytes in an earlier version) and the cap is worth
-// 5.0% on V100 (5.89 against 6.20 ms);
-// SPLIT_POST_MINB 10 / 11 or a runtime cap of 11 / 10 per SM: +0.5% / +0.7% / 0% / +16%. On the RTX 3090 SimN's
-// shared memory allows 11 k_post blocks; SPLIT_POST_MINB 11 compiles to the same 168 registers.
-// SPLIT_POST_MAXNREG (defined and > 0): k_post's register cap as __maxnreg__(N) (nvcc 12.4+) in place of
-// __launch_bounds__(32, SPLIT_POST_MINB). On sm_90 / sm_90a the build gives the forward unit -DSPLIT_PRE_MINB=16
-// -DSPLIT_POST_MAXNREG=128 (nablaengine.cuda.unit_defines, $DK_SM90_REG_CAPS; decided by the build target in Python,
-// not by __CUDA_ARCH__, which is 900 in sm_120's compute_90 forward unit too): H100 SXM5 (nvcc 12.8) k_pre 158 ->
-// 128 registers without spills, k_post 168 -> 128 with spills (76 / 176 B stored / loaded; an earlier version of the
-// code with nvcc 12.4: 32 / 88 B), 12 -> 16 worlds per SM each, forward -10.8% at 4096 worlds
-// (k_pre's cap alone -3.6%, k_post's -7.1%), bitwise unchanged; on the RTX PRO 6000 the same two settings +0.6%
-// (shared memory allows fewer worlds per SM there).
+// The split forward: each substep runs as k_pre (substep_pre on SimP) and k_post (substep_post on SimN), passing
+// per-world state through Hand in global memory. Results, tape, and contacts are bitwise identical to k_substep.
+// DK_SPLIT_ORDER=1 (default) orders k_post worlds by constraint-row count (SPLIT_NBUCKET buckets of 2^SPLIT_ROW_SHIFT
+// rows) to avoid long-tail worlds landing in the final wave; results are order-independent.
+// SPLIT_PRE_MINB / SPLIT_POST_MINB (__launch_bounds__) and SPLIT_POST_MAXNREG (__maxnreg__, nvcc 12.4+) cap register
+// usage to increase SM occupancy (sm_90/sm_90a caps are configured in nablaengine.cuda.unit_defines).
 #ifndef DK_SPLIT_ORDER
 #define DK_SPLIT_ORDER 1
 #endif
@@ -227,43 +196,7 @@ __device__ __forceinline__ void post_world(unsigned char* smem, Hand& g, int w, 
     post_world_on(g.big, g, w, lane, qpos, qvel, warm, iterations, k, nsub, oqpos, oqvel, owarm, info, tape);
 }
 
-// DK_SPLIT_ORDER's ordering memory (after the Hand records): counters cnt[SPLIT_MAXSUB][SPLIT_NBUCKET] (zero at the
-// call), then order[2][SPLIT_NBUCKET][nw]: substep k's worlds of bucket b (most rows first) at order[k & 1][b]
-#if DK_SPLIT_ORDER
-// block i's world in bucket order (cnt: one substep's counters, order: its lists; all of k_pre(k) has run), on the
-// whole warp: lane l sums the counters of buckets l * PER .. l * PER + PER - 1, a shuffle scan gives the lane whose
-// range holds i and that lane the bucket (a serial walk over 64 buckets on lane 0 would cost each block up to 64
-// dependent loads)
-__device__ __forceinline__ int dk_order_world(const int* cnt, const int* order, int nw, int i, int lane) {
-  constexpr int PER = (SPLIT_NBUCKET + 31) / 32;
-  int c[PER], s = 0;
-#pragma unroll
-  for (int j = 0; j < PER; j++) {
-    const int b = lane * PER + j;
-    c[j] = b < SPLIT_NBUCKET ? cnt[b] : 0;
-    s += c[j];
-  }
-  int incl = s;
-#pragma unroll
-  for (int o = 1; o < 32; o <<= 1) {
-    const int t = __shfl_up_sync(0xffffffffu, incl, o);
-    if (lane >= o) incl += t;
-  }
-  const int excl = incl - s;
-  const unsigned m = __ballot_sync(0xffffffffu, i >= excl && i < incl);  // one lane (the counters sum to nw > i)
-  const int src = __ffs(m) - 1;
-  int b = lane * PER + PER - 1, r = i - excl;
-  bool found = false;
-#pragma unroll
-  for (int j = 0; j < PER; j++) {  // the lane's first bucket j with r < c[0] + ... + c[j]
-    if (!found && r < c[j]) { b = lane * PER + j; found = true; }
-    else if (!found) r -= c[j];
-  }
-  b = __shfl_sync(0xffffffffu, b, src);
-  r = __shfl_sync(0xffffffffu, r, src);
-  return order[(size_t)b * nw + r];
-}
-#endif
+""" + _rb.ORDER_WORLD_DEVICE + r"""
 __global__ void SPLIT_PRE_BOUNDS k_pre(int nw, const float* qpos, const float* qvel, const float* ctrl,
                                        const float* fric, const float* com, int k, int nsub, Hand* work, float* ocon,
                                        float* tape) {

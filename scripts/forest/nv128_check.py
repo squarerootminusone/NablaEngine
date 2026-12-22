@@ -27,7 +27,7 @@ def load(scene):
         return mujoco.MjModel.from_binary_path(scene)
     drop = []
     if scene == "s3noself":
-        from nablaengine.forest_engine import nv128
+        from nablaengine.forest_engine.capacity import nv128
         m3 = load("s3")
         info = nv128.hpattern(m3)
         x = re.sub(r'\s*<weld name="base_hold"[^>]*/>', "", (ROOT / "scripts/forest/models/s3.xml").read_text())
@@ -127,7 +127,8 @@ def lh_form_H(m, L, sparse, info=None):
     """H from a record's L_H (packed, float64 result): L L' (dense form) or, for the sparse-Newton form (record flag
     lh_sparse), R' R in the kernel rows of forest_engine.nv128.hpattern (R[r][c] at TRI of the two rows' dofs),
     mapped back to dof order."""
-    from nablaengine.forest_engine import nv128, tape as ftape
+    from nablaengine.forest_engine.capacity import nv128
+    from nablaengine.forest_engine import tape as ftape
     nv = m.nv
     if not sparse:
         Lw = ftape.tri_unpack(np.asarray(L, np.float64), nv)
@@ -149,7 +150,7 @@ def lh_form_H(m, L, sparse, info=None):
 def lh_check(m, rec):
     """The records' L_H forms (the sparse Newton factor: lh_sparse = H factored on P_H, else the dense fallback / dense build) and, for
     the sparse form, the entries of L_H outside the elimination tree's closure (must stay 0: H on P_H)."""
-    from nablaengine.forest_engine import nv128
+    from nablaengine.forest_engine.capacity import nv128
     out = dict(sparse=int(np.sum(rec["lh_sparse"])), states=int(np.size(rec["lh_sparse"])))
     if out["sparse"] and m.nv > 64:
         info = nv128.hpattern(m)
@@ -170,7 +171,7 @@ def class_states(m, k, seed=0, t_min=0.1):
     by 1 m: no contact), 'foot' (contacts with the world only), 'hand_box' (a robot - object contact, no dynamic pair),
     'dynamic' (a contact of a pair outside P_H: a robot self contact across branches; the dense fallback). From a
     corpus of 1024 states. Returns q, v, u (float32) and the labels."""
-    from nablaengine.forest_engine import sparse_pattern as sp
+    from nablaengine.forest_engine.capacity import sparse_pattern as sp
     q, v, u = cc.corpus(m, 1024, seed, t_min=t_min)
     P = sp.Pattern(m, pairs=[(int(x), int(y)) for x, y in zip(m.pair_geom1, m.pair_geom2)])
     cls = {frozenset((int(p.geoms[0]), int(p.geoms[1]))): ("dynamic" if not p.in_pattern else p.cls) for p in P.pairs}
@@ -322,7 +323,7 @@ def cmd_forms(a, m, rep):
     qq, vv, ww = jnp.asarray(q[:nw]), jnp.asarray(v[:nw]), jnp.zeros((nw, m.nv), jnp.float32)
     fr, com = jnp.ones((nw,), jnp.float32), jnp.zeros((nw, int(info.get("com_words", 3))), jnp.float32)
     dense, ncon, steps, finite, lowr, dnit = [], [], 0, True, [], []
-    from nablaengine.forest_engine import nv128
+    from nablaengine.forest_engine.capacity import nv128
     pdyn, hits = nv128.hpattern(m)["pdyn"], {}
     for k in range(a.rollout_steps // 10):
         if k % 10 == 0:

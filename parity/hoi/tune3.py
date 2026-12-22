@@ -16,7 +16,7 @@ from . import mjc, render, scenes
 def search(a):
     """Random search over the side-grasp parameters: how many of a few worlds still hold the object after the lift
     and after the carry."""
-    from . import scenes3
+    from .scenes import scenes3
     rng = np.random.default_rng(a.seed)
     hand, obj = a.scene.split("_")[1], a.scene.split("_")[3]
     best = []

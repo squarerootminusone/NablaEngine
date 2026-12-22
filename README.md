@@ -4,49 +4,41 @@
 [![engine](https://img.shields.io/endpoint?url=https%3A%2F%2Fpaulm.ist%2FNablaEngine%2Fbadges%2Fengine.json)](https://paulm.ist/NablaEngine/#updates)
 [![status page](https://img.shields.io/badge/status%20page-paulm.ist%2FNablaEngine-6a4ce2)](https://paulm.ist/NablaEngine/)
 
-[sailab-ai/NablaEngine](https://github.com/sailab-ai/NablaEngine) (a differentiable GPU physics engine with MuJoCo's
-physics and exact gradients), extended to hands, arms, tools, assembly, and humanoids among objects and terrain. Every
+Dexterous manipulation version of [sailab-ai/NablaEngine](https://github.com/sailab-ai/NablaEngine), a differentiable GPU physics engine with MuJoCo's
+physics and exact gradients. We extend the engine to hands, arms, tools, assembly, and humanoids among objects and terrain. Every
 change on `main` is checked against MuJoCo C first. Results per scene, speed and open problems are on the
 [status board](https://paulm.ist/NablaEngine/).
 
-<p align="center"><img src="docs/assets/readme/scenes.webp" alt="Nine scenes: a baseball and a tennis ball dented under the fingertips in recorded grasps; a Sharpa hand on a KUKA arm picking up a hammer; a toilet roll squeezed between plates, its stress and shape in section; a peg going into a socket; a hand dragging a cabinet; the G1 carrying a box over bumps; a hand lifting a mug off pebbles; the G1 holding a ball in both hands" width="880"></p>
+<p align="center"><img src="docs/assets/readme/policies.webp" alt="Two trained policies at real speed: a Sharpa hand on a KUKA arm turns a screwdriver in its fingers to follow a green target; the same hand drives a screw into a box" width="880"></p>
+<p align="center"><sub>Policies trained by backpropagation through the engine on tasks from <a href="https://arxiv.org/abs/2606.26428">Play2Perfect</a>: turning a screwdriver in the hand to each new target pose, in green, and driving a screw into a box.</sub></p>
 
-- **Trained through the engine's gradients**: [Play2Perfect](https://arxiv.org/abs/2606.26428)'s Sharpa hand on a KUKA arm
-  picking up a hammer and putting a peg into a socket with 0.5 mm clearance; the G1 with two Sharpa hands playing with a
-  24 cm ball.
-- **Deformable objects**: a toilet roll squeezed between plates in the engine, which flattens it along the squeeze and
-  widens it across (the stress and shape through its section come from a finite-element model of the roll under the
-  engine's contact forces, the change of shape drawn three times larger); a baseball and a tennis ball in recorded
-  grasps, with each fingertip's measured force painted where its sensor touches and the dent it makes drawn ten times
-  deeper.
-- **Checked against MuJoCo C** (NablaEngine in green, inside MuJoCo C's orange and blue): dragging a cabinet by its
-  drawer over bumps, the G1 carrying a box over bumps among loose objects, a mug lifted off 380 pebbles.
+<p align="center"><img src="docs/assets/readme/scenes.webp" alt="Nine scenes: a baseball dented under the fingertips in a recorded grasp; a Sharpa hand on a KUKA arm holding a screwdriver, with the contact points and forces drawn; a toilet roll squeezed flat under a plate; a KUKA arm with the hand putting a peg into a socket; two hands with a hammer and a stapler; a hand dragging a cabinet; the G1 carrying a box over bumps; a hand lifting a mug off pebbles; the G1 holding a ball in both hands" width="880"></p>
 
-## Speed against other differentiable simulators
+- **Exact gradients through contact, fast**: 1.7 M steps/s with gradients at 1,024 worlds (2.6 M at 4,096) on one GH200, 120×–140× MJX on the same scene.
+- **MuJoCo's physics, checked against MuJoCo C on every merge** in float64, from one object on a table to two hands and
+  the G1 among furniture.
+- **Policies trained through its gradients**: tool use and assembly with a hand on an arm (a hammer, a peg with 0.5 mm
+  clearance) and the G1 with two hands.
+- **Deformable objects**: a squash ball and a toilet roll that dent and change shape under contact, at nearly the speed
+  of rigid ones.
 
-<p align="center"><img src="docs/assets/readme/speed_vs_diffsim.svg" alt="Million steps per second at 4,096 worlds, float32 on one GH200 each: NablaEngine 3.01 forward and 1.41 with gradients; MuJoCo Warp 2.28 forward, no gradient; MuJoCo C on the node's 288 CPU cores in float64, 1.58 forward and 0.073 with finite-difference gradients; Genesis 0.96 forward and 0.031 with gradients; MJX 0.104 forward and 0.018 with gradients; DiffMJX 0.028 forward, its gradient 0.0084 at 1,024 worlds" width="880"></p>
+<p align="center"><img src="docs/assets/readme/speed_vs_diffsim.svg" alt="Differentiable simulation speed (steps/s with gradients) at 1,024 vs 4,096 worlds on one GH200: NablaEngine m30 1.70 M and 2.59 M; upstream NablaEngine 1.0.5 0.99 M at 1,024; MuJoCo Warp #1535 342k and 752k; MuJoCo C on 288 CPU cores 61k and 73k; Genesis 9k and 31k; MJX 14k and 18k; DiffMJX 8k and over 7 min. Multi-GPU Play2Perfect training: 4x1,024 (4 GPUs) 869k env-steps/s (3.33x, 83% scaling efficiency) vs 1x1,024 (1 GPU) 261k env-steps/s." width="880"></p>
 
-[Play2Perfect](https://arxiv.org/abs/2606.26428)'s training scene, the Sharpa hand on a KUKA arm closing on a tool, as
-one MJCF file that every simulator loads, measured on Clariden with one GH200 per simulator (MuJoCo C on the node's
-CPUs). A step is one 6.67 ms physics step of one world (10 solver iterations, pyramidal cone). The worlds start from
-128 grasp states and move their fingers for 16 steps; the gradient is that of a loss on the final state with respect
-to all 16 steps of controls. Numbers at 1,024 worlds, memory, compile times and how each simulator was run:
-[parity/bench_diffsim](parity/bench_diffsim/README.md).
+Benchmarked on [Play2Perfect](https://arxiv.org/abs/2606.26428) with a 6.67 ms physics step (float32 on one GH200 each; MuJoCo C in float64 on 288 CPU cores). [∇Mimic](https://github.com/sailab-ai/NablaMimic)'s BONES-SEED and LAFAN1 performance
+matches upstream NablaEngine 1.0.5.
 
-- **NablaEngine** (m28): `jax_ffi.step` in a `lax.scan`, the gradient through its own adjoint; 1.8 GB at 4,096 worlds.
-- **MuJoCo Warp** 4.2: the 16 steps in one CUDA graph. Its `step` has no adjoint, so there is no gradient.
-- **MuJoCo C** 4.2, the reference, on all 288 Grace cores of the node in float64: the gradient by finite differences
-  (`mjd_transitionFD` at every step, then the chain rule), one process per core.
-- **Genesis** 1.7: the gradient needs its approximate implicit integrator; 27 GB at 4,096 worlds.
-- **MJX** (MuJoCo 4.2): reverse mode cannot go through its solver's `while_loop`, so the gradient runs the same 10
-  iterations as a scan, rematerialized per step; 69 GB at 4,096 worlds.
-- **DiffMJX** (MJX fork on MuJoCo 3.3.1) with its Contacts From Distance gradients at the fixed step. Its gradient at
-  4,096 worlds and its adaptive integrator gave no result within 7 minutes a run.
-- Not in the chart, because they could not hold the scene: **Newton** 1.9 (its penalty contacts let the tool fall
-  through the table even at 32 substeps per step), **JaxSim** 0.10 (the arm and hand as SDF against a ground plane;
-  its explicit integrator cannot take the wrist servo's damping at this step, and the states go non-finite) and
-  **Rewarped** 1.3.3 (on warp.sim; its import of the scene goes non-finite even at rest without contacts). Brax's
-  generalized pipeline refuses the scene's integrator.
+Gradient error on the same scene, against central differences of MuJoCo C in float64:
+
+| | cosine, median | relative error, median |
+|---|---|---|
+| This fork (m30), exact mode (`clamp_kv=1`) | 1.000 | 0.09% |
+| Upstream 1.0.5, exact mode (`clamp_kv=1`) | 1.000 | 0.04% |
+| MuJoCo Warp [#1535](https://github.com/google-deepmind/mujoco_warp/pull/1535) | 1.000 | 0.3% |
+| This fork and upstream, default (`clamp_kv=0`) | 0.991 | 9.5% |
+
+Over 16 steps in float32, on the 12 of 16 worlds where finite differences are well defined. The default keeps the damping
+of servos at their force limit, as MuJoCo Warp's adjoint does; the chart's gradient bars use the exact mode, which is as
+fast. Methods: [`parity/bench_diffsim`](parity/bench_diffsim/README.md).
 
 ## What this fork adds to NablaEngine 1.0.5
 
@@ -58,29 +50,24 @@ Closer to MuJoCo C:
   contact pairs.
 
 New:
-- Double precision for the whole engine (`DK_FP64=1`; unset means float32).
-- A different object in each world: shape, mass, inertia and inverse weights, also with the elliptic cone.
-- A time step per world (`DK_HSCALE`).
-- Friction anchors, twisting (condim 4) contacts included, and fingertip twist that grows with the load
-  (`DK_ANCHOR`, `DK_ANCHOR_SPIN`).
-- No-slip with the elliptic cone, on models up to 128 joints.
+- fp64 support.
+- Different objects per world (shape, mass, inertia and inverse weights).
+- Timestep per world.
+- Friction anchors, twisting (condim 4) contacts included, and fingertip twist that grows with the load.
+- Elliptic cone no-slip, on models up to 128 joints.
 - Capsule-shaped objects.
 
 Bigger models:
-- More than 256 collision shapes (terrain scenes up to 254).
+- More than 256 collision shapes.
 - Up to 511 contacts and 4,095 constraint rows per world.
 - Up to 16 child bodies per body.
-
-Fixes:
-- Gradients of ellipsoid contacts are right in every direction (were 98.8%).
-- No gradient crash with converged collision; gradient checks of large mesh scenes no longer run out of memory.
 
 Faster, with bitwise the same results:
 - Cylinder and box contact gradients use the whole warp: the backward pass is 2.2× faster with cylinders, 1.5× with a
   cube.
-- Speed switches for Play2Perfect training (`DK_FFI_CMDBUF`, `DK_IW_HOIST`, `DK_CY_POOL`, `DK_CCD_NT`,
-  `DK_DEFER_CYL`, `DK_CONTACT_ROLL=1`): 458 → 308 ms per update at 1,024 worlds, then a faster forward solve with many
-  contacts and a smaller backward kernel.
+- Speed switches for Play2Perfect training: 458 → 308 ms per update at 1,024 worlds, then a faster forward solve with many
+  contacts, a smaller backward kernel, and pooled box-box / capsule-box contact-geometry adjoints (`DK_ADJ_GEOM_POOL=1`:
+  23% faster updates at 1,024 worlds, 32% at 2,048).
 
 Tooling:
 - `parity/`: a ladder of scenes from one object on a table to two hands and the G1 among furniture, run against MuJoCo
@@ -115,9 +102,41 @@ To pin a commit for experiments, build it into its own directory (`ENGINE_COMMIT
 bash tools/build_ref.sh <full sha> <engine dir>
 ```
 
-Options, PyTorch only, Apple GPUs and a manual installation: [`docs/install.md`](docs/install.md).
+Options, PyTorch only and a manual installation: [`docs/install.md`](docs/install.md).
 
 ## Quick start
+
+A hand on an arm closed on a tool: 256 grasps in parallel, and the gradient of the tool's spin through every contact.
+
+```python
+import jax, jax.numpy as jnp, numpy as np
+from nablaengine import jax_ffi
+from nablaengine.envs.convert import to_engine
+
+m = to_engine(open("parity/bench_diffsim/p2p_sharpa_iiwa.xml").read()).model   # any MJCF
+jax_ffi.VARIANTS = (jax_ffi.FWD_VARIANT, (1, 0))         # also build the exact gradient
+info = jax_ffi.init(model=m, foot_pairs=[])              # compiles the scene's kernels on first use
+
+z, B = np.load("parity/bench_diffsim/states.npz"), 256   # 128 grasps
+qpos, qvel, ctrl = (jnp.asarray(z[k][np.arange(B) % 128], jnp.float32) for k in ("qpos", "qvel", "ctrl"))
+warm, friction, com = jnp.zeros((B, jax_ffi.warm_words())), jnp.ones(B), jnp.zeros((B, info["com_words"]))
+
+
+def spin(targets):                                       # servo targets: (steps, worlds, servos)
+    def step(state, u):
+        return jax_ffi.step(*state, u, friction, com, substeps=1, clamp_kv=1, normal=0)[:3], None
+    (q, v, _), _ = jax.lax.scan(step, (qpos, qvel, warm), targets)
+    return v[:, m.joint("obj").dofadr[0] + 5]            # the tool's angular velocity about its own z axis
+
+
+targets = jnp.tile(ctrl, (16, 1, 1))
+g = jax.jit(jax.grad(lambda t: spin(t).sum()))(targets)  # (16, 256, 30)
+```
+
+[`examples/hand_grasp.py`](examples/hand_grasp.py) is the same script with a check against finite differences: 0.2% median
+error over the 256 grasps, in float32.
+
+The G1, with the states that ship in the package:
 
 ```python
 import jax
@@ -143,6 +162,20 @@ g = jax.jit(jax.grad(loss))(ctrl)      # through the analytic adjoint
 
 PyTorch: [`docs/api_torch.md`](docs/api_torch.md). Upstream's full README: [`docs/upstream-README.md`](docs/upstream-README.md).
 
+## Limitations
+
+- 507 of 524 validation scenes match MuJoCo C or stay within its tolerance, and 466 pass the gradient check (last
+  validated at `m26`, on a quarter of the steps). Open cases include piles of objects with nearly tied contacts and
+  curved shapes on bumpy terrain.
+- The default gradient mode is approximate for servos at their force limit, which is common with hands. Use
+  `clamp_kv=1, normal=0` for the exact derivative.
+- Gradients grow over long rollouts through contact: the median error is 0.1 over 10 steps, but unusable over 150.
+- Some hand scenes with stiff contacts differ from MuJoCo C in float32 and match in float64.
+- On the G1, the gradient is 8% slower than upstream 1.0.5.
+
+The [status board](https://paulm.ist/NablaEngine/) lists every open problem. Found another?
+[Open an issue](https://github.com/squarerootminusone/NablaEngine/issues).
+
 ## Repository layout
 
 ```text
@@ -152,7 +185,6 @@ NablaEngine/
 │   ├── g1_engine/            code generator for one free tree: the G1 and other legged robots
 │   ├── jax_ffi.py            JAX interface (XLA FFI)
 │   ├── torch_ffi.py          PyTorch interface
-│   ├── mlx_ffi.py, metal/    Apple GPUs (experimental)
 │   ├── sources.py            CUDA source generation
 │   ├── compiler.py           build and cache of the CUDA library
 │   ├── config.py             every DK_* switch in one place
@@ -162,12 +194,11 @@ NablaEngine/
 │   └── actuators/            the BAM servo model
 ├── parity/                   checks against MuJoCo C in float64
 │   ├── hoi/                  the ladder of scenes
-│   ├── clariden/             Slurm scripts: parity chain and speed bench
 │   ├── results/              one summary per engine commit
 │   └── report/               the status board (status.py)
 ├── scripts/                  setup_env.sh, verify.sh and the checks it runs
 ├── benchmarks/               accuracy and speed benchmarks
-├── examples/                 train_bptt.py
+├── examples/                 hand_grasp.py, train_bptt.py
 ├── fixtures/                 the G1 model and the other robots
 ├── docs/                     documentation
 └── tools/                    build a pinned engine, publish the board, sync upstream and cluster mirrors

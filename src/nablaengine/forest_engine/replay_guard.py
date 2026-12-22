@@ -1,7 +1,7 @@
 """The contact adjoint's guard against a contact its replay does not reproduce (the forest engine)."""
 import re
 
-from nablaengine.g1_engine.replay_guard import CALL_NEW, CALL_RE, ONE_HEAD, guard_one, primitive_only
+from nablaengine.engine_common.replay_guard import CALL_NEW, CALL_RE, ONE_HEAD, guard_one, primitive_only
 
 CALL_SUR = ("      bad = (zone || dbg) && !(d_ < 0.f);  // (the replay check: contacts with a quadratic row, as without it)\n"
             "      if (zone || s.sur_mu > 0.f) cb = c_gbody[PG1(pair)] | c_gbody[PG2(pair)] << 8;\n",

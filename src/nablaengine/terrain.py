@@ -104,41 +104,26 @@ def box_object(pos, rot, half):
 
 @dataclass
 class TerrainConfig:
-    """Compile-time terrain options. geoms: "feet" (the robot geoms of the foot-floor pairs), "body" (every robot
-    geom with a floor pair) or a list of robot geoms (names or geom ids; each needs a floor pair, whose parameters its
-    terrain contacts take). The terrain broad phase handles one geom per lane of a warp: up to 32 geoms take one pass,
-    more a second (the G1's "body" has 33: a list of at most 32 avoids the second pass); floor: keep the model's floor plane pairs too (a terrain usually has its own ground);
-    cap_points: heightfield samples per capsule; mode: heightfield contacts, "analytic"
-    (sample points against the triangle below) or "native" (MuJoCo's prisms, each measured
-    exactly, at most 4 contacts per geom and heightfield: step.py, TERRAIN_HF_NATIVE); maxcon: contact capacity per
-    world (None: the model's, step.maxcon); objects: per-world box slots (OBJ_WORDS floats each: pos, rot row major, half
-    sizes; half size 0 = absent) given with each step after the COM offset, com (B, 3 + OBJ_WORDS objects): kinematic
-    obstacles / targets whose poses the caller sets per world at any step (no recompilation), colliding with the same
-    robot geoms as the terrain (pack_com); object_velocity (forest engine): each slot also has motion words
-    (OBJ_VEL_WORDS, pack_com's velocities, slot_velocity): v, w the slot's rigid velocity (world frame, v at its
-    position), s a surface velocity in the slot's frame, a, al the rigid motion's accelerations, sd the rate of s.
-    Within a control step the engine moves the slot with them (semi-implicit Euler per substep; the caller sets the
-    next step's pose), and at a contact point p its surface moves with u = v + w x (p - pos) + the tangential part of
-    R s and accelerates with a + al x (p - pos) + the tangential part of R sd: the contact rows act on the robot's
-    motion relative to the slot's (a moving platform, a pusher: (v, w, a, al); a conveyor belt or an escalator: a
-    fixed pose and s, sd). Off: the slots are at rest (the default; the build and com layout unchanged).
-    terrain_material (forest engine): the static terrain's elements may carry a material (Terrain.material,
-    terrain_material: friction mixed as MuJoCo's max, or friction / solref / solimp overriding, as a geom of higher
-    priority); not differentiable (the terrain is static). Off: every element takes the pair's parameters (the default;
-    the build unchanged).
-    object_material (forest engine): each slot also has its contact material (OBJ_MAT_WORDS, pack_com's materials,
-    slot_material: friction mu, solref, solimp) per world, used by every contact of the slot in place of the terrain
-    pair's; the step's gradients include the words' cotangents. Off: the slots' contacts take the terrain pairs'
-    parameters (the default; the build and com layout unchanged).
-    terrain_sand (forest engine, with the foot_offset parameter): the elements' material rows
-    carry sand fields (TER_MAT_SAND_WORDS: terrain_material(sand=...), sand_fields: k, s_max, F_y, rate; 8-word rows
-    and elements without a row are hard ground, k = 0): a foot contact on element e takes the distance d + k_e s(x),
-    s(x) the per-world foot_offset; contact_table splits foot_normal into the sand and hard parts and returns the feet's
-    sand presence and sand parameters (docs/terrain.md). sand_other: (k, s_max, F_y, rate) of the foot contacts with
-    anything other than a terrain element (the floor plane, the object slots): k = 1 (the default) keeps foot_offset's
-    behaviour there. The material words (friction, solref, solimp, mode) act only with terrain_material as well (without
-    it, as there, every mode must be "none"). k is piecewise per element (no blend at element edges; a ledge in the
-    support of k s at a sand / hard boundary, physical). Off: the build unchanged."""
+    """Compile-time terrain build options (see ``docs/terrain.md``).
+
+    Attributes:
+        geoms: ``"feet"`` (foot-floor pair geoms), ``"body"`` (all geoms with a floor pair), or a list of geom names/ids.
+            The broad phase handles up to 32 geoms in one warp pass (>32 adds a second pass).
+        floor: Keep the model's floor plane pairs alongside the terrain.
+        cap_points: Heightfield sample points per capsule (``mode="analytic"``).
+        mode: Heightfield contact mode: ``"analytic"`` (sample points vs triangle) or ``"native"`` (MuJoCo prisms).
+        maxcon: Per-world contact capacity (``None`` uses the model default).
+        objects: Number of per-world dynamic box slots packed into ``com`` after the COM offset (``OBJ_WORDS`` each;
+            half-size 0 disables a slot).
+        object_velocity: (forest) Add rigid/surface velocity & acceleration words (``OBJ_VEL_WORDS``) per object slot
+            for moving platforms, pushers, and conveyors.
+        object_material: (forest) Add differentiable per-world contact material words (``OBJ_MAT_WORDS``: mu, solref,
+            solimp) per object slot.
+        terrain_material: (forest) Allow static terrain elements to override friction/solref/solimp (``Terrain.material``).
+        terrain_sand: (forest, with ``foot_offset``) Enable per-element sand sinkage fields (``TER_MAT_SAND_WORDS``)
+            and sand/hard split in ``contact_table()``.
+        sand_other: ``(k, s_max, F_y, rate)`` for foot contacts on non-terrain geoms (floor plane, object slots).
+    """
     geoms: object = "feet"
     floor: bool = False
     cap_points: int = 3

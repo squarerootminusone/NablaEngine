@@ -11,6 +11,7 @@ import numpy as np
 REPO = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO / "src"))
 sys.path.insert(0, str(REPO / "scripts"))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 SUB = 4
 
 
@@ -172,7 +173,7 @@ def cmd_fd(a):
             continue
         gq, gv, gu = vjp((jnp.zeros((B, nv), jnp.float32), f32(ys[L])))
         grads[L] = [np.asarray(x, np.float64) for x in (gq, gv, gu)]
-    from forest_slot_velocity_check import tangent
+    from slot_velocity_check import tangent
     res = dict(check="contact_vjp fd", nworld=B, iterations=a.iterations, eps=a.eps, losses={})
     blocks = {L: {k: ([], []) for k in ("qpos", "qvel", "ctrl")} for L in losses}
     excl = dict(unmatched=0, model=0, active_set=0)
@@ -396,7 +397,7 @@ def mat_pack(objs, mats, B, vel=None):
 
 
 def rot(axis, ang):
-    from forest_slot_velocity_check import rot as r
+    from slot_velocity_check import rot as r
     return r(axis, ang)
 
 
@@ -408,7 +409,7 @@ def cmd_slide(a):
     the onset the measured acceleration against g (sin theta - mu cos theta)."""
     import jax.numpy as jnp
     from nablaengine import terrain as T
-    from forest_slot_velocity_check import mat2quat
+    from slot_velocity_check import mat2quat
     ffi, info, m = mat_init(half=BLOCK)
     mus = [float(x) for x in a.mus.split(",")]
     res = dict(check="slide onset", seconds=a.seconds, step_deg=a.step, threshold_acc=a.acc, iterations=a.iterations,
@@ -463,7 +464,7 @@ def cmd_slide(a):
 
 def mat_states(B, seed, nmat):
     """Random capsule states (lying on the top face, 0 .. 3 mm deep) on random tilted slots and nmat random materials (B worlds, world i has material i % nmat)."""
-    from forest_slot_velocity_check import mat2quat
+    from slot_velocity_check import mat2quat
     rng = np.random.default_rng(seed)
     q, v, objs = np.zeros((B, 7)), np.zeros((B, 6)), np.zeros((B, 15))
     for i in range(B):
@@ -509,7 +510,7 @@ def cmd_mjw(a):
         mw = mjw.put_model(mr)
         dw = mjw.put_data(mr, mujoco.MjData(mr), nworld=nb, nconmax=32, njmax=128)
         mq = np.stack([np.r_[o[:3]] for o in objs[idx]])
-        from forest_slot_velocity_check import mat2quat
+        from slot_velocity_check import mat2quat
         mqq = np.stack([mat2quat(o[3:12].reshape(3, 3)) for o in objs[idx]])
         for x, y in ((dw.qpos, q[idx]), (dw.qvel, v[idx]), (dw.mocap_pos, mq[:, None]), (dw.mocap_quat, mqq[:, None])):
             wp.copy(x, wp.array(y.astype(np.float32), dtype=x.dtype))
@@ -539,7 +540,7 @@ def cmd_matgrad(a):
     import jax
     import jax.numpy as jnp
     import mujoco
-    from forest_slot_velocity_check import tangent, mat2quat
+    from slot_velocity_check import tangent, mat2quat
     ffi, info, m = mat_init(grad=a.forces)
     B = a.nworld
     q, v, objs, mats = mat_states(B, a.seed + 3, B)
@@ -804,7 +805,7 @@ def cmd_terslide(a):
     (as cmd_slide) against atan(the expected mu): override: --patch; max: max(friction, --patch); plain: friction."""
     import jax.numpy as jnp
     from nablaengine import terrain as T
-    from forest_slot_velocity_check import mat2quat
+    from slot_velocity_check import mat2quat
     ffi, info, m = ter_init(half=BLOCK)
     rng = np.random.default_rng(a.seed)
     fr = np.sort(rng.uniform(*[float(x) for x in a.fric_range.split(",")], a.nfric))
@@ -881,7 +882,7 @@ def course(n, seed):
 def course_states(ter, R, c, B, seed):
     """The capsule lying on box i % n of the course (0 .. 3 mm deep), random in-plane velocities; per-world friction
     input U(0.3, 1.6)."""
-    from forest_slot_velocity_check import mat2quat
+    from slot_velocity_check import mat2quat
     rng = np.random.default_rng(seed)
     n = len(R)
     q, v = np.zeros((B, 7)), np.zeros((B, 6))
@@ -898,7 +899,7 @@ def course_ref_xml(ter):
     """The reference: the capsule (friction set per world) and the course's boxes as geoms without explicit pairs, the
     materials as MuJoCo's geom parameters: none = friction 0 (max leaves the capsule's), max = friction mu, override =
     priority 1 with friction / solref / solimp; the capsule and the plain boxes the default solref / solimp."""
-    from forest_slot_velocity_check import mat2quat
+    from slot_velocity_check import mat2quat
     geoms = []
     for i, (b, mt) in enumerate(zip(ter.boxes, ter.material)):
         q = [float(x) for x in mat2quat(np.asarray(b[3:12]).reshape(3, 3))]
@@ -975,7 +976,7 @@ def cmd_tergrad(a):
     import jax
     import jax.numpy as jnp
     import mujoco
-    from forest_slot_velocity_check import tangent
+    from slot_velocity_check import tangent
     ffi, info, m = ter_init()
     ter, R, c = course(a.nbox, a.seed)
     ffi.set_terrain(ter)

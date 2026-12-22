@@ -387,7 +387,7 @@ def cmd_iwunit(a):
     values reads them) against float32(mj_setConst)."""
     import subprocess
     import tempfile
-    from nablaengine.forest_engine import body_params
+    from nablaengine.forest_engine.params import body_params
     m0 = base_model()
     res, d = {}, tempfile.mkdtemp()
     for v in list(range(len(VARIANTS))) + sorted(CROSS):
@@ -441,7 +441,7 @@ def cmd_iwgrad(a):
     import subprocess
     import tempfile
     import mujoco
-    from nablaengine.forest_engine import body_params
+    from nablaengine.forest_engine.params import body_params
     m0 = base_model()
     k = mujoco.mj_name2id(m0, 1, a.body)
     nb, nv = m0.nbody, m0.nv
@@ -522,7 +522,7 @@ def cmd_iwgrad(a):
 
 
 def cmd_iwtab(a):
-    from nablaengine.forest_engine import body_params
+    from nablaengine.forest_engine.params import body_params
     m0 = base_model()
     t = body_params.iw_tables(m0)
     res = {}

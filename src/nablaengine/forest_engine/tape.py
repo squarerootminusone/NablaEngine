@@ -59,7 +59,7 @@ _NOSLIP_FIELDS = (
 
 def _noslip_fields(m):
     """_NOSLIP_FIELDS with the contact words of forest_engine.noslip.con_words (elliptic: 14)."""
-    from nablaengine.forest_engine import noslip
+    from nablaengine.forest_engine.features import noslip
     w = noslip.con_words(m)
     if w == 13:
         return _NOSLIP_FIELDS
@@ -76,10 +76,10 @@ def _table(m, max_contacts=None, max_rows=None, motor=False, terrain=False):
     fields = _FIELDS
     if not motor:
         fields = tuple(f for f in fields if f[0] != "mslope")
-    from nablaengine.forest_engine import tendon as _ten
+    from nablaengine.forest_engine.features import tendon as _ten
     if _ten.applies(m) and _ten.spatial_build(m):
         i = [f[0] for f in fields].index("qvel") + 1
-        from nablaengine.forest_engine import muscle
+        from nablaengine.forest_engine.features import muscle
         nta = max(len(_ten.actuators(m)), 1)
         fields = fields[:i] + (("tact", "OFF_TACT", (2 + (muscle.NDER if muscle.applies(m) else 0)) * nta),) + fields[i:]
     if terrain:
@@ -87,7 +87,7 @@ def _table(m, max_contacts=None, max_rows=None, motor=False, terrain=False):
         fields = fields[:i] + _TERRAIN_FIELDS + (_NATIVE_FIELDS if terrain == "native" else ()) + fields[i:]
     if int(m.opt.noslip_iterations) > 0:
         fields = fields + _noslip_fields(m)
-    from nablaengine.forest_engine import anchor as _anchor
+    from nablaengine.forest_engine.features import anchor as _anchor
     if _anchor.enabled():  # the contacts' anchor offsets along t1, t2, the spin (forest_engine.anchor); before L_H, whose
         i = [f[0] for f in fields].index("con") + 1  # writers pad up to the next field
         tw_ = _anchor.tape_words()
@@ -109,7 +109,7 @@ def _table(m, max_contacts=None, max_rows=None, motor=False, terrain=False):
 def _storage(m):
     if m.nv <= 64:
         return None
-    from nablaengine.forest_engine import nv128
+    from nablaengine.forest_engine.capacity import nv128
     return nv128.storage(m)
 
 
@@ -160,7 +160,7 @@ def decode(arr, m, max_contacts=None, max_rows=None, motor=False, terrain=False)
     lay = layout(m, max_contacts, terrain, max_rows=max_rows, motor=motor)
     sl = lambda name: slice(lay[name][0], lay[name][0] + lay[name][1])
     hdr, flags = u[..., lay["hdr"][0]].astype(np.int64), u[..., lay["flags"][0]].astype(np.int64)
-    from nablaengine.forest_engine import con512
+    from nablaengine.forest_engine.capacity import con512
     _nc = max_contacts or step.maxcon(m)
     cm, se, sl_, si, em = con512.header_shifts(_nc, step.nefc(_nc, m, max_rows))  # (con512, rows4095 layouts)
     nlim = u[..., lay["reserved"][0]].astype(np.int64) if m.nv > 64 else (hdr >> sl_) & 63

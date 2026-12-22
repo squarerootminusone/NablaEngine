@@ -7,7 +7,8 @@ import mujoco
 
 from nablaengine import cuda
 from nablaengine import engines
-from nablaengine.g1_engine import adjoint, kinematics as g1_kin
+from nablaengine.engine_common import kinematics as g1_kin
+from nablaengine.engine_common.helpers import with_adj_bounds
 from nablaengine import config
 
 __all__ = ("VARIANTS", "FWD_VARIANT", "FWD_UNIT", "NONFINITE_QPOS", "NONFINITE_QVEL", "NONFINITE_CTRL",
@@ -33,8 +34,78 @@ OVERFLOW_CONTACTS, OVERFLOW_ROWS = 4, 16
 
 def _ns_dep():
     """forest_engine.noslip.ADJ_NOSLIP_DEPENDENT (info bit of a world whose noslip adjoint is not valid)."""
-    from nablaengine.forest_engine.noslip import ADJ_NOSLIP_DEPENDENT
+    from nablaengine.forest_engine.features.noslip import ADJ_NOSLIP_DEPENDENT
     return ADJ_NOSLIP_DEPENDENT
+
+
+# one counter += the block's sum of v (warp shuffles, then one integer atomic per warp: exact in any order)
+def diag_kernels_source(prefix="k_diag", param_ptr=False, between=""):
+    """Generate the shared forward/backward diagnostic CUDA kernels for jax_ffi (g_diag) and torch_ffi (param d)."""
+    dp = "unsigned long long* d, " if param_ptr else ""
+    da = "d, " if param_ptr else ""
+    arr = "d" if param_ptr else "g_diag"
+    return (
+        f"__device__ __forceinline__ void diag_add({dp}int k, unsigned v) {{\n"
+        f"  __syncwarp();\n"
+        f"  for (int o = 16; o > 0; o >>= 1) v += __shfl_down_sync(0xffffffffu, v, o);\n"
+        f"  if ((threadIdx.x & 31) == 0 && v) atomicAdd(&{arr}[k], (unsigned long long)v);\n"
+        f"}}\n"
+        f"__global__ void {prefix}_fwd({dp}int nw, int nsub, int iterations, const int* info, const float* tape) {{\n"
+        f"  unsigned unsup = 0, lim = 0, refact = 0, nonconv = 0, sing = 0, ocon = 0, orow = 0;\n"
+        f"  for (int w = blockIdx.x * blockDim.x + threadIdx.x; w < nw; w += gridDim.x * blockDim.x) {{\n"
+        f"#if FEAT_CAPACITY_DIAG\n"
+        f"    unsup += info[6 * w + 3] != 0;\n"
+        f"    ocon += (info[6 * w + 3] & OVERFLOW_CONTACTS) != 0; orow += (info[6 * w + 3] & OVERFLOW_ROWS) != 0;\n"
+        f"    lim += info[6 * w] >= iterations;\n"
+        f"#else\n"
+        f"    unsup += info[4 * w + 3] != 0;\n"
+        f"    ocon += (info[4 * w + 3] & OVERFLOW_CONTACTS) != 0; orow += (info[4 * w + 3] & OVERFLOW_ROWS) != 0;\n"
+        f"    lim += info[4 * w] >= iterations;\n"
+        f"#endif\n"
+        f"    if (tape)\n"
+        f"      for (int k = 0; k < nsub; k++) {{\n"
+        f"        unsigned f = __float_as_uint(tape[((size_t)w * nsub + k) * REC_WORDS + OFF_FLAGS]);\n"
+        f"        refact += (f & TAPE_REFACT) != 0; nonconv += (f & TAPE_NONCONV) != 0; sing += (f & TAPE_SINGULAR) != 0;\n"
+        f"      }}\n"
+        f"  }}\n"
+        f"  diag_add({da}D_FWD_UNSUPPORTED_WORLDS, unsup); diag_add({da}D_FWD_ITERATION_LIMIT_WORLDS, lim);\n"
+        f"  diag_add({da}D_REFACT_RECORDS, refact); diag_add({da}D_NONCONV_RECORDS, nonconv);\n"
+        f"  diag_add({da}D_SINGULAR_RECORDS, sing);\n"
+        f"  diag_add({da}D_FWD_CONTACT_OVERFLOW_WORLDS, ocon); diag_add({da}D_FWD_ROW_OVERFLOW_WORLDS, orow);\n"
+        f"  if (blockIdx.x == 0 && threadIdx.x == 0) {{\n"
+        f"    atomicAdd(&{arr}[D_FWD_CALLS], 1ull); atomicAdd(&{arr}[D_FWD_WORLDS], (unsigned long long)nw);\n"
+        f"    if (tape) atomicAdd(&{arr}[D_TAPE_RECORDS], (unsigned long long)nw * nsub);\n"
+        f"  }}\n"
+        f"}}\n"
+        + between
+        + "__device__ __forceinline__ bool all_finite(const float* x, int n) {\n"
+        "  bool ok = true;\n"
+        "  for (int i = 0; i < n; i++) ok &= isfinite(x[i]);\n"
+        "  return ok;\n"
+        "}\n"
+        f"__global__ void {prefix}_bwd({dp}int nw, const float* gq, const float* gv, const float* gu,\n"
+        f"                            const float* cq, const float* cv, int* info) {{\n"
+        f"  unsigned rows = 0, rq = 0, rv = 0, ru = 0, rc = 0, rm = 0, nd = 0;\n"
+        f"  for (int w = blockIdx.x * blockDim.x + threadIdx.x; w < nw; w += gridDim.x * blockDim.x) {{\n"
+        f"    unsigned b = (all_finite(gq + (size_t)w * NQ, NQ) ? 0u : (unsigned)NONFINITE_QPOS)\n"
+        f"                 | (all_finite(gv + (size_t)w * NV, NV) ? 0u : (unsigned)NONFINITE_QVEL)\n"
+        f"                 | (all_finite(gu + (size_t)w * NU, NU) ? 0u : (unsigned)NONFINITE_CTRL)\n"
+        f"                 | (all_finite(cq + (size_t)w * NQ, NQ) && all_finite(cv + (size_t)w * NV, NV) ? 0u\n"
+        f"                                                                                                : (unsigned)NONFINITE_COT);\n"
+        f"    int f = info[w];\n"
+        f"    info[w] = f | (int)(b << NONFINITE_SHIFT);\n"
+        f"    rows += (b & 7u) != 0; rq += (b & NONFINITE_QPOS) != 0; rv += (b & NONFINITE_QVEL) != 0;\n"
+        f"    ru += (b & NONFINITE_CTRL) != 0; rc += (b & NONFINITE_COT) != 0; rm += (f & ADJ_REPLAY_MISMATCH) != 0;\n"
+        f"    nd += (f & ADJ_NOSLIP_DEPENDENT) != 0;  // (forest_engine.noslip: the noslip adjoint's gradient is not valid)\n"
+        f"  }}\n"
+        f"  diag_add({da}D_NONFINITE_ROWS, rows); diag_add({da}D_NONFINITE_QPOS_ROWS, rq); diag_add({da}D_NONFINITE_QVEL_ROWS, rv);\n"
+        f"  diag_add({da}D_NONFINITE_CTRL_ROWS, ru); diag_add({da}D_NONFINITE_COTANGENT_ROWS, rc);\n"
+        f"  diag_add({da}D_REPLAY_MISMATCH_WORLDS, rm); diag_add({da}D_NOSLIP_DEPENDENT_WORLDS, nd);\n"
+        f"  if (blockIdx.x == 0 && threadIdx.x == 0) {{\n"
+        f"    atomicAdd(&{arr}[D_BWD_CALLS], 1ull); atomicAdd(&{arr}[D_BWD_ROWS], (unsigned long long)nw);\n"
+        f"  }}\n"
+        f"}}\n"
+    )
 
 
 LAST = ("worlds", "contacts", "contacts_max", "rows_max")
@@ -187,36 +258,7 @@ __device__ unsigned long long g_diag[NDIAG];  // the diagnostic counters (jax_ff
 // the batch size g_slot_B[s]; overwritten by every forward call, read without reset
 __device__ unsigned g_last[NSLOT][NLAST];
 
-// one counter += the block's sum of v (warp shuffles, then one integer atomic per warp: exact in any order); every
-// thread of the block calls it (no early exit before it), so the full-mask shuffle is in converged control flow
-__device__ __forceinline__ void diag_add(int k, unsigned v) {
-  __syncwarp();
-  for (int o = 16; o > 0; o >>= 1) v += __shfl_down_sync(0xffffffffu, v, o);
-  if ((threadIdx.x & 31) == 0 && v) atomicAdd(&g_diag[k], (unsigned long long)v);
-}
-
-// after the forward: info (nw, 4) of k_substep, the tape (null for dk_step) for its records' flags
-__global__ void k_diag_fwd(int nw, int nsub, int iterations, const int* info, const float* tape) {
-  unsigned unsup = 0, lim = 0, refact = 0, nonconv = 0, sing = 0, ocon = 0, orow = 0;
-  for (int w = blockIdx.x * blockDim.x + threadIdx.x; w < nw; w += gridDim.x * blockDim.x) {
-    unsup += info[4 * w + 3] != 0;
-    ocon += (info[4 * w + 3] & OVERFLOW_CONTACTS) != 0; orow += (info[4 * w + 3] & OVERFLOW_ROWS) != 0;
-    lim += info[4 * w] >= iterations;
-    if (tape)
-      for (int k = 0; k < nsub; k++) {
-        unsigned f = __float_as_uint(tape[((size_t)w * nsub + k) * REC_WORDS + OFF_FLAGS]);
-        refact += (f & TAPE_REFACT) != 0; nonconv += (f & TAPE_NONCONV) != 0; sing += (f & TAPE_SINGULAR) != 0;
-      }
-  }
-  diag_add(D_FWD_UNSUPPORTED_WORLDS, unsup); diag_add(D_FWD_ITERATION_LIMIT_WORLDS, lim);
-  diag_add(D_REFACT_RECORDS, refact); diag_add(D_NONCONV_RECORDS, nonconv); diag_add(D_SINGULAR_RECORDS, sing);
-  diag_add(D_FWD_CONTACT_OVERFLOW_WORLDS, ocon); diag_add(D_FWD_ROW_OVERFLOW_WORLDS, orow);
-  if (blockIdx.x == 0 && threadIdx.x == 0) {
-    atomicAdd(&g_diag[D_FWD_CALLS], 1ull); atomicAdd(&g_diag[D_FWD_WORLDS], (unsigned long long)nw);
-    if (tape) atomicAdd(&g_diag[D_TAPE_RECORDS], (unsigned long long)nw * nsub);
-  }
-}
-
+""" + diag_kernels_source(prefix="k_diag", param_ptr=False, between=r"""
 // after the forward, one block: the call's record (worlds, contacts summed over the worlds, contacts and constraint rows
 // of the most loaded world; info's counts are the last substep's, as MuJoCo Warp's nacon / nefc after its last step)
 // into slot 0 and slot (0 < slot < NSLOT, else only slot 0)
@@ -224,7 +266,11 @@ __global__ void k_last_fwd(int nw, const int* info, int slot) {
   __shared__ unsigned sm[3][32];
   unsigned sum = 0, cmax = 0, rmax = 0;
   for (int w = threadIdx.x; w < nw; w += blockDim.x) {
+#if FEAT_CAPACITY_DIAG
+    unsigned c = (unsigned)max(info[6 * w + 1], 0), r = (unsigned)max(info[6 * w + 2], 0);
+#else
     unsigned c = (unsigned)max(info[4 * w + 1], 0), r = (unsigned)max(info[4 * w + 2], 0);
+#endif
     sum += c; cmax = max(cmax, c); rmax = max(rmax, r);
   }
   for (int o = 16; o > 0; o >>= 1) {
@@ -247,35 +293,7 @@ __global__ void k_last_fwd(int nw, const int* info, int slot) {
 __global__ void k_last_read(unsigned* out) {  // (NSLOT, NLAST)
   for (int k = threadIdx.x; k < NSLOT * NLAST; k += blockDim.x) out[k] = g_last[k / NLAST][k % NLAST];
 }
-
-__device__ __forceinline__ bool all_finite(const float* x, int n) {
-  bool ok = true;
-  for (int i = 0; i < n; i++) ok &= isfinite(x[i]);
-  return ok;
-}
-// after the adjoint: per world which gradients (and incoming cotangents) are non-finite, into info's bits 16-19
-__global__ void k_diag_bwd(int nw, const float* gq, const float* gv, const float* gu, const float* cq, const float* cv,
-                           int* info) {
-  unsigned rows = 0, rq = 0, rv = 0, ru = 0, rc = 0, rm = 0, nd = 0;
-  for (int w = blockIdx.x * blockDim.x + threadIdx.x; w < nw; w += gridDim.x * blockDim.x) {
-    unsigned b = (all_finite(gq + (size_t)w * NQ, NQ) ? 0u : (unsigned)NONFINITE_QPOS)
-                 | (all_finite(gv + (size_t)w * NV, NV) ? 0u : (unsigned)NONFINITE_QVEL)
-                 | (all_finite(gu + (size_t)w * NU, NU) ? 0u : (unsigned)NONFINITE_CTRL)
-                 | (all_finite(cq + (size_t)w * NQ, NQ) && all_finite(cv + (size_t)w * NV, NV) ? 0u
-                                                                                                : (unsigned)NONFINITE_COT);
-    int f = info[w];
-    info[w] = f | (int)(b << NONFINITE_SHIFT);
-    rows += (b & 7u) != 0; rq += (b & NONFINITE_QPOS) != 0; rv += (b & NONFINITE_QVEL) != 0;
-    ru += (b & NONFINITE_CTRL) != 0; rc += (b & NONFINITE_COT) != 0; rm += (f & ADJ_REPLAY_MISMATCH) != 0;
-    nd += (f & ADJ_NOSLIP_DEPENDENT) != 0;  // (forest_engine.noslip: the noslip adjoint's gradient is not valid)
-  }
-  diag_add(D_NONFINITE_ROWS, rows); diag_add(D_NONFINITE_QPOS_ROWS, rq); diag_add(D_NONFINITE_QVEL_ROWS, rv);
-  diag_add(D_NONFINITE_CTRL_ROWS, ru); diag_add(D_NONFINITE_COTANGENT_ROWS, rc);
-  diag_add(D_REPLAY_MISMATCH_WORLDS, rm); diag_add(D_NOSLIP_DEPENDENT_WORLDS, nd);
-  if (blockIdx.x == 0 && threadIdx.x == 0) {
-    atomicAdd(&g_diag[D_BWD_CALLS], 1ull); atomicAdd(&g_diag[D_BWD_ROWS], (unsigned long long)nw);
-  }
-}
+""") + r"""
 __global__ void k_diag_read(unsigned* out, int reset) {  // (NDIAG, 2) low / high words
   for (int k = threadIdx.x; k < NDIAG; k += blockDim.x) {
     unsigned long long v = g_diag[k];
@@ -388,8 +406,13 @@ static ffi::Error forward_impl(cudaStream_t st, ffi::ScratchAllocator& scratch, 
       || !dims_are(com, {B, 3}))
     return bad("shapes: qpos (B, nq), qvel (B, nv), warm (B, nv), ctrl (B, nu), friction (B,), com (B, 3)");
   if (substeps < 1 || iterations < 0) return bad("substeps >= 1 and iterations >= 0");
+#if FEAT_CAPACITY_DIAG
+  if (!dims_are(*qo, {B, NQ}) || !dims_are(*vo, {B, NV}) || !dims_are(*wo, {B, NV}) || !dims_are(*info, {B, 6}))
+    return bad("outputs: qpos' (B, nq), qvel' (B, nv), warm' (B, nv) float32, info (B, 6) int32");
+#else
   if (!dims_are(*qo, {B, NQ}) || !dims_are(*vo, {B, NV}) || !dims_are(*wo, {B, NV}) || !dims_are(*info, {B, 4}))
     return bad("outputs: qpos' (B, nq), qvel' (B, nv), warm' (B, nv) float32, info (B, 4) int32");
+#endif
   if (!dims_are(*con, {B, MAXCON * 8})) return bad("contact output must be (B, MAXCON * 8) float32");
   if (tape && !dims_are(**tape, {B, (int64_t)substeps * REC_WORDS}))
     return bad("tape must be (B, substeps * REC_WORDS) float32");
@@ -808,7 +831,7 @@ def com_layout(m, terrain=None, params=None):
 def con_words(m, contact_forces=False):
     """Words per contact of the contact table (info["con_words"]): 12 with the forces (the forest engine's table, or
     the G1 engine's with contact_forces=True: g1_engine.contact_forces), else 8."""
-    from nablaengine.g1_engine import contact_forces as _cf
+    from nablaengine.engine_common import contact_forces as _cf
     if isinstance(contact_forces, _cf.Spec):
         return int(contact_forces.con_words)
     if engines.is_forest(m):
@@ -827,7 +850,7 @@ def contact_spec(m, contact_forces=False, foot_wrench=None, contact_frame=False,
     (Spec.foot_split; the forest engine with foot_offset). The forest engine's table always has the forces: there the
     plain opt-in (True / "last" without foot_wrench / contact_frame) gives None, the default build byte for byte, and
     the other options a Spec for forest_engine.contact_forces."""
-    from nablaengine.g1_engine import contact_forces as _cf
+    from nablaengine.engine_common import contact_forces as _cf
     if isinstance(contact_forces, _cf.Spec):
         return contact_forces
     if engines.is_forest(m):
@@ -837,7 +860,7 @@ def contact_spec(m, contact_forces=False, foot_wrench=None, contact_frame=False,
         spec = _cf.as_spec(contact_forces, foot_wrench, contact_frame, terrain is not None, m, bool(foot_normal),
                            bool(foot_normal) and bool(getattr(terrain, "terrain_sand", False)))
         from nablaengine._optional import FOREST, load
-        load("nablaengine.forest_engine", FOREST, "contact_forces").check(m, spec)
+        load("nablaengine.forest_engine.queries", FOREST, "contact_forces").check(m, spec)
         return spec
     return _cf.as_spec(contact_forces, foot_wrench, contact_frame, terrain is not None, m, bool(foot_normal))
 
@@ -926,30 +949,30 @@ def library_sources(m, foot_pairs, forward_unit=False, target=None, terrain=None
     contact_forces; False: the text unchanged). capacity_diag: the forward's per-world capacity counts in info's words
     4, 5 (the forest engine: forest_engine.capacity_diag, info (B, 6); False: the text unchanged)."""
     from nablaengine.params import as_params
-    from nablaengine.g1_engine import world_params
+    from nablaengine.engine_common import world_params
     from nablaengine.motor import as_motor
     params, motor = as_params(params), as_motor(motor)
     E = engines.modules(m)
     if contact_grad and E.forest:
-        from nablaengine.forest_engine import dent as _dent
+        from nablaengine.forest_engine.features import dent as _dent
         if _dent.active(m):
             raise ValueError("forest_engine.dent: not with contact_grad (contact_vjp's own contact columns)")
     if E.forest:
         from nablaengine._optional import FOREST, load
-        world_params = load("nablaengine.forest_engine", FOREST, "world_params")
+        world_params = load("nablaengine.forest_engine.params", FOREST, "world_params")
         world_params.check(m, params, foot_pairs, com_body)
-        load("nablaengine.forest_engine", FOREST, "actuator_gains").check_build(params, motor, bam)
-        body_params = load("nablaengine.forest_engine", FOREST, "body_params")
+        load("nablaengine.forest_engine.params", FOREST, "actuator_gains").check_build(params, motor, bam)
+        body_params = load("nablaengine.forest_engine.params", FOREST, "body_params")
         body_params.check(m, params, foot_pairs, com_body, terrain, surrogate)
         params = body_params.resolve(m, params, foot_pairs)
-        foot_offset = load("nablaengine.forest_engine", FOREST, "foot_offset")
+        foot_offset = load("nablaengine.forest_engine.params", FOREST, "foot_offset")
         if foot_offset.active(params):
             from nablaengine import terrain as _tr
             foot_offset.check(m, params, foot_pairs, (terrain, _tr.robot_terrain_geoms(m, foot_pairs, terrain.geoms))
                               if terrain is not None else None, surrogate)
         params = foot_offset.resolve(m, params)
         if "object_size" in params.fields:
-            object_size = load("nablaengine.forest_engine", FOREST, "object_size")
+            object_size = load("nablaengine.forest_engine.params", FOREST, "object_size")
             object_size.check(m, params, com_body, terrain)
             params = object_size.resolve(m, params, com_body)
             m = object_size.bound_model(m, params)
@@ -1016,7 +1039,7 @@ def library_sources(m, foot_pairs, forward_unit=False, target=None, terrain=None
         kw["noslip_pairs"] = noslip_pairs
     if E.forest and params and int(m.opt.noslip_iterations) > 0:
         from nablaengine._optional import FOREST, load as _ld
-        _ld("nablaengine.forest_engine", FOREST, "noslip").check_foot(m, params, foot_pairs, noslip_pairs)
+        _ld("nablaengine.forest_engine.features", FOREST, "noslip").check_foot(m, params, foot_pairs, noslip_pairs)
     engine = adjoint.cuda_source(m, mc_in, ter, **kw)
     pw_off = (g1_step.com_words(m) if E.forest else 3) + (terrain.com_words() - 3 if terrain is not None else 0)
     assert engine.count("#include <cuda_runtime.h>\n") == 1 and engine.count("#include") == 1, \
@@ -1025,15 +1048,15 @@ def library_sources(m, foot_pairs, forward_unit=False, target=None, terrain=None
     host_kernel = host.KERNEL
     if E.forest:
         from nablaengine._optional import FOREST, load as _load
-        host_kernel = _load("nablaengine.forest_engine", FOREST, "nv128").host(host_kernel, m)
-        host_kernel = _load("nablaengine.forest_engine", FOREST, "margin_convex").host(host_kernel, m)
+        host_kernel = _load("nablaengine.forest_engine.capacity", FOREST, "nv128").host(host_kernel, m)
+        host_kernel = _load("nablaengine.forest_engine.features", FOREST, "margin_convex").host(host_kernel, m)
         host_kernel = _load("nablaengine.forest_engine", FOREST, "defer_cyl").host(host_kernel, m)
-        host_kernel = _load("nablaengine.forest_engine", FOREST, "dent").host(host_kernel, m)
+        host_kernel = _load("nablaengine.forest_engine.features", FOREST, "dent").host(host_kernel, m)
     if cspec is not None:
-        from nablaengine.g1_engine import contact_forces as _cf
+        from nablaengine.engine_common import contact_forces as _cf
         if E.forest:
             from nablaengine._optional import FOREST, load as _load
-            _fcf = _load("nablaengine.forest_engine", FOREST, "contact_forces")
+            _fcf = _load("nablaengine.forest_engine.queries", FOREST, "contact_forces")
             engine, host_kernel = _fcf.engine(engine, cspec), _fcf.host(host_kernel, cspec)
             if cspec.foot_split:
                 if "foot_offset" not in params.fields:
@@ -1048,7 +1071,7 @@ def library_sources(m, foot_pairs, forward_unit=False, target=None, terrain=None
             raise ValueError("contact_grad: the forest engine only (this model goes to the G1 engine; "
                              "engines.prefer_forest or DK_ENGINE=forest)")
         from nablaengine._optional import FOREST, load as _load
-        _cvjp = _load("nablaengine.forest_engine", FOREST, "contact_vjp")
+        _cvjp = _load("nablaengine.forest_engine.queries", FOREST, "contact_vjp")
         _cvjp.check(m, cspec, ter, surrogate, bam)
         engine = _cvjp.engine(engine, cspec, m)
         if cspec.foot_split:
@@ -1056,12 +1079,12 @@ def library_sources(m, foot_pairs, forward_unit=False, target=None, terrain=None
     act_hooks, act_n = None, None
     if bam is not None:
         from nablaengine._optional import BAM, load as _load_opt
-        act_hooks = _load_opt("nablaengine.forest_engine" if E.forest else "nablaengine.g1_engine", BAM, "bam_hooks")
+        act_hooks = _load_opt("nablaengine.forest_engine.features" if E.forest else "nablaengine.g1_engine", BAM, "bam_hooks")
         act_n = m.nv
         host_kernel = act_hooks.host(host_kernel)
     elif E.forest and _muscle_build(m):
         from nablaengine._optional import FOREST, load as _load
-        act_hooks, act_n = _load("nablaengine.forest_engine", FOREST, "muscle"), int(m.na)
+        act_hooks, act_n = _load("nablaengine.forest_engine.features", FOREST, "muscle"), int(m.na)
         host_kernel = act_hooks.host(host_kernel)
     _capd = None
     if capacity_diag:
@@ -1069,13 +1092,12 @@ def library_sources(m, foot_pairs, forward_unit=False, target=None, terrain=None
             raise ValueError("capacity_diag: the forest engine only (this model goes to the G1 engine; "
                              "engines.prefer_forest or DK_ENGINE=forest)")
         from nablaengine._optional import FOREST, load as _load
-        _capd = _load("nablaengine.forest_engine", FOREST, "capacity_diag")
+        _capd = _load("nablaengine.forest_engine.queries", FOREST, "capacity_diag")
         engine = _capd.engine(engine)
     units, defines = {}, {}
 
     def osz_host(text):
-        text = object_size.host(text, engine) if "object_size" in params.fields else text
-        return _capd.host(text) if _capd is not None else text
+        return object_size.host(text, engine) if "object_size" in params.fields else text
 
     def unit(v, fwd, pfx):
         src = (VARIANT_UNIT.replace("@FWD_SHIM@", FWD_SHIM if fwd else "")
@@ -1120,12 +1142,13 @@ def library_sources(m, foot_pairs, forward_unit=False, target=None, terrain=None
             units[u] = act_hooks.adj_unit(units[u])
     defines[f"{fp}.cu"] += cuda.unit_defines("forward", target, defines[f"{fp}.cu"],
                                              forest=E.forest)
-    from nablaengine.g1_engine.adjoint import with_adj_bounds
     light = E.forest and cuda.forest_adj_light(m)
+    agp_on = E.forest and any("#define DK_ADJ_GEOM_POOL 1" in u for u in units.values())
     for v in VARIANTS:
         u = f"{_tag(v)}.cu"
         caps = cuda.adjoint_defines(target, defines[u], forest=E.forest, light=light)
-        caps += cuda.tree_adj_cap_defines(target, defines[u] + caps, forest=E.forest, terrain=ter is not None)
+        caps += cuda.tree_adj_cap_defines(target, defines[u] + caps, forest=E.forest, terrain=ter is not None,
+                                          adj_pool=agp_on)
         if caps:
             units[u] = with_adj_bounds(units[u])
             defines[u] += caps
@@ -1212,6 +1235,12 @@ def library_sources(m, foot_pairs, forward_unit=False, target=None, terrain=None
         _cvjp.units(units, cspec, len(VARIANTS))
     if _capd is not None:
         units["dk_ffi.cu"] = _capd.ffi(units["dk_ffi.cu"])
+    if E.forest and any("#define DK_ADJ_GEOM_POOL 1" in u for u in units.values()):  # ($DK_ADJ_GEOM_POOL=1)
+        from nablaengine.forest_engine import adj_geom_pool as _agp
+        for u in list(units):
+            if u != "dk_ffi.cu" and _agp.LAUNCH in units[u]:
+                units[u] = _agp.pool_unit(units[u])
+        units["dk_ffi.cu"] += _agp.FFI_POOL
     if E.forest and any("#define CY_POOL 1" in u for u in units.values()):  # (contact_coop cy_pool)
         from nablaengine.forest_engine import contact_coop as _cc
         for u in list(units):
@@ -1229,7 +1258,7 @@ def library_sources(m, foot_pairs, forward_unit=False, target=None, terrain=None
 
 def _muscle_build(m):
     try:
-        from nablaengine.forest_engine import muscle
+        from nablaengine.forest_engine.features import muscle
     except ImportError:
         return False
     return muscle.applies(m)
@@ -1250,14 +1279,14 @@ def _gain_tape_words(m, params):
     if not (params and "actuator_kp" in params.fields):
         return 0
     from nablaengine._optional import FOREST, load as _load
-    return _load("nablaengine.forest_engine", FOREST, "actuator_gains").tape_words(m, params)
+    return _load("nablaengine.forest_engine.params", FOREST, "actuator_gains").tape_words(m, params)
 
 
 def _iw_tape_words(m, params):
     if not params or not engines.is_forest(m):
         return 0
     from nablaengine._optional import FOREST, load as _load
-    return _load("nablaengine.forest_engine", FOREST, "body_params").iw_tape_words(m, params)
+    return _load("nablaengine.forest_engine.params", FOREST, "body_params").iw_tape_words(m, params)
 
 
 def _iw_hoist(m, params):
@@ -1274,7 +1303,7 @@ def _noslip_pairs(m, foot_pairs, spec):
     if spec is None:
         return None
     from nablaengine._optional import FOREST, load
-    return load("nablaengine.forest_engine", FOREST, "noslip").resolve_pairs(m, spec)
+    return load("nablaengine.forest_engine.features", FOREST, "noslip").resolve_pairs(m, spec)
 
 
 def build_plan(m, foot_pairs, arch, terrain=None, com_body=None, params=None, max_contacts=None, max_rows=None,
@@ -1303,7 +1332,7 @@ def build_plan(m, foot_pairs, arch, terrain=None, com_body=None, params=None, ma
         cap["noslip_pairs"] = noslip_pairs
     if capacity_diag:
         cap["capacity_diag"] = True
-    from nablaengine.forest_engine import fp64 as _fp64
+    from nablaengine.forest_engine.features import fp64 as _fp64
     import contextlib
     with (_fp64.wide_numpy() if _fp64.enabled() else contextlib.nullcontext()):
         units, consts, defines = library_sources(m, foot_pairs, forward_unit=split, target=arch, terrain=terrain,
@@ -1320,5 +1349,5 @@ def build_plan(m, foot_pairs, arch, terrain=None, com_body=None, params=None, ma
 
 def _anchor_words(maxcon):
     """The friction anchors' table in the warm buffer (forest_engine.anchor, DK_ANCHOR): words per world, 0 when off."""
-    from nablaengine.forest_engine import anchor as _anchor
+    from nablaengine.forest_engine.features import anchor as _anchor
     return _anchor.words(maxcon) if _anchor.enabled() else 0

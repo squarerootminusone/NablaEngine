@@ -20,6 +20,7 @@ from nablaengine import engines as _engines
 from nablaengine.model import invweight as _invw
 from nablaengine._shared import dof_body_root6  # noqa: F401 (also this module's API)
 from nablaengine import config
+from nablaengine.engine_common import rigid_body as _rb, structs as _structs
 
 NEFC = 192
 
@@ -57,7 +58,7 @@ def check_capacity(m, max_contacts=None, max_rows=None, terrain=None):
     """Raise ValueError unless max_contacts (1 .. MAX_CONTACTS) and max_rows (1 .. MAX_ROWS) fit this engine (terrain:
     (TerrainConfig, robot geoms), forest_engine.terrain.check)."""
     if terrain is not None:
-        from nablaengine.forest_engine import terrain as _terrain
+        from nablaengine.forest_engine.features import terrain as _terrain
         _terrain.check(m, terrain)
     if max_contacts is not None and not 1 <= int(max_contacts) <= MAX_CONTACTS:
         raise ValueError(f"max_contacts={max_contacts}: the forest engine holds 1 .. {MAX_CONTACTS} contacts per world")
@@ -212,7 +213,7 @@ def pair_constants(m, foot_pairs):
     sets, words = pair_param_sets(m), []
     foot = set(int(x) for x in foot_pairs)
     assert foot <= set(range(m.npair)), f"foot pairs {sorted(foot)}: not all contact pair indices (0..{m.npair - 1})"
-    from nablaengine.forest_engine import margin as _margin
+    from nablaengine.forest_engine.features import margin as _margin
     mbad = _margin.problems(m)
     assert not mbad, f"contact margins / gaps: {mbad[:4]}"
     for i in range(m.npair):
@@ -234,7 +235,7 @@ def pair_constants(m, foot_pairs):
     assert not m.jnt_margin.any()
     fd = floss_dof0(m)
     if m.opt.cone != mujoco.mjtCone.mjCONE_PYRAMIDAL:
-        from nablaengine.g1_engine import elliptic as _ell
+        from nablaengine.engine_common import elliptic as _ell
         ok, why = _ell.supported(m)
         assert ok, f"elliptic cone: {why}"
     out += [m.body_invweight0[:, 0], m.dof_invweight0, m.dof_frictionloss, jr, jlim, m.jnt_solref[lj[0]],
@@ -394,7 +395,7 @@ def solimp_pow2(m):
     """Whether every solimp power the rows use (contact pairs, joint limits, dof frictionloss) is 2."""
     pw = list(m.pair_solimp[:, 4]) + list(m.jnt_solimp[1:, 4]) + list(m.dof_solimp[m.dof_frictionloss > 0, 4])
     if m.neq or m.ntendon:
-        from nablaengine.forest_engine import equality
+        from nablaengine.forest_engine.features import equality
         pw += equality.solimp_powers(m)
     return all(float(x) == 2.0 for x in pw)
 
@@ -473,7 +474,6 @@ PWORD_WIDE = (
 
 
 def step_header(m, max_contacts=None, max_rows=None):
-    from nablaengine.g1_engine import step as g1_step
     p, g, kdof = m.npair, len(collision_geoms(m)), max(max_support(m), 1)
     hs = hess_columns(kdof)
     hcol = [a | b << 8 | thr << 16 for _, _, tab in hs for row in tab for a, b, thr in row]
@@ -529,58 +529,7 @@ STEP_DEVICE = r"""
 #ifndef NEWTON_REUSE_WIDE
 #define NEWTON_REUSE_WIDE CHOL_BCAST_WIDE
 #endif
-struct Sim {
-  float Q[NB][4], X[NB][3];  // body poses
-  union {  // the smooth phase's body quantities and the constraint rows are never alive at the same time
-    struct {
-      float W[NB][3], V[NB][3];
-      union {  // the collision's candidate pairs (after the mass matrix)
-        struct { float AL[NB][3], A[NB][3], F[NB][3], N[NB][3], J[NB][10]; };
-#if BROAD_GROUPS
-        struct { unsigned short cand[NCAND], gcand[NGRP]; };
-#else
-        unsigned short cand[NPAIR];
-#endif
-      };
-    };
-    struct {
-      unsigned char efc_kind[NEFC], efc_a[NEFC];
-      signed char efc_b[NEFC];
-      float efc_D[NEFC], efc_aref[NEFC], efc_jar[NEFC], efc_jv[NEFC];  // efc_jv: J p in the line search, else forces
-    };
-  };
-  float M[NTRI], L[NTRI];  // mass matrix and Cholesky scratch, packed lower triangles TRI(i, j)
-  float qpos[NQ], qvel[NV], zero[NV], qsm[NV], qacc0[NV], qacc[NV], Ma[NV], grad[NV], p[NV], Mp[NV], tmp[NV];
-  unsigned kvoff[(NV + 31) / 32];  // the dofs whose implicit kv is off (actuator forcerange)
-  float con_fo[MAXCON][3];  // the contacts' frame forces (oforce of the last substep)
-  float (*oforce)[3];  // null, or con_fo
-  alignas(16) float cbuf[CHOL_CB];  // CHOL_SOLVE's scratch (chol_solve_bcast)
-  float com[3], fric;
-  float fixq[NFIX > 0 ? NFIX : 1][4], fixx[NFIX > 0 ? NFIX : 1][3];  // the fixtures' placements (com words)
-  float gx[NGEOMC][3], gq[NGEOMC][4];  // world poses of the collision geoms
-  int ncon, nefc, unsupported;
-  int min_nu_bits;  // tape: smallest centre / axis distance (before the radii) of a sphere or capsule self contact, as
-                    // float bits (non-negative: the integer order is the float order, so atomicMin works); +inf if none
-  int con_pair[MAXCON], con_dim[MAXCON], con_row[MAXCON], con_nrow[MAXCON], nefc_dof;
-  union {  // per-contact scratch, each consumed right after it is written
-    float con_dot[MAXCON][CD];  // J_c,d v (rows_jv)
-    float con_f[MAXCON][CD];    // a contact's row forces combined per frame direction (rows_jtf)
-    float con_C[MAXCON][CC];    // Hessian coefficients on (n n, n t1, t1 t1, n t2, t2 t2[, n r, r r]), see the Newton loop
-  };
-  // contact Jacobian rows (normal, two tangents) on the contact's support: the con_nd[c] dofs con_dof[c][k] (ascending)
-  float con_dist[MAXCON], con_pos[MAXCON][3], con_frame[MAXCON][9], con_mu[MAXCON];
-  alignas(16) float con_J[MAXCON][CD][KDOF];  // (16-byte aligned: con_jv's 128-bit loads)
-  alignas(16) unsigned char con_dof[MAXCON][KDOF];
-  unsigned char con_slot[MAXCON];  // which contact of its pair (tape): plane-capsule end, parallel capsule-capsule candidate
-  int con_nd[MAXCON];
-  unsigned long long con_mask[MAXCON];  // the support as dof bits (bit i: dof i; con_dof[c][k] is the k-th set bit)
-#ifdef DK_PROFILE
-  long long prof[NPROF], prof_t, prof_u;
-#endif
-#ifdef DK_TAPE_VERIFY
-  float Lv[NTRI];  // debug: the factor of the last Newton assembly, compared with a re-assembly at the final zones
-#endif
-};
+""" + _structs.sim_struct(forest=True) + r"""
 
 // a condition that is the same on every lane (from warp_sum or the like), as a vote: the compiler then knows the branch
 // is uniform. Without it the Newton loop counts as divergent control flow and every shuffle and __syncwarp() in it, and
@@ -685,11 +634,25 @@ __device__ __forceinline__ void make_frame(const float* n, float* fr) {
 // slot: which contact of the pair this is (the tape's contact table, tape.py): the end e of a plane-capsule pair
 // (0: +axis, 1: -axis), the candidate e = 0..3 of a parallel capsule-capsule pair, a box corner / clip point; else 0.
 // (The atomicAdd's result in divergent code: see UNIFORM)
+#if FEAT_CAPACITY_DIAG
+#ifdef ELLIPTIC
+#define CAP_ROWS(d) ((d) >= 3 ? ((d) == 4 ? 4 : 3) : 1)
+#else
+#define CAP_ROWS(d) ((d) >= 3 ? ((d) == 4 ? 6 : 4) : 1)
+#endif
+#endif
 template <class S>
 __device__ __forceinline__ bool add_contact(S& s, int pair, int slot, float dist, const float* pos,
                                             const float* frame) {
   int c = atomicAdd(&s.ncon, 1);
+#if FEAT_CAPACITY_DIAG
+  if (c >= MAXCON) {
+    atomicAdd(&s.cap_xrows, CAP_ROWS(PDIM(pair)));
+    return false;
+  }
+#else
   if (c >= MAXCON) return false;
+#endif
   s.con_pair[c] = pair;
   s.con_slot[c] = (unsigned char)slot;
   s.con_dim[c] = PDIM(pair);
@@ -949,37 +912,75 @@ template <class S>
 __device__ __forceinline__ bool cv_defer(S&, int) { return false; }
 
 // the contacts in canonical order: by (pair, slot) (unique keys), so that the order does not depend on the order in
-// which they were found (k_ccd's atomics); lane l moves its contacts l, l + 32, .. through registers
+// which they were found (k_ccd's atomics); lane l moves its contacts l, l + 32, .. through registers in 3 passes
+// (scalars, pos + frame[0..2], frame[3..8]: <= 6*CPL regs live at once, 3 barriers instead of 152 regs or 34 barriers)
 template <class S>
 __device__ void sort_contacts(S& s, int lane) {
   const int n = min(s.ncon, MAXCON);
-  int key[CPL], rank[CPL], pr[CPL], dm[CPL];
-  unsigned char sl[CPL];
-  float mu[CPL], ds[CPL], ps[CPL][3], fr[CPL][9];
+  int key[CPL], rank[CPL];
 #pragma unroll
   for (int h = 0; h < CPL; h++) {
     const int c = lane + 32 * h;
     key[h] = c < n ? (s.con_pair[c] << 5 | s.con_slot[c]) : 0x7fffffff;
     rank[h] = 0;
-    if (c < n) {
-      pr[h] = s.con_pair[c]; sl[h] = s.con_slot[c]; dm[h] = s.con_dim[c]; mu[h] = s.con_mu[c]; ds[h] = s.con_dist[c];
-      for (int k = 0; k < 3; k++) ps[h][k] = s.con_pos[c][k];
-      for (int k = 0; k < 9; k++) fr[h][k] = s.con_frame[c][k];
-    }
   }
   for (int j = 0; j < n; j++) {
     const int kj = s.con_pair[j] << 5 | s.con_slot[j];
 #pragma unroll
     for (int h = 0; h < CPL; h++) rank[h] += (kj < key[h] || (kj == key[h] && j < lane + 32 * h)) ? 1 : 0;
   }
-  __syncwarp();
+  {
+    int pr[CPL], dm[CPL];
+    unsigned char sl[CPL];
+    float mu[CPL], ds[CPL];
 #pragma unroll
-  for (int h = 0; h < CPL; h++) {
-    if (lane + 32 * h < n) {
-      const int r = rank[h];
-      s.con_pair[r] = pr[h]; s.con_slot[r] = sl[h]; s.con_dim[r] = dm[h]; s.con_mu[r] = mu[h]; s.con_dist[r] = ds[h];
-      for (int k = 0; k < 3; k++) s.con_pos[r][k] = ps[h][k];
-      for (int k = 0; k < 9; k++) s.con_frame[r][k] = fr[h][k];
+    for (int h = 0; h < CPL; h++) {
+      const int c = lane + 32 * h;
+      if (c < n) { pr[h] = s.con_pair[c]; sl[h] = s.con_slot[c]; dm[h] = s.con_dim[c]; mu[h] = s.con_mu[c]; ds[h] = s.con_dist[c]; }
+    }
+    __syncwarp();
+#pragma unroll
+    for (int h = 0; h < CPL; h++) {
+      if (lane + 32 * h < n) {
+        const int r = rank[h];
+        s.con_pair[r] = pr[h]; s.con_slot[r] = sl[h]; s.con_dim[r] = dm[h]; s.con_mu[r] = mu[h]; s.con_dist[r] = ds[h];
+      }
+    }
+  }
+  {
+    float buf[CPL][6];
+#pragma unroll
+    for (int h = 0; h < CPL; h++) {
+      const int c = lane + 32 * h;
+      if (c < n) {
+        for (int k = 0; k < 3; k++) buf[h][k] = s.con_pos[c][k];
+        for (int k = 0; k < 3; k++) buf[h][3 + k] = s.con_frame[c][k];
+      }
+    }
+    __syncwarp();
+#pragma unroll
+    for (int h = 0; h < CPL; h++) {
+      if (lane + 32 * h < n) {
+        const int r = rank[h];
+        for (int k = 0; k < 3; k++) s.con_pos[r][k] = buf[h][k];
+        for (int k = 0; k < 3; k++) s.con_frame[r][k] = buf[h][3 + k];
+      }
+    }
+  }
+  {
+    float buf[CPL][6];
+#pragma unroll
+    for (int h = 0; h < CPL; h++) {
+      const int c = lane + 32 * h;
+      if (c < n) for (int k = 0; k < 6; k++) buf[h][k] = s.con_frame[c][3 + k];
+    }
+    __syncwarp();
+#pragma unroll
+    for (int h = 0; h < CPL; h++) {
+      if (lane + 32 * h < n) {
+        const int r = rank[h];
+        for (int k = 0; k < 6; k++) s.con_frame[r][3 + k] = buf[h][k];
+      }
     }
   }
   __syncwarp();
@@ -1016,15 +1017,21 @@ __device__ DK_INL_COLLIDE void collide_pair(S& s, int pair) {
     }
 #if HAS_BOX
     else if (t2 == 3) {
-      float fr[9], cd = dot3(p2, n) - dot3(p1, n);
+      float fr[9], R2[9], cd = dot3(p2, n) - dot3(p1, n);
       make_frame(n, fr);
+      quat2mat(q2, R2);
+      const float ax0[3] = {R2[0] * sz2[0], R2[3] * sz2[0], R2[6] * sz2[0]};
+      const float ax1[3] = {R2[1] * sz2[1], R2[4] * sz2[1], R2[7] * sz2[1]};
+      const float ax2[3] = {R2[2] * sz2[2], R2[5] * sz2[2], R2[8] * sz2[2]};
       // (NablaMimic, as MuJoCo C's mjc_PlaneBox) a corner on the far side of the box's centre from the plane is
       // skipped, and at most 4 corners are taken, in corner order: they differ from all 8 only when the box has sunk
       // past its centre (a thin plate under a load), where MuJoCo Warp's rule gives 5 to 8
       int pb_n = 0;
       for (int i = 0; i < 8 && pb_n < 4; i++) {
-        float cl[3] = {(i & 1) ? sz2[0] : -sz2[0], (i & 2) ? sz2[1] : -sz2[1], (i & 4) ? sz2[2] : -sz2[2]}, cw[3];
-        qrot(q2, cl, cw);
+        const float s0 = (i & 1) ? 1.f : -1.f, s1 = (i & 2) ? 1.f : -1.f, s2 = (i & 4) ? 1.f : -1.f;
+        float cw[3] = {s0 * ax0[0] + s1 * ax1[0] + s2 * ax2[0],
+                       s0 * ax0[1] + s1 * ax1[1] + s2 * ax2[1],
+                       s0 * ax0[2] + s1 * ax1[2] + s2 * ax2[2]};
         float ld = dot3(n, cw);
         if (ld > 0.f) continue;
         float dist = cd + ld, pos[3];
@@ -1114,29 +1121,7 @@ __device__ __forceinline__ float imp_raw(float x, float dmin, float dmax, float 
             : RFMA(RSUB(1.f, pow_imp(RSUB(1.f, x), p) / pow_imp(RSUB(1.f, mid), p - 1.f)), RSUB(dmax, dmin), dmin);
 }
 
-// impedance (k, b, imp) at pos_imp with refsafe (timeconst >= 2 h); explicit roundings: the adjoint's kbimp_d calls it
-__device__ __forceinline__ void kbimp(const float* solref, const float* solimp, float pos_imp, float h, float* k,
-                                      float* b, float* imp) {
-  float tc = fmaxf(solref[0], RMUL(2.f, h)), dr = solref[1];
-  float dmin = fminf(fmaxf(solimp[0], 1e-4f), 0.9999f), dmax = fminf(fmaxf(solimp[1], 1e-4f), 0.9999f);
-  float width = fmaxf(1e-15f, solimp[2]), mid = fminf(fmaxf(solimp[3], 1e-4f), 0.9999f);
-  const float power = SOLIMP_POW2 ? 2.f : fmaxf(1.f, solimp[4]);  // a constant: pow_imp folds to x * x and mid
-  *k = 1.f / fmaxf(1e-15f, RMUL(RMUL(RMUL(RMUL(RMUL(dmax, dmax), tc), tc), dr), dr));
-  *b = 2.f / fmaxf(1e-15f, RMUL(dmax, tc));
-  float x = fabsf(pos_imp) / width;
-  if (dmin == dmax || solimp[2] <= 1e-15f) *imp = RMUL(0.5f, RADD(dmin, dmax));
-  else if (x <= 0.f) *imp = dmin;
-  else if (x >= 1.f) *imp = dmax;
-  else if (power == 1.f) *imp = RFMA(x, RSUB(dmax, dmin), dmin);
-  else *imp = fminf(fmaxf(imp_raw(x, dmin, dmax, mid, power, x <= mid), dmin), dmax);
-}
-
-// the distances of hinge dof i at angle q to its lower and upper limit (the limit rows' test and pos: one IEEE
-// subtraction each; the adjoint's adj_limits replays the test)
-__device__ __forceinline__ void limit_dists(int i, float q, float* dmin, float* dmax) {
-  *dmin = RSUB(q, c_jrange[2 * i]);
-  *dmax = RSUB(c_jrange[2 * i + 1], q);
-}
+""" + _rb.STEP_IMPEDANCE_DEVICE + r"""
 
 // the invweight of a contact of pair pr (friction mu): body 1's + body 2's, for condim 3 MuJoCo's pyramid scaling
 __device__ __forceinline__ float contact_invw(int pr, float mu) {
@@ -1145,53 +1130,7 @@ __device__ __forceinline__ float contact_invw(int pr, float mu) {
   return iw;
 }
 
-// a row's D = 1 / max(R, 1e-15), R = invw (1 - imp) / imp
-__device__ __forceinline__ float efc_D(float iw, float imp) { return 1.f / fmaxf(RMUL(iw, RSUB(1.f, imp)) / imp, 1e-15f); }
-
-template <class T> struct dk_is_ptr { static constexpr bool value = false; };
-template <class T> struct dk_is_ptr<T*> { static constexpr bool value = true; };
-
-// con_dot[c][d] = J_c,d v for every contact and frame direction (one lane per pair; v a shared NV vector). DK_JV_VEC's
-// 128-bit loads only where con_J is a pointer (to struct Hand: SimP, SimN): in k_substep (struct Sim) they made ptxas
-// contract other mul / add pairs of that kernel differently (its mass matrix), and k_substep must stay bitwise the
-// split forward
-template <class S>
-__device__ void con_jv(S& s, const float* v, int lane) {
-  int ncon = min(s.ncon, MAXCON);
-  for (int q = lane; q < CD * ncon; q += 32) {
-    int c = q / CD, nd = s.con_nd[c];
-    const float* J = s.con_J[c][q % CD];
-    const unsigned char* dof = s.con_dof[c];
-    float a0 = 0.f, a1 = 0.f;  // even / odd support entries (unrolled and predicated: the loads are independent)
-#if DK_JV_VEC && KDOF == 16
-    if constexpr (dk_is_ptr<decltype(s.con_J)>::value) {
-      const uint4 dw = *reinterpret_cast<const uint4*>(dof);  // the KDOF support dofs, 4 per word
-      const unsigned dws[4] = {dw.x, dw.y, dw.z, dw.w};
-#pragma unroll
-      for (int k4 = 0; k4 < KDOF; k4 += 4) {
-        float4 j4 = make_float4(0.f, 0.f, 0.f, 0.f);
-        if (k4 < nd) j4 = *reinterpret_cast<const float4*>(J + k4);
-        const float jk[4] = {j4.x, j4.y, j4.z, j4.w};
-#pragma unroll
-        for (int t = 0; t < 4; t += 2) {
-          const int k = k4 + t;
-          if (k < nd) a0 += jk[t] * v[(dws[k4 >> 2] >> (8 * t)) & 255u];
-          if (k + 1 < nd) a1 += jk[t + 1] * v[(dws[k4 >> 2] >> (8 * t + 8)) & 255u];
-        }
-      }
-    } else
-#endif
-    {
-#pragma unroll
-      for (int k = 0; k < KDOF; k += 2) {
-        if (k < nd) a0 += J[k] * v[dof[k]];
-        if (k + 1 < nd) a1 += J[k + 1] * v[dof[k + 1]];
-      }
-    }
-    s.con_dot[c][q % CD] = a0 + a1;
-  }
-  __syncwarp();
-}
+""" + _rb.con_jv_device(forest=True) + r"""
 
 // J v for every row (v a shared NV vector) into out[] (NEFC entries); contact rows from con_jv
 template <class S>
@@ -1215,34 +1154,7 @@ __device__ DK_INL_ROWSJV void rows_jv(S& s, const float* v, float* out, int lane
   __syncwarp();
 }
 
-// The piece of row r's cost at x (0 inactive, 1 quadratic, 2 / 3 the linear frictionloss pieces), with the cost
-// derivative s'(x) and the curvature (D on the quadratic piece, else 0); D the row's, F its frictionloss bound. The
-// frictionloss rows are the first NFLOSS rows (kind 0), so without them (mjlab model) the test is compiled out
-__device__ __forceinline__ int row_piece(int r, float x, float D, float F, float* ds, float* dd) {
-  if (NFLOSS > 0 && r < NFLOSS) {
-    float R = 1.f / D;
-    if (x <= -R * F) { *ds = -F; *dd = 0.f; return 2; }
-    if (x >= R * F) { *ds = F; *dd = 0.f; return 3; }
-    *ds = D * x; *dd = D; return 1;
-  }
-  if (x < 0.f) { *ds = D * x; *dd = D; return 1; }
-  *ds = 0.f; *dd = 0.f; return 0;
-}
-__device__ __forceinline__ float row_cost(int z, float x, float D, float F) {  // the row's cost s(x) on piece z
-  if (NFLOSS > 0 && z >= 2) { float R = 1.f / D; return (z == 2 ? -F * x : F * x) - 0.5f * R * F * F; }
-  return z == 1 ? 0.5f * D * x * x : 0.f;
-}
-template <class S>
-__device__ __forceinline__ float row_floss(const S& s, int r) {  // frictionloss bound of row r (0 for the others)
-  return NFLOSS > 0 && r < NFLOSS ? c_floss[s.efc_a[r]] : 0.f;
-}
-
-// row cost derivative s'(x), curvature (D on the quadratic zone, else 0) and cost s(x)
-template <class S>
-__device__ __forceinline__ void row_eval(const S& s, int r, float x, float* ds, float* dd, float* cost) {
-  float D = s.efc_D[r], F = row_floss(s, r);
-  *cost = row_cost(row_piece(r, x, D, F, ds, dd), x, D, F);
-}
+""" + _rb.ROW_EVAL_DEVICE + r"""
 
 // J^T f into out (f per row): a contact's rows combined into one force per frame direction (pyramid rows
 // n +- mu t1, n +- mu t2), then per dof the dof rows plus the contacts
@@ -1398,87 +1310,7 @@ __device__ void rows_jtf(S& s, const float* f, float* out, int lane) {
   SUBPROF(23);
 }
 
-// zone of row r at x (the piece of its cost): 0 inactive, 1 quadratic, 2 / 3 the linear frictionloss pieces
-template <class S>
-__device__ __forceinline__ int row_zone(const S& s, int r, float x) {
-  float ds, dd;
-  return row_piece(r, x, s.efc_D[r], row_floss(s, r), &ds, &dd);
-}
-
-// The tape helpers are not inlined: the forward without a tape then keeps its compact code (V100, a 4096-state corpus,
-// 4096 worlds: tape off 20.49 ms against 20.60 ms with the helpers inlined, 20.41 ms without any tape code; tape on
-// 20.84 / 20.88 ms)
-
-// tape: the rows on their quadratic zone at the current jar (row_zone 1, the rows that put D into the Newton Hessian),
-// as bits; lane j returns rows 32 j .. 32 j + 31 (0 past nefc and on lanes j >= ceil(nefc / 32))
-template <class S>
-__device__ __noinline__ unsigned zone_word(const S& s, int lane) {
-  unsigned z = 0u;
-  const int nefc = uniform_int(s.nefc, EFC_BITS);
-  for (int r0 = 0; r0 < nefc; r0 += 32) {
-    int r = r0 + lane;
-    unsigned b = __ballot_sync(0xffffffffu, r < nefc && row_zone(s, r, s.efc_jar[r]) == 1);
-    if (lane == r0 >> 5) z = b;
-  }
-  return z;
-}
-
-// tape: n words from shared memory into the record and zeros up to word end (the padding to the next field, so a record
-// does not depend on what the buffer held before), lane-strided (each warp store is one coalesced 128-byte line when
-// dst is aligned), streaming stores (__stcs: the adjoint reads the tape much later)
-__device__ __noinline__ void tape_put(float* dst, const float* src, int n, int end, int lane) {
-  for (int i = lane; i < end; i += 32) __stcs(dst + i, i < n ? src[i] : 0.f);
-}
-
-// constraint forces at the current jar, J^T f into tmp and grad = M qacc - qfrc_smooth - J^T f; returns |grad| (and
-// with DK_GRAD_COST in .y the warp sum of extra, reduced together with it)
-template <class S>
-// (forces: compute the row forces into efc_jv; false: the line search's update has stored them there)
-#if DK_GRAD_COST
-__device__ DK_INL_GRAD float2 newton_grad(S& s, int lane, bool forces = true, float extra = 0.f) {
-#else
-__device__ DK_INL_GRAD float newton_grad(S& s, int lane, bool forces = true) {
-#endif
-  if (forces)
-    for (int r = lane; r < s.nefc; r += 32) {
-      float ds, dd, c;
-      row_eval(s, r, s.efc_jar[r], &ds, &dd, &c);
-      s.efc_jv[r] = -ds;  // the line search's J p is not needed any more
-    }
-  __syncwarp();
-  SUBPROF(20);
-  rows_jtf(s, s.efc_jv, s.tmp, lane);
-  float gn = 0.f;
-  for (int i = lane; i < NV; i += 32) { float g = s.Ma[i] - s.qsm[i] - s.tmp[i]; s.grad[i] = g; gn += g * g; }
-  __syncwarp();
-#if DK_GRAD_COST
-  for (int o = 16; o > 0; o >>= 1) {  // warp_sum of both (the same sums, interleaved)
-    gn += __shfl_xor_sync(0xffffffffu, gn, o);
-    extra += __shfl_xor_sync(0xffffffffu, extra, o);
-  }
-  return make_float2(sqrtf(gn), extra);
-#else
-  return sqrtf(warp_sum(gn));
-#endif
-}
-
-// out = A v for a symmetric shared NV x NV matrix stored as its packed lower triangle
-// (a split of rows 32.. over the warp with shuffle sums, instead of their second trip, was 0.4% / 2.4% slower on the
-// V100 / RTX 3090; the element as `j <= i ? A[ri + j] : A[TRI(j, 0) + i]`, meant as two predicated loads at immediate
-// offsets, compiles to the same address select; a padded full copy of M does not fit SimN at 11 worlds per SM)
-__device__ DK_INL_MATVEC void matvec(const float* A, const float* v, float* out, int lane) {
-  for (int i = lane; i < NV; i += 32) {  // one trip count for all lanes: element (i, j) from row max(i, j)
-    const int ri = TRI(i, 0);
-    float acc = 0.f, acc2 = 0.f;  // even / odd columns
-#pragma unroll
-    for (int j = 0; j < NV; j++) {  // fully unrolled, no branches: TRI(j, 0) is a constant
-      const float* e = A + (j <= i ? ri + j : TRI(j, 0) + i);
-      if (j & 1) acc2 += *e * v[j]; else acc += *e * v[j];
-    }
-    out[i] = acc + acc2;
-  }
-  __syncwarp();
-}
+""" + _rb.newton_common_device(forest=True) + r"""
 
 // total cost at the current qacc (needs Ma and efc_jar)
 template <class S>
@@ -1727,6 +1559,9 @@ __device__ void substep_pre(S& s, const float* ctrl, int lane, float* rec) {
     s.nefc = 0;  // s.unsupported accumulates over substeps; the caller clears it
     if (PHASE != 2) {  // (PHASE 2: the caller loaded the collision's contacts)
       s.ncon = 0;
+#if FEAT_CAPACITY_DIAG
+      s.cap_xrows = 0;
+#endif
       s.min_nu_bits = 0x7f800000;  // +inf
     }
   }
@@ -1822,21 +1657,31 @@ __device__ void substep_pre(S& s, const float* ctrl, int lane, float* rec) {
       if (a < na) s.M[TRI(j, ad[a])] = dot3(aw[a], n) + dot3(av[a], f);
     if (rfree) {
       const int r0 = c_dadr[rt];
-      for (int t = 0; t < 6; t++) {
-        dof_motion(rt, t, q1, O, O, kw, kv);
-        s.M[TRI(j, r0 + t)] = dot3(kw, n) + dot3(kv, f);
+      float R1[9];
+      q2m_fma(q1, R1);
+      for (int t = 0; t < 3; t++) {
+        s.M[TRI(j, r0 + t)] = f[t];
+        s.M[TRI(j, r0 + 3 + t)] = R1[t] * n[0] + R1[3 + t] * n[1] + R1[6 + t] * n[2];
       }
     }
   }
   if (b >= 1 && b < NB && JT_OF(b) == JFREE) {
     float J1[10];
+    float R1[9];
     const int r0 = c_dadr[b];
     for (int k = 0; k < 10; k++) J1[k] = s.J[b][k];
+    q2m_fma(q1, R1);
     for (int j = 0; j < 6; j++) {
-      dof_motion(b, j, q1, O, O, sw, sv);
+      for (int k = 0; k < 3; k++) {
+        sw[k] = j >= 3 ? R1[3 * k + j - 3] : 0.f;
+        sv[k] = j < 3 && k == j ? 1.f : 0.f;
+      }
       apply_inertia(J1, sw, sv, n, f);
       for (int i = 0; i <= j; i++) {
-        dof_motion(b, i, q1, O, O, kw, kv);
+        for (int k = 0; k < 3; k++) {
+          kw[k] = i >= 3 ? R1[3 * k + i - 3] : 0.f;
+          kv[k] = i < 3 && k == i ? 1.f : 0.f;
+        }
         s.M[TRI(r0 + j, r0 + i)] = dot3(kw, n) + dot3(kv, f) + (i == j ? c_armature[r0 + j] : 0.f);
       }
     }
@@ -2135,6 +1980,10 @@ __device__ void substep_pre(S& s, const float* ctrl, int lane, float* rec) {
   if (lane == 0) {
     int need = ndof + ncon + 3 * ntri + 2 * nquad;
     if (need > NEFC) s.unsupported |= 16;  // constraint rows beyond capacity are dropped
+#if FEAT_CAPACITY_DIAG
+    s.cap_con = max(s.cap_con, s.ncon);
+    s.cap_rows = max(s.cap_rows, need + s.cap_xrows);
+#endif
     s.nefc = min(need, NEFC);
     s.nefc_dof = ndof;  // dof rows (frictionloss, limits) come first; contact rows follow
   }
@@ -2411,120 +2260,17 @@ __device__ __forceinline__ void substep(S& s, const float* ctrl, int iterations,
   substep_post(s, iterations, lane, niter_out, rec);
 }
 
-// The split forward (host.py: k_pre, k_post, dk_forward_split): substep_pre and substep_post as two kernels, each
-// with its own state (SimP, SimN: only what that half uses, so more worlds fit an SM, and each kernel's code is about
-// half of k_substep's). Their members have struct Sim's names, so the device code above runs unchanged on all three;
-// arrays that live in global memory are pointers there (struct Hand, one per world: what substep_pre hands to
-// substep_post).
-// substep_post runs on SimNT<SPLIT_NCON, SPLIT_NEFC> in shared memory when the world's contacts and rows fit (corpora:
-// at most 31 contacts and 122 rows), else on a full-capacity SimN in Hand (global memory, the same code).
-// Beyond 64 contacts (tabletop scenes: some 90 contacts at rest), the full capacity (SimN of 17 KB at 128 contacts).
-// At a capacity of 64 (65 to 4096 pairs: the hand-on-arm scenes) 64 contacts and 256 rows: P2P's capsule-handle
-// objects overflow 32 / 128 in some worlds, and the overflow path made k_post 9% slower (Clariden GH200, 1,024 worlds:
-// 0.410 ms per launch at 32 / 128, 0.376 at 64 / 256, 0.446 with every world on the global-memory path; the cube
-// 0.305 / 0.309; same results to the bit). DK_FP32_DEFINES="CV_EPA_C=1 SPLIT_NCON=32 SPLIT_NEFC=128" restores 32 / 128.
+// The split forward (host.py: k_pre, k_post, dk_forward_split): substep_pre (SimP) and substep_post (SimN) run as
+// separate kernels communicating via per-world Hand in global memory. substep_post uses shared-memory SimNT<SPLIT_NCON,
+// SPLIT_NEFC> when a world's contacts/rows fit and falls back to global SimN otherwise.
+// Override via DK_FP32_DEFINES="CV_EPA_C=1 SPLIT_NCON=32 SPLIT_NEFC=128" if tighter shared memory is needed.
 #ifndef SPLIT_NCON
 #define SPLIT_NCON (MAXCON >= 64 ? MAXCON : MAXCON < 32 ? MAXCON : 32)  // k_post's shared-memory capacity: contacts
 #endif
 #ifndef SPLIT_NEFC
 #define SPLIT_NEFC (MAXCON > 64 ? NEFC : MAXCON == 64 ? (NEFC < 256 ? NEFC : 256) : NEFC < 128 ? NEFC : 128)  // and rows
 #endif
-template <int NC, int NR>
-struct SimNT {  // substep_post: Newton, implicitfast; capacity NC contacts, NR rows. Members whose lifetimes do not
-  float M[NTRI], L[NTRI];  // overlap share storage (unions), the read-only ones the loop seldom reads stay in Hand
-  float qacc[NV], Ma[NV];
-  union { float grad[NV], p[NV]; };  // grad is last read by p = -grad (in place)
-  union { float Mp[NV], tmp[NV]; };  // Mp: line search to update; tmp: J'f (newton_grad), start's qacc, implicitfast
-  float efc_D[NR], efc_jar[NR];
-  unsigned char efc_kind[NR], efc_a[NR];
-  signed char efc_b[NR];
-  int ncon, nefc, unsupported, min_nu_bits, nefc_dof;
-  union {
-    float con_C[NC][CC];  // the Hessian assembly only (J p, the forces and their per-contact sums are dead there)
-    alignas(16) float cbuf[CHOL_CB];  // CHOL_SOLVE's scratch: the factorizations (con_C is dead from there on)
-    struct {
-      union { float con_dot[NC][CD], con_f[NC][CD]; };
-      float efc_jv[NR];
-    };
-  };
-  unsigned short con_row[NC];
-  unsigned char con_dim[NC], con_nrow[NC], con_nd[NC];
-  float *qpos, *qvel;  // the kernel's outputs (implicitfast only)
-  const float *qsm, *qacc0, *con_mu, *efc_aref;  // in Hand
-  const int* con_pair;
-  const float (*con_J)[CD][KDOF];
-  const unsigned char (*con_dof)[KDOF];
-  const unsigned long long* con_mask;
-  const unsigned* kvoff;  // in Hand
-  float (*oforce)[3];  // the contacts' frame forces at the solution (null: not wanted; Hand::con_force)
-#ifdef DK_PROFILE
-  long long prof[NPROF], prof_t, prof_u;
-#endif
-#ifdef DK_TAPE_VERIFY
-  float Lv[NTRI];
-#endif
-};
-typedef SimNT<SPLIT_NCON, SPLIT_NEFC> SimN;  // k_post's shared memory
-typedef SimNT<MAXCON, NEFC> SimNfull;  // the worlds beyond it (Hand::big)
-
-struct Hand {
-  float M[NTRI], qsm[NV], qacc0[NV];
-#if HAS_DEFER
-  float gx[NGEOMC][3], gq[NGEOMC][4];  // k_pre_a's geom poses, for k_ccd
-  unsigned char con_slot[MAXCON];
-#endif
-  float efc_D[NEFC], efc_aref[NEFC];
-  alignas(16) float con_J[MAXCON][CD][KDOF];  // (16-byte aligned: con_jv's 128-bit loads)
-  float con_mu[MAXCON];
-  int con_pair[MAXCON], con_dim[MAXCON], con_row[MAXCON], con_nrow[MAXCON], con_nd[MAXCON];
-  int ncon, nefc, nefc_dof, unsupported, min_nu_bits;
-  unsigned char efc_kind[NEFC], efc_a[NEFC];
-  signed char efc_b[NEFC];
-  alignas(16) unsigned char con_dof[MAXCON][KDOF];
-  unsigned long long con_mask[MAXCON];
-  unsigned kvoff[(NV + 31) / 32];
-  float con_force[MAXCON][3];  // the last substep's contact forces in the contact frames (substep_post)
-  float con_dist[MAXCON], con_pos[MAXCON][3], con_frame[MAXCON][9];  // substep_pre's (collision, Jacobians, rows)
-  SimNfull big;  // k_post's state of a world whose contacts or rows exceed SimN's capacity
-};
-
-struct SimP {  // substep_pre: smooth dynamics, qacc_smooth, collision, contact Jacobians (into Hand), rows (into Hand)
-  float Q[NB][4], X[NB][3];
-  float W[NB][3], V[NB][3];  // body velocities, then (body forces to contact Jacobians) the hinge motion subspaces
-  union {  // the smooth phase's body quantities, then qacc_smooth's factor, then the collision's geoms and candidates
-    struct { float AL[NB][3], A[NB][3], F[NB][3], N[NB][3], J[NB][10]; };
-    struct { float L[NTRI]; alignas(16) float cbuf[CHOL_CB]; };  // CHOL_SOLVE's scratch
-#if BROAD_GROUPS
-    struct { float gx[NGEOMC][3], gq[NGEOMC][4], con_dot[MAXCON][CD]; unsigned short cand[NCAND], gcand[NGRP]; };
-#else
-    struct { float gx[NGEOMC][3], gq[NGEOMC][4], con_dot[MAXCON][CD]; unsigned short cand[NPAIR]; };
-#endif
-  };
-  float* M;  // in Hand (the stores of the CRB, the loads of qacc_smooth's factorization)
-  float qpos[NQ], qvel[NV], zero[NV], qsm[NV], qacc0[NV];
-  float com[3], fric;
-  float fixq[NFIX > 0 ? NFIX : 1][4], fixx[NFIX > 0 ? NFIX : 1][3];  // the fixtures' placements (com words)
-  int ncon, nefc, unsupported, min_nu_bits, nefc_dof;
-  int con_pair[MAXCON], con_dim[MAXCON], con_row[MAXCON], con_nrow[MAXCON], con_nd[MAXCON];
-  float con_mu[MAXCON];
-  unsigned char con_slot[MAXCON];
-  float *con_dist, (*con_pos)[3], (*con_frame)[9];  // in Hand
-  float (*con_J)[CD][KDOF];
-  unsigned char (*con_dof)[KDOF];
-  unsigned long long* con_mask;
-  unsigned* kvoff;  // in Hand
-  unsigned char *efc_kind, *efc_a;
-  signed char* efc_b;
-  float *efc_D, *efc_aref;
-#if HAS_DEFER
-  int2* cvq;  // k_pre_a: the queue of convex pairs (world, pair) for k_ccd, its counter and capacity; null: none
-  int *cvn, cvcap, world;
-#endif
-#ifdef DK_PROFILE
-  long long prof[NPROF], prof_t, prof_u;
-#endif
-};
-"""
+""" + _structs.split_structs(forest=True)
 
 
 
@@ -2553,5 +2299,5 @@ def object_hooks(src, hooks, terrain, m=None):
     the host text of a terrain build with deferred pairs gets forest_engine.terrain's Hand hooks too)."""
     if terrain is None:
         return src
-    from nablaengine.forest_engine import terrain as _terrain
+    from nablaengine.forest_engine.features import terrain as _terrain
     return _terrain.object_hooks(src, hooks, terrain, m)

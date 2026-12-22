@@ -10,7 +10,7 @@ from pathlib import Path
 
 import numpy as np
 from nablaengine._shared import _yaw_rotation, grid_pattern  # noqa: F401 (also this module's API)
-from nablaengine import compiler, config, sources
+from nablaengine import _ffi_common, compiler, config, sources
 
 ITERATIONS, SUBSTEPS, CLAMP_KV, NORMAL = 10, 4, 0, 3
 CLAMP_SOFT, GRAD_DECAY = 0.2, 1.0
@@ -24,8 +24,9 @@ VARIANTS = sources.VARIANTS
 FWD_UNIT = "dk_fwd"
 ARTIFACT_VERSION = 1
 SOURCES = ("cuda.py", "jax_ffi.py", "torch_ffi.py", "sources.py", "compiler.py", "config.py", "ffi_cmdbuf.py",
-           "_shared.py", "_cuda_shared.py", "_patch.py", "fixtures.py", "engines.py", "ccd.py", "boxbox.py",
-           "dual.py", "params.py", "terrain.py", "g1_engine/*.py", "forest_engine/*.py", "model/*.py")
+           "_ffi_common.py", "_shared.py", "_cuda_shared.py", "_patch.py", "fixtures.py", "engines.py", "ccd.py",
+           "boxbox.py", "dual.py", "params.py", "terrain.py", "cuda_src/*.cuh", "engine_common/*.py", "g1_engine/*.py",
+           "forest_engine/*.py", "forest_engine/*/*.py", "model/*.py")
 _tag = sources._tag
 
 
@@ -41,79 +42,26 @@ def _err(msg, exc=TypeError):
     return exc(f"nablaengine.torch_ffi: {msg}")
 
 
-TORCH_UNIT = r"""
-#include <cuda_runtime.h>
-// the diagnostic counters of jax_ffi's FFI unit (k_diag_fwd / k_diag_bwd, the same counts) into a caller's
-// (NDIAG,) uint64 array: one launch per forward / backward instead of one elementwise kernel per count
-@DEFINES@
-namespace {
-__device__ __forceinline__ void diag_add(unsigned long long* d, int k, unsigned v) {
-  __syncwarp();
-  for (int o = 16; o > 0; o >>= 1) v += __shfl_down_sync(0xffffffffu, v, o);
-  if ((threadIdx.x & 31) == 0 && v) atomicAdd(&d[k], (unsigned long long)v);
-}
-__device__ __forceinline__ bool all_finite(const float* x, int n) {
-  bool ok = true;
-  for (int i = 0; i < n; i++) ok &= isfinite(x[i]);
-  return ok;
-}
-__global__ void k_tdiag_fwd(unsigned long long* d, int nw, int nsub, int iterations, const int* info,
-                            const float* tape) {
-  unsigned unsup = 0, lim = 0, refact = 0, nonconv = 0, sing = 0, ocon = 0, orow = 0;
-  for (int w = blockIdx.x * blockDim.x + threadIdx.x; w < nw; w += gridDim.x * blockDim.x) {
-    unsup += info[4 * w + 3] != 0;
-    ocon += (info[4 * w + 3] & OVERFLOW_CONTACTS) != 0; orow += (info[4 * w + 3] & OVERFLOW_ROWS) != 0;
-    lim += info[4 * w] >= iterations;
-    if (tape)
-      for (int k = 0; k < nsub; k++) {
-        unsigned f = __float_as_uint(tape[((size_t)w * nsub + k) * REC_WORDS + OFF_FLAGS]);
-        refact += (f & TAPE_REFACT) != 0; nonconv += (f & TAPE_NONCONV) != 0; sing += (f & TAPE_SINGULAR) != 0;
-      }
-  }
-  diag_add(d, D_FWD_UNSUPPORTED_WORLDS, unsup); diag_add(d, D_FWD_ITERATION_LIMIT_WORLDS, lim);
-  diag_add(d, D_REFACT_RECORDS, refact); diag_add(d, D_NONCONV_RECORDS, nonconv);
-  diag_add(d, D_SINGULAR_RECORDS, sing);
-  diag_add(d, D_FWD_CONTACT_OVERFLOW_WORLDS, ocon); diag_add(d, D_FWD_ROW_OVERFLOW_WORLDS, orow);
-  if (blockIdx.x == 0 && threadIdx.x == 0) {
-    atomicAdd(&d[D_FWD_CALLS], 1ull); atomicAdd(&d[D_FWD_WORLDS], (unsigned long long)nw);
-    if (tape) atomicAdd(&d[D_TAPE_RECORDS], (unsigned long long)nw * nsub);
-  }
-}
-__global__ void k_tdiag_bwd(unsigned long long* d, int nw, const float* gq, const float* gv, const float* gu,
-                            const float* cq, const float* cv, int* info) {
-  unsigned rows = 0, rq = 0, rv = 0, ru = 0, rc = 0, rm = 0, nd = 0;
-  for (int w = blockIdx.x * blockDim.x + threadIdx.x; w < nw; w += gridDim.x * blockDim.x) {
-    unsigned b = (all_finite(gq + (size_t)w * NQ, NQ) ? 0u : (unsigned)NONFINITE_QPOS)
-                 | (all_finite(gv + (size_t)w * NV, NV) ? 0u : (unsigned)NONFINITE_QVEL)
-                 | (all_finite(gu + (size_t)w * NU, NU) ? 0u : (unsigned)NONFINITE_CTRL)
-                 | (all_finite(cq + (size_t)w * NQ, NQ) && all_finite(cv + (size_t)w * NV, NV) ? 0u
-                                                                                                : (unsigned)NONFINITE_COT);
-    int f = info[w];
-    info[w] = f | (int)(b << NONFINITE_SHIFT);
-    rows += (b & 7u) != 0; rq += (b & NONFINITE_QPOS) != 0; rv += (b & NONFINITE_QVEL) != 0;
-    ru += (b & NONFINITE_CTRL) != 0; rc += (b & NONFINITE_COT) != 0; rm += (f & ADJ_REPLAY_MISMATCH) != 0;
-    nd += (f & ADJ_NOSLIP_DEPENDENT) != 0;  // (forest_engine.noslip: the noslip adjoint's gradient is not valid)
-  }
-  diag_add(d, D_NONFINITE_ROWS, rows); diag_add(d, D_NONFINITE_QPOS_ROWS, rq); diag_add(d, D_NONFINITE_QVEL_ROWS, rv);
-  diag_add(d, D_NONFINITE_CTRL_ROWS, ru); diag_add(d, D_NONFINITE_COTANGENT_ROWS, rc);
-  diag_add(d, D_REPLAY_MISMATCH_WORLDS, rm); diag_add(d, D_NOSLIP_DEPENDENT_WORLDS, nd);
-  if (blockIdx.x == 0 && threadIdx.x == 0) {
-    atomicAdd(&d[D_BWD_CALLS], 1ull); atomicAdd(&d[D_BWD_ROWS], (unsigned long long)nw);
-  }
-}
-unsigned diag_grid(long long nw) { long long g = (nw + 255) / 256; return (unsigned)(g < 1 ? 1 : g > 160 ? 160 : g); }
-}  // namespace
-extern "C" int dk_torch_diag_fwd(cudaStream_t st, unsigned long long* d, int nw, int nsub, int iterations,
-                                 const int* info, const float* tape) {
-  k_tdiag_fwd<<<diag_grid(nw), 256, 0, st>>>(d, nw, nsub, iterations, info, tape);
-  return (int)cudaGetLastError();
-}
-extern "C" int dk_torch_diag_bwd(cudaStream_t st, unsigned long long* d, int nw, const float* gq, const float* gv,
-                                 const float* gu, const float* cq, const float* cv, int* info) {
-  k_tdiag_bwd<<<diag_grid(nw), 256, 0, st>>>(d, nw, gq, gv, gu, cq, cv, info);
-  return (int)cudaGetLastError();
-}
-"""
+TORCH_UNIT = (
+    "\n#include <cuda_runtime.h>\n"
+    "// the diagnostic counters of jax_ffi's FFI unit (k_diag_fwd / k_diag_bwd, the same counts) into a caller's\n"
+    "// (NDIAG,) uint64 array: one launch per forward / backward instead of one elementwise kernel per count\n"
+    "@DEFINES@\n"
+    "namespace {\n"
+    + sources.diag_kernels_source(prefix="k_tdiag", param_ptr=True)
+    + "unsigned diag_grid(long long nw) { long long g = (nw + 255) / 256; return (unsigned)(g < 1 ? 1 : g > 160 ? 160 : g); }\n"
+    "}  // namespace\n"
+    'extern "C" int dk_torch_diag_fwd(cudaStream_t st, unsigned long long* d, int nw, int nsub, int iterations,\n'
+    "                                 const int* info, const float* tape) {\n"
+    "  k_tdiag_fwd<<<diag_grid(nw), 256, 0, st>>>(d, nw, nsub, iterations, info, tape);\n"
+    "  return (int)cudaGetLastError();\n"
+    "}\n"
+    'extern "C" int dk_torch_diag_bwd(cudaStream_t st, unsigned long long* d, int nw, const float* gq, const float* gv,\n'
+    "                                 const float* gu, const float* cq, const float* cv, int* info) {\n"
+    "  k_tdiag_bwd<<<diag_grid(nw), 256, 0, st>>>(d, nw, gq, gv, gu, cq, cv, info);\n"
+    "  return (int)cudaGetLastError();\n"
+    "}\n"
+)
 
 
 def _torch_unit(m, rec_words=None):
@@ -193,7 +141,7 @@ def _build(arch, model_dir=None, model=None, foot_pairs=None, set_current=True, 
         set_current = False
     cspec = sources.contact_spec(m, contact_forces, foot_wrench, contact_frame, terrain, foot_normal)
     if cspec is None and contact_grad:
-        from nablaengine.g1_engine import contact_forces as _cf
+        from nablaengine.engine_common import contact_forces as _cf
         cspec = _cf.as_spec("last", None, False, terrain is not None, m)
     if cspec is not None:
         contact_forces = cspec
@@ -221,9 +169,12 @@ def _build(arch, model_dir=None, model=None, foot_pairs=None, set_current=True, 
         rec += sources._bam_tape_words(m)
     rec += sources._gain_tape_words(m, params) + sources._iw_tape_words(m, params)
     units["dk_torch.cu"], defines["dk_torch.cu"] = _torch_unit(m, rec), []
+    if E.forest and any("#define DK_ADJ_GEOM_POOL 1" in u for u in units.values()):
+        from nablaengine.forest_engine import adj_geom_pool as _agp
+        units["dk_torch.cu"] += _agp.FFI_POOL
     if capacity_diag:
         from nablaengine._optional import FOREST, load as _load
-        _capd = _load("nablaengine.forest_engine", FOREST, "capacity_diag")
+        _capd = _load("nablaengine.forest_engine.queries", FOREST, "capacity_diag")
         units["dk_torch.cu"] = _capd.torch_unit(units["dk_torch.cu"])
     nov = terrain.velocity_words() + terrain.material_words() if terrain is not None else 0
     if params or nov:
@@ -456,14 +407,9 @@ def raycast(pos, rot, offsets, directions, alignment="base", max_distance=10.0):
     init(dev)
     if "terrain_rays" not in _STATE["fns"]:
         raise _err("raycast needs a terrain build: init(terrain=TerrainConfig(...)) and set_terrain()", RuntimeError)
-    if alignment == "base":
-        R = rot
-    elif alignment == "yaw":
-        R = _yaw_rotation(rot)
-    elif alignment == "world":
-        R = torch.eye(3, device=rot.device, dtype=rot.dtype).unsqueeze(0).expand(rot.shape[0], -1, -1)
-    else:
-        raise ValueError(f"alignment {alignment!r}: 'base', 'yaw' or 'world'")
+    R = _ffi_common.raycast_rotation(
+        rot, alignment, _yaw_rotation,
+        lambda r: torch.eye(3, device=r.device, dtype=r.dtype).unsqueeze(0).expand(r.shape[0], -1, -1))
     B, N = pos.shape[0], offsets.shape[0]
     origins = (pos.unsqueeze(1) + torch.einsum("bij,nj->bni", R, offsets)).contiguous()
     rays = torch.einsum("bij,nj->bni", R, directions).contiguous()
@@ -678,11 +624,8 @@ def contact_table(con, substeps=None):
     """The contact output of forward / step (contacts=True), (B, width), as last_contacts' dict (and as
     jax_ffi.contact_table: per-substep tables, foot wrenches, tangents, terrain element with those options)."""
     import torch
-    from nablaengine.g1_engine import contact_forces as _cf
-    out = _cf.decode(con, _STATE["info"], substeps, _STATE.get("terrain_sand"))
-    out["pair"] = out["pair"].to(torch.int32)
-    out["valid"] = out["pair"] >= 0
-    return out
+    return _ffi_common.decode_contact_table(con, _STATE["info"], substeps, _STATE.get("terrain_sand"),
+                                            lambda x: x.to(torch.int32))
 
 
 def _sizes():
@@ -1002,26 +945,14 @@ def warn_overflow(d, where="nablaengine"):
     capacity (the loaded library's info["maxcon"] / info["nefc"]): the ones beyond were dropped, so those worlds miss
     support and friction forces (as jax_ffi.warn_overflow). The worlds of a call: info[:, 3] & OVERFLOW_CONTACTS /
     OVERFLOW_ROWS of forward(). init(max_contacts=, max_rows=) raises the capacities."""
-    import warnings
-    nc, nr = d.get("fwd_contact_overflow_worlds", 0), d.get("fwd_row_overflow_worlds", 0)
-    info = _STATE["info"] if _STATE else {}
-    maxcon, nefc = info.get("maxcon", 64), info.get("nefc", 192)
-    if nc or nr:
-        warnings.warn(f"{where}: {nc} world-steps exceeded the contact capacity ({maxcon} per world) and {nr} the "
-                      f"constraint-row capacity ({nefc}); their extra contacts / rows were dropped, so those worlds miss "
-                      f"support and friction forces (e.g. deep interpenetration; init(max_contacts=, max_rows=) raises "
-                      f"the capacities). See docs/api_torch.md, Diagnostics.", RuntimeWarning, stacklevel=3)
-    return nc + nr
+    return _ffi_common.warn_overflow(d, _STATE["info"] if _STATE else {}, where=where, doc="docs/api_torch.md")
 
 
 def capacity_counts(info):
     """(contacts_found, rows_needed), two (B,) int32 tensors, from forward()'s info of a build with
     init(capacity_diag=True) (info (B, 6)): as jax_ffi.capacity_counts (per world the largest over the call's substeps
     of the contacts found and the constraint rows needed before the capacities truncate them)."""
-    if info.dim() != 2 or info.shape[1] != 6:
-        raise _err(f"capacity_counts: info of shape {tuple(info.shape)}; the counts need a build with "
-                   "init(capacity_diag=True), whose forward info is (B, 6)", ValueError)
-    return info[:, 4], info[:, 5]
+    return _ffi_common.capacity_counts(info, "nablaengine.torch_ffi: capacity_counts")
 
 
 def set_overflow_warnings(enabled):

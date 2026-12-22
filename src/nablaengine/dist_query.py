@@ -216,7 +216,8 @@ def engine_text(m, foot_pairs, com_body, max_contacts=None, max_rows=None, terra
     include removed), mc (the contact capacity), mr (the row capacity or None). terrain: a TerrainConfig; params:
     per-world physics parameters (nablaengine.params). Not both (ValueError)."""
     import re
-    from nablaengine.forest_engine import adjoint, host, object_size, world_params
+    from nablaengine.forest_engine import adjoint, host
+    from nablaengine.forest_engine.params import object_size, world_params
     from nablaengine import engines, jax_ffi
     from nablaengine.params import as_params
     if not engines.is_forest(m):
@@ -270,7 +271,8 @@ def library_sources(m, foot_pairs, com_body, slots, max_contacts=None, max_rows=
     query geom, the unit's dist_set_terrain). params: per-world physics parameters (nablaengine.params; the com rows
     as the engine library's; object_size also in the queries' geom, forest_engine.object_size.queries). Not both
     (ValueError)."""
-    from nablaengine.forest_engine import dist_device, object_size
+    from nablaengine.forest_engine.queries import dist_device
+    from nablaengine.forest_engine.params import object_size
     e = engine_text(m, foot_pairs, com_body, max_contacts, max_rows, terrain, params)
     m, params, ter = e["m"], e["params"], e["ter"]
     engine, geoms = dist_device.apply(e["engine"], m, slots, **({"terrain": True} if ter else {}))

@@ -54,7 +54,7 @@ def main():
     sha, fp, w = run.split("-")[:3]
     if not sha or not fp.startswith("fp") or not w.startswith("w"):
         raise SystemExit(f"summarize.py: invalid run directory name {run!r} (expected <sha>-fp<0|1>-w<worlds>)")
-    res = dict(subset=int(os.environ.get("PARITY_SUBSET") or 1), engine=sha, parity=sys.argv[2] if len(sys.argv) > 2 else sha, fp64=fp == "fp1", worlds=int(w[1:]), mode=mode, cluster="clariden", steps=steps,
+    res = dict(subset=int(os.environ.get("PARITY_SUBSET") or 1), engine=sha, parity=sys.argv[2] if len(sys.argv) > 2 else sha, fp64=fp == "fp1", worlds=int(w[1:]), mode=mode, cluster=os.environ.get("PARITY_CLUSTER", "local"), steps=steps,
                flags={k: _anon(v) for k, v in os.environ.items() if k.startswith("DK_")})
     (out / "summary.json").write_text(json.dumps(res, indent=1))
     tot = sum(s["scenes"] for s in steps.values())

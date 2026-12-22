@@ -61,7 +61,7 @@ def hand_pairs(m):
 
 def clip_paths(sc):
     """Per world of a stage-43 scene: the clip's object positions (T + 1, 3) and quaternions, from windows.npz."""
-    from . import scenes4, scenes43
+    from .scenes import scenes4, scenes43
     obj = sc.meta["obj"]
     W = np.load(Path(scenes4.DATA) / obj / "windows.npz")
     key = {(str(c), int(s)): i for i, (c, s) in enumerate(zip(W["clip"], W["start"]))}

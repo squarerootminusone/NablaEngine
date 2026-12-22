@@ -218,7 +218,8 @@ LOAD_CONSTS
 def engine_kin(m, q, v, work):
     """The engine's (L (B, ntendon), J (B, ntendon, nv)) at the states (the used tendons; others NaN)."""
     from nablaengine import cuda
-    from nablaengine.forest_engine import adjoint, host, tendon
+    from nablaengine.forest_engine import adjoint, host
+    from nablaengine.forest_engine.features import tendon
     ts = tendon.used(m)
     sup = [[d for d, _ in tendon.support_list(m, t)] for t in ts]
     kt = max(len(s) for s in sup)

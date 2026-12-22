@@ -763,33 +763,31 @@ def sorted_build(m):
 
 
 SORT_ELEM_HOOKS = (
-    ("""  unsigned char sl[CPL];
-  float mu[CPL], ds[CPL], ps[CPL][3], fr[CPL][9];
-""", """  unsigned char sl[CPL];
-  float mu[CPL], ds[CPL], ps[CPL][3], fr[CPL][9];
-  unsigned short el[CPL];  // (forest_engine.terrain: the terrain element)
+    ("""    unsigned char sl[CPL];
+    float mu[CPL], ds[CPL];
+""", """    unsigned char sl[CPL];
+    float mu[CPL], ds[CPL];
+    unsigned short el[CPL];  // (forest_engine.terrain: the terrain element)
 """),
-    ("""      pr[h] = s.con_pair[c]; sl[h] = s.con_slot[c]; dm[h] = s.con_dim[c]; mu[h] = s.con_mu[c]; ds[h] = s.con_dist[c];
-""", """      pr[h] = s.con_pair[c]; sl[h] = s.con_slot[c]; dm[h] = s.con_dim[c]; mu[h] = s.con_mu[c]; ds[h] = s.con_dist[c];
-      el[h] = s.con_elem[c];
+    ("""      if (c < n) { pr[h] = s.con_pair[c]; sl[h] = s.con_slot[c]; dm[h] = s.con_dim[c]; mu[h] = s.con_mu[c]; ds[h] = s.con_dist[c]; }
+""", """      if (c < n) { pr[h] = s.con_pair[c]; sl[h] = s.con_slot[c]; dm[h] = s.con_dim[c]; mu[h] = s.con_mu[c]; ds[h] = s.con_dist[c]; el[h] = s.con_elem[c]; }
 """),
-    ("""      s.con_pair[r] = pr[h]; s.con_slot[r] = sl[h]; s.con_dim[r] = dm[h]; s.con_mu[r] = mu[h]; s.con_dist[r] = ds[h];
-""", """      s.con_pair[r] = pr[h]; s.con_slot[r] = sl[h]; s.con_dim[r] = dm[h]; s.con_mu[r] = mu[h]; s.con_dist[r] = ds[h];
-      s.con_elem[r] = el[h];
+    ("""        s.con_pair[r] = pr[h]; s.con_slot[r] = sl[h]; s.con_dim[r] = dm[h]; s.con_mu[r] = mu[h]; s.con_dist[r] = ds[h];
+""", """        s.con_pair[r] = pr[h]; s.con_slot[r] = sl[h]; s.con_dim[r] = dm[h]; s.con_mu[r] = mu[h]; s.con_dist[r] = ds[h];
+        s.con_elem[r] = el[h];
 """),
 )
 SORT_AUX_HOOKS = (
-    ("""  unsigned short el[CPL];  // (forest_engine.terrain: the terrain element)
-""", """  unsigned short el[CPL];  // (forest_engine.terrain: the terrain element)
-  unsigned ax[CPL];  // (the native candidate id)
+    ("""    unsigned short el[CPL];  // (forest_engine.terrain: the terrain element)
+""", """    unsigned short el[CPL];  // (forest_engine.terrain: the terrain element)
+    unsigned ax[CPL];  // (the native candidate id)
 """),
-    ("""      el[h] = s.con_elem[c];
-""", """      el[h] = s.con_elem[c];
-      ax[h] = s.con_aux[c];
+    ("""el[h] = s.con_elem[c]; }
+""", """el[h] = s.con_elem[c]; ax[h] = s.con_aux[c]; }
 """),
-    ("""      s.con_elem[r] = el[h];
-""", """      s.con_elem[r] = el[h];
-      s.con_aux[r] = ax[h];
+    ("""        s.con_elem[r] = el[h];
+""", """        s.con_elem[r] = el[h];
+        s.con_aux[r] = ax[h];
 """),
 )
 

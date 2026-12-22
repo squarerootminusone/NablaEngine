@@ -387,12 +387,7 @@ __device__ void noslip_pass(S& s, int lane, float* rec) {
     g.ns_A[b][a] = acc;
   }
   __syncwarp();
-  // the sweeps; islands (representative body ids < 64) by bits; the improvement of island j on lane j & 31
-  unsigned long long live = 0ull;
-#pragma unroll
-  for (int t = 0; t < NS_NSR; t++) if (isl[t] >= 0) live |= 1ull << isl[t];
-  for (int o = 16; o > 0; o >>= 1) live |= __shfl_xor_sync(FULL, live, o);
-  // every island with rows takes part (MuJoCo: also the ones without friction directions; they stop after 2 sweeps)
+  // the sweeps; every island with rows takes part (MuJoCo: also the ones without friction directions; they stop after 2 sweeps)
   unsigned long long all = 0ull;
   for (int r = lane; r < nefc; r += 32) {
     const int kind = s.efc_kind[r], a = s.efc_a[r];
@@ -1353,12 +1348,16 @@ __device__ __noinline__ void adj_noslip(Adj& s, const float* rec, int lane) {
     const float mus = 0.f;
 #endif
     float l[4] = {0.f, 0.f, 0.f, 0.f};  // n, t1, t2, r rows times lam1
-    for (int i = lane; i < NV; i += 32) {
+    constexpr int NDL_NS = (NV + 31) / 32;
+    float dc[NDL_NS][4];  // cached frame projections of ns_dof_col across the two loops
+    for (int h = 0; h < NDL_NS; h++) {
+      const int i = lane + 32 * h;
+      if (i >= NV) continue;
       float col[3], ang[3];
       ns_dof_col(s, pair, p, i, col, ang);
+      dc[h][0] = dot3(fr, col); dc[h][1] = dot3(fr + 3, col); dc[h][2] = dot3(fr + 6, col); dc[h][3] = dot3(fr, ang);
       const float li = s.ns_l1[i];
-      l[0] += dot3(fr, col) * li; l[1] += dot3(fr + 3, col) * li; l[2] += dot3(fr + 6, col) * li;
-      l[3] += dot3(fr, ang) * li;
+      for (int q = 0; q < 4; q++) l[q] += dc[h][q] * li;
     }
     for (int q = 0; q < 4; q++) l[q] = warp_sum(l[q]);
     float phi[6] = {0.f, 0.f, 0.f, 0.f, 0.f, 0.f}, psi[6] = {0.f, 0.f, 0.f, 0.f, 0.f, 0.f};
@@ -1384,11 +1383,9 @@ __device__ __noinline__ void adj_noslip(Adj& s, const float* rec, int lane) {
       if (dim >= 3) ct[t] += wq * ((q & 1) ? -1.f : 1.f) * (t == 2 ? mus : mu) * psi[q];
     }
     if (cn != 0.f || ct[0] != 0.f || ct[1] != 0.f || ct[2] != 0.f)
-      for (int i = lane; i < NV; i += 32) {
-        float col[3], ang[3];
-        ns_dof_col(s, pair, p, i, col, ang);
-        s.ns_g[i] += D * (cn * dot3(fr, col) + ct[0] * dot3(fr + 3, col) + ct[1] * dot3(fr + 6, col)
-                          + ct[2] * dot3(fr, ang));
+      for (int h = 0; h < NDL_NS; h++) {
+        const int i = lane + 32 * h;
+        if (i < NV) s.ns_g[i] += D * (cn * dc[h][0] + ct[0] * dc[h][1] + ct[1] * dc[h][2] + ct[2] * dc[h][3]);
       }
     __syncwarp();
   }

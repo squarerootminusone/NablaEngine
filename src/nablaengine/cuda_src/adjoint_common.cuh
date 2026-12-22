@@ -50,14 +50,15 @@ __device__ void body_local_vjp(int b, const float* Q, const float* ipos, const f
   qmul(Q, c_iquat + 4 * b, qi);
   const float* d = c_inert + 3 * b;
   const float m = c_mass[b];
-  float IW[3], IL[3], IL2[3], IWl[3], IWy[3], X[3], IX[3];
-  inert_mul(qi, d, W, IW);
-  inert_mul(qi, d, AL, IL);
-  inert_mul(qi, d, AL2, IL2);
-  inert_mul(qi, d, Wl, IWl);
-  inert_mul(qi, d, Wy, IWy);
+  float Is[6], IW[3], IL[3], IL2[3], IWl[3], IWy[3], X[3], IX[3];
+  sym3_from_qd(qi, d, Is);
+  sym3_mul(Is, W, IW);
+  sym3_mul(Is, AL, IL);
+  sym3_mul(Is, AL2, IL2);
+  sym3_mul(Is, Wl, IWl);
+  sym3_mul(Is, Wy, IWy);
   cross(Wl, W, X);  // Wl x W
-  inert_mul(qi, d, X, IX);
+  sym3_mul(Is, X, IX);
   // forces (bVl = F1, bWl = N1, bVy = F2, bWy = N2)
   float wc[3], wwc[3], F1[3], F2[3];
   cross(W, c, wc);
@@ -136,8 +137,8 @@ __device__ __noinline__ void adj_limits(Adj& s, int lane, float* dbg_in) {
       const int r = nl + __popc(bal & below);
       const float pos = fminf(dmin, dmax), sg = dmin < dmax ? 1.f : -1.f;  // lower limit: J = +e_i, upper: -e_i
       const bool act = (s.zone[r >> 5] >> (r & 31)) & 1u;
-      float ri[6], pq, pv;
-      adj_row_impedance(c_jsolref, c_jsolimp, pos, c_dinvw[i], ri);
+      float ri[6] = {0.f, 0.f, 0.f, 0.f, 0.f, 0.f}, pq, pv;
+      if (act || dbg) adj_row_impedance(c_jsolref, c_jsolimp, pos, c_dinvw[i], ri);
       const float k = ri[0], b = ri[1], imp = ri[2], dimp = ri[3], D = ri[4], dD = ri[5];
       if (act) {
         limit_row_vjp(sg, pos, s.a[i], s.v[i], s.lam[i], k, b, imp, dimp, D, dD, &pq, &pv);

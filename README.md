@@ -24,8 +24,11 @@ change on `main` is checked against MuJoCo C first. Results per scene, speed and
 
 <p align="center"><img src="docs/assets/readme/speed_vs_diffsim.svg" alt="Million samples per second (with gradients) at 1,024 vs 4,096 worlds on one GH200: NablaEngine m30 1.70 M and 2.59 M; upstream NablaEngine 1.0.5 0.99 M at 1,024; MuJoCo Warp #1535 342k and 752k; MuJoCo C on 288 CPU cores 61k and 73k; Genesis 9k and 31k; MJX 14k and 18k; DiffMJX 8k and over 7 min. Multi-GPU Play2Perfect training: 4x1,024 (4 GPUs) 869k samples/s (3.33x, 83% scaling efficiency) vs 1x1,024 (1 GPU) 261k samples/s." width="880"></p>
 
-Benchmarked on [Play2Perfect](https://arxiv.org/abs/2606.26428) with a 6.67 ms physics step (float32 on one GH200 each; MuJoCo C in float64 on 288 CPU cores). [∇Mimic](https://github.com/sailab-ai/NablaMimic)'s BONES-SEED and LAFAN1 performance
-matches upstream NablaEngine 1.0.5.
+<p align="center"><img src="docs/assets/readme/play2perfect_training.svg" alt="Play2Perfect training goals per episode vs wall-clock time on Clariden GH200: NablaEngine m30 4x1,024 (4 GPUs) reaches 20 goals/ep in 9.7 min and 29.6 (peak 31.5) in 108 min (17.5 on 3.33 ms play eval vs Play2Perfect 7-day 10.3); NablaEngine m30 1x1,024 reaches 20 goals/ep in 51.4 min and 21.7 (peak 22.5) at 84 min; NablaEngine m28 1x1,024 reaches 20 goals/ep in 70.3 min and 21.4 (peak 22.8) at 120 min; original Play2Perfect PPO stays at 0.0 over 2 h." width="880"></p>
+
+<p align="center"><img src="docs/assets/readme/lafan1_multigpu.svg" alt="NablaMimic on LAFAN1 (40 clips, lafan1_nominal_origin, NablaEngine m30): 4 GPUs (4x2,048 worlds, 1.56 M samples/s, 82% scaling efficiency) reaches 0.721 in 1.09 min, 0.866 in 3.55 min, 0.890 in 5.24 min, 0.906 in 8.06 min (2.21x faster than 1 GPU's 17.77 min), and 0.927 in 26.45 min with 0/40 failed clips." width="880"></p>
+
+Benchmarked on [Play2Perfect](https://arxiv.org/abs/2606.26428) with a 6.67 ms physics step (float32 on one GH200 each; MuJoCo C in float64 on 288 CPU cores). On [∇Mimic](https://github.com/sailab-ai/NablaMimic) LAFAN1, 1-GPU tracking matches upstream NablaEngine 1.0.5 and 4-GPU data-parallel training (`4×2,048` worlds) reaches `0.906` in `8.1 min` (`2.2×` faster than 1 GPU) and `0.927` in `26.5 min` (`0/40` failed clips).
 
 Gradient error on the same scene, against central differences of MuJoCo C in float64:
 

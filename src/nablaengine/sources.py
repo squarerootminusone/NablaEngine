@@ -1151,6 +1151,8 @@ def library_sources(m, foot_pairs, forward_unit=False, target=None, terrain=None
     if E.forest:
         for u in units:
             defines.setdefault(u, [])
+            if _impl is not None and "DK_FREE_GYRO" in units[u]:
+                defines[u].append("-DDK_FREE_GYRO=1")
             defines[u] += cuda.forest_hold_defines(target, units[u], defines[u])
     _rec_w = (_impl.tape_words(m, mc, icfg) if _impl is not None
               else g1_tape.rec_words(m, mc, g1_tape.kind(ter), mr_in, **({"motor": True} if motor else {})))

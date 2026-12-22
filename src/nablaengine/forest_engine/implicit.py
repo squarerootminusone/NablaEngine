@@ -363,7 +363,9 @@ __device__ __forceinline__ void impl_anchor_lookup(S& s, int ncon, int lane) {
   }
   __syncwarp();
 }
+"""
 
+IMPL_POST_DEVICE = r"""
 // ===========================================================================
 // Warp-parallel row-major partial-pivoted LU (NV <= 64):
 //   P H = L U, stored in-place in row-major H[NV * NV] (unit diagonal of L implicit), piv[k] = pivot row at step k.
@@ -713,12 +715,31 @@ __device__ void impl_hessian_sym(S& s, int ncon, const unsigned (&world)[CPL], c
   __syncwarp();
 }
 
+// Add exact 6x3 free-body gyroscopic Jacobian h*G(v) into dense H[NV * NV]
+#ifdef DK_FREE_GYRO
+#if DK_FREE_GYRO
+__device__ __forceinline__ void impl_hessian_fg(const float* fg_p, const float* fg_R, const float* v, float h,
+                                                float* H, int lane) {
+  if (lane < NFG) {
+    const int d0 = c_fg_dof[lane];
+    float G[18];
+    fg_hg(fg_p, v + d0 + 3, fg_R, h, G);
+    for (int i = 0; i < 6; i++)
+      for (int j = 0; j < 3; j++) H[(d0 + i) * NV + (d0 + 3 + j)] += G[3 * i + j];
+  }
+  __syncwarp();
+}
+#endif
+#endif
+
 // Evaluate contact forces, optional 6-scalar contact Hessian C (if BUILD_H: EXACT_S2 adds s'' curvature for IFT H_exact),
-// DOF forces (actuators, damping, springs, limits), residual r = M(v - v0) - h*f, and optional h_diag[NV].
-// Inputs: v[NV], Mv_diff[NV] = M*(v - v0), jv_cur[c][3] = J_c * v.
+// DOF forces (actuators, damping, springs, limits), implicit free-body gyroscopic torque, residual r = M(v - v0) - h*f,
+// and optional h_diag[NV]. Inputs: v[NV], Mv_diff[NV] = M*(v - v0), jv_cur[c][3] = J_c * v.
 template <bool BUILD_H, bool EXACT_S2, class S>
 __device__ void impl_eval(S& s, int ncon, float h, const float* v, const float* Mv_diff,
-                          const float (*jv_cur)[3], float* r_out, float* h_diag_out, float (*fcon)[3], int lane) {
+                          const float (*jv_cur)[3], float* r_out, float* h_diag_out, float (*fcon)[3],
+                          const float* fg_p, const float* fg_R, const float* fg_hg0, int lane) {
+  (void)fg_p; (void)fg_R; (void)fg_hg0;
   // 1. Contacts (1 lane per contact)
   for (int c = lane; c < ncon; c += 32) {
     const float vn = jv_cur[c][0], vt1 = jv_cur[c][1], vt2 = jv_cur[c][2];
@@ -744,19 +765,22 @@ __device__ void impl_eval(S& s, int ncon, float h, const float* v, const float* 
         const float ct = s.con_ct[c];
         const float ftr1 = -(IMPL_KT * u1 + ct * vt1);
         const float ftr2 = -(IMPL_KT * u2 + ct * vt2);
-        const float n2 = ftr1 * ftr1 + ftr2 * ftr2;
-        const float invL2 = 1.f / (Lc * Lc);
-        const float gi = rsqrtf(1.f + n2 * invL2);
+        // Overflow-free smooth friction cap: scale by max(Lc, |ftr1|, |ftr2|) so Lc^2 never underflows/overflows
+        const float fm = fmaxf(Lc, fmaxf(fabsf(ftr1), fabsf(ftr2)));
+        const float iscl = 1.f / fm;
+        const float ls = Lc * iscl, f1s = ftr1 * iscl, f2s = ftr2 * iscl;
+        const float invds = rsqrtf(ls * ls + f1s * f1s + f2s * f2s);
+        const float gi = ls * invds;
         ft1 = gi * ftr1; ft2 = gi * ftr2;
         if constexpr (BUILD_H) {
-          const float g2L2 = gi * gi * invL2;
+          const float ux = f1s * invds, uy = f2s * invds, u2n = ux * ux + uy * uy;
           const float sc = h * (IMPL_KT * h + ct) * gi;
-          c1 = sc * (1.f - g2L2 * ftr1 * ftr1);
-          c2 = -sc * (g2L2 * ftr1 * ftr2);
-          c3 = sc * (1.f - g2L2 * ftr2 * ftr2);
-          const float dL_sc = (gi * gi * gi * n2 * invL2 / Lc) * (h * mu * alpha_n);
-          c4 = ftr1 * dL_sc;
-          c5 = ftr2 * dL_sc;
+          c1 = sc * (1.f - ux * ux);
+          c2 = -sc * (ux * uy);
+          c3 = sc * (1.f - uy * uy);
+          const float dL_sc = u2n * (h * mu * alpha_n);
+          c4 = ux * dL_sc;
+          c5 = uy * dL_sc;
         }
 #else
         const float w = sqrtf(vt1 * vt1 + vt2 * vt2 + IMPL_EPS * IMPL_EPS);
@@ -826,6 +850,22 @@ __device__ void impl_eval(S& s, int ncon, float h, const float* v, const float* 
     if constexpr (BUILD_H) h_diag_out[i] = hd;
   }
   __syncwarp();
+#ifdef DK_FREE_GYRO
+#if DK_FREE_GYRO
+  // Implicit free-body gyroscopic torque: replace explicit h*g(v0) in s.qsm with implicit h*g(v)
+  if (lane < NFG) {
+    const int d0 = c_fg_dof[lane];
+    const float* w = v + d0 + 3;
+    float G[18];
+    fg_hg(fg_p, w, fg_R, h, G);
+    for (int i = 0; i < 6; i++) {
+      const float hgv = 0.5f * (G[3 * i] * w[0] + G[3 * i + 1] * w[1] + G[3 * i + 2] * w[2]);
+      r_out[d0 + i] += hgv - fg_hg0[i];
+    }
+  }
+  __syncwarp();
+#endif
+#endif
 }
 
 // Preconditioned residual norm ||r / sqrt(max(diag(H), 1e-12))||_2
@@ -878,8 +918,31 @@ __device__ void substep_post_impl(S& s, int iterations, int lane, int* niter_out
     world[q] = __ballot_sync(0xffffffffu, w);
     grp[q] = __match_any_sync(0xffffffffu, w ? b1 + b2 : -1 - lane);
   }
+#ifdef DK_FREE_GYRO
+#if DK_FREE_GYRO
+  static_assert(NFG <= 32, "implicit free-body gyro supports NFG <= 32");
+  float fg_p[10], fg_R[9], fg_hg0[6];
+  if (lane < NFG) {
+    const int d0 = c_fg_dof[lane], qa = c_fg_qadr[lane];
+    float qp[7];
+    for (int k = 0; k < 7; k++) qp[k] = s.qpos[qa + k];
+    integrate_root(qp, s.v0 + d0, h);
+    fg_rot(qp + 3, fg_R);
+    fg_row(lane, FG_COM(s), fg_p);
+    float G0[18];
+    const float* w0 = s.v0 + d0 + 3;
+    fg_hg(fg_p, w0, fg_R, h, G0);
+    for (int i = 0; i < 6; i++)
+      fg_hg0[i] = 0.5f * (G0[3 * i] * w0[0] + G0[3 * i + 1] * w0[1] + G0[3 * i + 2] * w0[2]);
+  }
+#else
+  const float *fg_p = nullptr, *fg_R = nullptr, *fg_hg0 = nullptr;
+#endif
+#else
+  const float *fg_p = nullptr, *fg_R = nullptr, *fg_hg0 = nullptr;
+#endif
   // Initial residual + Hessian coefficients at v = v0
-  impl_eval<true, false>(s, ncon, h, s.v, s.Mv_diff, s.jv_cur, s.r, s.h_diag, s.fcon, lane);
+  impl_eval<true, false>(s, ncon, h, s.v, s.Mv_diff, s.jv_cur, s.r, s.h_diag, s.fcon, fg_p, fg_R, fg_hg0, lane);
   const int n_it = iterations > 0 ? iterations : 0;
 #if IMPL_BWD_UNROLL
   int nhist = 0;
@@ -894,6 +957,11 @@ __device__ void substep_post_impl(S& s, int iterations, int lane, int* niter_out
 #if IMPL_COUPLE == 2
     // Exact coupled asymmetric H solved by warp-parallel partial-pivoted LU
     impl_hessian_full(s, ncon, world, grp, s.h_diag, s.H, lane);
+#ifdef DK_FREE_GYRO
+#if DK_FREE_GYRO
+    impl_hessian_fg(fg_p, fg_R, s.v, h, s.H, lane);
+#endif
+#endif
     for (int i = lane; i < NV; i += 32) {
       s.dn[i] = rsqrtf(fmaxf(s.H[i * NV + i], 1e-12f));
       s.dv[i] = -s.r[i];
@@ -964,22 +1032,27 @@ __device__ void substep_post_impl(S& s, int iterations, int lane, int* niter_out
       }
       __syncwarp();
       // Build Hessian coefficients right away on trial (when alpha=1 accepts, zero recomputation for next iter!)
-      impl_eval<true, false>(s, ncon, h, s.v_t, s.Mv_t, s.jv_t, s.r_t, s.h_diag, s.fcon, lane);
+      impl_eval<true, false>(s, ncon, h, s.v_t, s.Mv_t, s.jv_t, s.r_t, s.h_diag, s.fcon, fg_p, fg_R, fg_hg0, lane);
       const float n1 = impl_res_norm(s.r_t, s.dn, lane);
-      if (UNIFORM(n1 <= (1.f - IMPL_ARMIJO * alpha) * n0 || alpha < 1e-2f || ls == IMPL_MAX_LS - 1)) break;
+      if (UNIFORM((n1 == n1) && (n1 <= (1.f - IMPL_ARMIJO * alpha) * n0 || (ls == IMPL_MAX_LS - 1 && n1 <= n0)))) break;
       alpha *= 0.5f;
     }
 #if IMPL_BWD_UNROLL
     if (rec && it < IMPL_MAX_UNROLL && lane == 0) __stcs(rec + OFF_AHIST + it, alpha);
 #endif
-    // Accept trial state
-    for (int i = lane; i < NV; i += 32) {
-      s.v[i] = s.v_t[i]; s.Mv_diff[i] = s.Mv_t[i]; s.r[i] = s.r_t[i];
+    // Accept trial state only if finite and non-worsening (otherwise keep previous iterate and restore eval state)
+    const float n_chk = impl_res_norm(s.r_t, s.dn, lane);
+    if (UNIFORM((n_chk == n_chk) && (n_chk <= n0 || n0 == 0.f))) {
+      for (int i = lane; i < NV; i += 32) {
+        s.v[i] = s.v_t[i]; s.Mv_diff[i] = s.Mv_t[i]; s.r[i] = s.r_t[i];
+      }
+      for (int c = lane; c < ncon; c += 32) {
+        s.jv_cur[c][0] = s.jv_t[c][0]; s.jv_cur[c][1] = s.jv_t[c][1]; s.jv_cur[c][2] = s.jv_t[c][2];
+      }
+      __syncwarp();
+    } else {
+      impl_eval<true, false>(s, ncon, h, s.v, s.Mv_diff, s.jv_cur, s.r, s.h_diag, s.fcon, fg_p, fg_R, fg_hg0, lane);
     }
-    for (int c = lane; c < ncon; c += 32) {
-      s.jv_cur[c][0] = s.jv_t[c][0]; s.jv_cur[c][1] = s.jv_t[c][1]; s.jv_cur[c][2] = s.jv_t[c][2];
-    }
-    __syncwarp();
   }
   if (niter_out && lane == 0) *niter_out = n_it;
   // Write contact forces to oforce (Hand::con_force / Sim::con_fo)
@@ -1007,7 +1080,10 @@ __device__ void substep_post_impl(S& s, int iterations, int lane, int* niter_out
           const float u1 = s.con_sproj[c][0] + h * vt1, u2 = s.con_sproj[c][1] + h * vt2;
           const float ct = s.con_ct[c];
           const float ftr1 = -(IMPL_KT * u1 + ct * vt1), ftr2 = -(IMPL_KT * u2 + ct * vt2);
-          const float gi = rsqrtf(1.f + (ftr1 * ftr1 + ftr2 * ftr2) / (Lc * Lc));
+          const float fm = fmaxf(Lc, fmaxf(fabsf(ftr1), fabsf(ftr2)));
+          const float iscl = 1.f / fm;
+          const float ls = Lc * iscl, f1s = ftr1 * iscl, f2s = ftr2 * iscl;
+          const float gi = ls * rsqrtf(ls * ls + f1s * f1s + f2s * f2s);
           un1 = gi * u1; un2 = gi * u2;
         }
         const float* fr = s.con_frame[c];
@@ -1027,8 +1103,13 @@ __device__ void substep_post_impl(S& s, int iterations, int lane, int* niter_out
   }
 #endif
   if (rec) {  // tape: assemble EXACT H_exact(v*) (including s'' curvature), LU-factor, stream to rec
-    impl_eval<true, true>(s, ncon, h, s.v, s.Mv_diff, s.jv_cur, s.r_t, s.h_diag, s.fcon, lane);
+    impl_eval<true, true>(s, ncon, h, s.v, s.Mv_diff, s.jv_cur, s.r_t, s.h_diag, s.fcon, fg_p, fg_R, fg_hg0, lane);
     impl_hessian_full(s, ncon, world, grp, s.h_diag, s.H, lane);
+#ifdef DK_FREE_GYRO
+#if DK_FREE_GYRO
+    impl_hessian_fg(fg_p, fg_R, s.v, h, s.H, lane);
+#endif
+#endif
     impl_lu_factor(s.H, s.piv, lane);
     // Actuator clamp mask at final v*
     for (int i0 = 0; i0 < NV; i0 += 32) {
@@ -1117,17 +1198,18 @@ __device__ __forceinline__ void contact_impl_vjp(const float* Vv, const float* V
     const float u1 = sp1 + h * vt1, u2 = sp2 + h * vt2;
     const float ct = 2.f * IMPL_ZETA * sqrtf(IMPL_KT * meff);
     const float ftr1 = -(IMPL_KT * u1 + ct * vt1), ftr2 = -(IMPL_KT * u2 + ct * vt2);
-    const float n2 = ftr1 * ftr1 + ftr2 * ftr2;
-    const float invL2 = 1.f / (Lc * Lc);
-    const float gi = rsqrtf(1.f + n2 * invL2);
+    const float fm = fmaxf(Lc, fmaxf(fabsf(ftr1), fabsf(ftr2)));
+    const float iscl = 1.f / fm;
+    const float ls = Lc * iscl, f1s = ftr1 * iscl, f2s = ftr2 * iscl;
+    const float invds = rsqrtf(ls * ls + f1s * f1s + f2s * f2s);
+    const float gi = ls * invds;
+    const float ux = f1s * invds, uy = f2s * invds, u2n = ux * ux + uy * uy;
     ft1 = gi * ftr1; ft2 = gi * ftr2;
-    const float g2L2 = gi * gi * invL2;
-    const float dL_sc = gi * gi * gi * n2 * invL2 / Lc;
-    dL1 = ftr1 * dL_sc; dL2 = ftr2 * dL_sc;
-    // M_f = gi * (I - g2L2 * ftr ftr^T), acting on b_lam
-    const float fdotb = ftr1 * bl1 + ftr2 * bl2;
-    const float m1 = gi * (bl1 - g2L2 * ftr1 * fdotb);
-    const float m2 = gi * (bl2 - g2L2 * ftr2 * fdotb);
+    dL1 = ux * u2n; dL2 = uy * u2n;
+    // M_f = gi * (I - u u^T), acting on b_lam
+    const float fdotb = ux * bl1 + uy * bl2;
+    const float m1 = gi * (bl1 - ux * fdotb);
+    const float m2 = gi * (bl2 - uy * fdotb);
     gvt1 = h * (IMPL_KT * h + ct) * m1;
     gvt2 = h * (IMPL_KT * h + ct) * m2;
     gs1 = h * IMPL_KT * m1;
@@ -1331,6 +1413,33 @@ __device__ void adj_compose_impl(Adj& s, const float* mdiag, int lane) {
     }
   }
   __syncwarp();
+#ifdef DK_FREE_GYRO
+#if DK_FREE_GYRO
+  // Adjust RNE cotangents from explicit h*g(R_pred, v0) to implicit h*g(R_pred, v*)
+  for (int f = lane; f < NFG; f += 32) {
+    const int d0 = c_fg_dof[f], qa = c_fg_qadr[f];
+    float p[10], R[9], G0[18];
+    fg_row(f, FG_COM(s), p);
+    fg_rot(s.q + qa + 3, R);
+    fg_hg(p, s.v + d0 + 3, R, h, G0);
+    for (int j = 0; j < 3; j++) {
+      float acc = 0.f;
+      for (int i = 0; i < 6; i++) acc += G0[3 * i + j] * s.lam[d0 + i];
+      s.Pv[d0 + 3 + j] -= acc;
+    }
+    const float m = p[0], sv[3] = {p[1], p[2], p[3]};
+    float u[3], ac0[3], acs[3], da[3], c1[3], dq[3];
+    for (int k = 0; k < 3; k++) u[k] = R[k] * s.lam[d0] + R[3 + k] * s.lam[d0 + 1] + R[6 + k] * s.lam[d0 + 2];
+    cross(s.v + d0 + 3, sv, c1); cross(s.v + d0 + 3, c1, ac0);
+    cross(s.vstar + d0 + 3, sv, c1); cross(s.vstar + d0 + 3, c1, acs);
+    for (int k = 0; k < 3; k++) da[k] = acs[k] - ac0[k];
+    cross(da, u, dq);
+    const float hm = h * m;
+    for (int k = 0; k < 3; k++) s.Pq[d0 + 3 + k] += hm * dq[k];
+  }
+  __syncwarp();
+#endif
+#endif
   // 2. Direct v0 cotangent: M(q_pred)*lam - Pv
   for (int i = lane; i < NV; i += 32) s.vbar[i] = s.Mlam[i] - s.Pv[i];
   for (int i = lane; i < NQ; i += 32) s.qbar[i] = s.q0_bar_dir[i];
@@ -1644,12 +1753,12 @@ def apply_engine(src, m, icfg, max_contacts=None):
         "substep_pre rows block",
     )
 
-    # 7. Replace substep_post body with substep_post_impl
+    # 7. Inject IMPL_POST_DEVICE (after free_gyro's _defs) and replace substep_post body with substep_post_impl
     src = _replace_block(
         src,
         "template <class S>\n__device__ void substep_post(S& s, int iterations, int lane, int* niter_out, float* rec) {\n",
         "template <class S>\n__device__ __forceinline__ void substep(",
-        SUBSTEP_POST_WRAP,
+        IMPL_POST_DEVICE + "\n" + SUBSTEP_POST_WRAP,
         "substep_post",
     )
 

@@ -286,6 +286,9 @@ ADJOINT = (
     ("    s.hdr = (int)hd;\n",
      "    s.hdr = (int)hd;\n    s.nlimw = (int)__float_as_uint(__ldcs(rec + OFF_RESERVED));  // (nv128)\n", 1),
 )
+# contact_coop's cy_pool pre pass (cyp_pre) loads the header itself, so it needs the limit row count too
+PRE_HDR = "  if (lane == 0) s.hdr = (int)__float_as_uint(__ldcs(rec + OFF_HDR));\n"
+PRE_NLIM = "  if (lane == 0) s.nlimw = (int)__float_as_uint(__ldcs(rec + OFF_RESERVED));  // (nv128)\n"
 NLIM_RE = re.compile(r"\(\(unsigned\)s\.hdr >> 18\) & 63u?")
 
 SURROGATE = (
@@ -405,6 +408,8 @@ def apply(src, m):
         n = len(NLIM_RE.findall(src))
         if n < 2:
             raise RuntimeError(f"nv128: the adjoint's reads of the header's nlim found {n} times, expected >= 2")
+        if "void cyp_pre(" in src:
+            src = _patch.sub(src, PRE_HDR, PRE_HDR + PRE_NLIM, what="cy_pool's pre pass")
         src = NLIM_RE.sub("s.nlimw", src)
         if _patch.is_on(src, "SURROGATE"):
             src = _patch.apply(src, SURROGATE)

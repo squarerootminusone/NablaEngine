@@ -15,6 +15,7 @@ def chol_bcast_device(forest=False):
     """Broadcast Cholesky factor+solve (32 < NV <= 35) and blocked resolve (chol_back32, chol_solve_bcast,
     chol_resolve). When forest=True, enables the CHOL_BCAST_WIDE guards for 36 <= NV <= 48."""
     head = (
+        "// Broadcast variant (same contract, plus cb: 72 floats of 16-byte aligned shared scratch), for 32 < NV <= 35.\n"
         "// CHOL_BCAST_WIDE: chol_solve_bcast_wide (below) for 36 <= NV <= 48; with it chol_back32 / chol_resolve (NEWTON_REUSE_WIDE)\n"
         "#ifndef CHOL_BCAST_WIDE\n"
         "#if FEAT_CHOL_BLK && NV <= 48\n"
@@ -24,7 +25,10 @@ def chol_bcast_device(forest=False):
         "#endif\n"
         "#endif\n"
         "#if NV > 32 && NV <= 35 || CHOL_BCAST_WIDE\n"
-    ) if forest else "#if NV > 32 && NV <= 35\n"
+    ) if forest else (
+        "// Broadcast variant (same contract, plus cb: 72 floats of 16-byte aligned shared scratch), for 32 < NV <= 35.\n"
+        "#if NV > 32 && NV <= 35\n"
+    )
     bcast_open = "#if NV <= 35\n" if forest else ""
     bcast_close = "#endif  // NV <= 35\n" if forest else ""
     resolve_sig = (

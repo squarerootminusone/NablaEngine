@@ -17,6 +17,7 @@ import numpy as np
 
 from nablaengine.model import invweight as _invw
 from nablaengine import _patch
+from nablaengine import cuda_src as _cu
 from nablaengine._shared import dof_body_root6  # noqa: F401 (also this module's API)
 from nablaengine import config
 from nablaengine.engine_common import rigid_body as _rb, structs as _structs
@@ -76,15 +77,6 @@ _WIDE_PAIRS_HOOKS = (
 )
 
 
-_MANY_ROWS_HOOKS = (
-    ("    unsigned zprev = 0u;\n    bool newton = false;\n", "    unsigned long long zprev = 0ull;\n    bool newton = false;\n"),
-    ("      unsigned z = 0u;\n#pragma unroll\n      for (int t = 0; t < RT; t++) {\n        if (32 * t >= nefc) break;\n"
-     "        float ds, dd, jv = rj[t];\n        z |= (unsigned)row_piece(",
-     "      unsigned long long z = 0ull;\n#pragma unroll\n      for (int t = 0; t < RT; t++) {\n        if (32 * t >= nefc) break;\n"
-     "        float ds, dd, jv = rj[t];\n        z |= (unsigned long long)row_piece("),
-)
-
-
 def wide_pairs(m, terrain=None):
     """The tape records (pair, slot) in 32 bits: WIDE_PAIRS pairs or more, no terrain."""
     return terrain is None and m.npair >= WIDE_PAIRS
@@ -96,16 +88,12 @@ def capacity_hooks(m, max_rows=None, terrain=None):
      - more than 255 rows: the record header's row count (8 bits) saturates at 255 and the record's reserved word holds
        the count (tape.decode reads it there; the adjoint does not read it);
      - WIDE_PAIRS pairs or more (no terrain): the contact table holds one 32-bit entry pair | slot << 16 per contact
-       instead of two 16-bit entries pair | slot << 9 per word (tape.py);
-     - more than 512 rows (more than 16 per lane): the line search's record of the rows' pieces (2 bits each, its exact
-       stop) in 64 bits."""
+       instead of two 16-bit entries pair | slot << 9 per word (tape.py)."""
     hooks = ()
     if nefc(max_rows) > 255:
         hooks += _WIDE_ROWS_HOOKS
     if wide_pairs(m, terrain):
         hooks += _WIDE_PAIRS_HOOKS
-    if nefc(max_rows) > 512:
-        hooks += _MANY_ROWS_HOOKS
     return hooks
 PROF_PHASES = ("smooth", "qacc_smooth", "collision", "contact_jac", "rows", "newton_init", "newton_grad",
                "newton_hessian", "newton_chol", "newton_linesearch", "newton_update", "integrate", "ls_jv_Mp",
@@ -1506,69 +1494,7 @@ __device__ void substep_post(S& s, int iterations, int lane, int* niter_out, flo
     // the lane's rows r = lane + 32 t stay in registers for all steps (jar, J p, D, frictionloss bound; zeros past
     // nefc: inactive, no contribution), their pieces as 2-bit codes; a Newton step's test whether it kept every row on
     // its piece (then it landed on the exact minimizer) is done by the next pass over the rows
-    constexpr int RT = (NEFC + 31) / 32;
-    const int nefc = s.nefc;
-    float rx[RT], rj[RT], rD[RT], rF[RT];
-#pragma unroll
-    for (int t = 0; t < RT; t++) {
-      int r = lane + 32 * t;
-      bool v = r < nefc;
-      rx[t] = v ? s.efc_jar[r] : 0.f; rj[t] = v ? s.efc_jv[r] : 0.f; rD[t] = v ? s.efc_D[r] : 0.f;
-      rF[t] = row_floss(s, r);
-    }
-    float alpha = 0.f, lo = 0.f, hi = 1e30f, d0 = 0.f;
-    unsigned zprev = 0u;
-    bool newton = false;
-    for (int k = 0; k <= 40; k++) {
-      float fd = 0.f, fdd = 0.f;
-      unsigned z = 0u;
-#pragma unroll
-      for (int t = 0; t < RT; t++) {
-        if (32 * t >= nefc) break;
-        float ds, dd, jv = rj[t];
-        z |= (unsigned)row_piece(lane + 32 * t, rx[t] + alpha * jv, rD[t], rF[t], &ds, &dd) << (2 * t);
-        fd += ds * jv; fdd += dd * jv * jv;
-      }
-      if (__all_sync(0xffffffffu, newton && z == zprev)) break;  // the last Newton step kept every row on its piece
-      if (k == 40) break;
-#ifdef DK_PROFILE
-      if (lane == 0) s.prof[13]++;
-#endif
-      fd = warp_sum(fd) + a1 + alpha * a2;
-      fdd = warp_sum(fdd) + a2;
-      if (k == 0) { d0 = fd; if (UNIFORM(d0 >= 0.f)) break; }
-      if (UNIFORM(fabsf(fd) <= 1e-7f * fabsf(d0))) break;
-      if (fd < 0.f) lo = alpha; else hi = alpha;
-      float nx = alpha - fd / fdd;
-      newton = nx > lo && nx < hi;
-      if (!newton) nx = hi < 1e29f ? 0.5f * (lo + hi) : 2.f * fmaxf(alpha, 1e-6f);
-      zprev = z;
-      alpha = nx;
-    }
-    // move along p: qacc, M qacc and J qacc - aref are linear in alpha; with the new cost (as total_cost) and the rows'
-    // forces for newton_grad
-    float g = 0.f;
-    for (int i = lane; i < NV; i += 32) {
-      float qa = s.qacc[i] + alpha * s.p[i], ma = s.Ma[i] + alpha * s.Mp[i];
-      s.qacc[i] = qa; s.Ma[i] = ma;
-      g += 0.5f * (ma - s.qsm[i]) * (qa - s.qacc0[i]);
-    }
-    bool chg = false;  // a row of this lane changes its zone (tape: the Hessian factored above is then out of date)
-#pragma unroll
-    for (int t = 0; t < RT; t++) {
-      int r = lane + 32 * t;
-      if (32 * t >= nefc) break;
-      if (r < nefc) {
-        float xn = rx[t] + alpha * rj[t], ds, dd;
-        int z0 = row_piece(r, rx[t], rD[t], rF[t], &ds, &dd), z1 = row_piece(r, xn, rD[t], rF[t], &ds, &dd);
-        chg |= z0 != z1;
-        g += row_cost(z1, xn, rD[t], rF[t]);
-        s.efc_jar[r] = xn;
-        s.efc_jv[r] = -ds;  // the line search's J p is not needed any more
-      }
-    }
-    zsame = !__any_sync(0xffffffffu, chg);  // then the next H is this one
-    PROF(9);
+""" + _cu.load("newton_ls.cuh") + r"""    PROF(9);
 #if DK_GRAD_COST
     PROF(10);
     const float2 gc = newton_grad(s, lane, false, g);  // gradient at the new point (the stopping test and the next

@@ -1,4 +1,4 @@
-"""Shared scene layout, terrain packing, and ray-cone helpers for sensors.jax_rays and sensors.torch_rays."""
+"""Shared scene layout, terrain packing, OptiX shift, and ray-cone helpers for sensors.{jax,torch,optix}_rays."""
 import ctypes
 
 import numpy as np
@@ -57,3 +57,48 @@ ROBOT_FIELDS = (
     ("nodei", True),
     ("tri", False),
 )
+
+VJP_PARAM_NAMES = ("p0", "p1", "min_cos", "ac0", "ac1", "ac2", "aw0", "aw1", "aw2", "l0", "l1", "l2")
+
+
+def populate_scene(terrain, cell, floor_z, robot, nbody, exclude_body, put_f32, put_i32, ptr_fn):
+    """Populate a _Scene ctypes struct using backend-supplied upload and pointer callables; returns (scene, keep)."""
+    s = _Scene()
+    arrs = []
+    if terrain is not None:
+        pk = terrain.pack(cell)
+        ct = cell_tops(terrain, pk)
+        s.zmax = float(np.max(ct))
+        for attr, key, is_int in TERRAIN_FIELDS:
+            raw = pk[key]
+            val = np.ascontiguousarray(raw).reshape(-1) if np.size(raw) else np.zeros(1)
+            a = (put_i32 if is_int else put_f32)(val)
+            arrs.append(a)
+            setattr(s, attr, ptr_fn(a))
+        a = put_f32(ct)
+        arrs.append(a)
+        s.cellz = ptr_fn(a)
+    s.has_floor, s.floor_z = int(floor_z is not None), float(floor_z or 0.0)
+    if robot is not None:
+        for attr, is_int in ROBOT_FIELDS:
+            a = (put_i32 if is_int else put_f32)(robot[attr])
+            arrs.append(a)
+            setattr(s, attr, ptr_fn(a))
+        s.nmesh = len(robot["mgeom"])
+    s.nbody, s.exclude_body = int(nbody), int(exclude_body)
+    return s, arrs
+
+
+def mbody_array(robot):
+    """Body index of each robot mesh geom as int32 (or a 1-element zero array without robot meshes)."""
+    return np.asarray(robot["mgeom"])[:, 0].astype(np.int32) if robot is not None else np.zeros(1, np.int32)
+
+
+def world_shift(extent, B, maxd):
+    """(B, 3) float32 world cell offsets: a 3-D grid of cells larger than terrain extent + 2*maxd + 4 m."""
+    lo, hi = extent
+    size = (hi - lo) + 2 * float(maxd) + 4.0
+    n = int(np.ceil(B ** (1 / 3)))
+    i = np.arange(B)
+    g = np.stack([i % n, (i // n) % n, i // (n * n)], 1) - (n - 1) / 2
+    return (g * size).astype(np.float32)

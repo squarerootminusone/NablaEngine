@@ -14,23 +14,24 @@ CAPACITY_FILE = "benchmarks/data/mjw_capacity.json"
 
 
 def procedure_capacity(nworld):
-    """nconmax / naconmax / njmax of the documented sizing rule at nworld (see the module docstring)."""
+    """nconmax / naconmax / njmax of the documented sizing rule at nworld (shared with benchmarks.bench.adapters.mjw_common)."""
     import json
     import math
-    src, v = "embedded (benchmarks/data/mjw_capacity.json)", dict(PROCEDURE_DEFAULT)
-    f = C.REPO / CAPACITY_FILE
+    if str(C.REPO) not in sys.path:
+        sys.path.insert(0, str(C.REPO))
+    from benchmarks.bench.adapters import mjw_common
+    src, v = f"embedded ({mjw_common.CAPACITY_FILE})", dict(PROCEDURE_DEFAULT)
+    f = C.REPO / mjw_common.CAPACITY_FILE
     if f.exists():
         try:
             pr = json.loads(f.read_text())["problems"]["mjlab"]
             v = {k: pr[k] for k in PROCEDURE_DEFAULT}
-            src = CAPACITY_FILE
+            src = mjw_common.CAPACITY_FILE
         except (KeyError, ValueError) as e:
-            src += f"; {CAPACITY_FILE} unreadable ({e!r:.100})"
-    valid = [(2 + i % 2) * 2 ** (i // 2 + 3) for i in range(19)]
+            src += f"; {mjw_common.CAPACITY_FILE} unreadable ({e!r:.100})"
     mu = float(v["pool_mean_max"]) * (1 + float(v["margin"]))
-    njmax = next((x for x in valid if x >= int(v["rows_max"])), int(v["rows_max"]))
     return dict(nconmax=int(math.ceil(mu)), naconmax=int(math.ceil(nworld * mu)) + int(v["contacts_world_max"]),
-                njmax=njmax), dict(source=src, inputs=v)
+                njmax=mjw_common.valid_size(int(v["rows_max"]))), dict(source=src, inputs=v)
 
 
 def main():

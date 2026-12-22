@@ -72,11 +72,7 @@ __device__ void noslip_pass(S& s, int lane, float* rec) {
   for (int c0 = 0; c0 < ncon; c0 += 32) {
     const int c = c0 + lane;
     const int np = c < ncon && s.con_dim[c] >= 3 && NS_PAIR(s.con_pair[c]) ? min(s.con_dim[c] - 1, s.con_nrow[c] / 2) : 0;
-    int inc = np;
-    for (int o = 1; o < 32; o <<= 1) {
-      const int t = __shfl_up_sync(FULL, inc, o);
-      if (lane >= o) inc += t;
-    }
+    const int inc = warp_scan_inc(np, lane);
     const int k0 = nd + inc - np;
     if (c < ncon) g.ns_k0[c] = k0;
     for (int t = 0; t < np; t++)
@@ -414,8 +410,7 @@ __device__ __forceinline__ int ns_ell_block(const S& s, G& g, int k, int ndir, f
 }
 // @section ell_psi
 
-// pass A for an elliptic contact (g1_engine.elliptic contact_psi_vjp_ell / _ell4 with the offset phi_k of each frame
-// row added to l_k = fr_k . V_lam in the force-value terms)
+// pass A for an elliptic contact (delegates to elliptic.cuh's contact_psi_ell_core with phi offset)
 __device__ __forceinline__ void contact_psi_phi_ell(const float* Vv, const float* Va, const float* Vl, const float* fr,
                                                     float fric, int dim, unsigned zone, float d, float D, float dD,
                                                     float k, float b, float imp, float dimp, const float* phi, float* Wv,
@@ -425,73 +420,13 @@ __device__ __forceinline__ void contact_psi_phi_ell(const float* Vv, const float
                                                     float* AWv, float* AWa, float* AWl
 #endif
                                                     ) {
-  float vf[4] = {0.f, 0.f, 0.f, 0.f}, af[4] = {0.f, 0.f, 0.f, 0.f}, lf[4] = {0.f, 0.f, 0.f, 0.f};
-#pragma unroll
-  for (int j = 0; j < 3; j++) { vf[j] = dot3(fr + 3 * j, Vv); af[j] = dot3(fr + 3 * j, Va); lf[j] = dot3(fr + 3 * j, Vl); }
 #if HAS_CONDIM4
-  vf[3] = dot3(fr, Ov); af[3] = dot3(fr, Oa); lf[3] = dot3(fr, Ol);
-  const bool tor = dim == 4;
+  contact_psi_ell_core<true, true>(Vv, Va, Vl, fr, fric, dim, zone, d, D, dD, k, b, imp, dimp, phi, Wv, Wa, Wl, dbar,
+                                   frbar, Ov, Oa, Ol, f3, AWv, AWa, AWl);
 #else
-  const bool tor = false;
-  const float f3 = 0.f;
+  contact_psi_ell_core<false, true>(Vv, Va, Vl, fr, fric, dim, zone, d, D, dD, k, b, imp, dimp, phi, Wv, Wa, Wl, dbar,
+                                    frbar, nullptr, nullptr, nullptr, 0.f, nullptr, nullptr, nullptr);
 #endif
-  const float lw[4] = {lf[0] + phi[0], lf[1] + phi[1], lf[2] + phi[2], lf[3] + phi[3]};
-  const float g = k * imp * d, gd = k * (imp + dimp * d);
-  const float x[4] = {af[0] + g + b * vf[0], af[1] + b * vf[1], af[2] + b * vf[2], af[3] + b * vf[3]};
-  float cl[4] = {0.f, 0.f, 0.f, 0.f}, ca[4] = {0.f, 0.f, 0.f, 0.f}, db = 0.f;
-  if (dim < 3) {
-    if (zone & 1u) { cl[0] = D * x[0]; ca[0] = D * lw[0]; db = lw[0] * (dD * x[0] + D * gd); }
-  } else if (zone & 1u) {
-    const float s2 = RMUL(ELL_ISQ, ELL_ISQ), Dt = D / s2, dDt = dD / s2;
-    cl[0] = D * x[0]; cl[1] = Dt * x[1]; cl[2] = Dt * x[2];
-    ca[0] = D * lw[0]; ca[1] = Dt * lw[1]; ca[2] = Dt * lw[2];
-    db = lw[0] * (dD * x[0] + D * gd) + dDt * (lw[1] * x[1] + lw[2] * x[2]);
-    if (tor) {
-      const float sr = RMUL(s2, RMUL(fric, fric) / RMUL(f3, f3)), Dr = D / sr, dDr = dD / sr;
-      cl[3] = Dr * x[3]; ca[3] = Dr * lw[3];
-      db += dDr * lw[3] * x[3];
-    }
-  } else if (zone & 2u) {
-    const float mu = fric * ELL_ISQ, mu2 = mu * mu, dm = D / (mu2 * (1.f + mu2));
-    const float N = x[0] * mu, u1 = x[1] * fric, u2 = x[2] * fric, u3 = tor ? x[3] * f3 : 0.f;
-    const float T = sqrtf(u1 * u1 + u2 * u2 + u3 * u3);
-    if (T > 0.f && dm != 0.f) {
-      const float r = N - mu * T, sv = dm * r * mu, w1 = u1 / T, w2 = u2 / T, w3 = u3 / T;
-      cl[0] = sv; cl[1] = -sv * fric * w1; cl[2] = -sv * fric * w2; cl[3] = tor ? -sv * f3 * w3 : 0.f;
-      const float tt = fmaxf(T, 1e-15f), v1 = u1 / tt, v2 = u2 / tt, v3 = u3 / tt, mnt = mu * N / tt, td = mu2 - mnt;
-      const float ff = fric * fric;
-      const float C00 = dm * mu2, C01 = -dm * mu2 * fric * v1, C02 = -dm * mu2 * fric * v2, C03 = -dm * mu2 * f3 * v3;
-      const float C11 = dm * ff * (mnt * v1 * v1 + td), C22 = dm * ff * (mnt * v2 * v2 + td), C12 = dm * ff * mnt * v1 * v2;
-      const float C33 = tor ? dm * f3 * f3 * (mnt * v3 * v3 + td) : 0.f, C13 = dm * fric * f3 * mnt * v1 * v3,
-                  C23 = dm * fric * f3 * mnt * v2 * v3;
-      ca[0] = C00 * lw[0] + C01 * lw[1] + C02 * lw[2] + C03 * lw[3];
-      ca[1] = C01 * lw[0] + C11 * lw[1] + C12 * lw[2] + C13 * lw[3];
-      ca[2] = C02 * lw[0] + C12 * lw[1] + C22 * lw[2] + C23 * lw[3];
-      ca[3] = C03 * lw[0] + C13 * lw[1] + C23 * lw[2] + C33 * lw[3];
-      const float psi = cl[0] * lw[0] + cl[1] * lw[1] + cl[2] * lw[2] + cl[3] * lw[3];
-      db = ca[0] * gd + psi * dD / D;
-    }
-  }
-  if (!tor) { cl[3] = 0.f; ca[3] = 0.f; }
-#pragma unroll
-  for (int i = 0; i < 3; i++) {
-    Wl[i] = cl[0] * fr[i] + cl[1] * fr[3 + i] + cl[2] * fr[6 + i];
-    Wa[i] = ca[0] * fr[i] + ca[1] * fr[3 + i] + ca[2] * fr[6 + i];
-    Wv[i] = b * Wa[i];
-  }
-  const float ab[3] = {Va[0] + b * Vv[0], Va[1] + b * Vv[1], Va[2] + b * Vv[2]};
-#pragma unroll
-  for (int j = 0; j < 3; j++)
-#pragma unroll
-    for (int i = 0; i < 3; i++) frbar[3 * j + i] = cl[j] * Vl[i] + ca[j] * ab[i];
-#if HAS_CONDIM4
-#pragma unroll
-  for (int i = 0; i < 3; i++) {
-    AWl[i] = cl[3] * fr[i]; AWa[i] = ca[3] * fr[i]; AWv[i] = b * AWa[i];
-    frbar[i] += cl[3] * Ol[i] + ca[3] * (Oa[i] + b * Ov[i]);
-  }
-#endif
-  *dbar = db;
 }
 
 // pass B for an elliptic contact: Psi = -sum_k (f_ns - f*)_k (fr_k . V_lam) + sum_t kappa_t fr_t . (V_a + b V_v)
@@ -556,10 +491,9 @@ __device__ __forceinline__ void contact_psi_ns_ell(const float* Vv, const float*
       const float c2 = C[3] * psi[0] + C[5] * psi[1] + C[4] * psi[2] + C[9] * psi[3];
       const float c3 = C[6] * psi[0] + C[8] * psi[1] + C[9] * psi[2] + C[7] * psi[3];
       if (c0 != 0.f || c1 != 0.f || c2 != 0.f || c3 != 0.f)
-        for (int i = lane; i < NV; i += 32) {
-          float col[3], ang[3];
-          ns_dof_col(s, pair, p, i, col, ang);
-          s.ns_g[i] += c0 * dot3(fr, col) + c1 * dot3(fr + 3, col) + c2 * dot3(fr + 6, col) + c3 * dot3(fr, ang);
+        for (int h = 0; h < NDL_NS; h++) {
+          const int i = lane + 32 * h;
+          if (i < NV) s.ns_g[i] += c0 * dc[h][0] + c1 * dc[h][1] + c2 * dc[h][2] + c3 * dc[h][3];
         }
     }
     __syncwarp();

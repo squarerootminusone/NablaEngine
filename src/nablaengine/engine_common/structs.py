@@ -30,6 +30,11 @@ def sim_struct(forest=False):
     ) if forest else ""
     cc_comment = "(n n, n t1, t1 t1, n t2, t2 t2[, n r, r r])" if forest else "(n n, n t1, t1 t1, n t2, t2 t2)"
     return (
+        "#ifdef CON512\n"
+        "typedef unsigned short efc_a_t;\n"
+        "#else\n"
+        "typedef unsigned char efc_a_t;\n"
+        "#endif\n"
         "struct Sim {\n"
         "  float Q[NB][4], X[NB][3];  // body poses\n"
         "  union {  // the smooth phase's body quantities and the constraint rows are never alive at the same time\n"
@@ -41,7 +46,7 @@ def sim_struct(forest=False):
         + "      };\n"
         "    };\n"
         "    struct {\n"
-        "      unsigned char efc_kind[NEFC], efc_a[NEFC];\n"
+        "      unsigned char efc_kind[NEFC]; efc_a_t efc_a[NEFC];\n"
         "      signed char efc_b[NEFC];\n"
         "      float efc_D[NEFC], efc_aref[NEFC], efc_jar[NEFC], efc_jv[NEFC];  // efc_jv: J p in the line search, else forces\n"
         "    };\n"
@@ -134,7 +139,7 @@ def split_structs(forest=False):
         "  union { float grad[NV], p[NV]; };  // grad is last read by p = -grad (in place)\n"
         "  union { float Mp[NV], tmp[NV]; };  // Mp: line search to update; tmp: J'f (newton_grad), start's qacc, implicitfast\n"
         "  float efc_D[NR], efc_jar[NR];\n"
-        "  unsigned char efc_kind[NR], efc_a[NR];\n"
+        "  unsigned char efc_kind[NR]; efc_a_t efc_a[NR];\n"
         "  signed char efc_b[NR];\n"
         "  int ncon, nefc, unsupported, min_nu_bits, nefc_dof;\n"
         "  union {\n"
@@ -173,7 +178,7 @@ def split_structs(forest=False):
         "  int con_pair[MAXCON], con_dim[MAXCON], con_row[MAXCON], con_nrow[MAXCON], con_nd[MAXCON];\n"
         "  int ncon, nefc, nefc_dof, unsupported, min_nu_bits;\n"
         + hand_cap
-        + "  unsigned char efc_kind[NEFC], efc_a[NEFC];\n"
+        + "  unsigned char efc_kind[NEFC]; efc_a_t efc_a[NEFC];\n"
         "  signed char efc_b[NEFC];\n"
         "  alignas(16) unsigned char con_dof[MAXCON][KDOF];\n"
         "  unsigned long long con_mask[MAXCON];\n"
@@ -204,7 +209,7 @@ def split_structs(forest=False):
         "  unsigned char (*con_dof)[KDOF];\n"
         "  unsigned long long* con_mask;\n"
         + simp_kv
-        + "  unsigned char *efc_kind, *efc_a;\n"
+        + "  unsigned char* efc_kind; efc_a_t* efc_a;\n"
         "  signed char* efc_b;\n"
         "  float *efc_D, *efc_aref;\n"
         + simp_defer

@@ -633,12 +633,8 @@ class OptixSceneRays:
         (and 4 m of robot), centred at the origin."""
         key = (B, round(float(maxd), 3))
         if key not in self._shift:
-            lo, hi = self.extent
-            size = (hi - lo) + 2 * float(maxd) + 4.0
-            n = int(np.ceil(B ** (1 / 3)))
-            i = np.arange(B)
-            g = np.stack([i % n, (i // n) % n, i // (n * n)], 1) - (n - 1) / 2
-            self._shift[key] = self.torch.as_tensor((g * size).astype(np.float32), device=self.device)
+            from nablaengine.sensors._rays_common import world_shift
+            self._shift[key] = self.torch.as_tensor(world_shift(self.extent, B, maxd), device=self.device)
         return self._shift[key]
 
     def cast(self, pos, rot, off, dirs, max_distance=10.0, xpos=None, xquat=None, objects=None, normals=False,

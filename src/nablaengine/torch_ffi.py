@@ -126,58 +126,24 @@ def _build(arch, model_dir=None, model=None, foot_pairs=None, set_current=True, 
     made current). foot_normal: the foot / toe-weight contact words (as jax_ffi.init; never made current).
     capacity_diag: the forward info's capacity counts, info (B, 6) (as jax_ffi.init; never made current)."""
     _check_supported_env()
-    import nablaengine
-    from nablaengine import jax_ffi
-    from nablaengine import compiler, sources
-    from nablaengine import actuators
-    from nablaengine.params import as_params
-    params, act = as_params(params), actuators.resolve(actuator, motor_limits, "torch_ffi.build")
-    motor = act.motor if act is not None else None
-    if params or act is not None:
+    from nablaengine import compiler
+    ctx = _ffi_common.prepare_build(
+        "torch_ffi.build", arch, model_dir, model, foot_pairs, terrain, com_body, params, max_contacts, max_rows,
+        motor_limits, contact_forces, actuator, contact_surrogate, foot_wrench, contact_frame, contact_grad,
+        noslip_pairs, foot_normal, capacity_diag)
+    m, fp, E, params, act = ctx["m"], ctx["fp"], ctx["E"], ctx["params"], ctx["act"]
+    mc_in, mr_in, cspec, nsp, plan, rec = (ctx["mc_in"], ctx["mr_in"], ctx["cspec"], ctx["nsp"], ctx["plan"],
+                                           ctx["rec"])
+    g1_tape = E.tape
+    if (params or act is not None or mc_in is not None or mr_in is not None or cspec is not None
+            or contact_surrogate or contact_grad or capacity_diag or nsp is not None or terrain is not None):
         set_current = False
-    from nablaengine import engines
-    m, fp, com = jax_ffi._model(model_dir, model, foot_pairs, com_body)
-    E = engines.modules(m)
-    actuators.check_engine(act, E.forest, "torch_ffi.build")
-    actuators.check_bam_build(act, "torch_ffi.build", terrain, params,
-                              contact_forces or foot_wrench not in (None, False) or contact_frame,
-                              surrogate=contact_surrogate)
-    m = actuators.prepare_model(act, m)
-    bam = act.bam if act is not None else None
-    g1_kin, g1_step, g1_tape = E.kinematics, E.step, E.tape
-    engines.require(m, fp, com, "torch_ffi.build")
-    mc_in, mr_in, mc, nefc = sources.capacity(m, terrain, max_contacts, max_rows)
-    if mc_in is not None or mr_in is not None:
-        set_current = False
-    cspec = sources.contact_spec(m, contact_forces, foot_wrench, contact_frame, terrain, foot_normal)
-    if cspec is None and contact_grad:
-        from nablaengine.engine_common import contact_forces as _cf
-        cspec = _cf.as_spec("last", None, False, terrain is not None, m)
-    if cspec is not None:
-        contact_forces = cspec
-        set_current = False
-    if contact_surrogate or contact_grad or capacity_diag:
-        set_current = False
-    nsp = sources._noslip_pairs(m, fp, noslip_pairs)
-    if nsp is not None:
-        set_current = False
-    plan = sources.build_plan(m, fp, arch, terrain, com, params, mc_in, mr_in, motor, contact_forces,
-                              **({"bam": bam} if bam is not None else {}),
-                              **({"surrogate": True} if contact_surrogate else {}),
-                              **({"contact_grad": True} if contact_grad else {}),
-                              **({"noslip_pairs": nsp} if nsp is not None else {}),
-                              **({"capacity_diag": True} if capacity_diag else {}))
     if terrain is not None:
         from nablaengine import terrain as _terrain
-        set_current = False
         tgeoms = [[int(g), int(p), int(f)] for g, p, f in _terrain.robot_terrain_geoms(m, fp, terrain.geoms)]
     units = {k: v for k, v in plan["units"].items() if k != "dk_ffi.cu"}
     defines = {k: v for k, v in plan["defines"].items() if k in units}
     unit_arch = {k: v for k, v in (plan["unit_arch"] or {}).items() if k in units}
-    rec = g1_tape.rec_words(m, mc, g1_tape.kind(terrain), mr_in, **({"motor": True} if motor is not None else {}))
-    if bam is not None:
-        rec += sources._bam_tape_words(m)
-    rec += sources._gain_tape_words(m, params) + sources._iw_tape_words(m, params)
     units["dk_torch.cu"], defines["dk_torch.cu"] = _torch_unit(m, rec), []
     if E.forest and any("#define DK_ADJ_GEOM_POOL 1" in u for u in units.values()):
         from nablaengine.forest_engine import adj_geom_pool as _agp
@@ -197,38 +163,14 @@ def _build(arch, model_dir=None, model=None, foot_pairs=None, set_current=True, 
             unit_arch["dk_torch.cu"] = adj
     consts = np.ascontiguousarray(plan["consts"], np.float32)
     path, built, key = compiler._build(units, defines, arch, None, consts, unit_arch or None, prefix="libdk_g1_torch")
-    try:
-        g1_kin.check_model(m)
-        kin_error = None
-    except AssertionError as e:
-        kin_error = f"the model does not meet the kinematics outputs' assumptions ({e!r})"
     stem = path.with_suffix("")
     np.save(stem.with_suffix(".npy"), consts)
-    meta = dict(config=config.snapshot(), artifact_version=ARTIFACT_VERSION, engine=E.name, adj_stage=sources.adj_stage(E, m),
-                com_layout=sources.com_layout(m, terrain, params), com_body=com, library=path.name, consts=stem.with_suffix(".npy").name, key=key,
-                arch=arch, version=nablaengine.__version__, sources_sha256=sources_sha256(),
-                terrain=terrain.key() if terrain is not None else None,
+    meta = dict(ctx["base_info"], artifact_version=ARTIFACT_VERSION, library=path.name,
+                consts=stem.with_suffix(".npy").name, key=key, sources_sha256=sources_sha256(),
                 terrain_geoms=tgeoms if terrain is not None else None,
-                com_words=(((g1_step.com_words(m) if E.forest else 3) + (terrain.com_words() - 3 if terrain is not None else 0))
-                           + params.width(m.nv)),
-                params=params.key() if params else None, param_words=params.width(m.nv) if params else 0,
-                obj_vel_words=terrain.velocity_words() if terrain is not None else 0,
-                obj_mat_words=terrain.material_words() if terrain is not None else 0,
-                motor_limits=motor.key(m) if motor is not None else None,
-                actuator=act.key(m) if act is not None else None, **sources._act_info(m, bam),
-                tree_chol=sources._tree_chol_info(E, m),
                 tree_chol_mode=config.env.get("DK_TREE_CHOL") or "0",
-                con_words=sources.con_words(m, contact_forces), contact_forces=sources.contact_info(m, cspec),
-                contact_surrogate=bool(contact_surrogate), contact_grad=bool(contact_grad), noslip_pairs=list(nsp) if nsp is not None else None,
-                capacity_diag=bool(capacity_diag), info_words=6 if capacity_diag else 4,
-                consts_sha256=hashlib.sha256(consts.tobytes()).hexdigest(), rec_words=rec,
-                nq=m.nq, nv=m.nv, nu=m.nu, nbody=m.nbody,
-                maxcon=mc, nefc=nefc, elliptic=bool(int(m.opt.cone) == 1),
-                off_flags=int(g1_tape.layout(m)["flags"][0]), forward_unit=plan["forward_unit"],
-                variants=[list(v) for v in VARIANTS], kinematics_error=kin_error, timestep=float(m.opt.timestep),
-                foot_pairs=[int(p) for p in fp], arch_flags=plan["arch_flags"],
-                forward_defines=plan["forward_defines"], built=built,
-                forward="fused" if "-DDK_SPLIT=0" in plan["forward_defines"] else "split",
+                consts_sha256=hashlib.sha256(consts.tobytes()).hexdigest(),
+                off_flags=int(g1_tape.layout(m)["flags"][0]), built=built,
                 default_model=model_dir is None and model is None)
     js = stem.with_suffix(".json")
     js.write_text(json.dumps(meta, indent=1) + "\n")
@@ -561,14 +503,7 @@ def _rc(rc, what):
 
 
 def _soft(clamp_kv, clamp_soft):
-    if int(clamp_kv) != 2:
-        if clamp_soft is not None:
-            raise _err(f"clamp_soft is the soft clamp's (clamp_kv=2), not clamp_kv={clamp_kv}", ValueError)
-        return None
-    d = float(CLAMP_SOFT if clamp_soft is None else clamp_soft)
-    if not (math.isfinite(d) and d >= 0.0):
-        raise _err(f"clamp_soft must be finite and >= 0, got {clamp_soft}", ValueError)
-    return d
+    return _ffi_common.validate_soft(clamp_kv, clamp_soft, CLAMP_SOFT, lambda msg: _err(msg, ValueError))
 
 
 def _sur(cone_mu, impulse_clip):

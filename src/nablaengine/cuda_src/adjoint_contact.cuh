@@ -516,6 +516,8 @@ __device__ __noinline__ int adj_terrain_geom(int slot, unsigned aux, int gt, con
 #endif
     bool ok = true;
     const float vc = cot[0] * (*dist) + dot3(pb, pos) + dot3(nbar, n);  // value at the unshifted pose (already replayed above)
+    float s_h, c_h;
+    sincosf(0.5f * h, &s_h, &c_h);
     for (int dir = 0; dir < 6 && ok; dir++) {
       float val[2] = {0.f, 0.f};
       for (int sg = 0; sg < 2 && ok; sg++) {
@@ -523,8 +525,8 @@ __device__ __noinline__ int adj_terrain_geom(int slot, unsigned aux, int gt, con
         float gp[3] = {p2[0], p2[1], p2[2]}, gq[4] = {q2[0], q2[1], q2[2], q2[3]};
         if (dir < 3) gp[dir] += hs;
         else {  // a rotation by hs about world axis dir - 3, about the centre: dq q
-          float dq[4] = {cosf(0.5f * hs), 0.f, 0.f, 0.f};
-          dq[dir - 2] = sinf(0.5f * hs);
+          float dq[4] = {c_h, 0.f, 0.f, 0.f};
+          dq[dir - 2] = sg ? -s_h : s_h;
           qmul(dq, q2, gq);
         }
         HfCon o[1];

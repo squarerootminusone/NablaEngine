@@ -209,27 +209,111 @@ def smoothing_mats(n, sigma):
     return _MATS[key]
 
 
+def _gaussian_1d(sigma):
+    """(k, r, w_border) float32 NumPy for 1-D Gaussian of std sigma (truncated at 3 sigma); w_border[i] is the tail mass
+    at distance > i folded onto the edge by replicate padding."""
+    import numpy as np
+    if sigma <= 0:
+        return None, 0, None
+    r = int(np.ceil(3 * sigma))
+    k = np.exp(-0.5 * (np.arange(-r, r + 1) / sigma) ** 2)
+    k = (k / k.sum()).astype(np.float32)
+    # w_border[i] = sum_{m=-r}^{-i-1} k[m + r] = cumsum(k)[r - 1 - i] for i = 0 .. r - 1
+    w_border = np.cumsum(k[:r])[::-1].copy()
+    return k, r, w_border
+
+
+def _pad_1d(xp, x, r, axis, edge):
+    if xp.__name__ == "torch":
+        if edge:
+            lo = x[_sl(axis, 0, 1, x.ndim)].expand(*([r if i == axis else s for i, s in enumerate(x.shape)]))
+            hi = x[_sl(axis, -1, None, x.ndim)].expand(*([r if i == axis else s for i, s in enumerate(x.shape)]))
+        else:
+            shp = [r if i == axis else s for i, s in enumerate(x.shape)]
+            lo = hi = xp.zeros(shp, dtype=x.dtype, device=x.device)
+        return xp.cat([lo, x, hi], dim=axis)
+    pad_w = [(r, r) if i == axis else (0, 0) for i in range(x.ndim)]
+    return xp.pad(x, pad_w, mode="edge" if edge else "constant")
+
+
+def _conv1d_axis(xp, x, k, r, axis, edge):
+    """Separable 1-D convolution along `axis` as a fused shifted sum (O(r), zero cuDNN/transpose overhead)."""
+    n = x.shape[axis]
+    xp_ = _pad_1d(xp, x, r, axis, edge)
+    out = float(k[0]) * xp_[_sl(axis, 0, n, x.ndim)]
+    for j in range(1, 2 * r + 1):
+        out = out + float(k[j]) * xp_[_sl(axis, j, j + n, x.ndim)]
+    return out
+
+
+def _apply_g1d(xp, x, k, r, axis):
+    if k is None or x.shape[axis] <= 1:
+        return x
+    return _conv1d_axis(xp, x, k, r, axis, edge=True)
+
+
+def _apply_gt1d(xp, x, k, r, wb, axis):
+    n = x.shape[axis]
+    if k is None or n <= 1:
+        return x
+    out = _conv1d_axis(xp, x, k, r, axis, edge=False)
+    m = min(r, n)
+    w = wb[:m]
+    w_shp = [m if i == axis else 1 for i in range(x.ndim)]
+    b_lo = (x[_sl(axis, 0, m, x.ndim)] * w.reshape(w_shp)).sum(axis)
+    w_rev = w.flip(0) if xp.__name__ == "torch" else w[::-1]
+    b_hi = (x[_sl(axis, n - m, None, x.ndim)] * w_rev.reshape(w_shp)).sum(axis)
+    lo_idx = tuple(0 if i == axis else slice(None) for i in range(x.ndim))
+    hi_idx = tuple(n - 1 if i == axis else slice(None) for i in range(x.ndim))
+    if xp.__name__ == "torch":
+        out = out.clone()
+        out[lo_idx] = out[lo_idx] + b_lo
+        out[hi_idx] = out[hi_idx] + b_hi
+        return out
+    return out.at[lo_idx].add(b_lo).at[hi_idx].add(b_hi)
+
+
+def _diff1d(xp, x, axis):
+    """Central difference along axis with one-sided borders (matches smoothing_mats' D)."""
+    n = x.shape[axis]
+    if n <= 1:
+        return xp.zeros_like(x)
+    cat = xp.cat if xp.__name__ == "torch" else xp.concatenate
+    lo = x[_sl(axis, 1, 2, x.ndim)] - x[_sl(axis, 0, 1, x.ndim)]
+    hi = x[_sl(axis, -1, None, x.ndim)] - x[_sl(axis, -2, -1, x.ndim)]
+    if n == 2:
+        return cat([lo, hi], axis)
+    mid = 0.5 * (x[_sl(axis, 2, None, x.ndim)] - x[_sl(axis, None, -2, x.ndim)])
+    return cat([lo, mid, hi], axis)
+
+
 class Smoother:
     """The separable smoothing of (B, H, W[, C]) images: S = Gv I Gu^T, its image gradient (d/dcol, d/drow) and the
-    transposes (xp: jax.numpy or torch; the matrices on like's device)."""
+    transposes (xp: jax.numpy or torch; separable 1-D shifted sum in O(B H W r) with zero cuDNN dependency)."""
 
     def __init__(self, xp, H, W, sigma, like=None):
-        Gv, Dv = smoothing_mats(H, sigma)
-        Gu, Du = smoothing_mats(W, sigma)
-        if xp.__name__ == "torch":
-            t = lambda a: xp.as_tensor(a, device=like.device)
+        self.xp, self.H, self.W, self.sigma = xp, H, W, float(sigma)
+        k, r, wb = _gaussian_1d(self.sigma)
+        self._r = r
+        self._k = k
+        if k is None:
+            self._wb = None
+        elif xp.__name__ == "torch":
+            dev = like.device if like is not None else None
+            self._wb = xp.as_tensor(wb, device=dev)
         else:
-            t = xp.asarray
-        self.xp, self.Gv, self.Gu, self.Dv, self.Du = xp, t(Gv), t(Gu), t(Dv), t(Du)
+            self._wb = xp.asarray(wb)
 
     def g(self, x):
-        return _ein(self.xp, "ij,bjk...,lk->bil...", self.Gv, x, self.Gu)
+        y = _apply_g1d(self.xp, x, self._k, self._r, 1)
+        return _apply_g1d(self.xp, y, self._k, self._r, 2)
 
     def gt(self, x):
-        return _ein(self.xp, "ji,bjk...,kl->bil...", self.Gv, x, self.Gu)
+        y = _apply_gt1d(self.xp, x, self._k, self._r, self._wb, 1)
+        return _apply_gt1d(self.xp, y, self._k, self._r, self._wb, 2)
 
     def grad(self, S):
-        return _ein(self.xp, "bik...,lk->bil...", S, self.Du), _ein(self.xp, "ij,bjk...->bik...", self.Dv, S)
+        return _diff1d(self.xp, S, 2), _diff1d(self.xp, S, 1)
 
 
 def _sl(axis, a, b, nd):

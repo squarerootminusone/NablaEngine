@@ -1,5 +1,10 @@
-"""Shared FFI helper functions used by both nablaengine.jax_ffi and nablaengine.torch_ffi."""
+"""Shared FFI helper functions and build-plan plumbing used by nablaengine.jax_ffi and nablaengine.torch_ffi."""
+import hashlib
+import math
 import warnings
+
+import mujoco
+import numpy as np
 
 
 def decode_contact_table(con, info, substeps, terrain_sand, to_int32):
@@ -42,3 +47,97 @@ def raycast_rotation(rot, alignment, yaw_fn, eye_fn):
     if alignment == "world":
         return eye_fn(rot)
     raise ValueError(f"alignment {alignment!r}: 'base', 'yaw' or 'world'")
+
+
+def validate_soft(clamp_kv, clamp_soft, default_soft, err_fn, float32=False):
+    """Validate (clamp_kv, clamp_soft) for jax_ffi and torch_ffi."""
+    if int(clamp_kv) != 2:
+        if clamp_soft is not None:
+            raise err_fn(f"clamp_soft is the soft clamp's (clamp_kv=2), not clamp_kv={clamp_kv}")
+        return None
+    raw = default_soft if clamp_soft is None else clamp_soft
+    d = float(np.float32(raw)) if float32 else float(raw)
+    if not (math.isfinite(d) and d >= 0.0):
+        raise err_fn(f"clamp_soft must be finite and >= 0, got {clamp_soft}")
+    return d
+
+
+def prepare_build(where, arch, model_dir=None, model=None, foot_pairs=None, terrain=None, com_body=None, params=None,
+                  max_contacts=None, max_rows=None, motor_limits=None, contact_forces=False, actuator=None,
+                  contact_surrogate=False, foot_wrench=None, contact_frame=False, contact_grad=False,
+                  noslip_pairs=None, foot_normal=False, capacity_diag=False, *, resolved=None):
+    """Shared model/actuator/capacity/contact/build-plan preparation for jax_ffi._init and torch_ffi._build."""
+    import nablaengine
+    from nablaengine import actuators, config, engines, jax_ffi, sources
+    from nablaengine.params import as_params
+    if resolved is not None:
+        params, act = resolved
+    else:
+        params, act = as_params(params), actuators.resolve(actuator, motor_limits, where)
+    motor = act.motor if act is not None else None
+    m, fp, com = jax_ffi._model(model_dir, model, foot_pairs, com_body)
+    E = engines.modules(m)
+    actuators.check_engine(act, E.forest, where)
+    actuators.check_bam_build(act, where, terrain, params,
+                              contact_forces or foot_wrench not in (None, False) or contact_frame,
+                              surrogate=contact_surrogate)
+    m = actuators.prepare_model(act, m)
+    bam = act.bam if act is not None else None
+    g1_kin, g1_step, g1_tape = E.kinematics, E.step, E.tape
+    engines.require(m, fp, com, where)
+    mc_in, mr_in, mc, nefc = sources.capacity(m, terrain, max_contacts, max_rows)
+    mkey = motor.key(m) if motor is not None else None
+    akey = act.key(m) if act is not None else None
+    cspec = sources.contact_spec(m, contact_forces, foot_wrench, contact_frame, terrain, foot_normal)
+    if cspec is None and contact_grad:
+        from nablaengine.engine_common import contact_forces as _cf
+        cspec = _cf.as_spec("last", None, False, terrain is not None, m)
+    if cspec is not None:
+        contact_forces = cspec
+    nsp = sources._noslip_pairs(m, fp, noslip_pairs)
+    plan = sources.build_plan(m, fp, arch, terrain, com, params, mc_in, mr_in, motor, contact_forces,
+                              **({"bam": bam} if bam is not None else {}),
+                              **({"surrogate": True} if contact_surrogate else {}),
+                              **({"contact_grad": True} if contact_grad else {}),
+                              **({"noslip_pairs": nsp} if nsp is not None else {}),
+                              **({"capacity_diag": True} if capacity_diag else {}))
+    rec = g1_tape.rec_words(m, mc, g1_tape.kind(terrain), mr_in, **({"motor": True} if motor is not None else {}))
+    if bam is not None:
+        rec += sources._bam_tape_words(m)
+    rec += sources._gain_tape_words(m, params) + sources._iw_tape_words(m, params)
+    try:
+        g1_kin.check_model(m)
+        kin_error = None
+    except AssertionError as e:
+        kin_error = f"the model does not meet the kinematics outputs' assumptions ({e!r})"
+    consts = plan["consts"]
+    chash = hashlib.sha256(consts.tobytes()).hexdigest()
+    base_info = dict(
+        config=config.snapshot(), arch=arch, version=nablaengine.__version__,
+        engine=E.name, adj_stage=sources.adj_stage(E, m), com_body=com,
+        com_layout=sources.com_layout(m, terrain, params), rec_words=rec,
+        nq=m.nq, nv=m.nv, nu=m.nu, nbody=m.nbody, kinematics_error=kin_error,
+        maxcon=mc, nefc=nefc,
+        terrain=terrain.key() if terrain is not None else None,
+        elliptic=bool(int(m.opt.cone) == int(mujoco.mjtCone.mjCONE_ELLIPTIC)),
+        com_words=(((g1_step.com_words(m) if E.forest else 3) + (terrain.com_words() - 3 if terrain is not None else 0))
+                   + params.width(m.nv)),
+        params=params.key() if params else None, param_words=params.width(m.nv) if params else 0,
+        obj_vel_words=terrain.velocity_words() if terrain is not None else 0,
+        obj_mat_words=terrain.material_words() if terrain is not None else 0,
+        motor_limits=mkey, actuator=akey, **sources._act_info(m, bam),
+        tree_chol=sources._tree_chol_info(E, m),
+        con_words=sources.con_words(m, contact_forces), contact_forces=sources.contact_info(m, cspec),
+        contact_surrogate=bool(contact_surrogate), contact_grad=bool(contact_grad),
+        noslip_pairs=list(nsp) if nsp is not None else None,
+        capacity_diag=bool(capacity_diag), info_words=6 if capacity_diag else 4,
+        variants=[list(v) for v in sources.VARIANTS], timestep=float(m.opt.timestep),
+        foot_pairs=[int(p) for p in fp], consts_sha256=chash,
+        arch_flags=plan["arch_flags"], forward_defines=plan["forward_defines"],
+        forward_unit=plan["forward_unit"],
+        forward="fused" if "-DDK_SPLIT=0" in plan["forward_defines"] else "split",
+    )
+    return dict(m=m, fp=fp, com=com, E=E, params=params, act=act, motor=motor, bam=bam,
+                mc_in=mc_in, mr_in=mr_in, mc=mc, nefc=nefc, mkey=mkey, akey=akey,
+                cspec=cspec, contact_forces=contact_forces, nsp=nsp, plan=plan, rec=rec,
+                kin_error=kin_error, consts=consts, chash=chash, base_info=base_info)

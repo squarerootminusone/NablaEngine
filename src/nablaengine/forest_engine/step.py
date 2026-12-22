@@ -1657,7 +1657,8 @@ __device__ void substep_pre(S& s, const float* ctrl, int lane, float* rec) {
     }
   }
   if (b >= 1 && b < NB && JT_OF(b) == JFREE) {
-    float J1[10], R1[9];
+    float J1[10];
+    float R1[9];
     const int r0 = c_dadr[b];
     for (int k = 0; k < 10; k++) J1[k] = s.J[b][k];
     q2m_fma(q1, R1);

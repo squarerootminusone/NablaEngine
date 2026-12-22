@@ -15,20 +15,26 @@ __device__ void quat_integrate_vjp(const float* q, const float* w, float h, cons
     for (int k = 0; k < 3; k++) wbar[k] = 0.f;
     return;
   }
-  float hh = 0.5f * h, x = hh * sqrtf(dot3(w, w)), sc = adj_sinc(x), sh = hh * sc, nq = sqrtf(nq2);
-  float rho[4] = {cosf(x), sh * w[0], sh * w[1], sh * w[2]}, qn[4], u[4], gu[4], gqn[4], gr[4];
-  for (int k = 0; k < 4; k++) qn[k] = q[k] / nq;
+  const float hh = 0.5f * h, x = hh * sqrtf(dot3(w, w)), x2 = x * x;
+  float sx, cx;
+  sincosf(x, &sx, &cx);
+  const float sc = x2 < 1e-4f ? 1.f - x2 / 6.f : sx / x;
+  const float dsx = x2 < 1e-4f ? -1.f / 3.f + x2 / 30.f : (x * cx - sx) / (x2 * x);
+  const float sh = hh * sc, inv_nq = 1.f / sqrtf(nq2);
+  float rho[4] = {cx, sh * w[0], sh * w[1], sh * w[2]}, qn[4], u[4], gu[4], gqn[4], gr[4];
+  for (int k = 0; k < 4; k++) qn[k] = q[k] * inv_nq;
   qmul(qn, rho, u);
-  float nu = sqrtf(dot4(u, u)), od = 0.f;
-  for (int k = 0; k < 4; k++) od += u[k] / nu * g[k];
-  for (int k = 0; k < 4; k++) gu[k] = (g[k] - u[k] / nu * od) / nu;  // the final normalize
+  const float inv_nu = 1.f / sqrtf(dot4(u, u));
+  float od = 0.f;
+  for (int k = 0; k < 4; k++) od += u[k] * inv_nu * g[k];
+  for (int k = 0; k < 4; k++) gu[k] = (g[k] - u[k] * inv_nu * od) * inv_nu;  // the final normalize
   float rc[4] = {rho[0], -rho[1], -rho[2], -rho[3]}, qc[4] = {qn[0], -qn[1], -qn[2], -qn[3]};
   qmul(gu, rc, gqn);  // u = qn rho: the transposes of left / right multiplication are products with the conjugates
   qmul(qc, gu, gr);
   float qd = dot4(qn, gqn);
-  for (int k = 0; k < 4; k++) qbar[k] = (gqn[k] - qn[k] * qd) / nq;  // qn = normalize(q)
+  for (int k = 0; k < 4; k++) qbar[k] = (gqn[k] - qn[k] * qd) * inv_nq;  // qn = normalize(q)
   // rho's dependence on w through x collapses to smooth even functions of x times w (no w / |w|)
-  float coef = hh * hh * (-gr[0] * sc + hh * dot3(w, gr + 1) * adj_dsinc_x(x));
+  float coef = hh * hh * (-gr[0] * sc + hh * dot3(w, gr + 1) * dsx);
   for (int k = 0; k < 3; k++) wbar[k] = sh * gr[1 + k] + coef * w[k];
 }
 // @section body_local_vjp

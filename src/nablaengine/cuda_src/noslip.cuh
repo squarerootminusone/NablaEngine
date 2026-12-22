@@ -72,11 +72,7 @@ __device__ void noslip_pass(S& s, int lane, float* rec) {
   for (int c0 = 0; c0 < ncon; c0 += 32) {
     const int c = c0 + lane;
     const int np = c < ncon && s.con_dim[c] >= 3 && NS_PAIR(s.con_pair[c]) ? min(s.con_dim[c] - 1, s.con_nrow[c] / 2) : 0;
-    int inc = np;
-    for (int o = 1; o < 32; o <<= 1) {
-      const int t = __shfl_up_sync(FULL, inc, o);
-      if (lane >= o) inc += t;
-    }
+    const int inc = warp_scan_inc(np, lane);
     const int k0 = nd + inc - np;
     if (c < ncon) g.ns_k0[c] = k0;
     for (int t = 0; t < np; t++)
@@ -495,10 +491,9 @@ __device__ __forceinline__ void contact_psi_ns_ell(const float* Vv, const float*
       const float c2 = C[3] * psi[0] + C[5] * psi[1] + C[4] * psi[2] + C[9] * psi[3];
       const float c3 = C[6] * psi[0] + C[8] * psi[1] + C[9] * psi[2] + C[7] * psi[3];
       if (c0 != 0.f || c1 != 0.f || c2 != 0.f || c3 != 0.f)
-        for (int i = lane; i < NV; i += 32) {
-          float col[3], ang[3];
-          ns_dof_col(s, pair, p, i, col, ang);
-          s.ns_g[i] += c0 * dot3(fr, col) + c1 * dot3(fr + 3, col) + c2 * dot3(fr + 6, col) + c3 * dot3(fr, ang);
+        for (int h = 0; h < NDL_NS; h++) {
+          const int i = lane + 32 * h;
+          if (i < NV) s.ns_g[i] += c0 * dc[h][0] + c1 * dc[h][1] + c2 * dc[h][2] + c3 * dc[h][3];
         }
     }
     __syncwarp();

@@ -334,7 +334,7 @@ PACK = (
      None),
     ("      for (int k = 0; k < KTEN; k++) J[k] = c[k];\n", "      for (int k = 0; k < c_tnd[t]; k++) J[k] = c[k];\n", 1),
     ("    for (int k = 0; k < KTEN; k++) J[k] = 0.f;\n", "    for (int k = 0; k < c_tnd[t]; k++) J[k] = 0.f;\n", 1),
-    ("      for (int q = 0; q < KTEN; q++) w[q] = 0.f;\n", "      for (int q = 0; q < c_tnd[t]; q++) w[q] = 0.f;\n", None),
+    ("    for (int q = lane; q < KTEN; q += 32) w[q] = 0.f;\n", "    for (int q = lane; q < c_tnd[t]; q += 32) w[q] = 0.f;\n", None),
 )
 
 

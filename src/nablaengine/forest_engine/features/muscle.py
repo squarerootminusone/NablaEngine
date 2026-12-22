@@ -184,11 +184,11 @@ ADJ_MEMBER_AT = "  float tw[NTEN * KTEN];  // the spatial tendons' weights W of 
 ADJ_MEMBER = "  const float* mrec;  // the substep's record (forest_engine.muscle: the general actuators' slopes)\n"
 ADJ_REPLAY_AT = "    s.tfl[k] = __float_as_int(__ldcs(rec + OFF_TACT + NTACT + k));\n  }\n"
 ADJ_REPLAY = "  if (lane == 0) s.mrec = rec;  // (forest_engine.muscle)\n"
-ADJ_W_OLD = ("        for (int q = 0; q < nd; q++) w[q] += -f * s.lam[d[q]] + c_takv[k] * (DK_ADJ_CLAMP_KV ? lt : cl) * "
+ADJ_W_OLD = ("      for (int q = lane; q < nd; q += 32) w[q] += -f * s.lam[d[q]] + c_takv[k] * (DK_ADJ_CLAMP_KV ? lt : cl) * "
              "s.v[d[q]];\n")
-ADJ_W_NEW = ("        const float kvw = c_tgen[k] ? -c_tgear[k] * c_tgear[k] * __ldcs(s.mrec + OFF_MDER + 5 * k + 2) * lt\n"
-             "                                    : c_takv[k] * (DK_ADJ_CLAMP_KV ? lt : cl);  // (forest_engine.muscle)\n"
-             "        for (int q = 0; q < nd; q++) w[q] += -f * s.lam[d[q]] + kvw * s.v[d[q]];\n")
+ADJ_W_NEW = ("      const float kvw = c_tgen[k] ? -c_tgear[k] * c_tgear[k] * __ldcs(s.mrec + OFF_MDER + 5 * k + 2) * lt\n"
+             "                                  : c_takv[k] * (DK_ADJ_CLAMP_KV ? lt : cl);  // (forest_engine.muscle)\n"
+             "      for (int q = lane; q < nd; q += 32) w[q] += -f * s.lam[d[q]] + kvw * s.v[d[q]];\n")
 ADJ_P_OLD = ("      s.Pq[i] += c_takq[k] * c * lt;\n"
              "      s.Pv[i] += c_takv[k] * c * (DK_ADJ_CLAMP_KV ? lt : cl);\n")
 ADJ_P_NEW = ("      if (c_tgen[k]) {  // a general actuator (forest_engine.muscle): kq, kv -> -gear^2 dF/dlength, dF/dvelocity\n"

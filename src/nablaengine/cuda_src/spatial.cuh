@@ -95,8 +95,8 @@ __device__ __forceinline__ SpD sp_asin(SpD a) {
   const float s = 1.f - a.v * a.v;
   return sp_chain(asinf(a.v), a, s > 0.f ? rsqrtf(s) : 0.f);
 }
-__device__ __forceinline__ SpD sp_sin(SpD a) { return sp_chain(sinf(a.v), a, cosf(a.v)); }
-__device__ __forceinline__ SpD sp_cos(SpD a) { return sp_chain(cosf(a.v), a, -sinf(a.v)); }
+__device__ __forceinline__ SpD sp_sin(SpD a) { float s, c; sincosf(a.v, &s, &c); return sp_chain(s, a, c); }
+__device__ __forceinline__ SpD sp_cos(SpD a) { float s, c; sincosf(a.v, &s, &c); return sp_chain(c, a, -s); }
 __device__ __forceinline__ SpD sp_abs(SpD a) { return a.v < 0.f ? -a : a; }
 
 template <class T> __device__ __forceinline__ T sp_sdiv(T x, T y) { return x / (spv(y) != 0.f ? y : T(SP_MINVAL)); }
@@ -633,48 +633,50 @@ __device__ void sp_hvp(Adj& s, int t) {
     }
   }
 }
-// A5 / A6 (after adj_tendon, lane 0): the weights of the passive force, the actuators and the implicit damping / kv,
-// then the pose cotangents of d/dq [J . W] for every spatial tendon; s.tw zeroed for the next substep
+// A5 / A6 (after adj_tendon): warp-parallel tendon weight assembly (passive, actuators, implicit damping / kv),
+// then pose cotangents of d/dq [J . W] (lane 0) and zeroing s.tw for the next substep
 __device__ __noinline__ void adj_spatial(Adj& s, int lane) {
   const float h = c_misc[0];
-  if (lane == 0)
-    for (int t = 0; t < NTEN; t++) {
-      if (c_tsgn[t] == 0) continue;
-      const unsigned char* d = c_tdof + KTEN * t;
-      const float* J = TS_J(t);
-      float* w = s.tw + KTEN * t;
-      const int nd = c_tnd[t];
-      float cl = 0.f;
-      for (int q = 0; q < nd; q++) cl += J[q] * s.lam[d[q]];
-      float cimp = 0.f;  // the implicit matrix's coefficient of J J' (damping, actuator kv)
+  for (int t = 0; t < NTEN; t++) {
+    if (c_tsgn[t] == 0) continue;
+    const unsigned char* d = c_tdof + KTEN * t;
+    const float* J = TS_J(t);
+    float* w = s.tw + KTEN * t;
+    const int nd = c_tnd[t];
+    float cl_part = 0.f;
+    for (int q = lane; q < nd; q += 32) cl_part += J[q] * s.lam[d[q]];
+    const float cl = warp_sum(cl_part);
+    float cimp = 0.f;  // the implicit matrix's coefficient of J J' (damping, actuator kv)
 #if NTP > 0
-      for (int p = 0; p < NTP; p++) {
-        if (c_tpas[p] != t) continue;
-        float ke;
-        const float f = ten_passive_f(s.q, s.v, t, &ke);
-        for (int q = 0; q < nd; q++) w[q] += -f * s.lam[d[q]] + c_tdamp[t] * cl * s.v[d[q]];
-        if (TEN_IMPLICIT) cimp += c_tdamp[t];
-      }
-#endif
-      for (int k = 0; k < NTACT; k++) {
-        if (c_tat[k] != t) continue;
-        const int fl = s.tfl[k];
-        const float f = s.tfrc[k], lt = (fl & 1) ? 0.f : cl;
-        for (int q = 0; q < nd; q++) w[q] += -f * s.lam[d[q]] + c_takv[k] * (DK_ADJ_CLAMP_KV ? lt : cl) * s.v[d[q]];
-        if (SP_IMPLICIT && !(fl & 1)) cimp += c_takv[k];
-      }
-      if (cimp != 0.f)  // h c (y_i (J a_adv)_pat(i) + a_adv,i (J y)_pat(i)), y = -ny, a_adv = a - at
-        for (int q = 0; q < nd; q++) {
-          const int i = d[q];
-          float ja = 0.f, jy = 0.f;
-          for (int r = 0; r < nd; r++) {
-            const bool on = r <= q ? (c_tpat[KTEN * t + q] >> r) & 1u : (c_tpat[KTEN * t + r] >> q) & 1u;
-            if (on) { ja += J[r] * (s.a[d[r]] - s.at[d[r]]); jy -= J[r] * s.ny[d[r]]; }
-          }
-          w[q] += h * cimp * (-s.ny[i] * ja + (s.a[i] - s.at[i]) * jy);
-        }
-      sp_hvp(s, t);
-      for (int q = 0; q < KTEN; q++) w[q] = 0.f;
+    for (int p = 0; p < NTP; p++) {
+      if (c_tpas[p] != t) continue;
+      float ke;
+      const float f = ten_passive_f(s.q, s.v, t, &ke);
+      for (int q = lane; q < nd; q += 32) w[q] += -f * s.lam[d[q]] + c_tdamp[t] * cl * s.v[d[q]];
+      if (TEN_IMPLICIT) cimp += c_tdamp[t];
     }
-  __syncwarp();
+#endif
+    for (int k = 0; k < NTACT; k++) {
+      if (c_tat[k] != t) continue;
+      const int fl = s.tfl[k];
+      const float f = s.tfrc[k], lt = (fl & 1) ? 0.f : cl;
+      for (int q = lane; q < nd; q += 32) w[q] += -f * s.lam[d[q]] + c_takv[k] * (DK_ADJ_CLAMP_KV ? lt : cl) * s.v[d[q]];
+      if (SP_IMPLICIT && !(fl & 1)) cimp += c_takv[k];
+    }
+    if (cimp != 0.f)  // h c (y_i (J a_adv)_pat(i) + a_adv,i (J y)_pat(i)), y = -ny, a_adv = a - at
+      for (int q = lane; q < nd; q += 32) {
+        const int i = d[q];
+        float ja = 0.f, jy = 0.f;
+        for (int r = 0; r < nd; r++) {
+          const bool on = r <= q ? (c_tpat[KTEN * t + q] >> r) & 1u : (c_tpat[KTEN * t + r] >> q) & 1u;
+          if (on) { ja += J[r] * (s.a[d[r]] - s.at[d[r]]); jy -= J[r] * s.ny[d[r]]; }
+        }
+        w[q] += h * cimp * (-s.ny[i] * ja + (s.a[i] - s.at[i]) * jy);
+      }
+    __syncwarp();
+    if (lane == 0) sp_hvp(s, t);
+    __syncwarp();
+    for (int q = lane; q < KTEN; q += 32) w[q] = 0.f;
+    __syncwarp();
+  }
 }

@@ -71,12 +71,7 @@ __device__ __forceinline__ int dk_order_world(const int* cnt, const int* order, 
     c[j] = b < SPLIT_NBUCKET ? cnt[b] : 0;
     s += c[j];
   }
-  int incl = s;
-#pragma unroll
-  for (int o = 1; o < 32; o <<= 1) {
-    const int t = __shfl_up_sync(0xffffffffu, incl, o);
-    if (lane >= o) incl += t;
-  }
+  const int incl = warp_scan_inc(s, lane);
   const int excl = incl - s;
   const unsigned m = __ballot_sync(0xffffffffu, i >= excl && i < incl);  // one lane (the counters sum to nw > i)
   const int src = __ffs(m) - 1;

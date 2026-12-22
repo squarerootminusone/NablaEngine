@@ -1810,12 +1810,7 @@ __device__ void substep_pre(S& s, const float* ctrl, int lane, float* rec) {
     for (int j0 = 0; j0 < ngc; j0 += 32) {
       const int j = j0 + lane, gi = j < ngc ? s.gcand[j] : 0;
       const int first = j < ngc ? c_gstart[gi] : 0, cnt = j < ngc ? c_gstart[gi + 1] - first : 0;
-      int inc = cnt;
-#pragma unroll
-      for (int o = 1; o < 32; o <<= 1) {
-        int v = __shfl_up_sync(0xffffffffu, inc, o);
-        if (lane >= o) inc += v;
-      }
+      const int inc = warp_scan_inc(cnt, lane);
       const int total = __shfl_sync(0xffffffffu, inc, 31), exc = inc - cnt;
       for (int t0 = 0; t0 < total; t0 += 32) {
         const int t = t0 + lane;

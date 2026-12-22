@@ -1183,7 +1183,7 @@ __device__ __noinline__ void impl_m_mul_lam(Adj& s, float* out, int lane) {
     __syncwarp();
   }
   for (int b = 1 + lane; b < NB; b += 32) {
-    float ip[3], Jb[10], wl[3], vl[3], nb[3], fb[3];
+    float ip[7], Jb[10], wl[3], vl[3], nb[3], fb[3];
     body_ipos(b, s.com, ip);
     body_inertia(b, s.Q[b], s.X[b], s.X[b], ip, Jb);
     for (int k = 0; k < 3; k++) { wl[k] = s.mF[b][k]; vl[k] = s.mN[b][k]; }

@@ -752,17 +752,11 @@ def step_source(src, terrain, m=None):
         src = _patch.apply(src, STEP_NATIVE_HOOKS, "forward (native)")
     if m is not None and step.has_defer(m):
         src = _patch.apply(src, DEFER_ENGINE_HOOKS, "forward (Hand)")
-    if m is not None and sorted_build(m):
-        src = _patch.apply(src, SORT_ELEM_HOOKS, "forward (sort_contacts)")
-        if _cfg(terrain).mode == "native":
-            src = _patch.apply(src, SORT_AUX_HOOKS, "forward (sort_contacts, native)")
+    # step.sort_contacts runs in every build, so the terrain's own contact words must move with the contacts
+    src = _patch.apply(src, SORT_ELEM_HOOKS, "forward (sort_contacts)")
+    if _cfg(terrain).mode == "native":
+        src = _patch.apply(src, SORT_AUX_HOOKS, "forward (sort_contacts, native)")
     return src
-
-
-def sorted_build(m):
-    """Whether the forest build of m sorts its contacts by (pair, slot) after the collision (step.sort_contacts: the
-    split forward's deferred pairs, step.has_defer)."""
-    return step.has_defer(m)
 
 
 SORT_ELEM_HOOKS = (

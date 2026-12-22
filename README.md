@@ -9,10 +9,10 @@ physics and exact gradients. We extend the engine to hands, arms, tools, assembl
 change on `main` is checked against MuJoCo C first. Results per scene, speed and open problems are on the
 [status board](https://paulm.ist/NablaEngine/).
 
-<p align="center"><img src="docs/assets/readme/policies.webp" alt="Two trained policies: a Sharpa hand on a KUKA arm picks up a hammer and moves it to target poses; the same arm and hand, drawn as collision shapes, puts a screw in its hole in a box and turns it" width="880"></p>
-<p align="center"><sub>Policies trained by backpropagation through the engine on tasks from <a href="https://arxiv.org/abs/2606.26428">Play2Perfect</a>: moving a hammer to each new target pose, in green, and driving a screw into a box.</sub></p>
+<p align="center"><img src="docs/assets/readme/policies.webp" alt="Two trained policies at real speed: a Sharpa hand on a KUKA arm turns a spatula in its fingers to follow a green target; the same hand drives a screw into a box" width="880"></p>
+<p align="center"><sub>Policies trained by backpropagation through the engine on tasks from <a href="https://arxiv.org/abs/2606.26428">Play2Perfect</a>: turning a spatula in the hand to each new target pose, in green, and driving a screw into a box.</sub></p>
 
-<p align="center"><img src="docs/assets/readme/scenes.webp" alt="Nine scenes: a baseball and a tennis ball dented under the fingertips in recorded grasps; a Sharpa hand holding a brush, with the contact points and forces drawn; a toilet roll dented by the hand's thumb; a KUKA arm with the hand putting a peg into a socket; a hand dragging a cabinet; the G1 carrying a box over bumps; a hand lifting a mug off pebbles; the G1 holding a ball in both hands" width="880"></p>
+<p align="center"><img src="docs/assets/readme/scenes.webp" alt="Nine scenes: a baseball dented under the fingertips in a recorded grasp; a Sharpa hand on a KUKA arm holding a screwdriver, with the contact points and forces drawn; a toilet roll squeezed flat under a plate; a KUKA arm with the hand putting a peg into a socket; two hands with a hammer and a stapler; a hand dragging a cabinet; the G1 carrying a box over bumps; a hand lifting a mug off pebbles; the G1 holding a ball in both hands" width="880"></p>
 
 - **Exact gradients through contact, fast**: 1.4 M steps/s with gradients on one GH200, 100× MJX on the same scene.
 - **MuJoCo's physics, checked against MuJoCo C on every merge** in float64, from one object on a table to two hands and

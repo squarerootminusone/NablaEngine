@@ -1519,7 +1519,6 @@ __device__ void substep_post(S& s, int iterations, int lane, int* niter_out, flo
     float alpha = 0.f, lo = 0.f, hi = 1e30f, d0 = 0.f;
     unsigned zprev = 0u;
     bool newton = false;
-    decltype(zprev) z0mask = 0u;
     for (int k = 0; k <= 40; k++) {
       float fd = 0.f, fdd = 0.f;
       unsigned z = 0u;
@@ -1530,7 +1529,6 @@ __device__ void substep_post(S& s, int iterations, int lane, int* niter_out, flo
         z |= (unsigned)row_piece(lane + 32 * t, rx[t] + alpha * jv, rD[t], rF[t], &ds, &dd) << (2 * t);
         fd += ds * jv; fdd += dd * jv * jv;
       }
-      if (k == 0) z0mask = z;
       if (__all_sync(0xffffffffu, newton && z == zprev)) break;  // the last Newton step kept every row on its piece
       if (k == 40) break;
 #ifdef DK_PROFILE
@@ -1562,7 +1560,7 @@ __device__ void substep_post(S& s, int iterations, int lane, int* niter_out, flo
       if (32 * t >= nefc) break;
       if (r < nefc) {
         float xn = rx[t] + alpha * rj[t], ds, dd;
-        int z0 = (int)((z0mask >> (2 * t)) & 3u), z1 = row_piece(r, xn, rD[t], rF[t], &ds, &dd);
+        int z0 = row_piece(r, rx[t], rD[t], rF[t], &ds, &dd), z1 = row_piece(r, xn, rD[t], rF[t], &ds, &dd);
         chg |= z0 != z1;
         g += row_cost(z1, xn, rD[t], rF[t]);
         s.efc_jar[r] = xn;

@@ -35,7 +35,7 @@ def check(m, max_contacts, terrain=None, noslip=False, nefc=None):
         raise ValueError(f"{nefc} constraint rows per world (above 1023): not with {', '.join(bad)}")
 
 
-PYR_OLD = '    constexpr int RT = (NEFC + 31) / 32;\n    typedef typename ZWord<(RT <= 16)>::T ZT;  // 2 bits per row\n    static_assert(RT <= 32, "the rows\' piece codes in 64 bits");\n    const int nefc = s.nefc;\n    float rx[RT], rj[RT], rD[RT], rF[RT];\n#pragma unroll\n    for (int t = 0; t < RT; t++) {\n      int r = lane + 32 * t;\n      bool v = r < nefc;\n      rx[t] = v ? s.efc_jar[r] : 0.f; rj[t] = v ? s.efc_jv[r] : 0.f; rD[t] = v ? s.efc_D[r] : 0.f;\n      rF[t] = row_floss(s, r);\n    }\n    float alpha = 0.f, lo = 0.f, hi = 1e30f, d0 = 0.f;\n    ZT zprev = 0u, z0mask = 0u;\n    bool newton = false;\n    for (int k = 0; k <= 40; k++) {\n      float fd = 0.f, fdd = 0.f;\n      ZT z = 0u;\n#pragma unroll\n      for (int t = 0; t < RT; t++) {\n        if (32 * t >= nefc) break;\n        float ds, dd, jv = rj[t];\n        z |= (ZT)row_piece(lane + 32 * t, rx[t] + alpha * jv, rD[t], rF[t], &ds, &dd) << (2 * t);\n        fd += ds * jv; fdd += dd * jv * jv;\n      }\n      if (k == 0) z0mask = z;\n      if (__all_sync(0xffffffffu, newton && z == zprev)) break;  // the last Newton step kept every row on its piece\n      if (k == 40) break;\n#ifdef DK_PROFILE\n      if (lane == 0) s.prof[13]++;\n#endif\n      fd = warp_sum(fd) + a1 + alpha * a2;\n      fdd = warp_sum(fdd) + a2;\n      if (k == 0) { d0 = fd; if (UNIFORM(d0 >= 0.f)) break; }\n      if (UNIFORM(fabsf(fd) <= 1e-7f * fabsf(d0))) break;\n      if (fd < 0.f) lo = alpha; else hi = alpha;\n      float nx = alpha - fd / fdd;\n      newton = nx > lo && nx < hi;\n      if (!newton) nx = hi < 1e29f ? 0.5f * (lo + hi) : 2.f * fmaxf(alpha, 1e-6f);\n      zprev = z;\n      alpha = nx;\n    }\n    // move along p: qacc, M qacc and J qacc - aref are linear in alpha; with the new cost (as total_cost) and the rows\'\n    // forces for newton_grad\n    float g = 0.f;\n    for (int i = lane; i < NV; i += 32) {\n      float qa = s.qacc[i] + alpha * s.p[i], ma = s.Ma[i] + alpha * s.Mp[i];\n      s.qacc[i] = qa; s.Ma[i] = ma;\n      g += 0.5f * (ma - s.qsm[i]) * (qa - s.qacc0[i]);\n    }\n    bool chg = false;  // a row of this lane changes its zone (tape: the Hessian factored above is then out of date)\n#pragma unroll\n    for (int t = 0; t < RT; t++) {\n      int r = lane + 32 * t;\n      if (32 * t >= nefc) break;\n      if (r < nefc) {\n        float xn = rx[t] + alpha * rj[t], ds, dd;\n        int z0 = (int)((z0mask >> (2 * t)) & 3u), z1 = row_piece(r, xn, rD[t], rF[t], &ds, &dd);\n        chg |= z0 != z1;\n        g += row_cost(z1, xn, rD[t], rF[t]);\n        s.efc_jar[r] = xn;\n        s.efc_jv[r] = -ds;  // the line search\'s J p is not needed any more\n      }\n    }\n    zsame = !__any_sync(0xffffffffu, chg);  // then the next H is this one\n'
+PYR_OLD = '    constexpr int RT = (NEFC + 31) / 32;\n    typedef typename ZWord<(RT <= 16)>::T ZT;  // 2 bits per row\n    static_assert(RT <= 32, "the rows\' piece codes in 64 bits");\n    const int nefc = s.nefc;\n    float rx[RT], rj[RT], rD[RT], rF[RT];\n#pragma unroll\n    for (int t = 0; t < RT; t++) {\n      int r = lane + 32 * t;\n      bool v = r < nefc;\n      rx[t] = v ? s.efc_jar[r] : 0.f; rj[t] = v ? s.efc_jv[r] : 0.f; rD[t] = v ? s.efc_D[r] : 0.f;\n      rF[t] = row_floss(s, r);\n    }\n    float alpha = 0.f, lo = 0.f, hi = 1e30f, d0 = 0.f;\n    ZT zprev = 0u;\n    bool newton = false;\n    for (int k = 0; k <= 40; k++) {\n      float fd = 0.f, fdd = 0.f;\n      ZT z = 0u;\n#pragma unroll\n      for (int t = 0; t < RT; t++) {\n        if (32 * t >= nefc) break;\n        float ds, dd, jv = rj[t];\n        z |= (ZT)row_piece(lane + 32 * t, rx[t] + alpha * jv, rD[t], rF[t], &ds, &dd) << (2 * t);\n        fd += ds * jv; fdd += dd * jv * jv;\n      }\n      if (__all_sync(0xffffffffu, newton && z == zprev)) break;  // the last Newton step kept every row on its piece\n      if (k == 40) break;\n#ifdef DK_PROFILE\n      if (lane == 0) s.prof[13]++;\n#endif\n      fd = warp_sum(fd) + a1 + alpha * a2;\n      fdd = warp_sum(fdd) + a2;\n      if (k == 0) { d0 = fd; if (UNIFORM(d0 >= 0.f)) break; }\n      if (UNIFORM(fabsf(fd) <= 1e-7f * fabsf(d0))) break;\n      if (fd < 0.f) lo = alpha; else hi = alpha;\n      float nx = alpha - fd / fdd;\n      newton = nx > lo && nx < hi;\n      if (!newton) nx = hi < 1e29f ? 0.5f * (lo + hi) : 2.f * fmaxf(alpha, 1e-6f);\n      zprev = z;\n      alpha = nx;\n    }\n    // move along p: qacc, M qacc and J qacc - aref are linear in alpha; with the new cost (as total_cost) and the rows\'\n    // forces for newton_grad\n    float g = 0.f;\n    for (int i = lane; i < NV; i += 32) {\n      float qa = s.qacc[i] + alpha * s.p[i], ma = s.Ma[i] + alpha * s.Mp[i];\n      s.qacc[i] = qa; s.Ma[i] = ma;\n      g += 0.5f * (ma - s.qsm[i]) * (qa - s.qacc0[i]);\n    }\n    bool chg = false;  // a row of this lane changes its zone (tape: the Hessian factored above is then out of date)\n#pragma unroll\n    for (int t = 0; t < RT; t++) {\n      int r = lane + 32 * t;\n      if (32 * t >= nefc) break;\n      if (r < nefc) {\n        float xn = rx[t] + alpha * rj[t], ds, dd;\n        int z0 = row_piece(r, rx[t], rD[t], rF[t], &ds, &dd), z1 = row_piece(r, xn, rD[t], rF[t], &ds, &dd);\n        chg |= z0 != z1;\n        g += row_cost(z1, xn, rD[t], rF[t]);\n        s.efc_jar[r] = xn;\n        s.efc_jv[r] = -ds;  // the line search\'s J p is not needed any more\n      }\n    }\n    zsame = !__any_sync(0xffffffffu, chg);  // then the next H is this one\n'
 
 def _ls_source(elliptic=False):
     """Generate the shared >1023-row Newton line search body (pyramidal or elliptic)."""
@@ -46,7 +46,7 @@ def _ls_source(elliptic=False):
             "#pragma unroll\n"
             "    for (int h2 = 0; h2 < CPL; h2++) ell_ls_load(s, lane + 32 * h2, ncon_e, el[h2]);\n"
         )
-        zeprev_decl = "    unsigned zeprev = 0u, ze0 = 0u;  // the contacts' zones, 2 bits each (CPL <= 16)\n"
+        zeprev_decl = "    unsigned zeprev = 0u;  // the contacts' zones, 2 bits each (CPL <= 16)\n"
         same_decl = "      bool same = true, cone = false;\n"
         skip_ell = "        if (v && s.efc_kind[r] == 4) continue;\n"
         ell_loop = (
@@ -59,7 +59,6 @@ def _ls_source(elliptic=False):
             "        cone |= zz == 2;\n"
             "        fd += e1; fdd += e2;\n"
             "      }\n"
-            "      if (k == 0) ze0 = ze;\n"
         )
         stop_cond = "newton && same && ze == zeprev && !cone"
         zeprev_upd = "      zeprev = ze;\n"
@@ -79,8 +78,8 @@ def _ls_source(elliptic=False):
             "    bool econe = false;\n"
             "#pragma unroll\n"
             "    for (int h2 = 0; h2 < CPL; h2++) {\n"
-            "      float e1, e2, ec;\n"
-            "      const int z0 = (int)((ze0 >> (2 * h2)) & 3u), z1 = ell_ls_eval(el[h2], alpha, &e1, &e2, &ec);\n"
+            "      float e1, e2, ec0, ec;\n"
+            "      const int z0 = ell_ls_eval(el[h2], 0.f, &e1, &e2, &ec0), z1 = ell_ls_eval(el[h2], alpha, &e1, &e2, &ec);\n"
             "      chg |= z0 != z1;\n"
             "      econe |= z1 == 2;\n"
             "      g += ec;\n"

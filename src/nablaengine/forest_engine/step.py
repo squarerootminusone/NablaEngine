@@ -921,21 +921,9 @@ __device__ __noinline__ void box_pair(int g1, int t1, const float* p1, const flo
 template <class S>
 __device__ __forceinline__ bool cv_defer(S&, int) { return false; }
 
-// scatter one per-contact array through registers using precomputed ranks (1 CPL-sized buffer at a time: avoids 150-reg
-// simultaneous holding of pair/slot/dim/mu/dist/pos/frame in sort_contacts)
-template <class T>
-__device__ __forceinline__ void sort_perm(T* arr, const int (&rank)[CPL], int n, int lane) {
-  T v[CPL];
-#pragma unroll
-  for (int h = 0; h < CPL; h++) if (lane + 32 * h < n) v[h] = arr[lane + 32 * h];
-  __syncwarp();
-#pragma unroll
-  for (int h = 0; h < CPL; h++) if (lane + 32 * h < n) arr[rank[h]] = v[h];
-  __syncwarp();
-}
-
 // the contacts in canonical order: by (pair, slot) (unique keys), so that the order does not depend on the order in
-// which they were found (k_ccd's atomics); lane l moves its contacts l, l + 32, .. through registers one field at a time
+// which they were found (k_ccd's atomics); lane l moves its contacts l, l + 32, .. through registers in 3 passes
+// (scalars, pos + frame[0..2], frame[3..8]: <= 6*CPL regs live at once, 3 barriers instead of 152 regs or 34 barriers)
 template <class S>
 __device__ void sort_contacts(S& s, int lane) {
   const int n = min(s.ncon, MAXCON);
@@ -951,30 +939,61 @@ __device__ void sort_contacts(S& s, int lane) {
 #pragma unroll
     for (int h = 0; h < CPL; h++) rank[h] += (kj < key[h] || (kj == key[h] && j < lane + 32 * h)) ? 1 : 0;
   }
+  {
+    int pr[CPL], dm[CPL];
+    unsigned char sl[CPL];
+    float mu[CPL], ds[CPL];
+#pragma unroll
+    for (int h = 0; h < CPL; h++) {
+      const int c = lane + 32 * h;
+      if (c < n) { pr[h] = s.con_pair[c]; sl[h] = s.con_slot[c]; dm[h] = s.con_dim[c]; mu[h] = s.con_mu[c]; ds[h] = s.con_dist[c]; }
+    }
+    __syncwarp();
+#pragma unroll
+    for (int h = 0; h < CPL; h++) {
+      if (lane + 32 * h < n) {
+        const int r = rank[h];
+        s.con_pair[r] = pr[h]; s.con_slot[r] = sl[h]; s.con_dim[r] = dm[h]; s.con_mu[r] = mu[h]; s.con_dist[r] = ds[h];
+      }
+    }
+  }
+  {
+    float buf[CPL][6];
+#pragma unroll
+    for (int h = 0; h < CPL; h++) {
+      const int c = lane + 32 * h;
+      if (c < n) {
+        for (int k = 0; k < 3; k++) buf[h][k] = s.con_pos[c][k];
+        for (int k = 0; k < 3; k++) buf[h][3 + k] = s.con_frame[c][k];
+      }
+    }
+    __syncwarp();
+#pragma unroll
+    for (int h = 0; h < CPL; h++) {
+      if (lane + 32 * h < n) {
+        const int r = rank[h];
+        for (int k = 0; k < 3; k++) s.con_pos[r][k] = buf[h][k];
+        for (int k = 0; k < 3; k++) s.con_frame[r][k] = buf[h][3 + k];
+      }
+    }
+  }
+  {
+    float buf[CPL][6];
+#pragma unroll
+    for (int h = 0; h < CPL; h++) {
+      const int c = lane + 32 * h;
+      if (c < n) for (int k = 0; k < 6; k++) buf[h][k] = s.con_frame[c][3 + k];
+    }
+    __syncwarp();
+#pragma unroll
+    for (int h = 0; h < CPL; h++) {
+      if (lane + 32 * h < n) {
+        const int r = rank[h];
+        for (int k = 0; k < 6; k++) s.con_frame[r][3 + k] = buf[h][k];
+      }
+    }
+  }
   __syncwarp();
-  sort_perm(s.con_pair, rank, n, lane);
-  sort_perm(s.con_slot, rank, n, lane);
-  sort_perm(s.con_dim, rank, n, lane);
-  sort_perm(s.con_mu, rank, n, lane);
-  sort_perm(s.con_dist, rank, n, lane);
-  for (int k = 0; k < 3; k++) {
-    float v[CPL];
-#pragma unroll
-    for (int h = 0; h < CPL; h++) if (lane + 32 * h < n) v[h] = s.con_pos[lane + 32 * h][k];
-    __syncwarp();
-#pragma unroll
-    for (int h = 0; h < CPL; h++) if (lane + 32 * h < n) s.con_pos[rank[h]][k] = v[h];
-    __syncwarp();
-  }
-  for (int k = 0; k < 9; k++) {
-    float v[CPL];
-#pragma unroll
-    for (int h = 0; h < CPL; h++) if (lane + 32 * h < n) v[h] = s.con_frame[lane + 32 * h][k];
-    __syncwarp();
-#pragma unroll
-    for (int h = 0; h < CPL; h++) if (lane + 32 * h < n) s.con_frame[rank[h]][k] = v[h];
-    __syncwarp();
-  }
 }
 
 template <class S>
@@ -2096,7 +2115,7 @@ __device__ void substep_post(S& s, int iterations, int lane, int* niter_out, flo
       rF[t] = row_floss(s, r);
     }
     float alpha = 0.f, lo = 0.f, hi = 1e30f, d0 = 0.f;
-    ZT zprev = 0u, z0mask = 0u;
+    ZT zprev = 0u;
     bool newton = false;
     for (int k = 0; k <= 40; k++) {
       float fd = 0.f, fdd = 0.f;
@@ -2108,7 +2127,6 @@ __device__ void substep_post(S& s, int iterations, int lane, int* niter_out, flo
         z |= (ZT)row_piece(lane + 32 * t, rx[t] + alpha * jv, rD[t], rF[t], &ds, &dd) << (2 * t);
         fd += ds * jv; fdd += dd * jv * jv;
       }
-      if (k == 0) z0mask = z;
       if (__all_sync(0xffffffffu, newton && z == zprev)) break;  // the last Newton step kept every row on its piece
       if (k == 40) break;
 #ifdef DK_PROFILE
@@ -2140,7 +2158,7 @@ __device__ void substep_post(S& s, int iterations, int lane, int* niter_out, flo
       if (32 * t >= nefc) break;
       if (r < nefc) {
         float xn = rx[t] + alpha * rj[t], ds, dd;
-        int z0 = (int)((z0mask >> (2 * t)) & 3u), z1 = row_piece(r, xn, rD[t], rF[t], &ds, &dd);
+        int z0 = row_piece(r, rx[t], rD[t], rF[t], &ds, &dd), z1 = row_piece(r, xn, rD[t], rF[t], &ds, &dd);
         chg |= z0 != z1;
         g += row_cost(z1, xn, rD[t], rF[t]);
         s.efc_jar[r] = xn;

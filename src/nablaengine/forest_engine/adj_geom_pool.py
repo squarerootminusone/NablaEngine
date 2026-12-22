@@ -52,13 +52,15 @@ HEAD = r"""#define DK_ADJ_GEOM_POOL 1  // (forest_engine.adj_geom_pool)
 #define AGP_CB_PAIR(pair) (AGP_CB_ON && (pair) < NPAIR && (c_gtype[PG1(pair)] == 1 || c_gtype[PG1(pair)] == 2) && c_gtype[PG2(pair)] == 3)
 #define AGP_PAIR(pair) (AGP_BB_PAIR(pair) || AGP_CB_PAIR(pair))
 #define AGP_RW 100  // 0: dist, 1..3: pos, 4..12: fr, 13: ok (1 / -1), 14: br, 16..99: 12 * 7 pose tangents
-"""
-
-POOL_DEVICE = r"""#if AGP_ON
+#if AGP_ON
 // (forest_engine.adj_geom_pool) pool buffers carved from dk_agp_buf (reserved at trace time):
 //   cnt[0]: queued BB contacts, cnt[1]: queued CB contacts, cnt[2]: total res slots allocated (<= cap = wk * MAXCON)
 struct AgpPool { int* cnt; int* idx; int* job_bb; int* job_cb; float* pose; float* res; int cap; };
 __device__ AgpPool g_agp;
+#endif
+"""
+
+POOL_DEVICE = r"""#if AGP_ON
 __global__ void k_agp_set(AgpPool p) { g_agp = p; }
 
 static inline long long agp_bytes(int nw, int nsub) {

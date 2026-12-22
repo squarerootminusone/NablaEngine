@@ -490,9 +490,19 @@ LAUNCH_PRE = r"""#if AGP_ON
   // (forest_engine.adj_geom_pool) prep + pooled BB/CB dual passes before k_adjoint
   {
     const int agp_ns = nsub & 0xFFFF;
+    const long long agp_need = agp_bytes(nw, agp_ns);
     long long agp_have = 0;
     void* agp_mem = dk_agp_buf ? dk_agp_buf(dev, &agp_have) : nullptr;
-    if (!agp_mem || agp_have < agp_bytes(nw, agp_ns)) return (int)cudaErrorMemoryAllocation;
+    if (!agp_mem || agp_have < agp_need) {
+      cudaStreamCaptureStatus agp_cap = cudaStreamCaptureStatusNone;
+      if (dk_agp_reserve && cudaStreamIsCapturing(st, &agp_cap) == cudaSuccess
+          && agp_cap == cudaStreamCaptureStatusNone) {
+        const int agp_rc = dk_agp_reserve(dev, agp_need);
+        if (agp_rc != 0) return agp_rc;
+        agp_mem = dk_agp_buf ? dk_agp_buf(dev, &agp_have) : nullptr;
+      }
+    }
+    if (!agp_mem || agp_have < agp_need) return (int)cudaErrorMemoryAllocation;
     AgpPool agp = agp_carve(agp_mem, nw, agp_ns);
     cudaMemsetAsync(agp.cnt, 0, 3 * sizeof(int), st);
     k_agp_set<<<1, 1, 0, st>>>(agp);
@@ -510,7 +520,9 @@ LAUNCH_PRE = r"""#if AGP_ON
 """
 
 UNIT_DECL = ('extern "C" __attribute__((weak)) void* dk_agp_buf(int dev, long long* bytes);  '
-             '// (forest_engine.adj_geom_pool: the FFI unit\'s)\n')
+             '// (forest_engine.adj_geom_pool: the FFI unit\'s)\n'
+             'extern "C" __attribute__((weak)) int dk_agp_reserve(int dev, long long bytes);  '
+             '// (forest_engine.adj_geom_pool: lazy reserve outside CUDA graph capture)\n')
 
 
 def pool_unit(t):
@@ -527,18 +539,22 @@ def pool_unit(t):
 
 
 FFI_POOL = r"""
-// (forest_engine.adj_geom_pool) per-device pool memory grown by dk_agp_reserve at trace time (outside CUDA graph capture)
-static void* g_agp_mem[MAX_DEVICES];
-static long long g_agp_have[MAX_DEVICES];
+#include <mutex>
+// (forest_engine.adj_geom_pool) per-device pool memory grown by dk_agp_reserve (at trace time for JAX, or lazily
+// outside CUDA graph capture for PyTorch / direct C callers); a smaller earlier buffer is kept for captured graphs
+static std::mutex g_agp_mu;
+static constexpr int AGP_MAX_DEVICES = 16;
+static void* g_agp_mem[AGP_MAX_DEVICES];
+static long long g_agp_have[AGP_MAX_DEVICES];
 extern "C" void* dk_agp_buf(int dev, long long* bytes) {
-  std::lock_guard<std::mutex> lock(g_mu);
-  if (dev < 0 || dev >= MAX_DEVICES) { *bytes = 0; return nullptr; }
+  std::lock_guard<std::mutex> lock(g_agp_mu);
+  if (dev < 0 || dev >= AGP_MAX_DEVICES) { *bytes = 0; return nullptr; }
   *bytes = g_agp_have[dev];
   return g_agp_mem[dev];
 }
 extern "C" int dk_agp_reserve(int dev, long long bytes) {
-  std::lock_guard<std::mutex> lock(g_mu);
-  if (dev < 0 || dev >= MAX_DEVICES) return (int)cudaErrorInvalidDevice;
+  std::lock_guard<std::mutex> lock(g_agp_mu);
+  if (dev < 0 || dev >= AGP_MAX_DEVICES) return (int)cudaErrorInvalidDevice;
   if (g_agp_have[dev] >= bytes) return 0;
   int old = -1;
   cudaGetDevice(&old);

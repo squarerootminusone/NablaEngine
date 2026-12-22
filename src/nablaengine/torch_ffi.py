@@ -169,6 +169,9 @@ def _build(arch, model_dir=None, model=None, foot_pairs=None, set_current=True, 
         rec += sources._bam_tape_words(m)
     rec += sources._gain_tape_words(m, params) + sources._iw_tape_words(m, params)
     units["dk_torch.cu"], defines["dk_torch.cu"] = _torch_unit(m, rec), []
+    if E.forest and any("#define DK_ADJ_GEOM_POOL 1" in u for u in units.values()):
+        from nablaengine.forest_engine import adj_geom_pool as _agp
+        units["dk_torch.cu"] += _agp.FFI_POOL
     if capacity_diag:
         from nablaengine._optional import FOREST, load as _load
         _capd = _load("nablaengine.forest_engine.queries", FOREST, "capacity_diag")

@@ -159,6 +159,16 @@ CHANGES = [
                 "kinematics of multi-tree models) and in the backward pass's soft clamp, contact gradients and "
                 "cone_mu / impulse_clip surrogates",
          now="Fix: these run in double precision and match float32 to about 1e-6; float32 builds unchanged (bitwise)"),
+    dict(tag="m30", name="Pooled box-box and capsule-box contact adjoint", applies="opt-in (DK_ADJ_GEOM_POOL=1, nv <= 64)",
+         before="Compiling box-box and sphere/capsule-box dual passes inside k_adjoint pushed it to 255 registers, "
+                "1,632 B stack and 358 KB SASS (above Hopper's 128 KB L1 I-cache, 8 worlds/SM = 1,056 worlds/wave)",
+         now="Faster (perf patch, bitwise equal in JAX and PyTorch): lifts those dual passes into standalone pooled "
+             "kernels before k_adjoint (181 regs, 368 B stack, 244 KB SASS; ~86 MB pool VRAM per 1,024 worlds at 3 "
+             "substeps). P2P training updates 23% faster at 1,024 worlds (0.164 -> 0.126 s/u) and 32% at 2,048 "
+             "(0.251 -> 0.170 s/u); bench_diffsim exact grad 1.39 -> 1.55 M/s (1,024) and 1.39 -> 2.07 M/s (4,096) "
+             "bitwise on m28 switches, 2.68 / 1.70 M/s (1,024) and 4.22 / 2.59 M/s (4,096) with P2P's full switches; "
+             "source matrix 2,050 ok / 90 refused / 0 patch errors; fp64 q4 gradcheck 126/126 available scenes "
+             "(110 passed, 0 regressions vs main)"),
 ]
 
 # Open upgrade directions: (direction, metric key, metric label, status, next step). Metrics come from tracker.json.
@@ -193,8 +203,8 @@ OPEN = [
      "cheaper cylinder contacts, or reuse contacts across substeps"),
     ("Forward solve speed", "9%", "GPU occupancy of the forward solve in P2P training", "open",
      "two warps per world and fewer solver iterations were tried and rejected; next, fewer registers"),
-    ("Backward kernel size", "71%", "of the backward kernel's stalls wait for instructions", "open",
-     "m18 shrank it (1.8% faster); with contacts in a fixed order the rest shrinks too (4% faster)"),
+    ("Backward kernel size", "244 KB", "k_adjoint SASS with DK_ADJ_GEOM_POOL=1 (down from 358 KB / 255 regs to 244 KB / 181 regs)", "open",
+     "m30 pooled box-box and capsule-box duals out of k_adjoint (-23% at 1k, -32% at 2k P2P updates); next, shrink remaining cylinder/solver code under 128 KB L1 I-cache"),
     ("Contact order", "12%", "faster P2P updates with the hand's box contacts batched across worlds", "open",
      "m26 adds the fixed order (opt-in) and P2P uses it; next, make it the default for every scene"),
     ("Flat plate along a deformable roll", "0.96×", "the roll's plate force at 12 mm (53 N) against the finite-element "

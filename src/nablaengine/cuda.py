@@ -376,16 +376,16 @@ def tree_adj_cap():
     raise ValueError(f"${TREE_ADJ_VAR}={v!r}: must be 1, 0 or a register count 64..255")
 
 
-def tree_adj_cap_defines(target=None, options=(), nvcc_path=None, forest=False, terrain=False):
+def tree_adj_cap_defines(target=None, options=(), nvcc_path=None, forest=False, terrain=False, adj_pool=False):
     """The tree engine's k_adjoint register cap on sm_90 / sm_90a (TREE_ADJ_CAPS: ['-DADJ_MAXNREG=168']) for a unit that
     launches k_adjoint of a terrain build (terrain) where $DK_SM90_ADJ_CAP is 1 (the default); ['-DADJ_MAXNREG=N'] on
     every tree-engine such unit with N. Forest units (forest): the same for a terrain build's units (the tree engine's
-    terrain VJP device code) only where $DK_SM90_FOREST_ADJ_CAP is 1 (default 0: no cap until
-    verified on sm_90), none without terrain. None with 0, for other targets, a caller's own
-    -DADJ_MAXNREG, or an nvcc older than 12.4. The unit's text needs with_adj_bounds (g1_engine.adjoint). Register
-    allocation only (bitwise unchanged; module docstring)."""
+    terrain VJP device code) or a pooled-geometry build (adj_pool, $DK_ADJ_GEOM_POOL=1) only where
+    $DK_SM90_FOREST_ADJ_CAP is 1 (default 0: no cap until verified on sm_90), none without terrain or adj_pool. None
+    with 0, for other targets, a caller's own -DADJ_MAXNREG, or an nvcc older than 12.4. The unit's text needs
+    with_adj_bounds (g1_engine.adjoint). Register allocation only (bitwise unchanged; module docstring)."""
     target = target or arch()
-    if target not in TREE_ADJ_CAPS or (forest and not terrain):
+    if target not in TREE_ADJ_CAPS or (forest and not terrain and not adj_pool):
         return []
     if forest:
         v = (config.env.get(FOREST_TER_CAP_VAR) or "0").strip()

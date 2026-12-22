@@ -20,10 +20,18 @@ def get(sim, mode, n, **kw):
     return None
 
 
+def get_last(sim, mode, n, **kw):
+    hit = None
+    for r in runs:
+        if r["sim"] == sim and r["mode"] == mode and r["worlds"] == n and all(r.get(k) == v for k, v in kw.items()):
+            hit = r
+    return hit
+
+
 M = lambda r: r["steps_per_s"] / 1e6
 fmt = lambda x: f"{x:.2f} M" if x >= 0.5 else f"{x * 1e3:.0f}k"
 ROWS = [  # (name, detail, forward run, gradient run or the reason there is none)
-    ("NablaEngine m28", "", get("NablaEngine", "fwd", 1024), get("NablaEngine", "grad", 1024, clamp_kv=1)),
+    ("NablaEngine m30", "", get_last("NablaEngine", "fwd", 1024), get_last("NablaEngine", "grad", 1024, clamp_kv=1)),
     ("NablaEngine 1.0.5", "upstream (sailab-ai)", get("NablaEngine 1.0.5 (upstream)", "fwd", 1024),
      get("NablaEngine 1.0.5 (upstream)", "grad", 1024, clamp_kv=1)),
     ("MuJoCo Warp #1535", "open PR · analytic backward", get("MuJoCo Warp #1535", "fwd", 1024, cone="pyramidal", scene=None),

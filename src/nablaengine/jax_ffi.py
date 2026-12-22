@@ -73,6 +73,27 @@ def _model(model_dir=None, model=None, foot_pairs=None, com_body=None):
 
 
 _CYP_DONE = set()
+_AGP_DONE = set()
+
+
+def _agp_reserve(B, substeps):
+    """(forest_engine.adj_geom_pool) reserve pooled BB/CB dual memory for B worlds and substeps at trace time."""
+    import jax
+    key = (int(B), int(substeps))
+    if key in _AGP_DONE:
+        return
+    lib = _STATE["lib"]
+    f = getattr(lib, f"{_tag(FWD_VARIANT)}_agp_bytes")
+    f.restype = ctypes.c_longlong
+    f.argtypes = [ctypes.c_int, ctypes.c_int]
+    lib.dk_agp_reserve.argtypes = [ctypes.c_int, ctypes.c_longlong]
+    nb = int(f(int(B), int(substeps)))
+    for d in jax.local_devices():
+        if d.platform == "gpu":
+            rc = lib.dk_agp_reserve(int(d.local_hardware_id), nb)
+            if rc:
+                raise RuntimeError(f"nablaengine.jax_ffi: dk_agp_reserve({d}, {nb}) failed ({rc})")
+    _AGP_DONE.add(key)
 
 
 def _cyp_reserve(B, substeps):
@@ -284,7 +305,8 @@ def _init(model_dir=None, model=None, foot_pairs=None, terrain=None, com_body=No
                     arch_flags=dict(forward=fwd_flags, adjoint=adj_flags), forward_defines=fwd_defines,
                     forward_unit=FWD_UNIT if split else _tag(FWD_VARIANT),
                     forward="fused" if "-DDK_SPLIT=0" in fwd_defines else "split", ffi_cmdbuf=cmdbuf,
-                    iw_hoist=_iw_hoist(m, params), cy_pool=hasattr(lib, "dk_cyp_reserve"))
+                    iw_hoist=_iw_hoist(m, params), cy_pool=hasattr(lib, "dk_cyp_reserve"),
+                    adj_geom_pool=hasattr(lib, "dk_agp_reserve"))
         if unit_arch or arch in cuda.N7_VIRTUAL:
             info["front_end"] = {k: cuda.nvvm_version(cuda.virtual_arch(u, arch) or "compute_" + arch[3:])
                                  for k, u in (("forward", "forward"), ("adjoint", None))}
@@ -719,6 +741,8 @@ def backward(tape, friction, com, g_qpos, g_qvel, *, substeps=SUBSTEPS, clamp_kv
             jax.ShapeDtypeStruct((B, gw), f32), jax.ShapeDtypeStruct((B,), jnp.int32)]
     if lib.get("cy_pool"):  # (contact_coop cy_pool: the pool's memory, reserved now, outside any graph capture)
         _cyp_reserve(B, substeps)
+    if lib.get("adj_geom_pool"):  # (adj_geom_pool: BB/CB dual pool memory, reserved now, outside any graph capture)
+        _agp_reserve(B, substeps)
     if g_contacts is not None:
         if not lib.get("contact_grad"):
             raise ValueError("nablaengine.jax_ffi: g_contacts needs a library built with init(contact_grad=True)")

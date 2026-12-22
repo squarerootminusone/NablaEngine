@@ -126,23 +126,6 @@ ADJ_PLANE = """    if (t2 == 7) {  // plane-ellipsoid (forest_engine.ellipsoid):
     }
 """
 
-SUPPORT = """  if (g.type == 7) {  // ellipsoid (forest_engine.ellipsoid: MuJoCo Warp 3.17's support)
-    f3 res = nz3(mk3(ld.x * g.size.x, ld.y * g.size.y, ld.z * g.size.z));
-    sp.point = rmul(g.R, mk3(res.x * g.size.x, res.y * g.size.y, res.z * g.size.z)) + g.pos;
-    return sp;
-  }
-"""
-SUPPORT_ANCHOR = "  if (g.type == 5) {  // cylinder (g1_engine.cylccd: MuJoCo Warp 3.17's support)\n"
-
-
-def support_text(dev):
-    """cylccd's device text dev with the ellipsoid's support in each instance of cv_support."""
-    n = dev.count(SUPPORT_ANCHOR)
-    if n < 1:
-        raise RuntimeError("ellipsoid: no cylinder support in cylccd's text")
-    return dev.replace(SUPPORT_ANCHOR, SUPPORT + SUPPORT_ANCHOR)
-
-
 def fwd_ccd(fn="cyc_pair_r"):
     """The forward's branch for CCD_COND (collide_pair): past the OBB test (forest_engine.convex), the contact of
     cylccd's forward (fn: its RF wrapper)."""

@@ -831,9 +831,7 @@ def ccd_pairs(m):
 
 
 def convex_mj_header(m):
-    """The #defines of g1_engine.cylccd's code for the forest model m: MuJoCo Warp's EPA iterations (16 when every
-    convex pair is box-box, else ccd_iterations), the multicontact buffers (npolygonmax, nmeshdegmax: at least a box's
-    4 and 3), the mesh tables (forest_engine.convex's, the same layout), multiccd (box-box always, as MuJoCo Warp)."""
+    """The #defines of cylccd's templated convex CCD for the forest model m."""
     import mujoco
     from nablaengine.forest_engine import convex, cylinder, step
     meshes, boxbox = ccd_pairs(m)
@@ -846,7 +844,9 @@ def convex_mj_header(m):
     return (f"#define CY_GJK_ITERATIONS {it}\n#define CY_EPA_ITERATIONS {it if meshes or cyl or ell else 16}\n"
             f"#define CY_CCD_TOLERANCE {float(m.opt.ccd_tolerance):.9g}f\n"
             f"#define CY_NPOLY {max(16 if cyl else 4, mt['poly_max'] if mt else 0)}\n#define CY_NDEG {max(3, mt['deg_max'] if mt else 0)}\n"
-            f"#define CY_HAS_MESH {int(mt is not None)}\n#define CY_MULTICCD {multi}\n")
+            f"#define CY_HAS_MESH {int(mt is not None)}\n#define CY_HAS_ELLIPSOID {int(ellipsoid.has_ellipsoid(m))}\n"
+            f"#define CY_DOUBLE_TOL {int(_ccd_c_thresholds())}\n#define CY_HAS_DOUBLE {int(_ccd_double())}\n"
+            f"#define CY_MULTICCD {multi}\n")
 
 
 _CYT = "#define CYT(t) ((t) == 4 ? 6 : (t))  // (model_hooks.convex_mj_hooks: the forest's mesh type 4 as cylccd's 6)\n"
@@ -891,52 +891,9 @@ def _ccd_fwd():
     return "cyc_pair_b" if _ccd_double() else "cyc_pair_r"
 
 
-CCD_DOUBLE_MATH = r"""
-#ifndef DK_CCD_DOUBLE_MATH
-#define DK_CCD_DOUBLE_MATH  // (model_hooks._ccd_double: the t_ math's mixed calls, a double against a float literal)
-__device__ __forceinline__ double t_fmin(double a, float b) { return fmin(a, (double)b); }
-__device__ __forceinline__ double t_fmin(float a, double b) { return fmin((double)a, b); }
-__device__ __forceinline__ double t_fmax(double a, float b) { return fmax(a, (double)b); }
-__device__ __forceinline__ double t_fmax(float a, double b) { return fmax((double)a, b); }
-#endif
-"""
-
-
-# MuJoCo C's double build has thresholds of its own (gjk.c, the #else of mjUSESINGLE; mjMINVAL 1e-15). The port carries
-# MuJoCo Warp's float32 ones, which in a double instance stop EPA when the bounds are 1e-7 apart and keep polytope
-# faces that the new vertex sees by up to 1e-10: at a flat contact (a mesh face or edge parallel to a box face, many
-# faces of the Minkowski difference equally deep) EPA then ends on a face that is not on the hull, its three mesh
-# vertices share no polygon, and the multicontact returns 1 or 2 points where MuJoCo C returns 3 or 4.
-CCD_DOUBLE_THRESHOLDS = (
-    (r"(?<!#define )\bCV_MIN_EPATOL\b", "1e-15", 1),             # EPA's stop for discrete shapes (mjMINEPATOL)
-    (r"(?<!#define )\bCV_MIN_DIST2\b", "1e-30", 1),              # polytope2 / 3 / 4 (mjMINDIST2..4 = mjMINVAL2)
-    (r"(?<!#define )\bCV_MIN_DIST3\b", "1e-30", 1),
-    (r"(?<!#define )\bCV_MIN_DIST4\b", "1e-30", 1),
-    (r"pt\.face_norm2\[i\] > 1e-10f\)", "pt.face_norm2[i] > 1e-15)", 1),   # the horizon's visibility test (mjMINVAL)
-    (r"> -1e-10f", "> -1e-15", 2),                                # polygon clip: halfspace (mjMINVAL)
-    (r"t_fabs\(dot\) < 1e-10f \?", "dot == 0.0 ?", 1),             # ... the edge parallel to the clipping plane
-    (r"t > -CV_INTERSECT_TOL && t < 1\.f \+ CV_INTERSECT_TOL", "t >= 0.0 && t <= 1.0", 1),
-    (r"(?<!#define )\bCV_FACE_TOL\b", "0.996", 1),   # mjFACE_TOL, mjEDGE_TOL as doubles
-    (r"(?<!#define )\bCV_EDGE_TOL\b", "0.0888", 1),
-)
-
-
-def ccd_double_thresholds(text):
-    import re
-    for pat, new, least in CCD_DOUBLE_THRESHOLDS:
-        text, n = re.subn(pat, new, text)
-        if n < least:
-            raise RuntimeError(f"convex_mj_hooks: threshold {pat!r} found {n} times in the double instance")
-    return text
-
-
 def convex_mj_hooks(m, part):
-    """The forest engine's native CCD pairs (ccd_pairs: a mesh with a sphere, capsule, box or mesh; box-box unless
-    NATIVECCD is disabled) through the G1 engine's port of MuJoCo Warp 3.17's convex collision (g1_engine.cylccd: gjk
-    phase, EPA, multicontact; the forward over RF, the adjoint's replay over D1, exact tangents), in place of
-    forest_engine.convex (CV_PAIR) and step.py's native-CCD box_box: the device code ahead of box_pair, CV_PAIR,
-    box_pair's box-box, and (part "engine") the contact adjoint's branch ADJ_CCD with cyc_adj."""
-    import re
+    """The forest engine's native CCD pairs (ccd_pairs: mesh, box-box, cylinder, ellipsoid) through cylccd's unified
+    templated convex collision."""
     from nablaengine.engine_common import cylccd
     from nablaengine.forest_engine import cylinder
     meshes, boxbox = ccd_pairs(m)
@@ -946,36 +903,8 @@ def convex_mj_hooks(m, part):
     if not (meshes or boxbox or cyl or ell):
         return ()
     dev = cylccd.device()
-    if ellipsoid.has_ellipsoid(m):
-        dev = ellipsoid.support_text(dev)
-    dev = re.sub(r"#ifndef CSINK_DEFINED\n.*?#endif\n", "", dev, count=1, flags=re.S)
-    old = "  if (!((f1 && f2) || (g1.type == 2 && f2) || (f1 && g2.type == 2))) midx = -1;  // (_supports_multiccd)"
-    if dev.count(old) != 3:
-        raise RuntimeError("convex_mj_hooks: no _supports_multiccd test in cylccd's text")
-    multi = ("  if (!((g1.type == 3 && g2.type == 3) || (CY_MULTICCD && ((f1 && f2) || (g1.type == 2 && f2) || "
-             "(f1 && g2.type == 2))))) midx = -1;\n  // (_supports_multiccd; model_hooks.convex_mj_hooks: "
-             "box-box always)")
-    dev = dev.replace(old, multi)
     wrap, adj_fn = CONVEX_MJ_WRAP, cylccd.ADJ_FN
-    if _ccd_c_thresholds():   # the double build: the RF and D1 instances with MuJoCo C's thresholds (no cycb)
-        dev = ccd_double_thresholds(dev)
     if _ccd_double():
-        i = cylccd.GLOBAL.index("// the forward's contacts of the pair")
-        fwd = cylccd.GLOBAL[i:].replace("cyc_pair_r", "cyc_pair_b").replace("cyc_pair_x", "cyc_pair_xb")
-        fwd = fwd.replace("RF P1[3]", "double P1[3]")
-        fwd = fwd.replace("cyc_geom<RF>", "cyc_geom<double>").replace("cycr::", "cycb::").replace(", RF>(", ", double>(")
-        for f in ("d.dist[i]", "d.pos[i][k]", "d.fr[i][k]"):
-            if fwd.count(f + ".v") != 1:
-                raise RuntimeError("convex_mj_hooks: the forward's sink copy not found in cylccd.GLOBAL")
-            fwd = fwd.replace(f + ".v", "(float)" + f)
-        ddev = cylccd.instantiate("cycb", "double")
-        ddev = ccd_double_thresholds(ddev)
-        if ellipsoid.has_ellipsoid(m):
-            ddev = ellipsoid.support_text(ddev)
-        if ddev.count(old) != 1:
-            raise RuntimeError("convex_mj_hooks: no _supports_multiccd test in the double instance")
-        ddev = ddev.replace(old, multi)
-        dev += CCD_DOUBLE_MATH + ddev + fwd
         wrap = wrap.replace("cyc_pair_r(", "cyc_pair_b(")
     dev = convex_mj_header(m) + _CYT + dev + wrap
     sbb = boxbox and sbb_boxbox(m)
@@ -1030,20 +959,16 @@ def sbb_boxbox(m):
 
 
 def sbb_device(m):
-    """nablaengine.ccd's box-box CCD in namespace sbb (its CSink struct is the forest's, step.py), its #defines
-    (ccd.header) and the separating-axis prefilter boxes_separated (g1_engine.model_hooks.box_box_hook)."""
-    import re as _re
+    """nablaengine.ccd's box-box CCD in namespace sbb (shared ccd_tpl at file scope), its #defines (ccd.header),
+    and the separating-axis prefilter boxes_separated."""
     from nablaengine import ccd
     from nablaengine.engine_common import hooks as g1_hooks
-    dev, n = _re.subn(r"#define SINK_MAX 8\nstruct CSink \{.*?\};\n", "", ccd.DEVICE, count=1, flags=_re.S)
-    if n != 1:
-        raise RuntimeError("sbb_device: no CSink struct in nablaengine.ccd's text")
     wrap = g1_hooks.box_box_hook()[1][len(ccd.DEVICE):]
     sep = wrap[:wrap.index("template <class S>\n__device__ void box_box(")]
     assert "__device__ bool boxes_separated(" in sep
     hdr = "".join(f"#ifndef {l.split()[1]}\n{l}\n#endif\n" for l in ccd.header(m).splitlines())
     return ("// a G1-class model's box-box pairs (forest_engine.model_hooks.sbb_device: nablaengine.ccd's CCD, the tree\n"
-            "// engine's)\n" + hdr + "namespace sbb {\n" + dev + sep + "}  // namespace sbb\n")
+            "// engine's)\n" + hdr + ccd.TPL + "namespace sbb {\n" + ccd.BOXBOX + sep + "}  // namespace sbb\n")
 
 
 def _sbb_adj_device():

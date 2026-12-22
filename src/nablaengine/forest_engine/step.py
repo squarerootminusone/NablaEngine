@@ -676,12 +676,15 @@ __device__ __forceinline__ void add_sphere_contact(S& s, int pair, int slot, flo
 // A pair's contacts collected before they enter a world's table: the narrow phases of the pairs the split forward
 // computes in k_ccd (box-box, capsule-box, convex) write into a CSink in every path (one instantiation: the fused and
 // the split forward run the same code), then sink_flush (or k_ccd) adds them
+#ifndef CSINK_DEFINED
+#define CSINK_DEFINED
 #define SINK_MAX 8
 struct CSink {
   int n, unsupported;
   int slot[SINK_MAX];
   float dist[SINK_MAX], pos[SINK_MAX][3], fr[SINK_MAX][9];
 };
+#endif
 __device__ __forceinline__ bool add_contact(CSink& o, int pair, int slot, float dist, const float* pos,
                                             const float* frame) {
   (void)pair;

@@ -989,21 +989,16 @@ def coop_hooks(src):
 
 
 def box_ccd_device(m):
-    """The forward's text for box robot geoms against terrain boxes (the tree engine's, model_hooks.box_box_hook):
-    nablaengine.ccd's native box-box CCD (ccd_box_box; its CSink struct is the forest's, step.py) with its #defines
-    (ccd.header) and boxes_separated (the separating-axis prefilter)."""
-    import re as _re
+    """The forward's text for box robot geoms against terrain boxes: nablaengine.ccd's native box-box CCD
+    (shared ccd_tpl at file scope, box-box wrapper in namespace tccd) with its #defines and boxes_separated."""
     from nablaengine import ccd
     from nablaengine.engine_common import hooks as g1_hooks
-    dev, n = _re.subn(r"#define SINK_MAX 8\nstruct CSink \{.*?\};\n", "", ccd.DEVICE, count=1, flags=_re.S)
-    if n != 1:
-        raise RuntimeError("forest terrain: no CSink struct in nablaengine.ccd's text")
     wrap = g1_hooks.box_box_hook()[1][len(ccd.DEVICE):]
     sep = wrap[:wrap.index("template <class S>\n__device__ void box_box(")]
     assert "__device__ bool boxes_separated(" in sep
     return ("// box robot geoms against the terrain (forest_engine.terrain.box_ccd_device: nablaengine.ccd's box-box CCD, in\n"
             "// namespace tccd: its vector helpers are named as the forest's own)\n"
-            + ccd.header(m) + "namespace tccd {\n" + dev + "}  // namespace tccd\nusing tccd::ccd_box_box;\n" + sep)
+            + ccd.header(m) + ccd.TPL + "namespace tccd {\n" + ccd.BOXBOX + "}  // namespace tccd\nusing tccd::ccd_box_box;\n" + sep)
 
 
 def box_geom_hooks(src, m, terrain):

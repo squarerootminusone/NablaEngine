@@ -42,16 +42,19 @@ __device__ __forceinline__ bool operator>=(D1 a, float b) { return a.v >= b; }
 __device__ __forceinline__ bool operator<=(float a, D1 b) { return a <= b.v; }
 __device__ __forceinline__ bool operator>=(float a, D1 b) { return a >= b.v; }
 // the math the generated text calls (t_ names: the float builtins stay unshadowed)
+#ifndef DK_T_MATH_SCALAR
+#define DK_T_MATH_SCALAR
 __device__ __forceinline__ float t_fabs(float a) { return fabsf(a); }
 __device__ __forceinline__ double t_fabs(double a) { return fabs(a); }
-__device__ __forceinline__ double t_sqrt(double a) { return sqrt(a); }
-__device__ __forceinline__ double t_fmin(double a, double b) { return fmin(a, b); }
-__device__ __forceinline__ double t_fmax(double a, double b) { return fmax(a, b); }
 __device__ __forceinline__ float t_sqrt(float a) { return sqrtf(a); }
+__device__ __forceinline__ double t_sqrt(double a) { return sqrt(a); }
+__device__ __forceinline__ float t_fmin(float a, float b) { return fminf(a, b); }
+__device__ __forceinline__ double t_fmin(double a, double b) { return fmin(a, b); }
+__device__ __forceinline__ float t_fmax(float a, float b) { return fmaxf(a, b); }
+__device__ __forceinline__ double t_fmax(double a, double b) { return fmax(a, b); }
+#endif
 __device__ __forceinline__ D1 t_fabs(D1 a) { return a.v < 0.f ? -a : a; }
 __device__ __forceinline__ D1 t_sqrt(D1 a) { float r = __fsqrt_rn(a.v); return D1(r, r > 0.f ? 0.5f * a.d / r : 0.f); }
-__device__ __forceinline__ float t_fmin(float a, float b) { return fminf(a, b); }
-__device__ __forceinline__ float t_fmax(float a, float b) { return fmaxf(a, b); }
 __device__ __forceinline__ D1 t_fmin(D1 a, D1 b) { return b.v < a.v ? b : a; }
 __device__ __forceinline__ D1 t_fmax(D1 a, D1 b) { return b.v > a.v ? b : a; }
 __device__ __forceinline__ D1 t_fmin(D1 a, float b) { return b < a.v ? D1(b) : a; }

@@ -1,13 +1,10 @@
 """Contact margins on the forest engine's convex pairs (forest_engine.margin's second part, MuJoCo Warp 3.17's margin
 path; mujoco_warp/_src/collision_gjk.py, collision_convex.py, collision_primitive.py, Copyright 2025 The Newton
 Developers, Apache License 2.0)."""
-import re
-
 import numpy as np
 
 from nablaengine.forest_engine.features import margin as _margin
 from nablaengine import _patch
-from nablaengine import config
 
 
 def _pairs(m):
@@ -87,7 +84,7 @@ def decl(m):
     n = 2 * len(_pairs(m))
     pm = f"{np.float32(_pmesh_max(m)):.9g}"
     pm = pm if ("." in pm or "e" in pm) else pm + ".0"
-    return (f"#define CVM_N {n}\n#define CVM_NG {ng}\n#define CVM_PMESH_MAX {pm}f\n"
+    return (f"#define CY_HAS_MARGIN 1\n#define CVM_N {n}\n#define CVM_NG {ng}\n#define CVM_PMESH_MAX {pm}f\n"
             "DKC int c_cvmk[CVM_N];    // the convex pairs' geom keys g1 * CVM_NG + g2, both orders, sorted\n"
             "DKC float c_cvmv[CVM_N];  // their margins (forest_engine.margin_convex)\n"
             "// the margin of the pair of collision geoms g1, g2 (0: none)\n"
@@ -103,116 +100,6 @@ def decl(m):
             "#define CVM_SZ(sz) ((int)((sz) - c_gsize) / 3)  // a collision geom's row from its size pointer\n")
 
 
-_SHRINK_OLD = ("  real fm1 = 0.f, fm2 = 0.f;\n"
-               "  if (g1.type == 1 || g1.type == 2) { fm1 = g1.size.x; g1.size.x = 0.f; }\n"
-               "  if (g2.type == 1 || g2.type == 2) { fm2 = g2.size.x; g2.size.x = 0.f; }\n")
-_SHRINK_NEW = """  const real om1 = g1.margin, om2 = g2.margin;  // (forest_engine.margin_convex: 3.17's gjk_phase with margins)
-  real fm1 = 0.f, fm2 = 0.f;
-  const bool fc1 = g1.type == 3 || g1.type == 5 || g1.type == 6, fc2 = g2.type == 3 || g2.type == 5 || g2.type == 6;
-  const bool hnm = ((fc1 && fc2) || (g1.type == 2 && fc2) || (fc1 && g2.type == 2)) && (om1 > 0.f || om2 > 0.f);
-  if (g1.type == 1 || g1.type == 2) { fm1 = g1.size.x + 0.5f * om1; g1.margin = 0.f; g1.size.x = 0.f; }
-  else if (hnm) { fm1 = 0.5f * om1; g1.margin = 0.f; }
-  if (g2.type == 1 || g2.type == 2) { fm2 = g2.size.x + 0.5f * om2; g2.margin = 0.f; g2.size.x = 0.f; }
-  else if (hnm) { fm2 = 0.5f * om2; g2.margin = 0.f; }
-"""
-_SUPPORT_HEAD = re.compile(r"(__device__ +)SupportPoint cv_support\(const CGeom& g, f3 dir\) \{\n")
-_SUPPORT_WRAP = """// (forest_engine.margin_convex) MuJoCo Warp 3.17's support with the geom's margin: a sphere's radius + M / 2, the
-// other supports moved by M / 2 along dir
-__device__ SupportPoint cv_support(const CGeom& g, f3 dir) {
-  if (g.type == 1) {
-    SupportPoint sp;
-    sp.cached = -1;
-    sp.vidx = -1;
-    sp.point = g.pos + (g.size.x + 0.5f * g.margin) * dir;
-    return sp;
-  }
-  SupportPoint sp = cv_support0(g, dir);
-  if (g.margin > 0.f) sp.point = sp.point + dir * (0.5f * g.margin);
-  return sp;
-}
-"""
-_RIM_OLD = "    real sgn = v1i != 0 ? 1.f : -1.f;\n"
-_RIM_NEW = """    real sgn = v1i != 0 ? 1.f : -1.f;
-    if (g.margin > 0.f) {  // (forest_engine.margin_convex) the margin-inflated vertex projected onto the rim
-      f3 diff = v - g.pos;
-      real l0 = dt3(cy_col(g.R, 0), diff), l1 = dt3(cy_col(g.R, 1), diff);
-      real n2 = l0 * l0 + l1 * l1;
-      real scl = n2 >= CV_MINVAL * CV_MINVAL ? g.size.x / t_sqrt(n2) : real(0.f);
-      v = rmul(g.R, mk3(scl * l0, scl * l1, -sgn * g.size.y)) + g.pos;
-      *vout = v;
-    }
-"""
-_MC_OLD = "  int nc;\n  if (edge1) {  // face1 is an edge"
-_MC_NEW = """  // (forest_engine.margin_convex) the margins not in the faces (a capsule's edge has it through x1 / x2)
-  const real cm1 = g1.type != 2 ? real(0.5f * g1.margin) : real(0.f), cm2 = g2.type != 2 ? real(0.5f * g2.margin) : real(0.f);
-  mb.marg = cm1 + cm2;
-  int nc;
-  if (edge1) {  // face1 is an edge"""
-_MC_END_OLD = "  if (nc < 1) { mb.cset = mb.cset == 2 ? 2 : 0; return 1; }\n  return nc;\n}"
-_MC_END_NEW = """  if (nc < 1) { mb.cset = mb.cset == 2 ? 2 : 0; return 1; }
-  if (cm1 != 0.f || cm2 != 0.f) {  // (forest_engine.margin_convex) witnesses onto the inflated surfaces
-    const f3 nrm = edge2 ? mb.n1[j] : -mb.n2[j];
-    for (int k = 0; k < nc; k++) {
-      if (cm1 != 0.f) w1[k] = w1[k] + cm1 * nrm;
-      if (cm2 != 0.f) w2[k] = w2[k] - cm2 * nrm;
-      dists[k] = dists[k] - mb.marg;
-    }
-  }
-  return nc;
-}"""
-
-
-def _cylccd_instance(seg):
-    seg = _patch.sub(seg, "  int mesh;   // type 6: the packed tables' mesh (g1_engine.cylccd)\n};", "  int mesh;   // type 6: the packed tables' mesh (g1_engine.cylccd)\n"
-               "  real margin;  // the pair's margin (forest_engine.margin_convex)\n"
-               "  int gid;      // the collision geom\n};", what="CGeom")
-    mt = _SUPPORT_HEAD.search(seg)
-    if mt is None or len(_SUPPORT_HEAD.findall(seg)) != 1:
-        raise RuntimeError("forest_engine.margin_convex: cv_support's head")
-    i = mt.start()
-    j = seg.index("\n}\n", i) + 3
-    seg = seg[:i] + seg[i:j].replace("SupportPoint cv_support(", "SupportPoint cv_support0(", 1) + _SUPPORT_WRAP + seg[j:]
-    disc = "{ return (t1 == 3 || t1 == 6) && (t2 == 3 || t2 == 6); }  // (box, the engine's mesh)\n"
-    seg = _patch.sub(seg, disc, disc + "__device__ __forceinline__ bool cy_disc(const CGeom& a, const CGeom& b) {  // (margins 0: "
-               "forest_engine.margin_convex)\n  return is_discrete(a.type, b.type) && a.margin == 0.f && b.margin == 0.f;\n"
-               "}\n", what="is_discrete")
-    # GJK's two calls, EPA's (one, or two when the instance keeps both #if CV_EPA_C branches) and kind 1's record
-    k = seg.count("is_discrete(g1.type, g2.type)")
-    seg = _patch.sub(seg, "is_discrete(g1.type, g2.type)", "cy_disc(g1, g2)", k if k in (4, 5) else 4, what="is_discrete calls")
-    seg = _patch.sub(seg, _SHRINK_OLD, _SHRINK_NEW, what="gjk_phase's shrink")
-    seg = _patch.sub(seg, "if (rec && !use && r.dist != CV_FLOAT_MAX) cy_record_gjk(", "if (rec && !use && r.dist != CV_FLOAT_MAX && g1.margin == 0.f && g2.margin == 0.f) cy_record_gjk(", what="kind 2's record")
-    seg = _patch.sub(seg, "g1.size = s1; g2.size = s2;", "g1.size = s1; g2.size = s2; g1.margin = om1; g2.margin = om2;", 2, what="gjk_phase's restore")
-    seg = _patch.sub(seg, "  o.n = 0; o.unsupported = 0;\n  if (rec && !use) rec->kind = 0;\n", "  o.n = 0; o.unsupported = 0;\n  if (rec && !use) rec->kind = 0;\n"
-               "  g1.margin = g2.margin = real(cvm_margin(g1.gid, g2.gid));  // (forest_engine.margin_convex)\n", what="cy_pair's head")
-    seg = _patch.sub(seg, "  if (!(dist < 0.f)) return;\n  const bool f1 = ", "  if (!(dist < 0.f)) return;\n  dist = dist + g1.margin;  // (forest_engine.margin_convex: the true "
-               "distance)\n  const bool f1 = ", what="cy_pair's distance")
-    seg = _patch.sub(seg, "else if (!needs_epa && r.dim > 0) {", "else if (!needs_epa && dist < g1.margin && r.dim > 0) {", what="cy_pair's simplex face")
-    seg = _patch.sub(seg, "    const real di = nc > 1 || mb.cset == 1 ? dists[i] : dist;\n    if (di < 0.f) sink_put(", "    const real di = nc > 1 || mb.cset == 1 ? dists[i] + g1.margin : dist;\n    if (di < g1.margin) sink_put(", what="cy_pair's contacts")
-    seg = _patch.sub(seg, "  int cset;\n};", "  int cset;\n  real marg;  // the clip's margin (forest_engine.margin_convex)\n};", what="CyBuf")
-    seg = _patch.sub(seg, "    if (dt3(poly[i] - face1[0], n) <= 0.f) {", "    if (dt3(poly[i] - face1[0], n) <= mb.marg) {", what="polygon_clip's pruning")
-    seg = _patch.sub(seg, _RIM_OLD, _RIM_NEW, what="cylinder_edge_normals")
-    seg = _patch.sub(seg, _MC_OLD, _MC_NEW, what="multicontact's margins")
-    seg = _patch.sub(seg, _MC_END_OLD, _MC_END_NEW, what="multicontact's witnesses")
-    return seg
-
-
-_NS = re.compile(r"namespace (cyc[a-z]) \{  // g1_engine\.cylccd over \w+\n")
-
-
-def _cylccd(src):
-    out, pos, n = [], 0, 0
-    for mt in _NS.finditer(src):
-        if mt.start() < pos:
-            continue
-        end = src.index(f"}}  // namespace {mt.group(1)}\n", mt.end())
-        out += [src[pos:mt.start()], _cylccd_instance(src[mt.start():end])]
-        pos = end
-        n += 1
-    out.append(src[pos:])
-    return "".join(out), n
-
-
-_CGEOM = "  c.type = t;\n  c.index = -1;\n  return c;\n}"
 _OBB = "  const float h1[3] = {a1[3], a1[4], a1[5]}, h2[3] = {a2[3], a2[4], a2[5]};\n"
 _OBB_NEW = ("  const float om = 0.5f * cvm_margin(g1, g2);  // (forest_engine.margin_convex: the boxes widened by M / 2)\n"
             "  const float h1[3] = {a1[3] + om, a1[4] + om, a1[5] + om}, h2[3] = {a2[3] + om, a2[4] + om, a2[5] + om};\n")
@@ -266,14 +153,8 @@ def engine(src, m):
                ("CAPSULE", "ELLIPSOID"), ("ELLIPSOID", "ELLIPSOID"), ("ELLIPSOID", "CYLINDER"), ("ELLIPSOID", "BOX"),
                *[(t, "MESH") for t in ("SPHERE", "CAPSULE", "ELLIPSOID", "CYLINDER", "BOX", "MESH")]) \
         or (_has(m, ("BOX", "BOX")) and not _nativeccd_off(m))
-    if "namespace cycr {  // g1_engine.cylccd over" in src:
-        src, n = _cylccd(src)
-        if n < 2:
-            raise RuntimeError(f"forest_engine.margin_convex: {n} instances of g1_engine.cylccd's text")
-        src = _patch.sub(src, _CGEOM, "  c.type = t;\n  c.index = -1;\n  c.gid = gi;\n  c.margin = R(0.f);  // (cy_pair sets the pair's: "
-                   "forest_engine.margin_convex)\n  return c;\n}", what="cyc_cgeom")
-    elif ccd:
-        raise RuntimeError("forest_engine.margin_convex: native CCD pairs with margins but no g1_engine.cylccd text")
+    if ccd and "namespace cycr {" not in src:
+        raise RuntimeError("forest_engine.margin_convex: native CCD pairs with margins but no cylccd text")
     if "__device__ bool obb_separated(" in src:
         src = _patch.sub(src, _OBB, _OBB_NEW, src.count(_OBB) or 1, what="obb_separated")
     if src.count(_CB):

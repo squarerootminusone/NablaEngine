@@ -585,7 +585,7 @@ def apply(src, bb, cy):
 def pool_enabled():
     """cy_pool on: with CY_NT >= 2 ($DK_CCD_NT, default 4); k_cyp_job needs 2 tangents per pass. ($DK_CY_POOL=0, the
     dual passes inside k_adjoint at any CY_NT, was removed 21 Dec 2026.)"""
-    from nablaengine.g1_engine import cylccd
+    from nablaengine.engine_common import cylccd
     return int(cylccd.ccd_nt()) > 1
 
 

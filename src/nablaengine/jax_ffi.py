@@ -335,6 +335,15 @@ def set_terrain(terrain, devices=None, cell=1.0):
     init()
     if not _STATE["info"].get("terrain"):
         raise RuntimeError("nablaengine.jax_ffi: set_terrain needs a terrain build: init(terrain=TerrainConfig(...))")
+    if len(terrain.boxes):
+        from nablaengine import terrain as T
+        m_cur = _STATE["m"]
+        tg_cur = T.robot_terrain_geoms(m_cur, _STATE["info"]["foot_pairs"], _STATE["info"]["terrain"]["geoms"])
+        box_ok = {int(mujoco.mjtGeom.mjGEOM_SPHERE), int(mujoco.mjtGeom.mjGEOM_CAPSULE), int(mujoco.mjtGeom.mjGEOM_BOX)}
+        bad = [m_cur.geom(g).name or str(g) for g, _, _ in tg_cur if int(m_cur.geom_type[g]) not in box_ok]
+        if bad:
+            raise ValueError(f"nablaengine.jax_ffi: static terrain boxes do not support mesh/cylinder/ellipsoid robot "
+                             f"geoms ({bad}); use heightfields or restrict TerrainConfig.geoms")
     packed = terrain.pack(cell)
     if real_dtype() == np.float64:
         # (NablaMimic) the double build: the terrain's own float64 boxes, heightfield headers (pose, rotation, size) and

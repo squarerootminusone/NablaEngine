@@ -46,17 +46,75 @@ _CC_HEAD = ("float* dbg CC_REC_PARAM) {", "float* dbg) {", "float* dbg, float* p
 _CC_CALL = ("cw, dbg CC_REC_ARG)", "cw, dbg)", "cw, dbg, pp)", "cw, dbg, pp CC_REC_ARG)")
 
 
+PARTIALS_ELL_DEVICE = r"""
+// world_params (elliptic cone): d Psi_c / d mu into pp[6] (foot_solref / foot_solimp / foot_torsional are refused on
+// elliptic builds, so pp[0..5] and pp[7] stay 0). Handles condim 1, 3, and 4 across bottom (zone & 1) and cone (zone & 2).
+__device__ __noinline__ void contact_param_vjp_ell(const float* Vv, const float* Va, const float* Vl, const float* fr,
+                                                   float mu, int dim, unsigned zone, float d, float D, float k, float b,
+                                                   float imp, float* pp, const float* Ov, const float* Oa,
+                                                   const float* Ol, float mus) {
+  if (dim < 3 || !zone || !(mu > 0.f)) return;
+  float vf[4], af[4], lf[4];
+#pragma unroll
+  for (int j = 0; j < 3; j++) { vf[j] = dot3(fr + 3 * j, Vv); af[j] = dot3(fr + 3 * j, Va); lf[j] = dot3(fr + 3 * j, Vl); }
+  const bool tor = dim == 4;
+  vf[3] = tor ? dot3(fr, Ov) : 0.f; af[3] = tor ? dot3(fr, Oa) : 0.f; lf[3] = tor ? dot3(fr, Ol) : 0.f;
+  const float x0 = af[0] + k * imp * d + b * vf[0], x1 = af[1] + b * vf[1], x2 = af[2] + b * vf[2],
+              x3 = tor ? (af[3] + b * vf[3]) : 0.f;
+  if (zone & 1u) {
+    if (tor && mus > 0.f) {
+      const float s2 = RMUL(ELL_ISQ, ELL_ISQ), sr = RMUL(s2, RMUL(mu, mu) / RMUL(mus, mus));
+      pp[6] += -2.f * (D / sr) * x3 * lf[3] / mu;
+    }
+    return;
+  }
+  if (zone & 2u) {
+    const float em = mu * ELL_ISQ, em2 = em * em, A = D / (1.f + em2);
+    const float u1 = x1 * mu, u2 = x2 * mu, u3 = tor ? x3 * mus : 0.f;
+    const float T = sqrtf(u1 * u1 + u2 * u2 + u3 * u3);
+    if (T > 0.f && A != 0.f) {
+      const float xl = x1 * lf[1] + x2 * lf[2];
+      const float B = x0 - T;
+      const float num = mu * mu * xl + (tor ? mus * mus * x3 * lf[3] : 0.f);
+      const float C = lf[0] - num / T;
+      const float dA = -A * (2.f * em2) / (mu * (1.f + em2));
+      const float dT = (u1 * u1 + u2 * u2) / (T * mu);
+      const float dB = -dT;
+      const float dC = -(2.f * mu * xl) / T + (num / (T * T)) * dT;
+      pp[6] += dA * B * C + A * dB * C + A * B * dC;
+    }
+  }
+}
+"""
+PARTIALS_ELL_CALL = (
+    "  cot[1] = cot[2] = cot[3] = 0.f;\n  contact_pbar_motion(Wv, Wa, Wl, Ov, Oa, Ol, cot + 1);\n",
+    "  if (PFOOT(pair) && zone) {  // the foot pair's friction gradient (world_params, elliptic)\n"
+    "#if HAS_CONDIM4\n"
+    "    contact_param_vjp_ell(Vv, Va, Vl, fr, mu, dim, zone, d, D, k, b, imp, pp, Ov, Oa, Ol, dim == 4 ? PMUS(pair) : 0.f);\n"
+    "#else\n"
+    "    contact_param_vjp_ell(Vv, Va, Vl, fr, mu, dim, zone, d, D, k, b, imp, pp, nullptr, nullptr, nullptr, 0.f);\n"
+    "#endif\n"
+    "  }\n"
+    "  cot[1] = cot[2] = cot[3] = 0.f;\n  contact_pbar_motion(Wv, Wa, Wl, Ov, Oa, Ol, cot + 1);\n", 1)
+
+
 def _cone_hooks(m, src, hooks):
-    """hooks, less (with the elliptic cone) those whose anchor the elliptic contact adjoint replaced: the foot pairs'
-    impedance and the contact-parameter partials, which only the foot fields (refused with the elliptic cone) use."""
+    """hooks, less (with the elliptic cone) those whose anchor the elliptic contact adjoint replaced (the foot pairs'
+    impedance), and swapping pyramidal contact_param_vjp for elliptic contact_param_vjp_ell (exact foot friction VJP)."""
     import mujoco
     if int(m.opt.cone) != int(mujoco.mjtCone.mjCONE_ELLIPTIC):
         return hooks
-    keep = [h for h in hooks if src.count(h[0]) > 0]
-    # the contact-parameter partials' call names sref / simp, which the foot edit declares at the adjoint's impedance
-    # line; the elliptic adjoint rewrote that line, and with no foot pairs (refused) they are the pair's own
-    keep = [(h[0], h[1].replace(", sref, simp, pp", ", PSOLREF(pair), PSOLIMP(pair), pp"), *h[2:]) for h in keep]
-    return tuple(keep)
+    out = []
+    for h in hooks:
+        if src.count(h[0]) == 0:
+            continue
+        if h is PARTIALS[0]:
+            out.append((G.PARTIALS[0][0], G.PARTIALS[0][1].replace(G.PARTIALS_DEVICE, PARTIALS_ELL_DEVICE), 1))
+        elif h is PARTIALS_CALL:
+            out.append(PARTIALS_ELL_CALL)
+        else:
+            out.append(h)
+    return tuple(out)
 
 
 def _coop_safe(src, fn):

@@ -428,6 +428,43 @@ __device__ float contact_iw_vjp(const float* Vv, const float* Va, const float* V
   }
   return D * acc;
 }
+// @section iw_contact_ell
+
+// body_params (elliptic cone): Psi_c over the elliptic contact's frame rows (condim 1 / 3 / 4; zone bit 0 = bottom,
+// bit 1 = cone; D < 1e15 guards the R >= 1e-15 floor where dD/dw = 0). Since Psi_c is linear in D = 1 / R and
+// R = w (1 - imp) / imp, dL / dw = -dPsi_c / dw = +Psi_c / w.
+__device__ float contact_iw_vjp(const float* Vv, const float* Va, const float* Vl, const float* fr, float mu, int dim,
+                                unsigned zone, float d, float D, float k, float b, float imp, const float* Ov,
+                                const float* Oa, const float* Ol, float mus) {
+  if (!(D < 1e15f) || !zone) return 0.f;
+  float vf[4], af[4], lf[4];
+#pragma unroll
+  for (int j = 0; j < 3; j++) { vf[j] = dot3(fr + 3 * j, Vv); af[j] = dot3(fr + 3 * j, Va); lf[j] = dot3(fr + 3 * j, Vl); }
+  const bool tor = dim == 4;
+  vf[3] = tor ? dot3(fr, Ov) : 0.f; af[3] = tor ? dot3(fr, Oa) : 0.f; lf[3] = tor ? dot3(fr, Ol) : 0.f;
+  const float x0 = af[0] + k * imp * d + b * vf[0], x1 = af[1] + b * vf[1], x2 = af[2] + b * vf[2],
+              x3 = tor ? (af[3] + b * vf[3]) : 0.f;
+  if (dim < 3) return (zone & 1u) ? D * x0 * lf[0] : 0.f;
+  if (zone & 1u) {
+    const float s2 = RMUL(ELL_ISQ, ELL_ISQ), Dt = D / s2;
+    float psi = D * x0 * lf[0] + Dt * (x1 * lf[1] + x2 * lf[2]);
+    if (tor) {
+      const float sr = RMUL(s2, RMUL(mu, mu) / RMUL(mus, mus));
+      psi += (D / sr) * x3 * lf[3];
+    }
+    return psi;
+  }
+  if (zone & 2u) {
+    const float em = mu * ELL_ISQ, em2 = em * em, dm = D / (em2 * (1.f + em2));
+    const float N = x0 * em, u1 = x1 * mu, u2 = x2 * mu, u3 = tor ? x3 * mus : 0.f;
+    const float T = sqrtf(u1 * u1 + u2 * u2 + u3 * u3);
+    if (T > 0.f && dm != 0.f) {
+      const float sv = dm * (N - em * T) * em;
+      return sv * (lf[0] - (mu * (u1 * lf[1] + u2 * lf[2]) + (tor ? mus * u3 * lf[3] : 0.f)) / T);
+    }
+  }
+  return 0.f;
+}
 // @section iwh
 #define IWC_CAP 16384  // (body_params DK_IW_HOIST) worlds the inverse-weight cache keeps
 #define IWC_W (1 + COM_STRIDE + NB + NV)  // a cache entry: marker, the com row it was computed from, the values

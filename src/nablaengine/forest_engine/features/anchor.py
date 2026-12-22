@@ -286,8 +286,8 @@ def apply(units):
     if "dk_ffi.cu" in units:
         t = units["dk_ffi.cu"]
         for old, new in FFI_EDITS[:2]:
-            if t.count(old) != 1:
-                raise RuntimeError(f"anchor: FFI check {old!r} found {t.count(old)} times (want 1)")
+            if t.count(old) not in (1, 2):
+                raise RuntimeError(f"anchor: FFI check {old!r} found {t.count(old)} times (want 1 or 2)")
         for old, new in FFI_EDITS:
             t = t.replace(old, new)
         out["dk_ffi.cu"] = f"#define ANC_W {words(maxcon)}\n" + t

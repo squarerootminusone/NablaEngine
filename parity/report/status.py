@@ -169,6 +169,15 @@ CHANGES = [
              "bitwise on m28 switches, 2.68 / 1.70 M/s (1,024) and 4.22 / 2.59 M/s (4,096) with P2P's full switches; "
              "source matrix 2,050 ok / 90 refused / 0 patch errors; fp64 q4 gradcheck 126/126 available scenes "
              "(110 passed, 0 regressions vs main)"),
+    dict(tag="m31", name="Play2Perfect's switches are the default", applies="always on",
+         before="Every Play2Perfect setup had to turn on ten switches; without them builds ran the older, slower paths. "
+                "With some of them on, heightfield gradients were wrong (contact sorting) and models beyond 64 dofs with "
+                "cylinder contacts crashed (DK_CY_POOL=1)",
+         now="Command-buffer handlers, hoisted inverse weights, the cylinder job pool, deferred cylinder pairs, sorted "
+             "contacts, rolled contact loops, double-precision convex collision and the GH200 hold-backs are on without "
+             "a switch, and the older paths are gone (DK_CONTACT_ROLL=1 is refused: unset it). Changes rounding. Fix: "
+             "both bugs; also models with per-joint limit solref, which m30 could not build. DK_DEFER_BOX stays opt-in",
+         grad="fp64 q4 set, 147 scenes: 0 regressions in the one-step check and the gradient check"),
 ]
 
 # Open upgrade directions: (direction, metric key, metric label, status, next step). Metrics come from tracker.json.

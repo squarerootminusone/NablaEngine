@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased: this fork (squarerootminusone/NablaEngine), m0 to m30
+## Unreleased: this fork (squarerootminusone/NablaEngine), m0 to m31
 
 Changes on top of 1.0.5. Each merge on `main` has a tag (`m0`, `m1`, ...) and was checked against MuJoCo C in float64
 (`parity/`) before it was merged; the [status board](https://paulm.ist/NablaEngine/) lists each one's results.
@@ -40,6 +40,9 @@ Fixes:
 - m27: with deferred contact pairs, the split forward's last kernel computes the geom poses itself (it read stale
   ones for the shape modes' Jacobian columns).
 - m28: the elliptic cone with the cylinder job pool (`DK_CY_POOL=1`).
+- m31: heightfield gradients with sorted contacts (the contacts' terrain elements were not sorted along); the cylinder
+  job pool on models beyond 64 dofs (GPU crash) and with no-slip, per-world gains or sole thickness (did not build);
+  per-joint limit `solref` / `solimp` (did not build since m30).
 
 Faster, with bitwise the same results:
 - m10: cylinder and box contact gradients use the whole warp (backward 2.2x faster with cylinders, 1.5x with a cube).
@@ -52,6 +55,10 @@ Faster, with bitwise the same results:
   per 1,024 worlds at 3 substeps). P2P training updates 23% faster at 1,024 worlds and 32% at 2,048; `bench_diffsim`
   gradient 1.39 -> 1.55 M steps/s (1,024) and 1.39 -> 2.07 M/s (4,096) bitwise on m28 switches, 2.68 / 1.70 M/s
   (1,024) and 4.22 / 2.59 M/s (4,096) with P2P's full switch set.
+- m31: Play2Perfect's switches are the default and their older paths are removed (`docs/configuration.md`, "Removed"):
+  `DK_FFI_CMDBUF` (still off with `DK_ANCHOR` or BAM), `DK_IW_HOIST`, `DK_CY_POOL`, `DK_DEFER_CYL`, `DK_SORT_CONTACTS`,
+  `DK_CONTACT_ROLL=3`, `DK_CCD_DOUBLE` and the sm_90 hold-backs. Changes rounding against m30's defaults. Runs that set
+  `DK_CONTACT_ROLL=1` must unset it.
 
 Tooling:
 - `examples/hand_grasp.py`: a hand on an arm closed on a tool, with the gradient checked against finite differences.

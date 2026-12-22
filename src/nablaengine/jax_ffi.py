@@ -315,7 +315,7 @@ def _init(model_dir=None, model=None, foot_pairs=None, terrain=None, com_body=No
             info["front_end"] = {k: cuda.nvvm_version(cuda.virtual_arch(u, arch) or "compute_" + arch[3:])
                                  for k, u in (("forward", "forward"), ("adjoint", None))}
         _STATE.update(lib=lib, targets=targets, info=info, consts_hash=chash, consts=consts, m=m, bam=bam,
-                      params=params)
+                      params=params, terrain_cfg=terrain)
         import atexit
         atexit.register(_exit_report)
         return info
@@ -1182,15 +1182,21 @@ def check_model(mjm, foot_pairs=None, torso_id=None):
         msg.append(f"torso id {int(torso_id)} != {info['torso_id']}")
     if not msg:
         try:
+            tcfg = _STATE.get("terrain_cfg")
+            if tcfg is not None:
+                from nablaengine import terrain as _T
+                ter = (tcfg, _T.robot_terrain_geoms(mjm, fp, tcfg.geoms))
+            else:
+                ter = None
             dt = real_dtype()
             if dt == np.float64:
                 from nablaengine.forest_engine.features import fp64 as _fp64
                 with _fp64.wide_numpy():
-                    consts, lays, sizes = (E.adjoint.engine_constants(mjm, fp, com) if E.forest
-                                           else E.adjoint.engine_constants(mjm, fp, None, com))
+                    consts, lays, sizes = (E.adjoint.engine_constants(mjm, fp, com, **({"terrain": ter} if ter else {}))
+                                           if E.forest else E.adjoint.engine_constants(mjm, fp, ter, com))
             else:
-                consts, lays, sizes = (E.adjoint.engine_constants(mjm, fp, com) if E.forest
-                                       else E.adjoint.engine_constants(mjm, fp, None, com))
+                consts, lays, sizes = (E.adjoint.engine_constants(mjm, fp, com, **({"terrain": ter} if ter else {}))
+                                       if E.forest else E.adjoint.engine_constants(mjm, fp, ter, com))
         except AssertionError as e:
             raise ValueError(f"nablaengine.jax_ffi: the {E.name} engine's constant packing rejects the model "
                              f"({e!r})") from None

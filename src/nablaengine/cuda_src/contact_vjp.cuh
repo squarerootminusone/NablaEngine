@@ -127,7 +127,7 @@ __device__ __noinline__ void cg_pre(Adj& s, int lane) {
   if (!(s.cgt || s.cgw)) return;
 @GEOM_POSES@
   __syncwarp();
-  const int ncon = uniform_int(s.hdr & 255, 8), nlim = ((unsigned)s.hdr >> 18) & 63;
+@NCON_NLIM@
   const unsigned below = (1u << lane) - 1u;
   float acc[(NV + 31) / 32];
   for (int t = 0; t < (NV + 31) / 32; t++) acc[t] = 0.f;

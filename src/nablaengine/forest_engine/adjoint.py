@@ -678,9 +678,9 @@ __device__ __forceinline__ float adj_contact_one(Adj& s, int c, int pair, int sl
   for (int t = 0; t < 12; t++) fg[t] = 0.f;
   if (zone) {  // the primitive's VJP (it replays again) and the geoms' pose cotangents on their bodies
     float d2, p2[3], fr2[9], nu2, gb[12];
-    // (NablaMimic 0024) the active lanes reconverge before the replay of the VJP: without it the converged convex
-    // collision (ccd_tolerance 1e-12) crashed this kernel in some heightfield scenes with a shared-memory read far
-    // out of bounds on this call, which a compiler barrier here does not prevent and a warp sync does (nvcc 12)
+    // (NablaMimic 0024) ptxas/nvcc 12 codegen barrier before divergent adj_pair_geom VJP call (without it, converged
+    // CCD crashed in heightfield scenes with an OOB SMEM read). Uses __activemask() because there is no cross-lane
+    // data exchange here and replay_guard / contact_vjp can exit early per lane (a static pre-branch mask would deadlock).
     __syncwarp(__activemask());
     adj_pair_geom(pair, slot, s.gx, s.gq, &d2, p2, fr2, &nu2, cot, gb);
     if (b1) geom_to_body_vjp(s.gx[g1], s.X[b1], gb, gb + 3, fg, fg + 3);
@@ -1304,11 +1304,12 @@ def cuda_source(m, max_contacts=None, terrain=None, max_rows=None, params=None, 
     src = elliptic.apply(model_hooks.apply(src, m, damped=world_params.damped(m, params)), m)
     src = equality.apply(src, m, step.nefc(max_contacts or step.maxcon(m), m, max_rows))
     src = invweight.apply(src, m, step.collision_geoms(m))
-    from nablaengine.forest_engine.features import noslip
+    from nablaengine.forest_engine.features import anchor as _anchor, noslip
     if noslip.enabled(m):
         noslip.check(m)
         bad = [k for k, v in (("terrain", terrain), ("motor", motor), ("bam", bam),
-                              ("surrogate with params", surrogate and params)) if v]
+                              ("surrogate with params", surrogate and params),
+                              ("DK_ANCHOR (friction anchors)", _anchor.enabled())) if v]
         if bad:
             raise ValueError(f"noslip (opt.noslip_iterations > 0): not with {', '.join(bad)} (not verified)")
         noslip.check_params(m, params, noslip_pairs)
@@ -1329,6 +1330,8 @@ def cuda_source(m, max_contacts=None, terrain=None, max_rows=None, params=None, 
         if noslip.enabled(m):
             src = noslip.surrogate_hooks(src)
     if bam is not None:
+        if surrogate:
+            raise ValueError("BAM on the forest engine: not with contact_surrogate=True")
         from nablaengine._optional import BAM, load
         fbam = load("nablaengine.forest_engine.features", BAM, "bam_hooks")
         fbam.check(m)

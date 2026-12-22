@@ -177,10 +177,14 @@ __global__ void k_refine(Scene S, int B, int N, const float* pos, const float* r
       float e1[3], e2[3], pv[3], tv[3], qv[3], hn[3];
       for (int c = 0; c < 3; c++) { e1[c] = T[3 + c] - T[c]; e2[c] = T[6 + c] - T[c]; }
       cross(lv, e2, pv);
-      const float det = dot3(e1, pv), id = 1.f / det;
-      for (int c = 0; c < 3; c++) tv[c] = lp[c] - T[c];
-      cross(tv, e1, qv);
-      float d = dot3(e2, qv) * id;
+      const float det = dot3(e1, pv);
+      float d = -1.f;
+      if (fabsf(det) >= 1e-12f) {
+        const float id = 1.f / det;
+        for (int c = 0; c < 3; c++) tv[c] = lp[c] - T[c];
+        cross(tv, e1, qv);
+        d = dot3(e2, qv) * id;
+      }
       if (!(d >= 0.f)) d = t[tid];  // (degenerate: the hardware's distance)
       cross(e1, e2, hn);
       float nw[3];
@@ -213,6 +217,7 @@ struct XState {
   OptixProgramGroup pg[3] = {nullptr, nullptr, nullptr};
   OptixShaderBindingTable sbt = {};
   CUdeviceptr sbt_mem = 0, params = 0;
+  XParams* h_params = nullptr;
   OptixTraversableHandle terrain = 0, box = 0;
   std::vector<OptixTraversableHandle> meshes;
   OptixTraversableHandle* d_meshes = nullptr;
@@ -305,8 +310,27 @@ extern "C" int dkx_create(const char* ptx, size_t ptx_len, void** handle) {
   X->sbt.hitgroupRecordStrideInBytes = sizeof(SbtRec);
   X->sbt.hitgroupRecordCount = 1;
   X->params = (CUdeviceptr)dmalloc(sizeof(XParams));
+  cudaHostAlloc(&X->h_params, sizeof(XParams), cudaHostAllocDefault);
   *handle = X;
   return 0;
+}
+
+extern "C" void dkx_destroy(void* h) {
+  if (!h) return;
+  XState* X = (XState*)h;
+  if (X->inst_buf) cudaFree(X->inst_buf);
+  if (X->tmp_buf) cudaFree(X->tmp_buf);
+  if (X->ias_buf) cudaFree(X->ias_buf);
+  if (X->d_meshes) cudaFree(X->d_meshes);
+  for (void* p : X->keep) if (p) cudaFree(p);
+  if (X->sbt_mem) cudaFree((void*)X->sbt_mem);
+  if (X->params) cudaFree((void*)X->params);
+  if (X->h_params) cudaFreeHost(X->h_params);
+  if (X->pipe) optixPipelineDestroy(X->pipe);
+  for (int i = 0; i < 3; i++) if (X->pg[i]) optixProgramGroupDestroy(X->pg[i]);
+  if (X->mod) optixModuleDestroy(X->mod);
+  if (X->ctx) optixDeviceContextDestroy(X->ctx);
+  delete X;
 }
 
 // the static geometry: terrain triangles, the robot's mesh geoms (their triangles at mesh offsets, device), a unit box
@@ -385,7 +409,8 @@ extern "C" int dkx_cast_ext(void* h, cudaStream_t st, const Scene* S, int B, int
   OptixAccelBuildOptions opt = {};
   opt.buildFlags = OPTIX_BUILD_FLAG_PREFER_FAST_BUILD;
   opt.operation = OPTIX_BUILD_OPERATION_BUILD;
-  XParams P = {};
+  XParams& P = *X->h_params;
+  P = {};
   { OptixResult r_ = optixAccelBuild(X->ctx, st, &opt, &in, 1, (CUdeviceptr)tbuf, tb, (CUdeviceptr)obuf, ob, &P.ias,
                                      nullptr, 0);
     if (r_ != OPTIX_SUCCESS) {
@@ -397,7 +422,7 @@ extern "C" int dkx_cast_ext(void* h, cudaStream_t st, const Scene* S, int B, int
     } }
   P.B = B; P.N = N; P.pos = pos; P.rot = rot; P.off = off; P.dir = dir; P.shift = shift; P.maxd = maxd; P.mask = mask;
   P.t = t; P.inst = inst; P.prim = prim;
-  cudaMemcpyAsync((void*)X->params, &P, sizeof P, cudaMemcpyHostToDevice, st);
+  cudaMemcpyAsync((void*)X->params, X->h_params, sizeof(XParams), cudaMemcpyHostToDevice, st);
   { OptixResult r_ = optixLaunch(X->pipe, st, X->params, sizeof(XParams), &X->sbt, (unsigned)N, (unsigned)B, 1);
     if (r_ != OPTIX_SUCCESS) return 200000 + (int)r_; }
   k_refine<<<(unsigned)((n + 127) / 128), 128, 0, st>>>(*S, B, N, pos, rot, off, dir, maxd, nmesh, nobj, t, inst, prim,
@@ -548,6 +573,7 @@ class OptixSceneRays:
         lib = ctypes.cdll.LoadLibrary(str(libp))
         vp, ci, cf, cu = ctypes.c_void_p, ctypes.c_int, ctypes.c_float, ctypes.c_uint
         lib.dkx_create.argtypes = [ctypes.c_char_p, ctypes.c_size_t, ctypes.POINTER(vp)]
+        lib.dkx_destroy.argtypes = [vp]
         lib.dkx_set_geometry.argtypes = [vp, vp, cu, vp, vp, vp, ci, vp]
         lib.dkx_cast.argtypes = [vp, vp, vp, ci, ci, vp, vp, vp, vp, cf, vp, cu, vp, vp, vp, vp, vp, vp, vp, vp, vp]
         self.lib = lib
@@ -579,6 +605,16 @@ class OptixSceneRays:
         if rc:
             raise RuntimeError(f"dkx_set_geometry failed ({rc})")
         self._shift = {}
+
+    def __del__(self):
+        h = getattr(self, "h", None)
+        lib = getattr(self, "lib", None)
+        if h and lib is not None and getattr(h, "value", None):
+            try:
+                lib.dkx_destroy(h)
+            except Exception:
+                pass
+            self.h = None
 
     @staticmethod
     def _mesh_ranges(robot):

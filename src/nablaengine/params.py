@@ -199,7 +199,7 @@ class PhysicsParams:
         extra = [f for f in values if f not in lay]
         if missing or extra:
             raise ValueError(f"PhysicsParams.pack: missing {missing}, not in this build {extra}")
-        B = max(np.shape(np.atleast_2d(v))[0] for v in values.values())
+        B = max(np.asarray(values[f]).reshape(-1, w).shape[0] for f, (_, w) in lay.items())
         out = np.zeros((B, self.width(nv)), np.float32)
         for f, (o, w) in lay.items():
             out[:, o:o + w] = np.broadcast_to(np.asarray(values[f], np.float32).reshape(-1, w), (B, w))

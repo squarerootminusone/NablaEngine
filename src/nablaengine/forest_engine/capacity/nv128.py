@@ -534,9 +534,6 @@ S5_LQ = (
      "M on its tree pattern)\n", 1),
     ("  CHOL_M_SOLVE(s.M, s.L, s.qacc0, lane, s.cbuf);\n",
      "  chol_solve_tree_m(s.M, LRAW(s.L), s.qacc0, lane);  // (nv128 stage 5: R into L on M's tree pattern)\n", 1),
-    ("    tape_put(rec + OFF_LQ, s.L, NTRI, REC_WORDS - OFF_LQ, lane);\n",
-     "    tape_put_idx(rec + OFF_LQ, LRAW(s.L), nvq_src, NNZ_LQ, REC_WORDS - OFF_LQ, lane);  // (nv128 stage 5: L_Q on M's "
-     "tree pattern)\n", 1),
 )
 S5_LQ_ADJ = (
     ("      float L[NTRI];  // a factor from the record: L_Q (A1), then L_H (A2)\n",
@@ -554,6 +551,12 @@ def apply_lq(src, m, st):
         raise RuntimeError("nv128: struct Sim not found once")
     src = src.replace("struct Sim {\n", s5_header(m, st) + "struct Sim {\n")
     src = _patch.apply(src, S5_LQ)
+    src, n_lq = re.subn(
+        r"    tape_put\(rec \+ OFF_LQ, s\.L, NTRI, ([^,]+), lane\);\n",
+        r"    tape_put_idx(rec + OFF_LQ, LRAW(s.L), nvq_src, NNZ_LQ, \1, lane);  // (nv128 stage 5: L_Q on M's tree pattern)\n",
+        src, count=1)
+    if n_lq != 1:
+        raise RuntimeError(f"nv128: tape_put(rec + OFF_LQ, ...) found {n_lq} times, expected 1")
     if "__global__ void k_adjoint(" in src:
         src = _patch.apply(src, S5_LQ_ADJ)
         if src.count(S5_LH_LOAD) < 1:

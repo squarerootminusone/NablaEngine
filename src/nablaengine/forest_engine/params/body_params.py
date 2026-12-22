@@ -139,6 +139,8 @@ def check(m, params, foot_pairs, com_body, terrain=None, surrogate=False):
             -1 if com_body is None else int(com_body))
         roots = {int(m.body_rootid[cb if b == -1 else b]) for b, _, _, _ in iw_targets(m, params, None)
                  if (cb if b == -1 else b) >= 1}
+        if "dof_armature" in params.fields:
+            roots |= {int(m.body_rootid[m.dof_bodyid[d]]) for d in range(m.nv)}
         if any(int(m.body_rootid[m.dof_bodyid[d]]) in roots for d in floss):
             raise ValueError("PhysicsParams invweight0='per_world': not with frictionloss (its rows' invweight0 path "
                              "has no gradient yet)")
@@ -432,6 +434,7 @@ __device__ __noinline__ void iw0_grad(Adj& s, int lane) {
 IW_DEVICE = _cu.section("body_params.cuh", "iw")
 IW_GRAD_DEVICE = _cu.section("body_params.cuh", "iw_grad")
 IW_CONTACT_DEVICE = _cu.section("body_params.cuh", "iw_contact")
+IW_CONTACT_ELL_DEVICE = _cu.section("body_params.cuh", "iw_contact_ell")
 IW_CONTACT_CALL = ("  cot[1] = cot[2] = cot[3] = 0.f;\n  contact_pbar_motion(Wv, Wa, Wl, Ov, Oa, Ol, cot + 1);\n",
                    "  if (zone) {  // dL / d (iw_b1 + iw_b2) of this contact (body_params)\n"
                    "    s.iwg[threadIdx.x & 31] = contact_iw_vjp(Vv, Va, Vl, fr, mu, dim, zone, d, D, k, b, imp, Ov, Oa, Ol,\n"
@@ -485,18 +488,34 @@ def iw_targets(m, params, com_body_fields):
 
 def iw_grad(src, m, params):
     """The invweight0 gradient's edits of the final engine text (after iw()); per_world_mass: its light iw0_grad."""
+    import mujoco
+    from nablaengine.model import invweight
     tg = iw_targets(m, params, None)
     tors = "foot_torsional" in params.fields
+    ell = int(m.opt.cone) == int(mujoco.mjtCone.mjCONE_ELLIPTIC)
+    has_ginvw = invweight.table(m, step_geoms(m)) is not None
     head = (f"#define IW_NTG {max(len(tg), 1)}  // the invweight0 gradient's target bodies (body_params)\n"
             + _itab("c_iw_tg", [x for t in (tg or [(0, -1, -1, -1)]) for x in t])
             + ("#define IW_MUS(p) (PFOOT(p) ? s.musw : PMUS(p))\n" if tors else
                "#define IW_MUS(p) (PMUS(p))\n"))
     src = _sub(src, "template <int PHASE = 0, class S>\n__device__ void substep_pre(",
                head + "template <int PHASE = 0, class S>\n__device__ void substep_pre(")
+    cdev = IW_CONTACT_ELL_DEVICE if ell else IW_CONTACT_DEVICE
     src = _sub(src, "__device__ __forceinline__ float adj_contact_one(",
-               IW_CONTACT_DEVICE.lstrip("\n") + "\n__device__ __forceinline__ float adj_contact_one(")
-    src = _sub(src, *IW_CONTACT_CALL)
-    src = _sub(src, *IW_BATCH)
+               cdev.lstrip("\n") + "\n__device__ __forceinline__ float adj_contact_one(")
+    call_new = IW_CONTACT_CALL[1]
+    batch_new = IW_BATCH[1]
+    if has_ginvw:
+        call_new = call_new.replace(
+            "RADD(dk_biw[b1], dk_biw[b2])",
+            "RADD((c_ginvw[g1] >= 0.f ? c_ginvw[g1] : dk_biw[b1]), (c_ginvw[g2] >= 0.f ? c_ginvw[g2] : dk_biw[b2]))")
+        batch_new = batch_new.replace(
+            "          s.giw[c_gbody[PG1(pr)]] += s.iwg[l];\n"
+            "          s.giw[c_gbody[PG2(pr)]] += s.iwg[l];\n",
+            "          if (c_ginvw[PG1(pr)] < 0.f) s.giw[c_gbody[PG1(pr)]] += s.iwg[l];\n"
+            "          if (c_ginvw[PG2(pr)] < 0.f) s.giw[c_gbody[PG2(pr)]] += s.iwg[l];\n")
+    src = _sub(src, IW_CONTACT_CALL[0], call_new)
+    src = _sub(src, IW_BATCH[0], batch_new)
     src = _sub(src, *IW_LIMIT)
     src = _sub(src, *IW_ADJ_STATE)
     src = _sub(src, *IW_ADJ_ZERO)

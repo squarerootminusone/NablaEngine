@@ -50,6 +50,26 @@ int main(int argc, char** argv) {  // dir nworld iterations substeps ncot reps d
   cudaError_t err_a;
   const size_t smem_a = adj_launch_smem(argc > 8 && atoi(argv[8]) > 0 ? atoi(argv[8]) : -1, &err_a);
   if (!smem_a) { fprintf(stderr, "adj_launch_smem: %s\n", cudaGetErrorString(err_a)); return 1; }
+#ifdef CY_WS_SLOT_BYTES
+  {
+    int nb = 0, nsm = 0, dev = 0;
+    cudaGetDevice(&dev);
+    cudaOccupancyMaxActiveBlocksPerMultiprocessor(&nb, k_adjoint, 32, smem_a);
+    cudaDeviceGetAttribute(&nsm, cudaDevAttrMultiProcessorCount, dev);
+    const int words = nb < 1 ? 1 : nb;
+    const unsigned long long slot = (unsigned long long)CY_WS_SLOT_BYTES;
+    unsigned char* ws = nullptr;
+    unsigned int* used = nullptr;
+    cudaMalloc((void**)&ws, (size_t)nsm * words * 32 * slot);
+    cudaMalloc((void**)&used, (size_t)nsm * words * sizeof(unsigned int));
+    cudaMemset(used, 0, (size_t)nsm * words * sizeof(unsigned int));
+    cudaMemcpyToSymbol(g_cy_ws, &ws, sizeof(ws));
+    cudaMemcpyToSymbol(g_cy_ws_used, &used, sizeof(used));
+    cudaMemcpyToSymbol(g_cy_ws_nsm, &nsm, sizeof(int));
+    cudaMemcpyToSymbol(g_cy_ws_words, &words, sizeof(int));
+    cudaMemcpyToSymbol(g_cy_ws_slot, &slot, sizeof(slot));
+  }
+#endif
   char path[1024], name[256];
   snprintf(path, sizeof path, "%s/consts.bin", dir);
   std::vector<float> cf = readf(path, NCONST);

@@ -125,11 +125,15 @@ class Task:
         """The applied action: action clamped to the ctrlrange (gradient zero outside, as MJX)."""
         return self.o.clip(action, self._lo, self._hi)
 
+    @property
+    def warm_words(self):
+        return self.nv + int(getattr(self, "info", {}).get("anchor_words", 0))
+
     def reset(self, key, B):
         """B initial states with the original's randomization (key: a jax PRNGKey / a torch.Generator)."""
         out = self.spec.reset(self, self.rand(key), B)
         qpos, qvel, aux = out[:3]
-        warm = out[3] if len(out) > 3 else self.o.zeros((B, self.nv + int(getattr(self, "info", {}).get("anchor_words", 0))))
+        warm = out[3] if len(out) > 3 else self.o.zeros((B, self.warm_words))
         return self._attach(TaskState(qpos, qvel, warm, self.o.zeros((B,), dtype=np.int32), aux))
 
     def physics(self, qpos, qvel, warm, ctrl, substeps, contacts=False):
@@ -181,6 +185,8 @@ class Task:
         return q._version, v._version, q.requires_grad, v.requires_grad
 
     def _attach(self, state, like=None):
+        if not _REUSE_FRAMES:
+            return state
         c = None if like is None else like.__dict__.get("_frames")
         if c is None or c[0] is not self or like.qpos is not state.qpos or like.qvel is not state.qvel:
             c = (self, self._key(state), self.kin.fk(self.o, state.qpos, state.qvel))

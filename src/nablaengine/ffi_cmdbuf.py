@@ -29,18 +29,19 @@ TRAITS = ", {ffi::Traits::kCmdBufferCompatible}"
 MARKED = ("DkStepBwd", "DkStepBwdSoft", "DkKin", "DkKinBwd", "DkDiag", "DkLast")
 
 
-def enabled(bam=None):
+def enabled(bam=None, *, act=False):
     """$DK_FFI_CMDBUF (default 1); unset in a build with friction anchors (DK_ANCHOR): 0, since anchor builds broke
-    under command buffers (19 Dec 2026, not yet diagnosed), and in a build with BAM actuators, whose handlers have
-    their own signature."""
+    under command buffers (19 Dec 2026, not yet diagnosed), and in a build with BAM or muscle actuators, whose
+    handlers have their own signature."""
     v = (config.env.get(VAR) or "").strip()
     if v not in ("", "0", "1"):
         raise ValueError(f"${VAR}={v!r}: 0 or 1")
-    if v == "1" and bam is not None:
-        raise ValueError(f"${VAR}=1: not with BAM actuators")
+    has_act = bam is not None or bool(act)
+    if v == "1" and has_act:
+        raise ValueError(f"${VAR}=1: not with BAM or muscle actuators")
     if v:
         return v == "1"
-    if bam is not None:
+    if has_act:
         return False
     from nablaengine.forest_engine import anchor
     return not anchor.enabled()

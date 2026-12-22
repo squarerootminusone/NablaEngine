@@ -174,8 +174,7 @@ def image_spec(sensor, kind):
         nx = len(np.arange(-sensor.size[0] / 2, sensor.size[0] / 2 + sensor.resolution * 0.5, sensor.resolution))
         ny = len(np.arange(-sensor.size[1] / 2, sensor.size[1] / 2 + sensor.resolution * 0.5, sensor.resolution))
         return ImageSpec("height", ny, nx, 1, 1.0 / sensor.resolution, 0.0, a_world=(0.0, 0.0, -1.0))
-    fx = sensor.width / 2 / np.tan(np.radians(sensor.hfov) / 2)
-    fy = sensor.height / 2 / np.tan(np.radians(sensor.vfov) / 2)
+    fx, fy = sensor.intrinsics()[:2]
     return ImageSpec(kind, sensor.height, sensor.width, 0, float(fx), float(fy),
                      a_cam=(1.0, 0.0, 0.0) if kind == "depth" else (0.0, 0.0, 0.0))
 

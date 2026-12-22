@@ -54,7 +54,8 @@ def penetrating(env, q):
     o = env.o
     B = q.shape[0]
     z = o.zeros((B, env.nv))
-    con = env.physics(q, z, z, o.zeros((B, env.nu)), 1, contacts=True)[3]
+    w = o.zeros((B, env.warm_words))
+    con = env.physics(q, z, w, o.zeros((B, env.nu)), 1, contacts=True)[3]
     hit = con["valid"] & (con["dist"] < 0)
     return o.sum(o.where(hit, o.ones_like(con["dist"]), o.zeros_like(con["dist"])), -1) > 0
 

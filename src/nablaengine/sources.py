@@ -1116,6 +1116,7 @@ def library_sources(m, foot_pairs, forward_unit=False, target=None, terrain=None
         if ter is not None:
             src += (f'extern "C" int {pfx}_set_terrain(int dev, const void* p) {{\n'
                     f'  int old = 0;\n  cudaGetDevice(&old);\n  cudaError_t e = cudaSetDevice(dev);\n'
+                    f'  if (e == cudaSuccess) e = cudaDeviceSynchronize();\n'
                     f'  if (e == cudaSuccess) e = cudaMemcpyToSymbol(g_ter, p, sizeof(TerrainPtrs));\n'
                     + (f'  if (e == cudaSuccess) e = cudaMemcpyToSymbol(g_tmat, (const void* const*)p + 8, '
                        f'sizeof(const float*));  // (TerrainConfig.terrain_material: the elements\' materials)\n'
@@ -1250,7 +1251,7 @@ def library_sources(m, foot_pairs, forward_unit=False, target=None, terrain=None
     if E.forest and _iw_hoist(m, params):  # ($DK_IW_HOIST=1: the parameter-cotangent flag in substeps' bit 16)
         units["dk_ffi.cu"] = body_params.hoist_ffi(units["dk_ffi.cu"])
     from nablaengine import ffi_cmdbuf
-    if ffi_cmdbuf.enabled(bam):  # ($DK_FFI_CMDBUF=1: handlers XLA may record into CUDA graphs)
+    if ffi_cmdbuf.enabled(bam, act=act_hooks is not None):  # ($DK_FFI_CMDBUF=1: handlers XLA may record into CUDA graphs)
         units["dk_ffi.cu"] = ffi_cmdbuf.ffi_unit(units["dk_ffi.cu"])
     defines["dk_ffi.cu"] = []
     return units, consts, defines

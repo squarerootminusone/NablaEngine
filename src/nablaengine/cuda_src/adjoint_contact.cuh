@@ -482,7 +482,10 @@ __device__ __noinline__ int adj_terrain_geom(int slot, unsigned aux, int gt, con
     hf_world_point(hh, con[k1].pos, pos);
     hf_mv3(hh + 3, con[k1].n, n);
     if (gt == 2) w = 2.f * con[k1].t - 1.f;
-    if (gt == 3 || gt == 4 || gt == 5 || gt == 7)  // (NablaMimic 0013, 0014, 0016) box, mesh, cylinder, ellipsoid: EPA witness, a material point
+#ifndef MESH_GTYPE
+#define MESH_GTYPE 4
+#endif
+    if (gt == 3 || gt == MESH_GTYPE || gt == 5 || gt == 7)  // (NablaMimic 0013, 0014, 0016) box, mesh, cylinder, ellipsoid: EPA witness, a material point
       for (int t = 0; t < 3; t++) c[t] = pos[t] + 0.5f * (*dist) * n[t];
     if (con[k1].type == HF_POINT) {  // normal from the fixed prism point q to the core point
       hf_world_point(hh, con[k1].q, qp);
@@ -540,7 +543,7 @@ __device__ __noinline__ int adj_terrain_geom(int slot, unsigned aux, int gt, con
     if (ok) return br;
     for (int t = 0; t < 12; t++) gb[t] = 0.f;
   }
-  if (!box && (gt == 3 || gt == 4 || gt == 5)) {  // (NablaMimic 0015; a cylinder reaches it only where the replay fails) the EPA face's features held: central differences along
+  if (!box && (gt == 3 || gt == MESH_GTYPE || gt == 5)) {  // (NablaMimic 0015; a cylinder reaches it only where the replay fails) the EPA face's features held: central differences along
     // the shape's translations and rotations (about p2)
     float feat[18];
     if (hfield_native_feat(e - nbox, gt, sz, p2, q2, aux, feat)) {
@@ -560,7 +563,12 @@ __device__ __noinline__ int adj_terrain_geom(int slot, unsigned aux, int gt, con
       if (ok) {
         float ep = 0.f, en = 0.f;
         for (int t = 0; t < 3; t++) { ep = fmaxf(ep, fabsf(p0[t] - pos[t])); en = fmaxf(en, fabsf(n0[t] - n[t])); }
+#if DK_FP64_UNIT
         ok = fabsf(d0 - *dist) <= 1e-9f + 1e-6f * fabsf(*dist) && ep <= 1e-8f && en <= 1e-6f;
+#else
+        const float pscale = fmaxf(1.f, fmaxf(fabsf(pos[0]), fmaxf(fabsf(pos[1]), fabsf(pos[2]))));
+        ok = fabsf(d0 - *dist) <= 1e-5f + 1e-4f * fabsf(*dist) && ep <= 1e-4f * pscale && en <= 1e-4f;
+#endif
       }
       for (int dir = 0; dir < 6 && ok; dir++) {
         float val[2] = {0.f, 0.f};
@@ -655,7 +663,7 @@ __device__ __noinline__ int adj_terrain_geom(int slot, unsigned aux, int gt, con
     for (int t = 0; t < 3; t++) ab[t] = w * sz[1] * cb[t] + slide_ab[t];
     cross(axis, ab, gb + 9);
   }
-  if ((gt == 4 || gt == 5 || gt == 7) && !box) {  // (NablaMimic 0014, 0016) the witness c = x + R c_l: tbar = (c - x) x cbar
+  if ((gt == MESH_GTYPE || gt == 5 || gt == 7) && !box) {  // (NablaMimic 0014, 0016) the witness c = x + R c_l: tbar = (c - x) x cbar
     float rc[3] = {c[0] - p2[0], c[1] - p2[1], c[2] - p2[2]};
     cross(rc, cb, gb + 9);
   }

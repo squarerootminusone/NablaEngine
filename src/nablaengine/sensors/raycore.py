@@ -364,11 +364,11 @@ __global__ void k_mesh_cull(Scene S, int B, const float* pos, const float* rot, 
   for (int k = 0; k < 3; k++) o[8 + k] = c[k];
   // the angular test of the rays: a unit direction v can meet the (inflated) sphere only if v . c >= sqrt(|c|^2 - ri^2)
   o[11] = d2 > ri * ri ? sqrtf(d2 - ri * ri) : -TR_INF;  // inside: always passes
-  const float ax[3] = {rot[9 * w], rot[9 * w + 3], rot[9 * w + 6]}, rad = mg[11];
+  const float ax[3] = {rot[9 * w], rot[9 * w + 3], rot[9 * w + 6]};
   const float along = dot3(c, ax), perp = sqrtf(fmaxf(d2 - along * along, 0.f));
-  // sphere vs cone: the distance from the centre to the cone surface (Eberly) below the radius, or the centre inside
-  bool keep = d2 <= rad * rad || (along * ch + perp * sh >= -rad && perp * ch - along * sh <= rad);
-  const float lim = maxd + rad;
+  // sphere vs cone (using inflated radius ri = mg[11] + offmax so offset rays are never falsely culled)
+  bool keep = d2 <= ri * ri || (along * ch + perp * sh >= -ri && perp * ch - along * sh <= ri);
+  const float lim = maxd + ri;
   keep = keep && along <= lim && d2 <= lim * lim;
   if (body == S.exclude_body) keep = false;
   if (keep) atomicOr(S.mmask + 2 * w + (g >> 5), 1u << (g & 31));

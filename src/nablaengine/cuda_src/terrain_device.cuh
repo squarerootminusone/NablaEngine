@@ -175,6 +175,9 @@ __device__ __noinline__ bool terrain_hfield_point(int j, int gt, const float* sz
 #define HF_FACE 0
 #define HF_POINT 1
 #define HF_DEEP 2
+#ifndef MESH_GTYPE
+#define MESH_GTYPE 4
+#endif
 
 struct HfCand {  // a candidate (hfield frame): the core point x = a + t d, its prism point x - (dist + r) n
   float dist, n[3], t;  // t: the core parameter (0 .. 1 from axis end -1 to +1)
@@ -561,6 +564,7 @@ __device__ __noinline__ bool hfield_native_box_one(int j, const float* sz, const
   float c[3], Rl[9], k[4][3], v[3][3];
   hf_box_local(hh, gp, gq, c, Rl);
   const int cell = (int)(pid >> 5), rr = cell / ncol, cc = cell - rr * ncol, i = (int)((pid >> 4) & 1u);
+  if (rr < 0 || rr + 1 >= nrow || cc < 1 || cc >= ncol) return false;
   hf_cell(hs, hd, ncol, dx, dy, rr, cc, k);
   hf_tri(k, i, -3.4e38f, v);
   if (!hfc_box(v, -hs[3], c, Rl, sz, &o->dist, o->n, o->pos, nullptr, ty)) return false;
@@ -631,7 +635,10 @@ __device__ __noinline__ int hfield_native_mesh(int j, int g, const float* gp, co
         if (!hfc_mesh(v, -hs[3], g2, &o.dist, o.n, o.pos)) continue;
         for (int q = 0; q < 3; q++) o.q[q] = o.pos[q] + 0.5f * o.dist * o.n[q];
         o.t = 0.f; o.type = HF_DEEP;
-        o.pid = ((unsigned)((rr * ncol + cc) << 1 | i) << 4) | 11u | ((unsigned)(w0 + 1) << 17);
+        const unsigned cell = (unsigned)(rr * ncol + cc);
+        if (cell >= (1u << 17)) { *over = 1; continue; }  // 17-bit cell id (up to 131,071 cells)
+        const unsigned wpack = (w0 >= 0 && (w0 + 1) < (1 << 14)) ? (unsigned)(w0 + 1) : 0u;
+        o.pid = (wpack << 18) | (cell << 1) | (unsigned)(i & 1);
         nc++;
       }
     }
@@ -648,14 +655,14 @@ __device__ __noinline__ bool hfield_native_mesh_one(int j, int g, const float* g
   const float dx = 2.f * hs[0] / float(ncol - 1), dy = 2.f * hs[1] / float(nrow - 1);
   float k[4][3], v[3][3];
   hfc_CGeom g2;
-  hf_mesh_geom(hh, g, gp, gq, (int)(pid >> 17) - 1, g2);
-  const int cell = (int)((pid & 0x1FFFFu) >> 5), rr = cell / ncol, cc = cell - rr * ncol, i = (int)((pid >> 4) & 1u);
+  hf_mesh_geom(hh, g, gp, gq, (int)(pid >> 18) - 1, g2);
+  const int cell = (int)((pid >> 1) & 0x1FFFFu), rr = cell / ncol, cc = cell - rr * ncol, i = (int)(pid & 1u);
+  if (rr < 0 || rr + 1 >= nrow || cc < 1 || cc >= ncol) return false;
   hf_cell(hs, hd, ncol, dx, dy, rr, cc, k);
   hf_tri(k, i, -3.4e38f, v);
   if (!hfc_mesh(v, -hs[3], g2, &o->dist, o->n, o->pos)) return false;
   for (int q = 0; q < 3; q++) o->q[q] = o->pos[q] + 0.5f * o->dist * o->n[q];
   o->t = 0.f; o->type = HF_DEEP; o->pid = pid;
-  (void)nrow;
   return true;
 }
 #endif
@@ -670,19 +677,21 @@ __device__ __noinline__ bool hfield_native_feat(int j, int gt, const float* sz, 
   const int nrow = hi[0], ncol = hi[1];
   const float dx = 2.f * hs[0] / float(ncol - 1), dy = 2.f * hs[1] / float(nrow - 1);
   float k[4][3], v[3][3], dist, n[3], pos[3];
-  const int cell = (int)((pid & 0x1FFFFu) >> 5), rr = cell / ncol, cc = cell - rr * ncol, i = (int)((pid >> 4) & 1u);
+  const bool is_mesh = gt == MESH_GTYPE;
+  const int cell = is_mesh ? (int)((pid >> 1) & 0x1FFFFu) : (int)(pid >> 5);
+  const int rr = cell / ncol, cc = cell - rr * ncol, i = is_mesh ? (int)(pid & 1u) : (int)((pid >> 4) & 1u);
+  if (rr < 0 || rr + 1 >= nrow || cc < 1 || cc >= ncol) return false;
   hf_cell(hs, hd, ncol, dx, dy, rr, cc, k);
   hf_tri(k, i, -3.4e38f, v);
-  (void)nrow;
   if (gt == 3 || gt == 5 || gt == 7) {  // (NablaMimic 0016: cylinders and ellipsoids too)
     float c[3], Rl[9];
     hf_box_local(hh, gp, gq, c, Rl);
     return hfc_box(v, -hs[3], c, Rl, sz, &dist, n, pos, feat, gt == 3 ? 3 : gt == 5 ? 5 : 8);
   }
 #if defined(HAS_MESH) && HAS_MESH
-  if (gt == 4) {
+  if (gt == MESH_GTYPE) {
     hfc_CGeom g2;
-    hf_mesh_geom(hh, (int)((sz - c_gsize) / 3), gp, gq, (int)(pid >> 17) - 1, g2);
+    hf_mesh_geom(hh, (int)((sz - c_gsize) / 3), gp, gq, (int)(pid >> 18) - 1, g2);
     return hfc_mesh(v, -hs[3], g2, &dist, n, pos, feat);
   }
 #endif
@@ -698,7 +707,7 @@ __device__ __noinline__ int hfield_native(int j, int gt, const float* sz, const 
   if (gt == 5) return hfield_native_box(j, sz, gp, gq, out, over, 5);  // (NablaMimic 0016) cylinder
   if (gt == 7) return hfield_native_box(j, sz, gp, gq, out, over, 8);  // (NablaMimic 0016) ellipsoid
 #if defined(HAS_MESH) && HAS_MESH
-  if (gt == 4) return hfield_native_mesh(j, (int)((sz - c_gsize) / 3), gp, gq, out, over);  // (NablaMimic 0014)
+  if (gt == MESH_GTYPE) return hfield_native_mesh(j, (int)((sz - c_gsize) / 3), gp, gq, out, over);  // (NablaMimic 0014)
 #endif
   const float* hh = g_ter.hfh + 16 * j;
   const int* hi = g_ter.hfi + 4 * j;
@@ -751,7 +760,7 @@ __device__ __noinline__ bool hfield_native_one(int j, int gt, const float* sz, c
   if (gt == 5) return hfield_native_box_one(j, sz, gp, gq, pid, o, 5);  // (NablaMimic 0016)
   if (gt == 7) return hfield_native_box_one(j, sz, gp, gq, pid, o, 8);  // (NablaMimic 0016)
 #if defined(HAS_MESH) && HAS_MESH
-  if (gt == 4) return hfield_native_mesh_one(j, (int)((sz - c_gsize) / 3), gp, gq, pid, o);  // (NablaMimic 0014)
+  if (gt == MESH_GTYPE) return hfield_native_mesh_one(j, (int)((sz - c_gsize) / 3), gp, gq, pid, o);  // (NablaMimic 0014)
 #endif
   const float* hh = g_ter.hfh + 16 * j;
   const int* hi = g_ter.hfi + 4 * j;
@@ -761,6 +770,7 @@ __device__ __noinline__ bool hfield_native_one(int j, int gt, const float* sz, c
   float a[3], d[3], lo[3], hi3[3], k[4][3], v[3][3];
   hf_core(hh, gt, sz, gp, gq, a, d, lo, hi3);
   const int cell = (int)(pid >> 5), rr = cell / ncol, cc = cell - rr * ncol, i = (int)((pid >> 4) & 1u);
+  if (rr < 0 || rr + 1 >= nrow || cc < 1 || cc >= ncol) return false;
   hf_cell(hs, hd, ncol, dx, dy, rr, cc, k);
   if (!hf_tri(k, i, lo[2], v)) return false;
   HfEmitOne em;
@@ -781,9 +791,9 @@ __device__ __noinline__ bool hf_point_edge(int j, unsigned pid, const float* q, 
   const int* hi = g_ter.hfi + 4 * j;
   const float *hs = hh + 12, *hd = g_ter.hfd + hi[2];
   const int nrow = hi[0], ncol = hi[1];
-  (void)nrow;
   const float dx = 2.f * hs[0] / float(ncol - 1), dy = 2.f * hs[1] / float(nrow - 1);
   const int cell = (int)(pid >> 5), rr = cell / ncol, cc = cell - rr * ncol, i = (int)((pid >> 4) & 1u);
+  if (rr < 0 || rr + 1 >= nrow || cc < 1 || cc >= ncol) return false;
   float k[4][3], v[6][3];
   hf_cell(hs, hd, ncol, dx, dy, rr, cc, k);
   hf_tri(k, i, -3.4e38f, v);

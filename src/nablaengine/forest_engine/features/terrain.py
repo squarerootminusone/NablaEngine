@@ -31,13 +31,18 @@ def check(m, terrain):
         raise ValueError(f"{len(geoms)} collision geoms: a forest terrain build holds at most 254 (8-bit geom index)")
     # (NablaMimic 0025: a terrain build takes the two-level broad phase too; its terrain pass runs after the shared
     # collide loop over s.cand, which both broad phases fill)
-    ok = {int(mujoco.mjtGeom.mjGEOM_SPHERE), int(mujoco.mjtGeom.mjGEOM_CAPSULE), int(mujoco.mjtGeom.mjGEOM_BOX)}
+    box_ok = {int(mujoco.mjtGeom.mjGEOM_SPHERE), int(mujoco.mjtGeom.mjGEOM_CAPSULE), int(mujoco.mjtGeom.mjGEOM_BOX)}
+    ok = set(box_ok)
     if cfg.mode == "native":  # (NablaMimic 0014: meshes on the native heightfield)
         ok.add(int(mujoco.mjtGeom.mjGEOM_MESH))
         ok |= {int(mujoco.mjtGeom.mjGEOM_CYLINDER), int(mujoco.mjtGeom.mjGEOM_ELLIPSOID)}  # (NablaMimic 0016)
     for g, _, _ in tg:
-        if int(m.geom_type[g]) not in ok:
+        gt = int(m.geom_type[g])
+        if gt not in ok:
             raise ValueError(f"terrain geom {m.geom(g).name}: spheres, capsules and boxes collide with the terrain")
+        if int(cfg.objects) > 0 and gt not in box_ok:
+            raise ValueError(f"terrain geom {m.geom(g).name}: TerrainConfig.objects (dynamic box slots) supports "
+                             "spheres, capsules and boxes only")
 
 
 def has_box_geoms(m, terrain):
@@ -57,6 +62,8 @@ def com_words(m, terrain):
 def const_layout(m, terrain):
     """step.const_layout(m) with NTG more pairs (c_pword) and one more collision-geom row (the pseudo geom)."""
     ntg, ng = len(terrain[1]), len(step.collision_geoms(m))
+    if ng == 0:
+        raise ValueError("terrain build: the model has no collision geoms (floor pairs)")
     geom_syms = {s for s, _, _ in step.GEOM_LAYOUT} | {"c_ginvw"}
     out = []
     for s, k, n in step.const_layout(m):

@@ -64,7 +64,10 @@ def _info_words():
 def _model(model_dir=None, model=None, foot_pairs=None, com_body=None):
     if model is not None:
         assert foot_pairs is not None, "init(model=...) needs foot_pairs (the foot-floor pair indices)"
-        if engines.is_forest(model) and not engines.tree_defaults(model):
+        if engines.is_forest(model):
+            if com_body is None and engines.tree_defaults(model) and mujoco.mj_name2id(
+                    model, mujoco.mjtObj.mjOBJ_BODY, capability.COM_BODY) >= 1:
+                com_body = capability.COM_BODY
             return model, [int(p) for p in foot_pairs], com_body
         return model, [int(p) for p in foot_pairs], com_body or capability.COM_BODY
     d = model_dir or fixtures.fixtures_dir()
@@ -177,7 +180,8 @@ def _init(model_dir=None, model=None, foot_pairs=None, terrain=None, com_body=No
         E = engines.modules(m)
         actuators.check_engine(act, E.forest, "jax_ffi.init")
         actuators.check_bam_build(act, "jax_ffi.init", terrain, params,
-                                  contact_forces or foot_wrench not in (None, False) or contact_frame)
+                                  contact_forces or foot_wrench not in (None, False) or contact_frame,
+                                  surrogate=contact_surrogate)
         m = actuators.prepare_model(act, m)
         bam = act.bam if act is not None else None
         g1_kin, g1_step, g1_tape = E.kinematics, E.step, E.tape
@@ -311,7 +315,7 @@ def _init(model_dir=None, model=None, foot_pairs=None, terrain=None, com_body=No
             info["front_end"] = {k: cuda.nvvm_version(cuda.virtual_arch(u, arch) or "compute_" + arch[3:])
                                  for k, u in (("forward", "forward"), ("adjoint", None))}
         _STATE.update(lib=lib, targets=targets, info=info, consts_hash=chash, consts=consts, m=m, bam=bam,
-                      params=params)
+                      params=params, terrain_cfg=terrain)
         import atexit
         atexit.register(_exit_report)
         return info
@@ -334,6 +338,15 @@ def set_terrain(terrain, devices=None, cell=1.0):
     init()
     if not _STATE["info"].get("terrain"):
         raise RuntimeError("nablaengine.jax_ffi: set_terrain needs a terrain build: init(terrain=TerrainConfig(...))")
+    if len(terrain.boxes):
+        from nablaengine import terrain as T
+        m_cur = _STATE["m"]
+        tg_cur = T.robot_terrain_geoms(m_cur, _STATE["info"]["foot_pairs"], _STATE["info"]["terrain"]["geoms"])
+        box_ok = {int(mujoco.mjtGeom.mjGEOM_SPHERE), int(mujoco.mjtGeom.mjGEOM_CAPSULE), int(mujoco.mjtGeom.mjGEOM_BOX)}
+        bad = [m_cur.geom(g).name or str(g) for g, _, _ in tg_cur if int(m_cur.geom_type[g]) not in box_ok]
+        if bad:
+            raise ValueError(f"nablaengine.jax_ffi: static terrain boxes do not support mesh/cylinder/ellipsoid robot "
+                             f"geoms ({bad}); use heightfields or restrict TerrainConfig.geoms")
     packed = terrain.pack(cell)
     if real_dtype() == np.float64:
         # (NablaMimic) the double build: the terrain's own float64 boxes, heightfield headers (pose, rotation, size) and
@@ -419,17 +432,19 @@ def raycast(pos, rot, offsets, directions, alignment="base", max_distance=10.0):
     init()
     if "rays" not in _STATE["targets"]:
         raise RuntimeError("nablaengine.jax_ffi: raycast needs a terrain build: init(terrain=TerrainConfig(...))")
-    pos, rot = jnp.asarray(pos, jnp.float32), jnp.asarray(rot, jnp.float32)
-    offsets, directions = jnp.asarray(offsets, jnp.float32), jnp.asarray(directions, jnp.float32)
+    dt = real_dtype()
+    jdt = jnp.dtype(dt)
+    pos, rot = jnp.asarray(pos, jdt), jnp.asarray(rot, jdt)
+    offsets, directions = jnp.asarray(offsets, jdt), jnp.asarray(directions, jdt)
     R = _ffi_common.raycast_rotation(
         rot, alignment, _yaw_rotation,
-        lambda r: jnp.broadcast_to(jnp.eye(3, dtype=jnp.float32), r.shape))
+        lambda r: jnp.broadcast_to(jnp.eye(3, dtype=jdt), r.shape))
     origins = pos[:, None] + jnp.einsum("bij,nj->bni", R, offsets)
     rays = jnp.einsum("bij,nj->bni", R, directions)
     B, N = origins.shape[:2]
     dist, nrm = jax.ffi.ffi_call(_STATE["targets"]["rays"],
-                                 (jax.ShapeDtypeStruct((B, N), jnp.float32), jax.ShapeDtypeStruct((B, N, 3), jnp.float32)))(
-        origins, rays, max_distance=np.float32(max_distance))
+                                 (jax.ShapeDtypeStruct((B, N), jdt), jax.ShapeDtypeStruct((B, N, 3), jdt)))(
+        origins, rays, max_distance=dt(max_distance))
     dist, nrm = jax.lax.stop_gradient(dist), jax.lax.stop_gradient(nrm)
     hit = dist >= 0
     hit_pos = jnp.where(hit[..., None], origins + rays * jnp.maximum(dist, 0.0)[..., None], origins)
@@ -442,7 +457,7 @@ def rec_words():
 
 def tape_bytes(nworld, substeps=SUBSTEPS, steps=1):
     """Bytes of the tape residuals of `steps` control steps (a differentiated rollout of H steps keeps H of them)."""
-    return 4 * rec_words() * substeps * nworld * steps
+    return np.dtype(real_dtype()).itemsize * rec_words() * substeps * nworld * steps
 
 
 def warm_words():
@@ -703,7 +718,7 @@ def backward(tape, friction, com, g_qpos, g_qvel, *, substeps=SUBSTEPS, clamp_kv
         gq, gv = kinematics_backward(kin[0], kin[1], com, *kin[2:])
         return backward(tape, friction, com, g_qpos + gq, g_qvel + gv, substeps=substeps, clamp_kv=clamp_kv,
                         normal=normal, ctrl=ctrl, clamp_soft=clamp_soft, cone_mu=cone_mu, impulse_clip=impulse_clip,
-                        g_contacts=g_contacts)
+                        g_contacts=g_contacts, param_grad=param_grad)
     lib = _kin_lib() if kinematics is not None else init()
     if lib.get("act_words"):
         return _backward_act(lib, tape, friction, com, g_qpos, g_qvel, substeps, clamp_kv, normal, kinematics, act,
@@ -1167,19 +1182,35 @@ def check_model(mjm, foot_pairs=None, torso_id=None):
         msg.append(f"torso id {int(torso_id)} != {info['torso_id']}")
     if not msg:
         try:
-            consts, lays, sizes = (E.adjoint.engine_constants(mjm, fp, com) if E.forest
-                                   else E.adjoint.engine_constants(mjm, fp, None, com))
+            tcfg = _STATE.get("terrain_cfg")
+            if tcfg is not None:
+                from nablaengine import terrain as _T
+                ter = (tcfg, _T.robot_terrain_geoms(mjm, fp, tcfg.geoms))
+            else:
+                ter = None
+            dt = real_dtype()
+            if dt == np.float64:
+                from nablaengine.forest_engine.features import fp64 as _fp64
+                with _fp64.wide_numpy():
+                    consts, lays, sizes = (E.adjoint.engine_constants(mjm, fp, com, **({"terrain": ter} if ter else {}))
+                                           if E.forest else E.adjoint.engine_constants(mjm, fp, ter, com))
+            else:
+                consts, lays, sizes = (E.adjoint.engine_constants(mjm, fp, com, **({"terrain": ter} if ter else {}))
+                                       if E.forest else E.adjoint.engine_constants(mjm, fp, ter, com))
         except AssertionError as e:
             raise ValueError(f"nablaengine.jax_ffi: the {E.name} engine's constant packing rejects the model "
                              f"({e!r})") from None
         mine = _STATE["consts"]
-        if len(consts) != len(mine):
-            msg.append(f"{len(consts)} packed constants != {len(mine)}")
-        elif not np.array_equal(consts.view(np.uint32), np.asarray(mine, np.float32).view(np.uint32)):
+        uview = np.uint64 if dt == np.float64 else np.uint32
+        consts_dt = np.ascontiguousarray(consts, dt)
+        mine_dt = np.ascontiguousarray(mine, dt)
+        if len(consts_dt) != len(mine_dt):
+            msg.append(f"{len(consts_dt)} packed constants != {len(mine_dt)}")
+        elif not np.array_equal(consts_dt.view(uview), mine_dt.view(uview)):
             names, at = [], 0
             for sym, kind, count, width in lays:
                 n = (sizes[count] if isinstance(count, str) else int(count)) * width * (2 if kind == "u" else 1)
-                if not np.array_equal(consts[at:at + n].view(np.uint32), np.asarray(mine[at:at + n]).view(np.uint32)):
+                if not np.array_equal(consts_dt[at:at + n].view(uview), mine_dt[at:at + n].view(uview)):
                     names.append(sym)
                 at += n
             msg.append(f"packed constants differ ({', '.join(names) or 'layout'})")
@@ -1244,7 +1275,7 @@ class EnginePhysics:
                 check_model(mjm, foot_pairs, torso_id)
         self.nworld = None if nworld is None else int(nworld)
         self.nconmax, self.njmax = int(self.info["maxcon"]), int(self.info["nefc"])
-        self.iterations = int(iterations or (mjm.opt.iterations if mjm is not None else ITERATIONS))
+        self.iterations = int(iterations if iterations is not None else (mjm.opt.iterations if mjm is not None else ITERATIONS))
         self.options = dict(iterations=self.iterations, substeps=int(substeps), clamp_kv=int(clamp_kv),
                             normal=int(normal), clamp_soft=_soft(clamp_kv, clamp_soft),
                             grad_decay=float(np.float32(grad_decay)), kinematics=bool(kinematics),
@@ -1262,14 +1293,16 @@ class EnginePhysics:
             self.step = step
 
     def initial_act(self, batch=None, vin0=None, drop=0.0):
-        """A BAM build's initial actuator state rows (B, info["act_words"]) float32 (actuators.bam.initial_state):
-        zero torques, supply vin0 (default the servo model's nominal voltage), drop gain drop; .step then takes it as
-        its last argument and returns act' after warm'."""
+        """A BAM or muscle build's initial actuator state rows (B, info["act_words"]): for BAM, zero torques, supply
+        vin0 (default the servo model's nominal voltage), drop gain drop (actuators.bam.initial_state); for MuJoCo
+        muscles (act_layout == "mujoco_act"), zero activations."""
         if not self.info.get("act_words"):
-            raise ValueError("nablaengine.jax_ffi.EnginePhysics: this build has no actuator state (actuator='bam')")
+            raise ValueError("nablaengine.jax_ffi.EnginePhysics: this build has no actuator state (actuator='bam' or muscles)")
+        B = int(batch if batch is not None else self.nworld)
+        if self.info.get("bam") is None:
+            return np.zeros((B, int(self.info["act_words"])), dtype=real_dtype())
         from nablaengine._optional import BAM, load
         _bam = load("nablaengine.actuators", BAM, "bam")
-        B = int(batch if batch is not None else self.nworld)
         return _bam.initial_state(self.info["nv"], B, self.info["bam"]["vin_nom"] if vin0 is None else vin0, drop)
 
     def rand_layout(self):

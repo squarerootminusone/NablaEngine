@@ -155,7 +155,7 @@ def decode(arr, m, max_contacts=None, max_rows=None, motor=False, terrain=False)
     (kind()), with elem (the contact's terrain element) and, native, taux."""
     a = np.ascontiguousarray(arr, np.float32)
     nw = rec_words(m, max_contacts, terrain, max_rows=max_rows, motor=motor)
-    assert a.shape[-1] == nw, (a.shape, nw)
+    assert a.shape[-1] >= nw, (a.shape, nw)
     u = a.view(np.uint32)
     lay = layout(m, max_contacts, terrain, max_rows=max_rows, motor=motor)
     sl = lambda name: slice(lay[name][0], lay[name][0] + lay[name][1])
@@ -198,9 +198,12 @@ def decode(arr, m, max_contacts=None, max_rows=None, motor=False, terrain=False)
                 full = np.zeros(out[name].shape[:-1] + (ntri,), np.float32)
                 full[..., np.asarray(lay_["tri"])] = out[name]
                 out[name] = full
+    if "anc" in lay:
+        out["anc"] = a[..., sl("anc")].reshape(a.shape[:-1] + (nc, -1))
     if "ns_qn" in lay:
+        from nablaengine.forest_engine.features import noslip
         nh = u[..., lay["ns_hdr"][0]].astype(np.int64)
         out.update(ns_qacc_newton=a[..., sl("ns_qn")], ns_iter=nh & 255, ns_flags=nh & ~255,
                    ns_status=u[..., sl("ns_st")].astype(np.int64), ns_force=a[..., sl("ns_f")], L_M=a[..., sl("L_M")],
-                   ns_con=a[..., sl("ns_con")].reshape(a.shape[:-1] + (nc, 13)))
+                   ns_con=a[..., sl("ns_con")].reshape(a.shape[:-1] + (nc, noslip.con_words(m))))
     return out

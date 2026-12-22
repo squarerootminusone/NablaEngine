@@ -227,7 +227,7 @@ def level0(unit):
     out = dict(source=sha256(unit.source), defines=sha256(json.dumps(unit.defines)),
                command=sha256(json.dumps(unit.command)), source_bytes=len(unit.source.encode()))
     if unit.consts is not None:
-        c = np.ascontiguousarray(unit.consts, np.float32)
+        c = np.ascontiguousarray(unit.consts)
         out.update(consts=sha256(c), consts_count=int(c.size))
     return out
 

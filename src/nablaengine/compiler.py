@@ -89,6 +89,10 @@ def real_dtype():
 
 
 def _build(units, defines, arch, include, consts, unit_arch=None, prefix="libdk_g1"):
+    if config.env.get("DK_HSCALE") == "1":  # per-world step length (forest_engine.hscale): fric[w] scales the step
+        from nablaengine.forest_engine.params import hscale as _hscale  # (before fp64.transform so hs becomes double)
+        units = _hscale.apply(units)
+        prefix += "_hs"
     from nablaengine.forest_engine.features import fp64 as _fp64
     if _fp64.enabled():
         units = {n: _fp64.transform(t, n) for n, t in units.items()}
@@ -108,10 +112,6 @@ def _build(units, defines, arch, include, consts, unit_arch=None, prefix="libdk_
         raise ValueError(f"$DK_RF_DIV_OOL={rfdiv!r}: must be 0 or 1")
     if rfdiv == "1":
         units = {n: "#define DK_RF_DIV_OOL 1\n" + t for n, t in units.items()}
-    if config.env.get("DK_HSCALE") == "1":  # per-world step length (forest_engine.hscale): fric[w] scales the step
-        from nablaengine.forest_engine.params import hscale as _hscale
-        units = _hscale.apply(units)
-        prefix += "_hs"
     from nablaengine.forest_engine.features import anchor as _anchor
     if _anchor.enabled():  # friction anchors (forest_engine.anchor, DK_ANCHOR=k): a position term on friction rows
         if _fp64.enabled():

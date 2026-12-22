@@ -29,6 +29,7 @@ static __device__ __forceinline__ double dk64_i2d(long long u) { return __longlo
 static __device__ __forceinline__ int dk32_d2i(double x) { return __float_as_int((float)x); }
 static __device__ __forceinline__ double dk32_i2d(int u) { return (double)__int_as_float(u); }
 #define DK64_INF __longlong_as_double(0x7ff0000000000000LL)
+#define DK64_NAN __longlong_as_double(0x7ff8000000000000LL)
 """
 
 FUNCS = {
@@ -37,7 +38,7 @@ FUNCS = {
     "sqrtf": "sqrt", "rsqrtf": "rsqrt", "sincosf": "sincos", "sinf": "sin", "cosf": "cos", "tanf": "tan",
     "expf": "exp", "logf": "log", "powf": "pow", "fabsf": "fabs", "fminf": "fmin", "fmaxf": "fmax",
     "copysignf": "copysign", "fmaf": "fma", "floorf": "floor", "ceilf": "ceil", "atan2f": "atan2", "acosf": "acos",
-    "asinf": "asin", "atanf": "atan", "truncf": "trunc", "roundf": "round", "hypotf": "hypot", "cbrtf": "cbrt",
+    "asinf": "asin", "atanf": "atan", "truncf": "trunc", "roundf": "round", "rintf": "rint", "hypotf": "hypot", "cbrtf": "cbrt",
     "__expf": "exp", "__logf": "log", "__sinf": "sin", "__cosf": "cos", "__powf": "pow", "__saturatef": "__saturate_dk64",
     "make_float2": "make_double2", "make_float3": "make_double3", "make_float4": "make_double4",
     "float2": "double2", "float3": "double3", "float4": "double4", "float": "double",
@@ -57,6 +58,7 @@ _SPECIAL = [
     ("atomicMin(&s.min_nu_bits, __float_as_int(nu))", "atomicMin(&s.min_nu_bits, dk32_d2i(nu))"),
     ("__int_as_float(s.min_nu_bits)", "dk32_i2d(s.min_nu_bits)"),
     ("__int_as_float(0x7f800000)", "DK64_INF"),
+    ("__int_as_float(0x7fc00000)", "DK64_NAN"),
 ]
 _WORD = re.compile(r"\b(" + "|".join(sorted(map(re.escape, FUNCS), key=len, reverse=True)) + r")\b")
 

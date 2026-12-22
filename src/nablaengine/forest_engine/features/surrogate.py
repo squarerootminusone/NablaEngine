@@ -159,22 +159,28 @@ def apply(src, m, params=None):
     src = _patch.sub(src, PSI_CALL3, _kap(_sur_call(PSI_CALL3, False), params))
     src = _patch.sub(src, *PRIMITIVE)
     cu = CONTACTS_USE if not params else tuple(x.replace("cw, dbg)", "cw, dbg, pp)") for x in CONTACTS_USE)
+    if src.count(cu[0]) == 0 and "CC_REC_ARG" in src:
+        cu = tuple(re.sub(r"(adj_contact_one\([^)]+)\)", r"\1 CC_REC_ARG)", x) for x in cu)
     src = _patch.sub(src, *cu)
     if params:
         src = _params(src, m, params)
-    mt = re.search(r"  float d, p\[3\], fr\[9\], nu;\n((?:  [^\n]*;[^\n]*\n)*?)  const int br = adj_pair_geom\(pair, slot, "
-                   r"s\.gx, s\.gq, &d, p, fr, &nu, nullptr, nullptr([^)]*)\);\n", src)
+    mt = re.search(r"  float d, p\[3\], fr\[9\], nu;\n((?:(?:  [^\n]*|#[^\n]*)\n)*?)  const int br = adj_pair_geom(_aux)?\(pair, slot, "
+                   r"(s\.taux\[c\], )?s\.gx, s\.gq, &d, p, fr, &nu, nullptr, nullptr([^)]*)\);\n", src)
     assert mt, "surrogate: adj_contact_one's replay call"
     from nablaengine.forest_engine import adjoint
-    hess = HESSIAN.replace("@MVID@", mt.group(2)).replace("@ROW0@", adjoint.contact_row_line(src))
+    aux_sfx, aux_arg = mt.group(2) or "", mt.group(3) or ""
+    pre_decl = re.sub(r"#if CY_PRE_ON\n.*?#endif\n", "", mt.group(1), flags=re.S)
+    pre_decl = pre_decl.replace("#if !CC_COOP_ON\n", "").replace("#endif\n", "")
+    hess = (HESSIAN.replace("adj_pair_geom(pair, slot, s.sgx,", f"adj_pair_geom{aux_sfx}(pair, slot, {aux_arg}s.sgx,")
+            .replace("@MVID@", mt.group(4)).replace("@ROW0@", adjoint.contact_row_line(src)))
     if params:
         from nablaengine.engine_common import world_params as G
         hess = _patch.sub(hess, G.FOOT[2][0], G.FOOT[2][1])
         if tors:
             hess = _patch.sub(hess, "const float wv = dot3(fr, Ov), wa = dot3(fr, Oa), mus = PMUS(pair);", f"const float wv = dot3(fr, Ov), wa = dot3(fr, Oa), mus = {mus};")
             hess = _patch.sub(hess, "const float musj = dm == 4 ? PMUS(pj) : 0.f;", "const float musj = dm == 4 ? (PFOOT(pj) ? s.musw : PMUS(pj)) : 0.f;")
-    hess = hess.replace("  float d, p[3], fr[9], nu;\n  adj_pair_geom(", "  float d, p[3], fr[9], nu;\n" + mt.group(1)
-                        + "  adj_pair_geom(")
+    hess = hess.replace(f"  float d, p[3], fr[9], nu;\n  adj_pair_geom{aux_sfx}(",
+                        f"  float d, p[3], fr[9], nu;\n{pre_decl}  adj_pair_geom{aux_sfx}(")
     src = _patch.slot(src, "surrogate_hessian", hess)
     src = _patch.sub(src, *KERNEL_SIG)
     return src

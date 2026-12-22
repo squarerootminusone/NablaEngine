@@ -210,7 +210,8 @@ __device__ __forceinline__ SupportPoint<Real> mesh_support_core(
   Real max_dist = Real(CV_FLOAT_MIN);
   V3<Real> pt = mk3<Real>(0.f, 0.f, 0.f);
   if (Exhaustive || ga == -1 || vn < 10) {
-    if (cached_idx > -1) {
+    const bool cache_ok = GlobalCache ? (cached_idx >= va && cached_idx < va + vn) : (cached_idx >= 0 && cached_idx < vn);
+    if (cache_ok) {
       sp.cached = cached_idx;
       const int q = GlobalCache ? cached_idx : (va + cached_idx);
       pt = load_mvert<Real, UseLdg>(mvert, q);
@@ -231,7 +232,7 @@ __device__ __forceinline__ SupportPoint<Real> mesh_support_core(
     const int seed = mextrema[27 * mesh + cx * 9 + cy * 3 + cz];
     int prev = -1, imax = seed;
     int q = va + gr[vert_globalid + seed];
-    if (cached_idx > -1) {
+    if (cached_idx >= 0 && cached_idx < numvert) {
       const int qc = va + gr[vert_globalid + cached_idx];
       if (!(dt3(ld, load_mvert<Real, UseLdg>(mvert, q)) > dt3(ld, load_mvert<Real, UseLdg>(mvert, qc)))) {
         imax = cached_idx; q = qc;
@@ -429,7 +430,9 @@ __device__ int cv_gjk_intersect(int iters, typename Cfg::CGeom& g1, typename Cfg
     d[1] = cv_signed_distance(&nr[1], sx[s[0]], sx[s[2]], sx[s[3]]);
     d[2] = cv_signed_distance(&nr[2], sx[s[1]], sx[s[0]], sx[s[3]]);
     d[3] = cv_signed_distance(&nr[3], sx[s[0]], sx[s[1]], sx[s[2]]);
-    if (d[3] == 0.f || d[2] == 0.f || d[1] == 0.f || d[0] == 0.f) { *kk = k; return -1; }
+    if (d[3] == 0.f || d[2] == 0.f || d[1] == 0.f || d[0] == 0.f ||
+        d[3] >= Real(CV_FLOAT_MAX) || d[2] >= Real(CV_FLOAT_MAX) ||
+        d[1] >= Real(CV_FLOAT_MAX) || d[0] >= Real(CV_FLOAT_MAX)) { *kk = k; return -1; }
     int i = d[0] < d[1] ? 0 : 1, j = d[2] < d[3] ? 2 : 3;
     const int index = d[i] < d[j] ? i : j;
     if (d[index] > 0.f) {
@@ -518,7 +521,11 @@ __device__ void cv_gjk_body(typename Cfg::Real tol, int iters, typename Cfg::CGe
           r.separated = false; r.dist = Real(0.f); r.dim = 4; r.x1 = x1_0; r.x2 = x2_0;
           for (int i = 0; i < 4; i++) {
             r.simplex[i] = simplex[i]; r.simplex1[i] = simplex1[i]; r.simplex2[i] = simplex2[i];
-            r.sidx2[i] = si2[i]; r.sidx1[i] = si1[i];
+            if constexpr (Cfg::TRACK_SUBDIST)
+              r.sidx1[i] = si1[i] < -1 ? -1 : si1[i];
+            else
+              r.sidx1[i] = si1[i];
+            r.sidx2[i] = si2[i];
           }
           r.index1 = g1.index; r.index2 = g2.index;
           return;
@@ -1019,6 +1026,7 @@ __device__ int cv_epa_c(typename Cfg::Real tol, int iters, Polytope<typename Cfg
   const int kmax = iters < 1000 ? iters : 1000;
   for (int k = 0; k < kmax; k++) {
     pface = face;
+    face = -1;
     Real lower2 = Real(CV_FLOAT_MAX);
     for (int i = 0; i < pt.nmap; i++)
       if (pt.face_norm2[pt.fmap[i]] < lower2) { face = pt.fmap[i]; lower2 = pt.face_norm2[face]; }
@@ -1497,7 +1505,11 @@ __device__ __noinline__ void ccd_box_box(const float* p1, const float* R1, const
   else if (r.dim == 4) { ccd_tpl::polytope4<SbbCfg>(pt, r); if (pt.status == -1) r.dim = 3; }
   if (r.dim == 3) { pt.nface = 0; pt.nvert = 0; pt.nhorizon = 0; ccd_tpl::polytope3<SbbCfg>(pt, r, g1, g2); }
   if (pt.status) return;
+#if CV_EPA_C
+  const int fidx = ccd_tpl::cv_epa_c<SbbCfg>(tol, EPA_ITERATIONS, pt, g1, g2, true);
+#else
   const int fidx = ccd_tpl::cv_epa<SbbCfg>(tol, EPA_ITERATIONS, pt, g1, g2, true);
+#endif
   if (fidx == -1) return;
   f3 x1, x2;
   const float dist = ccd_tpl::epa_witness(pt, fidx, &x1, &x2);

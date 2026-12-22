@@ -93,8 +93,23 @@ def load(mjcf, model, group=2, cache=None, simplify=0.0):
     by a locked joint: the nearest ancestor that model has, at the pose in mjcf's qpos0; asserted to exist). Cached in `cache` (a directory).
     simplify > 0: the meshes simplified by vertex clustering at that cell size (metres; cluster())."""
     src = Path(mjcf)
-    key = hashlib.sha256(src.read_bytes() + str(group).encode() + b"sah16rgba" + str(float(simplify)).encode()
-                         + ",".join(model.body(b).name for b in range(model.nbody)).encode()).hexdigest()[:16]
+    h = hashlib.sha256(src.read_bytes())
+    try:
+        import xml.etree.ElementTree as ET
+        root = ET.parse(src).getroot()
+        comp = root.find("compiler")
+        mdir = src.parent / (comp.get("meshdir") if comp is not None and comp.get("meshdir") else ".")
+        for el in root.findall(".//mesh"):
+            mf = el.get("file")
+            if mf:
+                mp = Path(mf) if Path(mf).is_absolute() else (mdir / mf)
+                if mp.is_file():
+                    h.update(mf.encode() + b"\0" + mp.read_bytes() + b"\0")
+    except Exception:
+        pass
+    h.update(str(group).encode() + b"sah16rgba" + str(float(simplify)).encode()
+             + ",".join(model.body(b).name for b in range(model.nbody)).encode())
+    key = h.hexdigest()[:16]
     path = Path(cache) / f"robot_mesh_{key}.npz" if cache else None
     if path is not None and path.exists():
         z = np.load(path, allow_pickle=False)

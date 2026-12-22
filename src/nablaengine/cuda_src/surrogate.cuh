@@ -3,7 +3,8 @@
 // the cone relaxation's row coefficients of one contact (one lane per contact): replay (the forward's dist, point,
 // frame), impedance and x_e as adj_contact_one; cw = p (0-2), frame (3-11), c_e = (w_e - z_e) D_e of rows 0-5 (12-17;
 // 0 for rows past nr)
-__device__ __forceinline__ void sur_contact_coef(const Adj& s, int pair, int slot, unsigned zone, int nr, float* cw) {
+__device__ __forceinline__ void sur_contact_coef(const Adj& s, int c, int pair, int slot, unsigned zone, int nr, float* cw) {
+  (void)c;
   const int g1 = PG1(pair), g2 = PG2(pair), b1 = c_gbody[g1], b2 = c_gbody[g2], dim = PDIM(pair);
   float d, p[3], fr[9], nu;
   adj_pair_geom(pair, slot, s.sgx, s.sgq, &d, p, fr, &nu, nullptr, nullptr@MVID@);
@@ -131,7 +132,7 @@ __device__ __noinline__ void adj_sur_hessian(Adj& s, int lane) {
       unsigned long long zz = s.zone[w];
       if (w + 1 < (NEFC + 31) / 32) zz |= (unsigned long long)s.zone[w + 1] << 32;
       const unsigned zone = (unsigned)(zz >> (r0x & 31)) & ((1u << nr) - 1u);
-      sur_contact_coef(s, pair, slot, zone, nr, cw);
+      sur_contact_coef(s, c, pair, slot, zone, nr, cw);
       cb = c_gbody[PG1(pair)] | c_gbody[PG2(pair)] << 8 | dim << 16;
     }
 #pragma unroll 1

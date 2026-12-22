@@ -1726,6 +1726,7 @@ def cuda_source(m, max_contacts=None, terrain=None, max_rows=None, params=None, 
     src = body_params.engine(src, m, params)
     from nablaengine.forest_engine import foot_offset
     src = foot_offset.engine(src, m, params, terrain)
+    src = margin.engine(src, m)
     if params and "object_size" in params.fields:
         from nablaengine.forest_engine import object_size
         src = object_size.engine(src, m, params)
@@ -1736,7 +1737,6 @@ def cuda_source(m, max_contacts=None, terrain=None, max_rows=None, params=None, 
     src = solref.apply(src, m)
     from nablaengine.forest_engine import free_gyro
     src = free_gyro.apply(src, m)
-    src = margin.engine(src, m)
     src = dent.engine(src, m)
     return rows4095.apply(src, _mc, _nefc) if rows4095.needed(_nefc) else con512.apply(src, _mc)
 

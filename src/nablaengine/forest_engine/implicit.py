@@ -1490,7 +1490,8 @@ struct SimNT {  // (implicit) compact substep_post state: no efc_* arrays!
   int ncon, nefc, unsupported, min_nu_bits, nefc_dof;
   unsigned char con_dim[NC], con_nd[NC];
   float *qpos, *qvel;
-  const float *qsm, *qacc0, *con_mu;
+  const float *qsm, *qacc0, *con_mu, *dampw, *com;
+  float musw;
   const int* con_pair;
   const float (*con_J)[CD][KDOF];
   const unsigned char (*con_dof)[KDOF];

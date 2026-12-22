@@ -55,9 +55,20 @@ def problems(m):
     return out
 
 
+def _uniform_margin(m):
+    """If every convex pair in m shares the same nonzero margin, return that float32 value; else None."""
+    vals = {float(np.float32(m.pair_margin[p]))
+            for p in range(m.npair) if _margin.pair_types(m, p) in _margin.CONVEX}
+    if len(vals) == 1:
+        v = next(iter(vals))
+        if v != 0.0:
+            return v
+    return None
+
+
 def constants(m):
-    """([c_cvmk, c_cvmv] as float32 arrays, their layout entries) or None without convex-pair margins."""
-    if not active(m):
+    """([c_cvmk, c_cvmv] as float32 arrays, their layout entries) or None without convex-pair margins (or uniform)."""
+    if not active(m) or _uniform_margin(m) is not None:
         return None
     from nablaengine.forest_engine import step
     ng = len(step.collision_geoms(m))
@@ -82,11 +93,18 @@ def _pmesh_max(m):
 
 def decl(m):
     """The declarations and cvm_margin (inserted after forest_engine.margin's)."""
+    pm = f"{np.float32(_pmesh_max(m)):.9g}"
+    pm = pm if ("." in pm or "e" in pm) else pm + ".0"
+    um = _uniform_margin(m)
+    if um is not None:
+        u = f"{np.float32(um):.9g}"
+        u = u if ("." in u or "e" in u) else u + ".0"
+        return (f"#define CVM_UNIFORM {u}f  // uniform convex-pair margin (forest_engine.margin_convex)\n"
+                f"#define CVM_PMESH_MAX {pm}f\n"
+                "__device__ __forceinline__ float cvm_margin(int g1, int g2) { (void)g1; (void)g2; return CVM_UNIFORM; }\n")
     from nablaengine.forest_engine import step
     ng = len(step.collision_geoms(m))
     n = 2 * len(_pairs(m))
-    pm = f"{np.float32(_pmesh_max(m)):.9g}"
-    pm = pm if ("." in pm or "e" in pm) else pm + ".0"
     return (f"#define CVM_N {n}\n#define CVM_NG {ng}\n#define CVM_PMESH_MAX {pm}f\n"
             "DKC int c_cvmk[CVM_N];    // the convex pairs' geom keys g1 * CVM_NG + g2, both orders, sorted\n"
             "DKC float c_cvmv[CVM_N];  // their margins (forest_engine.margin_convex)\n"
@@ -99,8 +117,7 @@ def decl(m):
             "    if (c_cvmk[mid] < key) lo = mid + 1; else hi = mid;\n"
             "  }\n"
             "  return c_cvmk[lo] == key ? c_cvmv[lo] : 0.f;\n"
-            "}\n"
-            "#define CVM_SZ(sz) ((int)((sz) - c_gsize) / 3)  // a collision geom's row from its size pointer\n")
+            "}\n")
 
 
 _SHRINK_OLD = ("  real fm1 = 0.f, fm2 = 0.f;\n"
@@ -217,17 +234,28 @@ _OBB = "  const float h1[3] = {a1[3], a1[4], a1[5]}, h2[3] = {a2[3], a2[4], a2[5
 _OBB_NEW = ("  const float om = 0.5f * cvm_margin(g1, g2);  // (forest_engine.margin_convex: the boxes widened by M / 2)\n"
             "  const float h1[3] = {a1[3] + om, a1[4] + om, a1[5] + om}, h2[3] = {a2[3] + om, a2[4] + om, a2[5] + om};\n")
 _CB = "    if (dd.v < 0.f) {\n      float pos[3] = {pp[0].v, pp[1].v, pp[2].v}, n[3] = {nn[0].v, nn[1].v, nn[2].v}, fr[9];"
-_CB_NEW = ("    if (dd.v < cvm_margin(CVM_SZ(sz1), CVM_SZ(sz2))) {  // (forest_engine.margin_convex)\n"
+_CB_NEW = ("    if (dd.v < cvm_margin((int)(sz1 - c_gsize) / 3, (int)(sz2 - c_gsize) / 3)) {  // (forest_engine.margin_convex)\n"
            "      float pos[3] = {pp[0].v, pp[1].v, pp[2].v}, n[3] = {nn[0].v, nn[1].v, nn[2].v}, fr[9];")
+_CB_NEW_U = ("    if (dd.v < CVM_UNIFORM) {  // (forest_engine.margin_convex)\n"
+             "      float pos[3] = {pp[0].v, pp[1].v, pp[2].v}, n[3] = {nn[0].v, nn[1].v, nn[2].v}, fr[9];")
 _BB_FWD = (("    const int nb = bb_box_box_t<RF>(P1, Q1, s1, P2, Q2, s2, 0.f, cd, cp, cn);",
-            "    const float mgb = cvm_margin(CVM_SZ(s1), CVM_SZ(s2));  // (forest_engine.margin_convex)\n"
+            "    const float mgb = cvm_margin((int)(s1 - c_gsize) / 3, (int)(s2 - c_gsize) / 3);  // (forest_engine.margin_convex)\n"
             "    const int nb = bb_box_box_t<RF>(P1, Q1, s1, P2, Q2, s2, mgb, cd, cp, cn);"),
            ("        if (cd[i].v < 0.f) {", "        if (cd[i].v < mgb) {"))
+_BB_FWD_U = (("    const int nb = bb_box_box_t<RF>(P1, Q1, s1, P2, Q2, s2, 0.f, cd, cp, cn);",
+              "    const float mgb = CVM_UNIFORM;  // (forest_engine.margin_convex)\n"
+              "    const int nb = bb_box_box_t<RF>(P1, Q1, s1, P2, Q2, s2, mgb, cd, cp, cn);"),
+             ("        if (cd[i].v < 0.f) {", "        if (cd[i].v < mgb) {"))
 _BB_SLOT = (("  const int n = bb_box_box_t(p1, R1, s1, p2, R2, s2, 0.f, cd, cp, nrm);\n"
              "  if (slot < 0 || slot >= n || !(cd[slot] < 0.f)) return 0;",
-             "  const float mgb = cvm_margin(CVM_SZ(s1), CVM_SZ(s2));  // (forest_engine.margin_convex)\n"
+             "  const float mgb = cvm_margin((int)(s1 - c_gsize) / 3, (int)(s2 - c_gsize) / 3);  // (forest_engine.margin_convex)\n"
              "  const int n = bb_box_box_t(p1, R1, s1, p2, R2, s2, mgb, cd, cp, nrm);\n"
              "  if (slot < 0 || slot >= n || !(cd[slot] < mgb)) return 0;"),)
+_BB_SLOT_U = (("  const int n = bb_box_box_t(p1, R1, s1, p2, R2, s2, 0.f, cd, cp, nrm);\n"
+               "  if (slot < 0 || slot >= n || !(cd[slot] < 0.f)) return 0;",
+               "  const float mgb = CVM_UNIFORM;  // (forest_engine.margin_convex)\n"
+               "  const int n = bb_box_box_t(p1, R1, s1, p2, R2, s2, mgb, cd, cp, nrm);\n"
+               "  if (slot < 0 || slot >= n || !(cd[slot] < mgb)) return 0;"),)
 _PM_EARLY = "  if (c_mpnum[mi] <= 0 || dist0 > 0.f) return 1;  // (margin 0)"
 _PM_EARLY_NEW = "  if (c_mpnum[mi] <= 0 || dist0 > CVM_PMESH_MAX) return 1;  // (forest_engine.margin_convex)"
 _PM_HEAD = ("__device__ __noinline__ void plane_mesh_mj(const float* pp, const float* n, int g2i, const float* p2, "
@@ -274,16 +302,17 @@ def engine(src, m):
                    "forest_engine.margin_convex)\n  return c;\n}", what="cyc_cgeom")
     elif ccd:
         raise RuntimeError("forest_engine.margin_convex: native CCD pairs with margins but no g1_engine.cylccd text")
+    uniform = _uniform_margin(m) is not None
     if "__device__ bool obb_separated(" in src:
         src = _patch.sub(src, _OBB, _OBB_NEW, src.count(_OBB) or 1, what="obb_separated")
     if src.count(_CB):
-        src = _patch.sub(src, _CB, _CB_NEW, 1, what="cb_contacts")
+        src = _patch.sub(src, _CB, _CB_NEW_U if uniform else _CB_NEW, 1, what="cb_contacts")
     elif _has(m, ("SPHERE", "BOX"), ("CAPSULE", "BOX")):
         raise RuntimeError("forest_engine.margin_convex: sphere-box / capsule-box margins without cb_contacts")
     if "bb_box_box_t<RF>(P1, Q1, s1, P2, Q2, s2, 0.f, cd, cp, cn);" in src:
-        for a, b in _BB_FWD:
+        for a, b in (_BB_FWD_U if uniform else _BB_FWD):
             src = _patch.sub(src, a, b, what="box_box's primitive")
-        for a, b in _BB_SLOT:
+        for a, b in (_BB_SLOT_U if uniform else _BB_SLOT):
             src = _patch.sub(src, a, b, src.count(a) or 1, what="bb_slot_t")
     elif _has(m, ("BOX", "BOX")) and _nativeccd_off(m):
         raise RuntimeError("forest_engine.margin_convex: box-box primitive margins without bb_box_box_t")

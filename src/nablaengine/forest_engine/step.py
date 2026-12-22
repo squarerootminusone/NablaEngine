@@ -1546,6 +1546,19 @@ __device__ __forceinline__ void hessian(S& s, int ncon, const unsigned (&world)[
 // collision only, the deferred pairs queued for k_ccd (k_pre_a; no tape); 2 everything, the collision's contacts read
 // from the handoff instead (k_pre after k_ccd: the caller loads them; the smooth phase recomputed: the same bits, where
 // handing k_pre_a's smooth state on was 2-4% faster but not bitwise k_substep's)
+#if FEAT_WORLD_FORCES && PW_XFRC >= 0
+// world_forces: the external wrench of body b (its xfrc slot; none: unchanged) on the body's RNE force about its origin:
+// F -= f, N -= t + (R p) x f (f, t world frame, p body frame)
+__device__ __forceinline__ void xfrc_apply(const float* pw, int b, const float* Q, float* F, float* N) {
+  const int k = XFRC_SLOT(b);
+  if (k < 0) return;
+  const float* x = pw + (PW_XFRC >= 0 ? PW_XFRC : 0) + 9 * k;
+  float e[3], u[3];
+  qrot(Q, x + 6, e);
+  cross(e, x, u);
+  for (int i = 0; i < 3; i++) { F[i] -= x[i]; N[i] -= x[3 + i] + u[i]; }
+}
+#endif
 template <int PHASE = 0, class S>
 __device__ void substep_pre(S& s, const float* ctrl, int lane, float* rec) {
   const float h = c_misc[0];
@@ -1557,7 +1570,11 @@ __device__ void substep_pre(S& s, const float* ctrl, int lane, float* rec) {
   }
   if (lane == 0) {
     s.Q[0][0] = 1.f; s.Q[0][1] = s.Q[0][2] = s.Q[0][3] = 0.f;
+#if FEAT_WORLD_FORCES && PW_GRAV >= 0
+    for (int k = 0; k < 3; k++) { s.X[0][k] = s.W[0][k] = s.V[0][k] = s.AL[0][k] = 0.f; s.A[0][k] = -s.pw[(PW_GRAV >= 0 ? PW_GRAV : 0) + k]; }
+#else
     for (int k = 0; k < 3; k++) { s.X[0][k] = s.W[0][k] = s.V[0][k] = s.AL[0][k] = 0.f; s.A[0][k] = -c_grav[k]; }  // gravity
+#endif
     // as the world's acceleration: the trees with a hinge / slide root
     s.nefc = 0;  // s.unsupported accumulates over substeps; the caller clears it
     if (PHASE != 2) {  // (PHASE 2: the caller loaded the collision's contacts)
@@ -1607,6 +1624,9 @@ __device__ void substep_pre(S& s, const float* ctrl, int lane, float* rec) {
     for (int k = 0; k < 3; k++) { Xb[k] = s.X[b][k]; Wb[k] = s.W[b][k]; ALb[k] = s.AL[b][k]; Ab[k] = s.A[b][k]; }
     body_ipos(b, s.com, ip);
     body_force(b, Qb, Wb, ALb, Ab, ip, Fb, Nb);
+#if FEAT_WORLD_FORCES && PW_XFRC >= 0
+    xfrc_apply(s.pw, b, Qb, Fb, Nb);
+#endif
     body_inertia(b, Qb, Xb, O, ip, Jb);
     for (int k = 0; k < 3; k++) { s.F[b][k] = Fb[k]; s.N[b][k] = Nb[k]; }
     for (int k = 0; k < 10; k++) s.J[b][k] = Jb[k];
@@ -1999,6 +2019,7 @@ __device__ void substep_pre(S& s, const float* ctrl, int lane, float* rec) {
   }  // warp 1 (or the only warp)
 }
 
+// @slot free_gyro_defs
 template <bool NARROW> struct ZWord { typedef unsigned T; };  // the line search's row piece codes
 template <> struct ZWord<false> { typedef unsigned long long T; };
 
@@ -2228,6 +2249,11 @@ __device__ void substep_post(S& s, int iterations, int lane, int* niter_out, flo
   }
   __syncwarp();
   CHOL_M_SOLVE(s.L, s.L, s.tmp, lane, s.cbuf);
+#if FEAT_FREE_GYRO
+  __syncwarp();  // (forest_engine.free_gyro: a_adv of the standalone free bodies)
+  for (int f = lane; f < NFG; f += 32) fg_solve(s, f, h);
+  __syncwarp();
+#endif
   if (rec) {  // tape: L_Q = chol(M + h kv), a* and a_adv (qvel' = qvel + h a_adv), header
     tape_put(rec + OFF_LQ, s.L, NTRI, REC_WORDS - OFF_LQ, lane);
     tape_put(rec + OFF_QACC, s.qacc, NV, NV, lane);

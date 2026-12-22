@@ -2,6 +2,7 @@
 
 import numpy as np
 
+from nablaengine import cuda_src as _cu
 from nablaengine.engine_common import linalg as _linalg, rigid_body as _rb, structs as _structs
 from nablaengine.forest_engine import adjoint_contact, model_hooks, source, step, tape
 from nablaengine.forest_engine.features import motor_hooks
@@ -174,7 +175,11 @@ __device__ __forceinline__ void adj_poses(Adj& s, int lane) {
   const int b = lane, d = b < NB ? c_depth[b] : -1, p = b < NB ? c_parent[b] : 0;
   if (lane == 0) {  // the world body, at rest, with gravity as its acceleration (the forward's substep_pre)
     s.Q[0][0] = 1.f; s.Q[0][1] = s.Q[0][2] = s.Q[0][3] = 0.f;
+#if FEAT_WORLD_FORCES && PW_GRAV >= 0
+    for (int k = 0; k < 3; k++) { s.X[0][k] = s.W[0][k] = s.V[0][k] = s.AL[0][k] = 0.f; s.A[0][k] = -s.pw[(PW_GRAV >= 0 ? PW_GRAV : 0) + k]; }
+#else
     for (int k = 0; k < 3; k++) { s.X[0][k] = s.W[0][k] = s.V[0][k] = s.AL[0][k] = 0.f; s.A[0][k] = -c_grav[k]; }
+#endif
   }
   __syncwarp();
   for (int L = 1; L <= MAXD; L++) {
@@ -221,6 +226,47 @@ __device__ __noinline__ void adj_tree_down(Adj& s, const float* lam, const float
                    s.bW[b], s.bAL[b], s.bA[b], s.bAL2[b], s.bA2[b], s.bWl[b], s.bVl[b], s.bWy[b], s.bVy[b], s.tb[b]);
     for (int k = 0; k < 3; k++) s.fb[b][k] = 0.f;
   }
+#if FEAT_WORLD_FORCES
+  __syncwarp();
+  {  // world_forces: the external wrenches' VJP and the cotangents of the wrenches and of gravity
+#if PW_GRAV >= 0
+    float g0 = 0.f, g1 = 0.f, g2 = 0.f;
+#endif
+    for (int b = lane; b < NB; b += 32) if (b >= 1) {
+#if PW_GRAV >= 0
+      const float wg = 1.f - c_gcomp[b];
+      g0 += wg * s.bA[b][0]; g1 += wg * s.bA[b][1]; g2 += wg * s.bA[b][2];
+#endif
+#if PW_XFRC >= 0
+      const int k = XFRC_SLOT(b);
+      if (k >= 0) {
+        const float* x = s.pw + (PW_XFRC >= 0 ? PW_XFRC : 0) + 9 * k;
+        float* gx = s.gpw + (PW_XFRC >= 0 ? PW_XFRC : 0) + 9 * k;
+        const float *Wl = s.Wl[b], *Vl = s.Vl[b];
+        float e[3], u[3], fw[3];
+        qrot(s.Q[b], x + 6, e);
+        cross(Wl, e, u);
+        for (int i = 0; i < 3; i++) { gx[i] += Vl[i] + u[i]; gx[3 + i] += Wl[i]; }
+        cross(x, Wl, fw);  // f x Wl
+        qrot_inv(s.Q[b], fw, u);
+        for (int i = 0; i < 3; i++) gx[6 + i] += u[i];
+        cross(e, x, u);
+        for (int i = 0; i < 3; i++) { s.bVl[b][i] -= x[i]; s.bWl[b][i] -= x[3 + i] + u[i]; }
+        cross(e, fw, u);  // e rotates with the body: e x (f x Wl)
+        for (int i = 0; i < 3; i++) s.tb[b][i] -= u[i];
+      }
+#endif
+    }
+#if PW_GRAV >= 0
+    g0 = warp_sum(g0); g1 = warp_sum(g1); g2 = warp_sum(g2);
+    if (lane == 0) {
+      s.gpw[(PW_GRAV >= 0 ? PW_GRAV : 0)] += g0;
+      s.gpw[(PW_GRAV >= 0 ? PW_GRAV : 0) + 1] += g1;
+      s.gpw[(PW_GRAV >= 0 ? PW_GRAV : 0) + 2] += g2;
+    }
+#endif
+  }
+#endif
   __syncwarp();
   for (int i = lane; i < NV; i += 32) { s.Pq[i] = 0.f; s.Pv[i] = 0.f; }
   __syncwarp();
@@ -369,6 +415,8 @@ __device__ void adj_integrator(Adj& s, int lane) {
   __syncwarp();
 }
 
+#if FEAT_FREE_GYRO
+""" + _cu.load("free_gyro.cuh") + r"""#endif
 // A1 / A2, from abar = a_adv bar: y = Q^-1 a_adv bar (L_Q), abar = a* bar = M y = a_adv bar - h kv y (Q = M + h
 // diag(kv) and Q y = a_adv bar; exact to rounding, unlike the product form L_Q (L_Q' y) - h kv y, whose float32 error
 // grows with cond(Q) ~ 4e3), ny = -y, lam = H^-1 a* bar (L_H). rec: the substep's record
@@ -514,6 +562,9 @@ __device__ __forceinline__ float lam_soft(const Adj& s, int i) {
 // kp lam~; DK_ADJ_CLAMP_KV=2: lam~ of lam_soft), then the substep's input cotangents q bar = q bar_dir -
 // dof_to_qpos(P_q; xi_k) (MuJoCo Warp's _dof_to_qpos: 2 xi (0, P_rot), xi not normalized) and v bar = v' bar - P_v
 __device__ void adj_compose(Adj& s, int lane) {
+#if FEAT_FREE_GYRO
+  fg_adj_compose(s, lane);
+#endif
   for (int i = lane; i < NV; i += 32) {  // force = kp u - kq q - kv v (unclamped dofs), passive -damping v
     const int a = ACT_OF(i);
     s.Pv[i] += c_damp[i] * s.lam[i];

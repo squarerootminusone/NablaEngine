@@ -1,5 +1,5 @@
-"""Per-world gravity and external wrenches (nablaengine.params fields gravity and xfrc) in the forest engine's text. A
-build without these fields is unchanged."""
+"""Per-world gravity and external wrenches (nablaengine.params fields gravity and xfrc) in the forest engine's text
+via #if FEAT_WORLD_FORCES."""
 import numpy as np
 from nablaengine import _patch
 
@@ -51,69 +51,7 @@ def defines(m, params):
             f"#define XFRC_SLOT(b) ({slot})  // body -> its wrench's slot, -1 none\n")
 
 
-XFRC_DEVICE = r"""
-// world_forces: the external wrench of body b (its xfrc slot; none: unchanged) on the body's RNE force about its origin:
-// F -= f, N -= t + (R p) x f (f, t world frame, p body frame)
-__device__ __forceinline__ void xfrc_apply(const float* pw, int b, const float* Q, float* F, float* N) {
-  const int k = XFRC_SLOT(b);
-  if (k < 0) return;
-  const float* x = pw + (PW_XFRC >= 0 ? PW_XFRC : 0) + 9 * k;
-  float e[3], u[3];
-  qrot(Q, x + 6, e);
-  cross(e, x, u);
-  for (int i = 0; i < 3; i++) { F[i] -= x[i]; N[i] -= x[3 + i] + u[i]; }
-}
-"""
-SUBSTEP_ANCHOR = "template <int PHASE = 0, class S>\n__device__ void substep_pre(S& s, const float* ctrl, int lane, float* rec) {\n"
 FWD_CALL = "    body_force(b, Qb, Wb, ALb, Ab, ip, Fb, Nb);\n"
-FWD_XFRC = FWD_CALL + "    xfrc_apply(s.pw, b, Qb, Fb, Nb);  // (world_forces)\n"
-FWD_GRAV = ("s.A[0][k] = -c_grav[k]; }  // gravity\n", "s.A[0][k] = -s.pw[(PW_GRAV >= 0 ? PW_GRAV : 0) + k]; }  // gravity "
-            "(world_forces: the world's)\n")
-ADJ_GRAV = ("s.A[0][k] = -c_grav[k]; }\n  }\n  __syncwarp();\n",
-            "s.A[0][k] = -s.pw[(PW_GRAV >= 0 ? PW_GRAV : 0) + k]; }  // (world_forces)\n  }\n  __syncwarp();\n")
-ROOT_GRAV = ("A[k] = RSUB(qa[k], c_grav[k]); }", "A[k] = RSUB(qa[k], -Ap[k]); }  /* (world_forces: Ap = -g) */")
-TREE_DOWN_END = ("  __syncwarp();\n  for (int i = lane; i < NV; i += 32) { s.Pq[i] = 0.f; s.Pv[i] = 0.f; }\n  __syncwarp();\n}\n"
-                 "\n// A7")
-ADJ_BLOCK = r"""  __syncwarp();
-  {  // world_forces: the external wrenches' VJP and the cotangents of the wrenches and of gravity (module docstring)
-#if PW_GRAV >= 0
-    float g0 = 0.f, g1 = 0.f, g2 = 0.f;
-#endif
-    for (int b = lane; b < NB; b += 32) if (b >= 1) {
-#if PW_GRAV >= 0
-      const float wg = 1.f - c_gcomp[b];
-      g0 += wg * s.bA[b][0]; g1 += wg * s.bA[b][1]; g2 += wg * s.bA[b][2];
-#endif
-#if PW_XFRC >= 0
-      const int k = XFRC_SLOT(b);
-      if (k >= 0) {
-        const float* x = s.pw + (PW_XFRC >= 0 ? PW_XFRC : 0) + 9 * k;
-        float* gx = s.gpw + (PW_XFRC >= 0 ? PW_XFRC : 0) + 9 * k;
-        const float *Wl = s.Wl[b], *Vl = s.Vl[b];
-        float e[3], u[3], fw[3];
-        qrot(s.Q[b], x + 6, e);
-        cross(Wl, e, u);
-        for (int i = 0; i < 3; i++) { gx[i] += Vl[i] + u[i]; gx[3 + i] += Wl[i]; }
-        cross(x, Wl, fw);  // f x Wl
-        qrot_inv(s.Q[b], fw, u);
-        for (int i = 0; i < 3; i++) gx[6 + i] += u[i];
-        cross(e, x, u);
-        for (int i = 0; i < 3; i++) { s.bVl[b][i] -= x[i]; s.bWl[b][i] -= x[3 + i] + u[i]; }
-        cross(e, fw, u);  // e rotates with the body: e x (f x Wl)
-        for (int i = 0; i < 3; i++) s.tb[b][i] -= u[i];
-      }
-#endif
-    }
-#if PW_GRAV >= 0
-    g0 = warp_sum(g0); g1 = warp_sum(g1); g2 = warp_sum(g2);
-    if (lane == 0) {
-      s.gpw[(PW_GRAV >= 0 ? PW_GRAV : 0)] += g0;
-      s.gpw[(PW_GRAV >= 0 ? PW_GRAV : 0) + 1] += g1;
-      s.gpw[(PW_GRAV >= 0 ? PW_GRAV : 0) + 2] += g2;
-    }
-#endif
-  }
-"""
 
 
 def _function_span(src, head):
@@ -139,23 +77,10 @@ def engine(src, m, params):
     if not active(params):
         return src
     lay = params.layout(m.nv)
-    if "xfrc" in lay:
-        src = _patch.sub(src, SUBSTEP_ANCHOR, XFRC_DEVICE + SUBSTEP_ANCHOR)
-        src = _patch.sub(src, FWD_CALL, FWD_XFRC)
-    if "gravity" in lay:
-        src = _patch.sub(src, *FWD_GRAV)
-        src = _patch.sub(src, *ADJ_GRAV)
-        src = _patch.sub(src, *ROOT_GRAV)
-        if np.any(np.asarray(m.body_gravcomp) != 0):
-            gw = "s.pw + (PW_GRAV >= 0 ? PW_GRAV : 0)"
-            src = _gravcomp_gw(src, "__device__ __forceinline__ void body_force(int b,", FWD_CALL,
-                               FWD_CALL.replace("Fb, Nb);", f"Fb, Nb, {gw});"))
-            src = _gravcomp_gw(src, "__device__ void body_local_vjp(int b,", "s.bWy[b], s.bVy[b], s.tb[b]);\n",
-                               f"s.bWy[b], s.bVy[b], s.tb[b], {gw});\n")
-        left = [ln for ln in src.splitlines() if "c_grav[" in ln and "c_grav[3]" not in ln
-                and not ("gc * c_grav[k]" in ln or "c_gcomp[b] * c_grav[k]" in ln)]
-        if left:
-            raise RuntimeError(f"world_forces: c_grav read left in the engine text: {left[:3]}")
-    src = _patch.sub(src, TREE_DOWN_END, ADJ_BLOCK + TREE_DOWN_END, what="adj_tree_down's end")
-    return defines(m, params) + src
-
+    if "gravity" in lay and np.any(np.asarray(m.body_gravcomp) != 0):
+        gw = "s.pw + (PW_GRAV >= 0 ? PW_GRAV : 0)"
+        src = _gravcomp_gw(src, "__device__ __forceinline__ void body_force(int b,", FWD_CALL,
+                           FWD_CALL.replace("Fb, Nb);", f"Fb, Nb, {gw});"))
+        src = _gravcomp_gw(src, "__device__ void body_local_vjp(int b,", "s.bWy[b], s.bVy[b], s.tb[b]);\n",
+                           f"s.bWy[b], s.bVy[b], s.tb[b], {gw});\n")
+    return _patch.feature(defines(m, params) + src, "WORLD_FORCES")

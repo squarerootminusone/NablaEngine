@@ -355,7 +355,11 @@ __device__ __forceinline__ void fwd_body(int b, const float* Qp, const float* Xp
     const float* qa = qacc + c_dadr[b];
     float n = rsqrtf(RFMA(qp[6], qp[6], RFMA(qp[5], qp[5], RFMA(qp[3], qp[3], RMUL(qp[4], qp[4])))));
     for (int k = 0; k < 4; k++) Q[k] = RMUL(qp[3 + k], n);
+#if FEAT_WORLD_FORCES && PW_GRAV >= 0
+    for (int k = 0; k < 3; k++) { X[k] = qp[k]; V[k] = qv[k]; A[k] = RSUB(qa[k], -Ap[k]); }
+#else
     for (int k = 0; k < 3; k++) { X[k] = qp[k]; V[k] = qv[k]; A[k] = RSUB(qa[k], c_grav[k]); }
+#endif
     qrot_rn(Q, qv + 3, W);
     qrot_rn(Q, qa + 3, AL);
     return;

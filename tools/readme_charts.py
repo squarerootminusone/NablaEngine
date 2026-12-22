@@ -110,13 +110,13 @@ def time_axis(s, sx, ticks, y0, y1):
 def play2perfect(theme):
     s, d = Svg(theme), CURVES
     ref = d["play2perfect_7_days"]["goals_per_episode"]
-    s.head("Learning Play2Perfect's tool play",
-           "Goals reached per episode (up to 50, each within 2 cm) against training time. One seed, GH200 GPUs.")
+    s.head("Learning P2P tool play", "Stage 1, GH200")
     x0, x1, y0, y1 = 30, 640, 72, 322
     sx, sy = lambda t: x0 + t / 120 * (x1 - x0), lambda g: y1 - g / 33 * (y1 - y0)
     for g in (0, 10, 20, 30):
         s.line(x0, sy(g), x1, sy(g), "soft" if g == 0 else "grid")
         s.text(x0 - 8, sy(g) + 4, str(g), 12.5, "soft", "end")
+    s.text(x0, sy(30) - 7, "goals per episode", 12.5, "soft")
     time_axis(s, sx, (0, 20, 40, 60, 80, 100, 120), y0, y1)
     s.line(x0, sy(ref), x1, sy(ref), "clay", 1.6, "7 5")
     for key, col, gpus in (("m30_1gpu", "green2", "1 GPU"), ("m30_4gpu", "green", "4 GPUs")):

@@ -323,7 +323,7 @@ def _init(model_dir=None, model=None, foot_pairs=None, terrain=None, com_body=No
                     arch_flags=dict(forward=fwd_flags, adjoint=adj_flags), forward_defines=fwd_defines,
                     forward_unit=FWD_UNIT if split else _tag(FWD_VARIANT),
                     forward="fused" if "-DDK_SPLIT=0" in fwd_defines else "split", ffi_cmdbuf=cmdbuf,
-                    iw_hoist=_iw_hoist(m, params), cy_pool=hasattr(lib, "dk_cyp_reserve"))
+                    iw_hoist=(False if icfg is not None else _iw_hoist(m, params)), cy_pool=hasattr(lib, "dk_cyp_reserve"))
         if unit_arch or arch in cuda.N7_VIRTUAL:
             info["front_end"] = {k: cuda.nvvm_version(cuda.virtual_arch(u, arch) or "compute_" + arch[3:])
                                  for k, u in (("forward", "forward"), ("adjoint", None))}

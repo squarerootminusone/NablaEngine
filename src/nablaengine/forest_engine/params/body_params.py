@@ -332,7 +332,8 @@ def sole(src):
     """The sole_thickness edits of the final engine text."""
     src = _sub(src, "// world poses of the collision geoms (position, rotation quaternion) from the body poses\n",
                SOLE_DEVICE + "// world poses of the collision geoms (position, rotation quaternion) from the body poses\n")
-    src = _sub(src, *SOLE_POSE, 2, "the geom poses (forward, adjoint)")
+    n = 3 if "void cyp_pre(" in src else 2  # (contact_coop's cy_pool pre pass poses the geoms as well)
+    src = _sub(src, *SOLE_POSE, n, "the geom poses (forward, adjoint, cy_pool's pre pass)")
     n = src.count(SOLE_GTB[0][0])
     if n < 1 or src.count(SOLE_GTB[1][0]) != n:
         raise RuntimeError("body_params: the contact VJP's geom_to_body_vjp calls not found in pairs")

@@ -292,8 +292,8 @@ def limit_hooks(m):
             ("        sref = fl ? c_dsolref : c_jsolref; simp = fl ? c_dsolimp : c_jsolimp;\n",
              "        sref = fl ? c_dsolref : c_jsolrefv + 2 * i;  // (step.limit_hooks: per dof)\n"
              "        simp = fl ? c_dsolimp : c_jsolimpv + 5 * i;\n", 1),
-            ("      adj_row_impedance(c_jsolref, c_jsolimp, pos, c_dinvw[i], ri);\n",
-             "      adj_row_impedance(c_jsolrefv + 2 * i, c_jsolimpv + 5 * i, pos, c_dinvw[i], ri);  // (step.limit_hooks)\n",
+            ("      if (act || dbg) adj_row_impedance(c_jsolref, c_jsolimp, pos, c_dinvw[i], ri);\n",
+             "      if (act || dbg) adj_row_impedance(c_jsolrefv + 2 * i, c_jsolimpv + 5 * i, pos, c_dinvw[i], ri);  // (step.limit_hooks)\n",
              1))
 
 

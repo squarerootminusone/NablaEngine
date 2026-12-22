@@ -52,7 +52,7 @@ knobs. There are two kinds of `DK_*` knobs:
 | `DK_FOREST_CONTACT_COOP` | `1` | cooperative VJP passes for box-box and cylinder contacts in the forest adjoint; `0`: the text unchanged | no |
 | `DK_ADJ_GEOM_POOL` | `0` | `1`: box-box and sphere/capsule-box dual passes pooled into standalone kernels (`k_agp_prep`, `k_agp_bb`, `k_agp_cb`) before `k_adjoint`, stripping them from `k_adjoint`'s call graph | no |
 | `DK_TREE_CHOL` | `0` | the tree-sparse Cholesky mode a PyTorch artifact was made with; a different value at load time is refused | rounding |
-| `DK_FFI_CMDBUF` | `1` (`0` with `DK_ANCHOR`) | `1`: FFI handlers XLA may record into command buffers (CUDA graphs); constants upload eagerly per device | no |
+| `DK_FFI_CMDBUF` | `1` (`0` with `DK_ANCHOR` or BAM actuators) | `1`: FFI handlers XLA may record into command buffers (CUDA graphs); constants upload eagerly per device | no |
 | `DK_ENVS_REUSE_FRAMES` | `1` | `nablaengine.envs`: reuse frame buffers between steps; `0` allocates each step | no |
 
 ### Per-architecture code generation
@@ -119,7 +119,7 @@ Setting one to anything but the value of the code that was kept makes `init()` r
 | `DK_SORT_CONTACTS=0` | the fused forward's contacts in the order its lanes found them (now always sorted by pair and slot) |
 | `DK_CONTACT_ROLL=0`, `=1` | the contact routines' loops unrolled everywhere, or rolled in the adjoint's copies only (now rolled in both, bitwise the same) |
 | `DK_CY_POOL=0` | cylinder pairs' dual passes inside `k_adjoint` (now pooled before it whenever `DK_CCD_NT` >= 2, bitwise the same) |
-| `DK_DEFER_CYL=0` | cylinder pairs on their world's lanes in `k_pre` (now always in the split forward's `k_ccd` queue) |
+| `DK_DEFER_CYL=0` | cylinder pairs on their world's lanes in `k_pre` (now in the split forward's `k_ccd` queue, except in BAM builds, which have no queue) |
 | `DK_IW_HOIST=0` | per-world inverse weights recomputed on every step's path (now once per call, cached) |
 
 ## Build options

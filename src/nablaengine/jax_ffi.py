@@ -239,7 +239,7 @@ def _init(model_dir=None, model=None, foot_pairs=None, terrain=None, com_body=No
         lib.dk_launch_info.argtypes = [ctypes.c_int, ctypes.c_void_p]
         lib.dk_last_slots.argtypes = [ctypes.c_void_p]
         from nablaengine import ffi_cmdbuf
-        cmdbuf = ffi_cmdbuf.enabled()
+        cmdbuf = ffi_cmdbuf.enabled(bam)
         if cmdbuf:  # the per-device upload now, outside any graph capture (ffi_cmdbuf)
             lib.dk_prepare.argtypes = [ctypes.c_int]
             lib.dk_cmdbuf_work_bytes.argtypes = [ctypes.c_longlong]

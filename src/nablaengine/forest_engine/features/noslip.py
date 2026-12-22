@@ -1583,19 +1583,11 @@ SUBSTEP_ANCHOR = "// one substep's VJP (A0-A8)"
 
 # contact_coop's cy_pool pre pass (cyp_pre, with cylinder pairs and CY_NT >= 2) repeats adj_substep's A0 loads, the
 # zone line A0_ANCHOR among them; it replays the substep's geometry only, so noslip's a_ns / a* swap stays in adj_substep
-PRE_HDR = "__device__ __noinline__ void cyp_pre(Adj& s, const float* rec, int lane, int wk) {"
-PRE_MARK = "// (forest_engine.noslip: the cy_pool pre pass goes back here)\n"
-
-
 def _a0(src):
-    """A0_ANCHOR -> A0_ADD in adj_substep, with cy_pool's pre pass (if any) set aside meanwhile."""
-    if PRE_HDR not in src:
-        return _patch.sub(src, A0_ANCHOR, A0_ADD)
-    assert src.count(PRE_HDR) == 1 and PRE_MARK not in src, "cy_pool's pre pass"
-    i = src.index(PRE_HDR)
-    j = src.index("\n}\n", i) + len("\n}\n")
-    pre, src = src[i:j], src[:i] + PRE_MARK + src[j:]
-    return _patch.sub(src, A0_ANCHOR, A0_ADD).replace(PRE_MARK, pre)
+    """A0_ANCHOR -> A0_ADD in adj_substep, not in cy_pool's pre pass."""
+    from nablaengine.forest_engine import contact_coop
+    src, pre = contact_coop.pre_aside(src)
+    return contact_coop.pre_back(_patch.sub(src, A0_ANCHOR, A0_ADD), pre)
 
 
 def apply_adjoint(src, m, surrogate=False):

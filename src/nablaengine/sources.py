@@ -1250,7 +1250,7 @@ def library_sources(m, foot_pairs, forward_unit=False, target=None, terrain=None
     if E.forest and _iw_hoist(m, params):  # ($DK_IW_HOIST=1: the parameter-cotangent flag in substeps' bit 16)
         units["dk_ffi.cu"] = body_params.hoist_ffi(units["dk_ffi.cu"])
     from nablaengine import ffi_cmdbuf
-    if ffi_cmdbuf.enabled():  # ($DK_FFI_CMDBUF=1: handlers XLA may record into CUDA graphs)
+    if ffi_cmdbuf.enabled(bam):  # ($DK_FFI_CMDBUF=1: handlers XLA may record into CUDA graphs)
         units["dk_ffi.cu"] = ffi_cmdbuf.ffi_unit(units["dk_ffi.cu"])
     defines["dk_ffi.cu"] = []
     return units, consts, defines
@@ -1334,7 +1334,9 @@ def build_plan(m, foot_pairs, arch, terrain=None, com_body=None, params=None, ma
         cap["capacity_diag"] = True
     from nablaengine.forest_engine.features import fp64 as _fp64
     import contextlib
-    with (_fp64.wide_numpy() if _fp64.enabled() else contextlib.nullcontext()):
+    from nablaengine.forest_engine import defer_cyl as _dcyl
+    with (_fp64.wide_numpy() if _fp64.enabled() else contextlib.nullcontext()), \
+            (_dcyl.inline() if cap.get("bam") is not None else contextlib.nullcontext()):  # (BAM: no deferred pairs)
         units, consts, defines = library_sources(m, foot_pairs, forward_unit=split, target=arch, terrain=terrain,
                                                   com_body=com_body, **({"params": params} if params else {}), **cap)
     fu = FWD_UNIT if split else _tag(FWD_VARIANT)

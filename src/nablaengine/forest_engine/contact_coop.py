@@ -589,6 +589,25 @@ def pool_enabled():
     return int(cylccd.ccd_nt()) > 1
 
 
+PRE_HDR = "__device__ __noinline__ void cyp_pre(Adj& s, const float* rec, int lane, int wk) {"
+PRE_MARK = "// (forest_engine.contact_coop: cy_pool's pre pass goes back here)\n"
+
+
+def pre_aside(src):
+    """(src without cy_pool's pre pass, the pre pass; "" if there is none), for edits of adj_substep's record loads that
+    the pre pass repeats but does not need; put it back with pre_back."""
+    if PRE_HDR not in src:
+        return src, ""
+    assert src.count(PRE_HDR) == 1 and PRE_MARK not in src, "cy_pool's pre pass"
+    i = src.index(PRE_HDR)
+    j = src.index("\n}\n", i) + len("\n}\n")
+    return src[:i] + PRE_MARK + src[j:], src[i:j]
+
+
+def pre_back(src, pre):
+    return src.replace(PRE_MARK, pre) if pre else src
+
+
 PRE_PASS = r"""#if CY_POOL_ON
 // (forest_engine.contact_coop, cy_pool) k_adjoint's pre pass for record wk = w nsub + k: A0's state words, adj_poses and
 // adj_contacts' geom poses (the same code as adj_substep / adj_contacts), the poses into the pool, and per contact

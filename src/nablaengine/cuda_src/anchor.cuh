@@ -1,7 +1,7 @@
 // @section rows_lookup
 #if DK_ANCHOR
         float ast[4] = {0.f, 0.f, 0.f, 0.f};  // (anchor) the contact's offset along its frame rows (3: spin)
-        if (tri) {
+        if (tri && nr >= 2) {
           const float key = (float)(256 * s.con_pair[c] + (int)s.con_slot[c] + 1);
           float sw[3] = {0.f, 0.f, 0.f}, th = 0.f;
           int hit = s.anc_tab[c][0] == key ? c : -1;  // the slot the contact had last substep (keys are unique)
@@ -70,7 +70,7 @@
   con_jv(s, s.qvel, lane);  // (anchor) J at the substep's start times the new velocity: the contacts' slip
   for (int c = lane; c < MAXCON; c += 32) {
     float* tab = s.anc_tab[c];
-    const bool on = c < ncon && s.con_dim[c] >= 3 && s.con_anc[c][5] > 0.f;
+    const bool on = c < ncon && s.con_dim[c] >= 3 && s.con_nrow[c] >= 2 && s.con_anc[c][5] > 0.f;
     float sw[3] = {0.f, 0.f, 0.f}, th = 0.f;
     if (on) {
       const float* ca = s.con_anc[c];
@@ -88,6 +88,8 @@
 #else
         const float fs = kki * Dr * th;
 #endif
+        if (mu <= 0.f) { sw[0] = sw[1] = sw[2] = 0.f; }
+        if (mus <= 0.f) { th = 0.f; }
         const float q = (mu > 0.f ? ft * ft * n2 / (mu * mu) : 0.f) + (mus > 0.f ? fs * fs / (mus * mus) : 0.f);
         if (q > fn * fn) {
           const float f = q > 0.f ? fn * rsqrtf(q) : 0.f;

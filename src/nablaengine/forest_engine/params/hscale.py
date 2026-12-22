@@ -57,10 +57,23 @@ def _one(t, hits):
     n = t.count(a)
     t = t.replace(a, "s.hs = g.hs; " + a)
     hits["load_post"] += n
-    # the friction input no longer sets the foot pairs' friction
+    # the friction input no longer sets the foot pairs' friction (including k_ccd's fric[w])
     n = t.count("PFOOT(pair) ? s.fric : PMU(pair)")
     t = t.replace("PFOOT(pair) ? s.fric : PMU(pair)", "PMU(pair)")
-    hits["foot"] += n
+    n2 = t.count("PFOOT(pair) ? fric[w] : PMU(pair)")
+    t = t.replace("PFOOT(pair) ? fric[w] : PMU(pair)", "PMU(pair)")
+    hits["foot"] += n + n2
+    # adj_row_impedance / kbimp_d: pass scaled h = c_misc[0] * s.fric instead of unscaled c_misc[0]
+    ari_old = ("__device__ __noinline__ void adj_row_impedance(const float* solref, const float* solimp, float pos, float invw,\n"
+               "                                               float* out) {\n")
+    if ari_old in t:
+        ari_new = ("__device__ __noinline__ void adj_row_impedance(const float* solref, const float* solimp, float pos, float invw,\n"
+                   "                                               float* out, float h_val = c_misc[0]) {  // (hscale)\n")
+        i = t.index(ari_old)
+        j = t.index("\n}\n", i)
+        body = t[i:j].replace(ari_old, ari_new, 1).replace("pos, c_misc[0], out", "pos, h_val, out")
+        t = t[:i] + body + t[j:]
+        t = re.sub(r"(adj_row_impedance\([^;\n]+,\s*ri)\);", r"\1, c_misc[0] * s.fric);", t)
     return t
 
 
@@ -75,6 +88,6 @@ def apply(units):
         bad.update(split=(hits["member_hand"], hits["load_hand"], hits["load_post"]))
     if bad:
         raise RuntimeError(f"hscale: anchors not found: {bad} (all: {hits})")
-    if any("s.fric : PMU" in t for t in out.values()):
+    if any("s.fric : PMU" in t or "fric[w] : PMU" in t for t in out.values()):
         raise RuntimeError("hscale: a foot friction read is left")
     return out

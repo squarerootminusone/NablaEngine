@@ -59,13 +59,14 @@ struct CyWsSlot {
       if (w == 0xffffffffu) continue;
       const int b = __ffs(~w) - 1;
       if (!(atomicOr(&u[i], 1u << b) & (1u << b))) {
+        __threadfence();
         word = &u[i]; bit = 1u << b;
         p = g_cy_ws + ((size_t)sm * g_cy_ws_words * 32 + (size_t)i * 32 + b) * g_cy_ws_slot;
         return;
       }
     }
   }
-  __device__ ~CyWsSlot() { atomicAnd(word, ~bit); }
+  __device__ ~CyWsSlot() { __threadfence(); atomicAnd(word, ~bit); }
 };
 #endif
 

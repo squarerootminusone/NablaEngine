@@ -278,7 +278,8 @@ __device__ __forceinline__ void cyp_load(int j, float (*val)[14], float (*tan)[7
 // bytes of the pool for nw worlds and nsub substeps
 static inline long long cyp_bytes(int nw, int nsub) {
   const long long wk = (long long)nw * nsub, cap = wk * CYP_JPW;
-  return 256 + wk * CYP_NBT * 8 + cap * 8 * 4 + wk * NGEOMC * 7 * 4 + cap * CYP_JW * 4 + 4 * 256;
+  return 256 + wk * CYP_NBT * (long long)sizeof(int2) + cap * 8 * (long long)sizeof(int)
+         + wk * NGEOMC * 7 * (long long)sizeof(float) + cap * CYP_JW * (long long)sizeof(float) + 4 * 256;
 }
 // the pool's arrays in p (cyp_bytes(nw, nsub) bytes, 256-byte aligned)
 static inline CyPool cyp_carve(void* p, int nw, int nsub) {
@@ -287,9 +288,9 @@ static inline CyPool cyp_carve(void* p, int nw, int nsub) {
   char* q = (char*)p;
   CyPool c;
   c.cnt = (int*)q; q += 256;
-  c.base = (int2*)q; q += al(wk * CYP_NBT * 8);
-  c.job = (int*)q; q += al(cap * 8 * 4);
-  c.pose = (float*)q; q += al(wk * NGEOMC * 7 * 4);
+  c.base = (int2*)q; q += al(wk * CYP_NBT * sizeof(int2));
+  c.job = (int*)q; q += al(cap * 8 * sizeof(int));
+  c.pose = (float*)q; q += al(wk * NGEOMC * 7 * sizeof(float));
   c.res = (float*)q;
   c.cap = (int)cap;
   return c;
@@ -317,6 +318,7 @@ __device__ __noinline__ void cyp_run(CypS& s, int j) {
 __global__ void __launch_bounds__(64) k_cyp_job(int nsub, const float* com) {
   const int j = blockIdx.x * 64 + threadIdx.x;
   if (j >= min(*g_cyp.cnt, g_cyp.cap)) return;
+  if (g_cyp.job[8 * (size_t)j] < 0) return;  // (overflowed partial batch sentinel)
   CypS s;
 #ifdef PW_OFF
   s.pw = com + (size_t)(g_cyp.job[8 * (size_t)j] / nsub) * COM_STRIDE + PW_OFF;
@@ -504,14 +506,20 @@ __device__ __noinline__ void cyp_pre(Adj& s, const float* rec, int lane, int wk)
       if (lane == 0) *bslot = make_int2(-1, 0);
       continue;
     }
-    int st = 0;
+    int st = 0, raw_st = 0;
     if (lane == 0) {
-      st = atomicAdd(g_cyp.cnt, nj);
-      if (st + nj > g_cyp.cap) st = -2;
+      raw_st = atomicAdd(g_cyp.cnt, nj);
+      st = raw_st + nj > g_cyp.cap ? -2 : raw_st;
       *bslot = make_int2(st, nj);
     }
     st = __shfl_sync(0xffffffffu, st, 0);
-    if (st < 0) continue;
+    raw_st = __shfl_sync(0xffffffffu, raw_st, 0);
+    if (st < 0) {
+      if (raw_st < g_cyp.cap)
+        for (int t = lane; t < nj && raw_st + t < g_cyp.cap; t += 32)
+          g_cyp.job[8 * (size_t)(raw_st + t)] = -1;
+      continue;
+    }
     for (int i0 = 0; i0 < nj; i0 += 32) {  // (uniform) the jobs in cy_pre's order
       const int t = i0 + lane, u = t < nj ? t / CY_NJ : 0, jj = t - CY_NJ * u;
       const int cl = ct_nth_lane(L, u);  // the leader lane of pair u

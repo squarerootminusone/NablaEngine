@@ -3,9 +3,9 @@ retargeted, ew/dexfit/refit_ph.py), cut into at most 16 convex pieces by CoACD, 
 body of a guessed mass (ParaHome records no masses). Writes the layout hoi.pick4 reads from an assets folder:
 <out>/<object>/sim_parts/part_KK.obj and asset.json (mass, com, inertia_principal, inertia_quat, bounds).
 
-Needs trimesh and coacd (Jed: /scratch/$USER/dexfit/venv).
+Needs trimesh and coacd.
 
-  python -m hoi.ph_assets --src /scratch/$USER/parahome/objects --out /scratch/$USER/nabla-hoi-20261209/assets_ph
+  python -m hoi.ph_assets --src $PARAHOME_OBJECTS --out $HOI_ROOT/assets_ph
 """
 import argparse
 import json

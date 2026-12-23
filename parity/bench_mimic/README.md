@@ -37,8 +37,7 @@ same seed (0) and configs, float32, each engine at its defaults (no engine switc
 - **Engine only** (`bench_g1.py`): ∇PO's tracking G1 built as its training builds it, a 32-step window (one 20 ms
   control step per call) from LAFAN1 reference states, forward and with its gradient, at 2048 and 8192 worlds.
 
-Files: `clariden/mimic.sbatch` (the job), `clariden/arm.sh` (one arm), `clariden/env.sh` (the environment and its
-inputs), `bench_g1.py`, `bones_seed_subset4096.toml` (copied into ∇PO's `configs/eval/`), `summarize.py`,
+Files: `bench_g1.py`, `bones_seed_subset4096.toml` (copied into ∇PO's `configs/eval/`), `summarize.py`,
 `results/` (one JSON per job).
 
 ## Results

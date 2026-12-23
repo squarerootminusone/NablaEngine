@@ -110,22 +110,24 @@ Plausibility, the share of worlds whose tool moved more than 1 cm in the 16 step
 
 ## Running it
 
-`clariden/diffsim.sbatch` (debug partition, one node, about 5 minutes) with `PLAN=smoke` or `PLAN=full`, then
-`clariden/diffsim_extra.sbatch` for DiffMJX, JaxSim and MuJoCo C (about 17 minutes, most of it DiffMJX compiling and
-its adaptive runs reaching the 7-minute limit; it needs DiffMJX's environment from its `uv.lock`, `$DMJX`, and
-`venv-jaxsim` with `jaxsim`). Rewarped's check: `bench_rewarped.py` with `--worlds 2` in `venv-rw` (warp-lang 1.3.3,
-`rewarped` with `--no-deps`, trimesh, pycollada, mujoco), plain and with `REWARPED_NO_CONTACT=1` or
-`REWARPED_SUBSTEPS=128`. The first job expects
-`$SCRATCH/diffsim-bench-20261221` with this folder in `code/`, the venvs `venv-dsim` (`jax[cuda12] mujoco mujoco-mjx
-mujoco-warp warp-lang newton brax`) and `venv-gs` (`torch` from the cu128 index, `genesis-world`), and the engine
-checkout from `tools/build_ref.sh`. Results are from jobs 4248630 (full), 4248588 and 4248610 (smoke; their first
-processes met empty caches, for the cold start times; the first smoke ran on an earlier set of start states), and
-4249010 (DiffMJX, JaxSim, MuJoCo C; JaxSim's 8-point rerun ran as an extra step in that job, and the runs that hit the
-time limit are added from its log).
+Each simulator has a standalone script (`bench_nabla.py`, `bench_mjx.py`, `bench_mjwarp.py`, `bench_genesis.py`,
+`bench_newton.py`, `bench_diffmjx.py`, `bench_jaxsim.py`, `bench_mjc_fd.py`, `bench_rewarped.py`) accepting
+`<out.jsonl> --worlds <B> --mode fwd|grad`. For NablaEngine:
+
+```bash
+DK_FP64=0 python parity/bench_diffsim/bench_nabla.py out.jsonl --worlds 1024 --mode fwd
+DK_FP64=0 python parity/bench_diffsim/bench_nabla.py out.jsonl --worlds 1024 --mode grad
+```
+
+Aggregate raw `.jsonl` files with `python parity/bench_diffsim/summarize.py` and regenerate the SVG charts with
+`python tools/readme_charts.py`. Rewarped's check runs `bench_rewarped.py --worlds 2` in an environment with
+`warp-lang==1.3.3`, `rewarped --no-deps`, `trimesh`, `pycollada`, `mujoco`, plain and with `REWARPED_NO_CONTACT=1` or
+`REWARPED_SUBSTEPS=128`. The reported Clariden GH200 numbers come from jobs 4248630 (full), 4248588 and 4248610 (smoke;
+empty caches for cold-start times), and 4249010 (DiffMJX, JaxSim, MuJoCo C).
 
 ## Upstream NablaEngine 1.0.5
 
-`clariden/upstream.sbatch` (job 4253108) runs upstream's 1.0.5 (sailab-ai main 906577d) and this fork (m28, with the
+Job 4253108 runs upstream's 1.0.5 (sailab-ai main 906577d) and this fork (m28, with the
 Play2Perfect speed switches) side by side at 1,024 worlds, both built from cold caches with the uenv's nvcc (CUDA
 12.9). Upstream needs no engine change, only a shim in the script: its warm start is one word per dof
 (`warm_words()` is the fork's). Clariden GH200, million steps/s, forward / with gradient: upstream 2.06 / 1.00,
@@ -151,7 +153,7 @@ venv with the Warp and MuJoCo of its `uv.lock` (the nearest releases):
   Its forward runs (0.60 M steps/s at 1,024 worlds, 1.47 M at 4,096); its gradient is NaN, takes 42 GB at 1,024
   worlds and runs out of memory at 4,096. Not in the chart.
 
-Clariden GH200, job 4253328 (`clariden/diffsim_mjwpr.sbatch`, one node, 80 s), million steps/s:
+Clariden GH200, job 4253328 (one node, 80 s), million steps/s:
 
 | | forward, 1,024 | forward, 4,096 | gradient, 1,024 | gradient, 4,096 |
 |---|---|---|---|---|
@@ -191,7 +193,7 @@ closer than #1535. It costs nothing in speed: on one node, 1.390 M steps/s with 
 `clamp_kv=0` at 1,024 worlds; 1.391 M with `clamp_kv=1` at 4,096. Upstream 1.0.5 gives the same picture (0.994 M steps/s
 with `clamp_kv=1` at 1,024). The README chart's gradient bars for both NablaEngine rows are `clamp_kv=1`;
 `bench_nabla.py` takes it as `NABLA_CLAMP_KV=1`, building that adjoint variant beside the forward's
-(`clariden/diffsim_kv.sbatch`, job 4253635, 52 s; results/kv_4253635.jsonl, results/gradcheck_4253635.json).
+(job 4253635, 52 s; `results/kv_4253635.jsonl`, `results/gradcheck_4253635.json`).
 
 ## MuJoCo Warp as ∇PO trains through it
 
@@ -200,8 +202,8 @@ with `clamp_kv=1` at 1,024). The README chart's gradient bars for both NablaEngi
 357a75d (MuJoCo Warp 3.12, 432 commits before the head run above) plus etaoxing/mujoco_warp#1 (c8c8890: a
 pyramidal-contact fix in the constraint adjoint; 4af093f: the adjoint's multiplier zeroed on dofs whose actuator force
 is clamped), then ∇PO's patches 0001 to 0004, which add backward-pass switches read from `MJW_*` variables and leave the
-forward unchanged. Upstream NablaEngine's `scripts/paper_bench` benchmarks the same 4af093f tree as `mjw_pr1535_fix`.
-`clariden/install_cap.sh` builds two venvs with ∇PO's pins (Warp 1.18.0, MuJoCo 3.17.0): the 4af093f tree as it is
+forward unchanged. Upstream NablaEngine's `benchmarks/paper_bench` benchmarks the same 4af093f tree as `mjw_pr1535_fix`.
+Two venvs with ∇PO's pins (Warp 1.18.0, MuJoCo 3.17.0) test the 4af093f tree as it is
 (`MJW_PR=1535fix` in `bench_mjwarp_pr.py`) and with ∇PO's patches, its tree hash checked against `tree.sha256`
 (`MJW_PR=nablapo`, with the switches of ∇PO's MuJoCo Warp training configurations: `MJW_ADJ_NORMAL=3`,
 `MJW_ADJ_PARALLEL=1`, `MJW_IFT_SOLVE=1`, `MJW_CLAMP_KV_FIX=0`). Both step through the older API: `mjw.enable_grad()`,
@@ -211,9 +213,7 @@ Their backward refuses the scene: "smooth_adjoint analytic reverse does not supp
 tendon, a fixed tendon on the arm's mounting-pad joint with a servo of kp 1 and a ±1 mm range. `make_notendon.py` writes
 the scene without it (`BENCH_XML=p2p_sharpa_iiwa_notendon.xml`; `common.controls` draws the full scene's controls and
 keeps the other 29 columns). MuJoCo C's derivative of the rollout is the same on both scenes to five digits, so the
-gradients below are on the scene without the tendon. Clariden GH200, job 4254686 (`clariden/diffsim_mjwpo.sbatch`,
-preemptable, 3 min; everything on capstor, since iopsstor stalled reads of these venvs' files for minutes that day),
-million steps/s:
+gradients below are on the scene without the tendon. Clariden GH200, job 4254686 (3 min), million steps/s:
 
 | | forward, 1,024 | forward, 4,096 | gradient, 1,024 | gradient, 4,096 |
 |---|---|---|---|---|

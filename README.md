@@ -184,6 +184,8 @@ NablaEngine/
 ├── src/nablaengine/          the package
 │   ├── forest_engine/        code generator for general MuJoCo models (the default engine)
 │   ├── g1_engine/            code generator for one free tree: the G1 and other legged robots
+│   ├── engine_common/        shared collision, kinematics, solver, terrain, and hook builders
+│   ├── cuda_src/             shared CUDA device headers (*.cuh)
 │   ├── jax_ffi.py            JAX interface (XLA FFI)
 │   ├── torch_ffi.py          PyTorch interface
 │   ├── sources.py            CUDA source generation
@@ -195,6 +197,7 @@ NablaEngine/
 │   └── actuators/            the BAM servo model
 ├── parity/                   checks against MuJoCo C in float64
 │   ├── hoi/                  the ladder of scenes
+│   ├── run_parity.sh         portable CUDA parity runner
 │   ├── results/              one summary per engine commit
 │   └── report/               the status board (status.py)
 ├── scripts/                  setup_env.sh, verify.sh and the checks it runs
@@ -202,7 +205,8 @@ NablaEngine/
 ├── examples/                 hand_grasp.py, train_bptt.py
 ├── fixtures/                 the G1 model and the other robots
 ├── docs/                     documentation
-└── tools/                    build a pinned engine, publish the board, sync upstream and cluster mirrors
+├── assets.sha256             pinned manifest for externalized binary corpora/fixtures
+└── tools/                    build a pinned engine, fetch assets, sync upstream, timeline & charts
 ```
 
 ## Documentation

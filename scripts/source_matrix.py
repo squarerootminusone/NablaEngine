@@ -415,11 +415,12 @@ def preprocess(text, defines, target):
 # --- driver ----------------------------------------------------------------------------------------------------------
 
 class CallCoverage:
-    """Functions of nablaengine entered (call events only, cheap)."""
+    """Functions of nablaengine entered (uses sys.monitoring on Python 3.12+ with DISABLE for near-zero overhead)."""
 
     def __init__(self, src):
         self.prefix = str(Path(src).resolve() / "nablaengine")
         self.seen = set()
+        self._tool_id = None
 
     def __call__(self, frame, event, arg):
         if event == "call":
@@ -427,6 +428,39 @@ class CallCoverage:
             if f.startswith(self.prefix):
                 self.seen.add((f[len(self.prefix) + 1:], frame.f_code.co_name))
         return None
+
+    def start(self):
+        mon = getattr(sys, "monitoring", None)
+        if mon is not None:
+            for tid in range(6):
+                if mon.get_tool(tid) is None:
+                    self._tool_id = tid
+                    break
+            if self._tool_id is not None:
+                prefix, seen, disable = self.prefix, self.seen, mon.DISABLE
+                n = len(prefix) + 1
+
+                def on_start(code, offset):
+                    f = code.co_filename
+                    if f.startswith(prefix):
+                        seen.add((f[n:], code.co_name))
+                    return disable
+
+                mon.use_tool_id(self._tool_id, "source_matrix_cov")
+                mon.register_callback(self._tool_id, mon.events.PY_START, on_start)
+                mon.set_events(self._tool_id, mon.events.PY_START)
+                return
+        sys.setprofile(self)
+
+    def stop(self):
+        if self._tool_id is not None:
+            mon = sys.monitoring
+            mon.set_events(self._tool_id, 0)
+            mon.register_callback(self._tool_id, mon.events.PY_START, None)
+            mon.free_tool_id(self._tool_id)
+            self._tool_id = None
+        else:
+            sys.setprofile(None)
 
 
 def all_functions(src):
@@ -482,9 +516,49 @@ def cmd_run(a):
     if a.shard:
         i_shard, n_shard = (int(x) for x in a.shard.split("/"))
     specs = [s for j, s in enumerate(specs) if j % n_shard == i_shard]
+    jobs = (os.cpu_count() or 1) if a.jobs == 0 else max(1, a.jobs)
+    if jobs > 1 and len(specs) > 1:
+        import subprocess
+        import tempfile
+        t0 = time.time()
+        n_w = min(jobs, len(specs))
+        chunks = [[s[0] for s in specs[w::n_w]] for w in range(n_w)]
+        with tempfile.TemporaryDirectory(prefix="sm_jobs_") as td:
+            procs, outs = [], []
+            for w, names in enumerate(chunks):
+                wo = str(Path(td) / f"w{w}.json")
+                outs.append(wo)
+                cmd = [sys.executable, str(Path(__file__).resolve()), "run",
+                       "--src", str(src), "--out", wo, "--models", ",".join(names), "--jobs", "1"]
+                if a.quick:
+                    cmd.append("--quick")
+                if a.coverage:
+                    cmd.append("--coverage")
+                for kv in a.env:
+                    cmd += ["--env", kv]
+                procs.append(subprocess.Popen(cmd))
+            rcs = [p.wait() for p in procs]
+            if any(rc != 0 for rc in rcs):
+                raise SystemExit(next(rc for rc in rcs if rc != 0))
+            merged = dict(src=str(src), cases={})
+            seen = set()
+            for wo in outs:
+                d = json.loads(Path(wo).read_text())
+                merged["cases"].update(d["cases"])
+                seen |= {tuple(x) for x in d.get("coverage", {}).get("seen", [])}
+            if a.coverage:
+                merged["coverage"] = dict(seen=sorted(map(list, seen)))
+            merged["seconds"] = round(time.time() - t0, 1)
+            Path(a.out).parent.mkdir(parents=True, exist_ok=True)
+            Path(a.out).write_text(json.dumps(merged, indent=0, sort_keys=True))
+            st = {}
+            for r in merged["cases"].values():
+                st[r["status"]] = st.get(r["status"], 0) + 1
+            print(json.dumps(dict(cases=len(merged["cases"]), status=st, seconds=merged["seconds"])))
+            return
     cov = CallCoverage(src) if a.coverage else None
     if cov:
-        sys.setprofile(cov)
+        cov.start()
     out = dict(src=str(src), cases={})
     t0 = time.time()
     base_env = dict({"DK_FP64": "0"}, **glob_env)
@@ -515,7 +589,7 @@ def cmd_run(a):
         print(f"{name}: {sum(1 for c in out['cases'] if c.startswith(name + '|'))} cases, "
               f"{time.time() - t0:.0f} s", flush=True)
     if cov:
-        sys.setprofile(None)
+        cov.stop()
         out["coverage"] = dict(seen=sorted(map(list, cov.seen)))
     out["seconds"] = round(time.time() - t0, 1)
     Path(a.out).parent.mkdir(parents=True, exist_ok=True)
@@ -682,6 +756,7 @@ def main():
     r.add_argument("--coverage", action="store_true")
     r.add_argument("--env", action="append", default=[], help="KNOB=V set before import (import-time knobs)")
     r.add_argument("--models", default="", help="comma-separated model names (default: all)")
+    r.add_argument("--jobs", "-j", type=int, default=1, help="parallel worker processes (0: all CPU cores)")
     m = sp.add_parser("merge")
     m.add_argument("--out", required=True)
     m.add_argument("inputs", nargs="+")

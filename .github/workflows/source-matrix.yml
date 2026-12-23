@@ -68,21 +68,39 @@ jobs:
       - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
-      - name: Install
-        run: python -m pip install mujoco==3.17.0 numpy==2.5.4
-      - name: Base tree
+      - name: Base SHA
+        id: base
         if: matrix.side == 'base'
         run: |
           base=$(git merge-base HEAD origin/main)
           if [ "$base" = "$(git rev-parse HEAD)" ]; then base=$(git rev-parse HEAD~1); fi
+          echo "sha=$base" >> "$GITHUB_OUTPUT"
           echo "base $base"
-          git worktree add ../base "$base"
+      - name: Restore cached base shard
+        id: base-cache
+        if: matrix.side == 'base'
+        uses: actions/cache@v4
+        with:
+          path: out/base_${{ matrix.shard }}.json
+          key: source-matrix-base-v1-${{ steps.base.outputs.sha }}-${{ matrix.shard }}
+      - name: Install
+        if: matrix.side != 'base' || steps.base-cache.outputs.cache-hit != 'true'
+        run: python -m pip install mujoco==3.17.0 numpy==2.5.4
+      - name: Base tree
+        if: matrix.side == 'base' && steps.base-cache.outputs.cache-hit != 'true'
+        run: |
+          git worktree add ../base "${{ steps.base.outputs.sha }}"
           # the base tree's own docs/configuration.md gives its knob values; the scenes come from the base tree
       - name: Run
+        if: matrix.side != 'base' || steps.base-cache.outputs.cache-hit != 'true'
         run: |
-          if [ "${{ matrix.side }}" = head ]; then SRC=src; else SRC=../base/src; fi
-          python scripts/source_matrix.py run --src "$SRC" --shard ${{ matrix.shard }}/$SHARDS \
-            --out out/${{ matrix.side }}_${{ matrix.shard }}.json --coverage
+          if [ "${{ matrix.side }}" = head ]; then
+            python scripts/source_matrix.py run --src src --shard ${{ matrix.shard }}/$SHARDS --jobs 0 \
+              --out out/head_${{ matrix.shard }}.json --coverage
+          else
+            python scripts/source_matrix.py run --src ../base/src --shard ${{ matrix.shard }}/$SHARDS --jobs 0 \
+              --out out/base_${{ matrix.shard }}.json
+          fi
       - uses: actions/upload-artifact@v7
         with:
           name: matrix-${{ matrix.side }}-${{ matrix.shard }}

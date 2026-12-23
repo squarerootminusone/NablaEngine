@@ -56,6 +56,7 @@ KNOBS = frozenset((
     "DK_FP64",
     "DK_FP64_DEFINES",
     "DK_GJK_MJ4",
+    "DK_FOOT_MODEL_MU",
     "DK_HSCALE",
     "DK_IW_HOIST",
     "DK_KEEP_WORK",

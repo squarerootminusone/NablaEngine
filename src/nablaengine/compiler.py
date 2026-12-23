@@ -111,6 +111,15 @@ def _build(units, defines, arch, include, consts, unit_arch=None, prefix="libdk_
         raise ValueError(f"$DK_RF_DIV_OOL={rfdiv!r}: must be 0 or 1")
     if rfdiv == "1":
         units = {n: "#define DK_RF_DIV_OOL 1\n" + t for n, t in units.items()}
+    if config.env.get("DK_FOOT_MODEL_MU") == "1":  # init's foot_pairs keep their own friction: the friction input is
+        # unused, so foot_solref / foot_solimp can apply to pairs of different friction
+        old = (("PFOOT(pair) ? s.fric : PMU(pair)", "PMU(pair)"), ("PFOOT(pair) ? fric[w] : PMU(pair)", "PMU(pair)"))
+        hits = sum(t.count(a) for t in units.values() for a, _ in old)
+        for a, b in old:
+            units = {n: t.replace(a, b) for n, t in units.items()}
+        if hits < 2 or any("s.fric : PMU" in t or "fric[w] : PMU" in t for t in units.values()):
+            raise RuntimeError(f"DK_FOOT_MODEL_MU: foot friction reads replaced {hits} (expected 2 or more, none left)")
+        prefix += "_fmu"
     if config.env.get("DK_HSCALE") == "1":  # per-world step length (forest_engine.hscale): fric[w] scales the step
         from nablaengine.forest_engine import hscale as _hscale
         units = _hscale.apply(units)

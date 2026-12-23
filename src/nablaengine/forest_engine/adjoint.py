@@ -2,7 +2,8 @@
 
 import numpy as np
 
-from nablaengine import cuda_src as _cu
+from nablaengine import _cuh
+_cu = _cuh.here(__file__)
 from nablaengine.engine_common import linalg as _linalg, rigid_body as _rb, structs as _structs
 from nablaengine.forest_engine import adjoint_contact, model_hooks, source, step, tape
 from nablaengine.forest_engine.features import motor_hooks
@@ -88,24 +89,24 @@ def header(m):
 
 
 ADJ_DEVICE = (
-    _cu.render("adjoint_core.cuh", "head", FOREST=True)
+    _cu.render("engine_common/adjoint_core.cuh", "head", FOREST=True)
     + _structs.adj_struct(forest=True)
     + "\n"
     + _linalg.adj_tri_device(forest=True)
     + "\n"
     + _rb.ADJ_MATH_DEVICE
-    + _cu.render("adjoint_core.cuh", "pre_body_vjp", FOREST=True)
+    + _cu.render("engine_common/adjoint_core.cuh", "pre_body_vjp", FOREST=True)
     + _rb.body_local_vjp_device(gravcomp=True)
-    + _cu.render("adjoint_core.cuh", "mid_a", FOREST=True)
-    + _cu.load("free_gyro.cuh")
-    + _cu.section("adjoint_core.cuh", "mid_b_forest")
+    + _cu.render("engine_common/adjoint_core.cuh", "mid_a", FOREST=True)
+    + _cu.load("forest_engine/features/free_gyro.cuh")
+    + _cu.section("engine_common/adjoint_core.cuh", "mid_b_forest")
     + _rb.adj_limits_device(forest=True)
-    + _cu.render("adjoint_core.cuh", "contacts", FOREST=True)
+    + _cu.render("engine_common/adjoint_core.cuh", "contacts", FOREST=True)
     + _rb.adj_debug_device(forest=True)
-    + _cu.render("adjoint_core.cuh", "substep", FOREST=True)
+    + _cu.render("engine_common/adjoint_core.cuh", "substep", FOREST=True)
 )
 
-ADJ_KERNEL = _cu.render("adjoint_core.cuh", "kernel", FOREST=True)
+ADJ_KERNEL = _cu.render("engine_common/adjoint_core.cuh", "kernel", FOREST=True)
 
 
 def contact_row_line(src):

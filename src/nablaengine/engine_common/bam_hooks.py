@@ -1,7 +1,8 @@
 """Text edits of the tree engine (g1_engine) for the BAM servo model (nablaengine.actuators.bam; init(actuator="bam")):
 the forward, the adjoint and the state input / output. Without BAM no edits are made (the text unchanged)."""
 from nablaengine import _patch
-from nablaengine import cuda_src as _cu
+from nablaengine import _cuh
+_cu = _cuh.here(__file__)
 
 PRE_BLOCK = _cu.section("bam_hooks.cuh", "pre_block")
 POST_BLOCK = """#if DK_BAM

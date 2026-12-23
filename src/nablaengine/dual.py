@@ -5,7 +5,8 @@ A collision routine generated over D1 from its float text and replayed once per 
 by the values, gives the exact derivative of its outputs (forest_engine.model_hooks: box-box, meshes; g1_engine:
 capsule-box terrain contacts)."""
 
-from nablaengine import cuda_src as _cu
+from nablaengine import _cuh
+_cu = _cuh.here(__file__)
 from nablaengine.boxbox import ROLL_DEVICE as _ROLL_DEVICE
 
 DUAL_DEVICE = _ROLL_DEVICE + _cu.section("dual.cuh", "d1")

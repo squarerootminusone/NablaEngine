@@ -5,7 +5,8 @@ import numpy as np
 
 from nablaengine.forest_engine.features import equality as EQ
 from nablaengine import _patch
-from nablaengine import cuda_src as _cu
+from nablaengine import _cuh
+_cu = _cuh.here(__file__)
 
 TL_KIND, ET_KIND = 7, 8
 MAX_LIMITED = 16

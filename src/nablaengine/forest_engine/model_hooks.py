@@ -1,5 +1,6 @@
 """Edits of the kernels' text for models outside the G1's structure (nv < 32, more than 3 children per body)."""
-from nablaengine import cuda_src as _cu
+from nablaengine import _cuh
+_cu = _cuh.here(__file__)
 
 ENGINE_CHILD = (
     ("DKC int c_parent[NB], c_depth[NB], c_qadr[NB], c_dadr[NB], c_nchild[NB], c_child[NB * 3], c_nanc[NB],",

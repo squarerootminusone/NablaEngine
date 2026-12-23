@@ -17,7 +17,8 @@ from nablaengine import config
 
 TERRAIN_WALL = -1
 
-from nablaengine import cuda_src as _cu
+from nablaengine import _cuh
+_cu = _cuh.here(__file__)
 
 DEVICE_PROGRAMS = _cu.section("optix_rays.cuh", "device")
 

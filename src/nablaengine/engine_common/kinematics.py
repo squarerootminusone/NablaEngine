@@ -36,6 +36,7 @@ def check_model(m, max_nbody=63):
     assert sub.min() >= mujoco.mjMINVAL, "a subtree mass below mjMINVAL (MJX would use xipos)"
 
 
-from nablaengine import cuda_src as _cu
+from nablaengine import _cuh
+_cu = _cuh.here(__file__)
 
 KIN_DEVICE = _cu.load("kinematics.cuh")

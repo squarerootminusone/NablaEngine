@@ -283,7 +283,7 @@ def parse_py_imports(text):
             mod = part.strip().split(" as ")[0].strip()
             if mod and re.match(r"^[A-Za-z_][\w.]*$", mod):
                 out.append((mod, []))
-    cuhs = re.findall(r"""(?:load|section)\(\s*["']([^"']+\.cuh)["']""", text)
+    cuhs = re.findall(r"""(?:load|section|render)\(\s*["']([^"']+\.cuh)["']""", text)
     if cuhs:
         out.append(("__cuh__", cuhs))
     return out
@@ -374,10 +374,15 @@ def resolve_edges(entries, path_to_id, imports_by_blob):
         pkg = package_parts(path)
         for spec, names in imps:
             if spec == "__cuh__":
+                cur_dir = path.rsplit("/", 1)[0] if "/" in path else ""
                 for nm in names:
-                    dst = path_to_id.get(f"src/nablaengine/cuda_src/{nm}")
-                    if dst is not None and dst != src_pid:
-                        edges.add((src_pid, dst))
+                    for cand in (f"{cur_dir}/{nm}" if cur_dir else nm,
+                                 f"src/nablaengine/{nm}",
+                                 f"src/nablaengine/cuda_src/{nm}"):
+                        dst = path_to_id.get(cand)
+                        if dst is not None and dst != src_pid:
+                            edges.add((src_pid, dst))
+                            break
                 continue
             if spec.startswith("."):
                 dots = len(spec) - len(spec.lstrip("."))

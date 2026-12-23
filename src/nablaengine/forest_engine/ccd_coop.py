@@ -1,5 +1,6 @@
 """The cooperative VJP pass of the forest engine's native-CCD box-box contacts (with CY_NT > 1)."""
-from nablaengine import cuda_src as _cu
+from nablaengine import _cuh
+_cu = _cuh.here(__file__)
 
 HEAD = r"""#define CC_COOP_ON (CY_NT > 1)
 #ifndef CC_TEST_RECHECK

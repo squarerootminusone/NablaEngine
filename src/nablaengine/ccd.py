@@ -1,8 +1,9 @@
 """MuJoCo Warp's general convex collision for box-box pairs (native CCD: GJK, EPA and multicontact by polygon
-clipping), backed by the shared templated GJK/EPA/geometry core in cuda_src/ccd_core.cuh (mujoco_warp/_src/collision_gjk.py
+clipping), backed by the shared templated GJK/EPA/geometry core in ccd_core.cuh (mujoco_warp/_src/collision_gjk.py
 and collision_convex.py, Copyright 2025 The Newton Developers, Apache License 2.0)."""
 
-from nablaengine import cuda_src as _cu
+from nablaengine import _cuh
+_cu = _cuh.here(__file__)
 
 
 def header(m):

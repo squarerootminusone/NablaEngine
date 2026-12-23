@@ -5,7 +5,8 @@ _elliptic_hessian_entry_from_projections; Copyright 2025 The Newton Developers, 
 engine's row-oriented Newton solver:"""
 import mujoco
 import numpy as np
-from nablaengine import cuda_src as _cu
+from nablaengine import _cuh
+_cu = _cuh.here(__file__)
 
 
 def applies(m):

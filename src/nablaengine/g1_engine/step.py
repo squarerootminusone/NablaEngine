@@ -17,7 +17,8 @@ import numpy as np
 
 from nablaengine.model import invweight as _invw
 from nablaengine import _patch
-from nablaengine import cuda_src as _cu
+from nablaengine import _cuh
+_cu = _cuh.here(__file__)
 from nablaengine._shared import dof_body_root6  # noqa: F401 (also this module's API)
 from nablaengine import config
 from nablaengine.engine_common import rigid_body as _rb, structs as _structs
@@ -382,25 +383,25 @@ DKC float c_binvw[NB], c_dinvw[NV], c_floss[NV], c_jrange[NV * 2], c_jlim[NV], c
 
 
 STEP_DEVICE = (
-    _cu.render("step_core.cuh", "dev_head", FOREST=False)
+    _cu.render("engine_common/step_core.cuh", "dev_head", FOREST=False)
     + _structs.sim_struct(forest=False)
-    + _cu.render("step_core.cuh", "dev_collide", FOREST=False)
+    + _cu.render("engine_common/step_core.cuh", "dev_collide", FOREST=False)
     + _rb.STEP_IMPEDANCE_DEVICE
-    + _cu.render("step_core.cuh", "dev_pre_conjv", FOREST=False)
+    + _cu.render("engine_common/step_core.cuh", "dev_pre_conjv", FOREST=False)
     + _rb.con_jv_device(forest=False)
-    + _cu.render("step_core.cuh", "dev_pre_roweval", FOREST=False)
+    + _cu.render("engine_common/step_core.cuh", "dev_pre_roweval", FOREST=False)
     + _rb.ROW_EVAL_DEVICE
-    + _cu.render("step_core.cuh", "dev_hess", FOREST=False)
+    + _cu.render("engine_common/step_core.cuh", "dev_hess", FOREST=False)
     + _rb.newton_common_device(forest=False)
-    + _cu.render("step_core.cuh", "dev_tail", FOREST=False)
+    + _cu.render("engine_common/step_core.cuh", "dev_tail", FOREST=False)
 )
 from nablaengine._cuda_shared import prim_collide_device as _prim_collide_device
 STEP_DEVICE = STEP_DEVICE.replace("@@PRIM_COLLIDE_DEVICE@@", _prim_collide_device(forest=False))
 
 STEP_KERNEL = (
-    _cu.render("step_core.cuh", "kern_pre", FOREST=False)
-    + _cu.load("newton_ls.cuh")
-    + _cu.render("step_core.cuh", "kern_post", FOREST=False)
+    _cu.render("engine_common/step_core.cuh", "kern_pre", FOREST=False)
+    + _cu.load("engine_common/newton_ls.cuh")
+    + _cu.render("engine_common/step_core.cuh", "kern_post", FOREST=False)
     + _structs.split_structs(forest=False)
 )
 

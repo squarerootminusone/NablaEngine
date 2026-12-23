@@ -20,7 +20,8 @@ Bitwise equal to the unpooled adjoint (exact same D1/RF arithmetic and contact r
 import re
 
 from nablaengine import config
-from nablaengine import cuda_src as _cu
+from nablaengine import _cuh
+_cu = _cuh.here(__file__)
 
 VAR = "DK_ADJ_GEOM_POOL"
 

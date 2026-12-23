@@ -7,7 +7,8 @@ copied). After the Newton solve, with the Newton forces f* of every row:"""
 import mujoco
 import numpy as np
 from nablaengine import _patch
-from nablaengine import cuda_src as _cu
+from nablaengine import _cuh
+_cu = _cuh.here(__file__)
 
 NS_FLAG_NONCONV = 1 << 8
 NS_FLAG_OVERFLOW = 1 << 9

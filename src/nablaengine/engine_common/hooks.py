@@ -1,5 +1,6 @@
 """Shared model hooks (damping, box-box CCD, NB>32 kinematics/debug, terrain box geoms, capbox coop)."""
-from nablaengine import cuda_src as _cu
+from nablaengine import _cuh
+_cu = _cuh.here(__file__)
 
 ENGINE_DAMPING = (
     ("    c_inert[NB * 3], c_grav[3], c_armature[NV], c_kp[NV], c_kv[NV], c_frclim[NV], c_misc[2];\n",

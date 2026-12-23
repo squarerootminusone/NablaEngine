@@ -14,7 +14,8 @@ forest engine's geom types.
   replay: the support is smooth). mesh-ellipsoid is one of model_hooks.convex_mj_hooks' mesh pairs (CV_PAIR, ADJ_CCD);
   the others get the forward branch here and widen ADJ_CCD's condition."""
 import mujoco
-from nablaengine import cuda_src as _cu
+from nablaengine import _cuh
+_cu = _cuh.here(__file__)
 
 GEOM = 7
 

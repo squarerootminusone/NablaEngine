@@ -17,7 +17,8 @@ computed by the same expressions on the same inputs as before, so the gradients 
 where nvcc contracts the same FMAs). $DK_FOREST_CONTACT_COOP=0 leaves the text unchanged (the previous build)."""
 import re
 from nablaengine import config
-from nablaengine import cuda_src as _cu
+from nablaengine import _cuh
+_cu = _cuh.here(__file__)
 
 VAR = "DK_FOREST_CONTACT_COOP"
 

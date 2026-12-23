@@ -2,7 +2,8 @@
 forward rows and their adjoint."""
 import mujoco
 import numpy as np
-from nablaengine import cuda_src as _cu
+from nablaengine import _cuh
+_cu = _cuh.here(__file__)
 
 
 def _f32(x):

@@ -1,11 +1,12 @@
 """Shared terrain collision CUDA device code (boxes, heightfields, native prisms, and hooks)."""
-from nablaengine import cuda_src as _cu
+from nablaengine import _cuh
+_cu = _cuh.here(__file__)
 
 TERRAIN_DEVICE = _cu.load("terrain_device.cuh")
 
 
 def _hf_ccd_text():
-    """Heightfield prism CCD backed by the shared ccd_tpl template (cuda_src/ccd_core.cuh): HfcCfg, unified
+    """Heightfield prism CCD backed by the shared ccd_tpl template (ccd_core.cuh): HfcCfg, unified
     hfc_prism_run for hfc_box / hfc_mesh / hfc_deep, and hfc_deep for sphere/capsule deep contacts."""
     from nablaengine import ccd
     hfc = r"""#ifndef HFC_DEFINED

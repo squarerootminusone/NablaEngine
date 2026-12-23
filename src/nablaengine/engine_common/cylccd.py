@@ -1,9 +1,10 @@
 """Convex contacts with cylinders and meshes (MuJoCo Warp 3.17 native CCD: GJK, EPA, multicontact over RF/D1/DN/double),
-backed by cuda_src/cylccd.cuh and the shared templated GJK/EPA core in cuda_src/ccd_core.cuh."""
+backed by engine_common/cylccd.cuh and the shared templated GJK/EPA core in ccd_core.cuh."""
 import re
 
 import mujoco
-from nablaengine import config, cuda_src as _cu
+from nablaengine import _cuh, config
+_cu = _cuh.here(__file__)
 
 TYPES = ((2, 5), (5, 5), (5, 3), (1, 6), (2, 6), (5, 6), (3, 6), (6, 6))
 COND = "((t1 == 2 && t2 == 5) || (t1 == 5 && (t2 == 5 || t2 == 3)) || (t2 == 6 && t1 != 0))"

@@ -7,7 +7,8 @@
 sphere / cylinder wrapping (side sites, inside side sites), forward and adjoint."""
 import mujoco
 import numpy as np
-from nablaengine import cuda_src as _cu
+from nablaengine import _cuh
+_cu = _cuh.here(__file__)
 
 W = mujoco.mjtWrap
 KIND_SITE, KIND_SPHERE, KIND_CYL = 0, 1, 2

@@ -114,7 +114,8 @@ MAX_DEVICES = 64
 UPLOAD_ERR_SMEM = -1
 FOREST_FWD_ATTR = ("  if (cudaFuncSetAttribute(k_substep, cudaFuncAttributeMaxDynamicSharedMemorySize, (int)sizeof(Sim)) != "
                    "cudaSuccess)\n    (void)cudaGetLastError();  // (the fused forward unavailable: the split one only)")
-from nablaengine import cuda_src as _cu
+from nablaengine import _cuh
+_cu = _cuh.here(__file__)
 
 VARIANT_UNIT = _cu.section("ffi_shims.cuh", "variant_unit")
 FWD_SHIM = _cu.section("ffi_shims.cuh", "fwd_shim")

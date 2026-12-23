@@ -95,8 +95,15 @@ def shapes(m, B):
     return dict(qpos_n=(B, m.nq), xpos=(B, nb, 3), xquat=(B, nb, 4), cvel=(B, nb, 6), subtree_com=(B, nb, 3))
 
 
-def quat_matrix(xp, q):
-    """Rotation matrices (..., 3, 3) of unit quaternions q (..., 4) (w, x, y, z); works with numpy, jax.numpy, torch, or envs.ops."""
+def quat_matrix(xp, q, axis=-1):
+    """Rotation matrices of unit quaternions q (w, x, y, z); axis=-1 -> (..., 3, 3), axis=0 -> (3, 3, ...).
+    Works with numpy, jax.numpy, torch, or envs.ops."""
+    if axis == 0:
+        w, x, y, z = q[0], q[1], q[2], q[3]
+        r = [1 - 2 * (y * y + z * z), 2 * (x * y - z * w), 2 * (x * z + y * w),
+             2 * (x * y + z * w), 1 - 2 * (x * x + z * z), 2 * (y * z - x * w),
+             2 * (x * z - y * w), 2 * (y * z + x * w), 1 - 2 * (x * x + y * y)]
+        return xp.stack(r, 0).reshape((3, 3) + tuple(q.shape[1:]))
     w, x, y, z = q[..., 0], q[..., 1], q[..., 2], q[..., 3]
     r = [1 - 2 * (y * y + z * z), 2 * (x * y - z * w), 2 * (x * z + y * w),
          2 * (x * y + z * w), 1 - 2 * (x * x + z * z), 2 * (y * z - x * w),

@@ -1,0 +1,65 @@
+# Rebuild docs/codebase_timeline.html on every push to main and serve it on GitHub Pages
+# (https://paulm.ist/NablaEngine/codebase_timeline.html). Preserves the rest of gh-pages
+# (index.html, badges/, vid/) as a single orphan commit with --force-with-lease, matching
+# publish_status.sh so status clips never pile up in git history.
+name: Codebase timeline
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "src/**"
+      - "parity/**"
+      - "tools/build_codebase_timeline.py"
+      - ".github/workflows/codebase-timeline.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: gh-pages-publish
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - name: Build codebase timeline
+        run: python tools/build_codebase_timeline.py --out /tmp/codebase_timeline.html
+      - name: Publish to gh-pages
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          URL="https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
+          T=$(mktemp -d)
+          trap 'rm -rf "$T"' EXIT
+          git -C "$T" init -q
+          OLD=""
+          if git -C "$T" fetch -q --depth=1 "$URL" gh-pages 2>/dev/null; then
+            OLD=$(git -C "$T" rev-parse FETCH_HEAD)
+            git -C "$T" checkout -q FETCH_HEAD
+          fi
+          cp /tmp/codebase_timeline.html "$T/codebase_timeline.html"
+          touch "$T/.nojekyll"
+          git -C "$T" checkout -q --orphan publish
+          git -C "$T" add -A
+          git -C "$T" -c user.name="github-actions[bot]" \
+            -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+            commit -qm "codebase timeline at main ${SHA:0:7}"
+          if [ -n "$OLD" ]; then
+            git -C "$T" push -q --force-with-lease="refs/heads/gh-pages:$OLD" "$URL" publish:refs/heads/gh-pages
+          else
+            git -C "$T" push -q "$URL" publish:refs/heads/gh-pages
+          fi
+          echo "Published https://paulm.ist/NablaEngine/codebase_timeline.html (${SHA:0:7})"

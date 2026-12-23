@@ -95,88 +95,13 @@ def words(maxcon):
     return tw() * int(maxcon)
 
 
-SIM_MEMBER = "  float anc_tab[MAXCON][ANC_TW], con_anc[MAXCON][15];  // (anchor) the world's table; the contacts' s, kKI, f_n, key, t1, t2, theta, spin scale, spin spring\n"
-PTR_MEMBER = "  float (*anc_tab)[ANC_TW], (*con_anc)[15];  // (anchor) in Hand\n"
-
 ROWS_LOOKUP = _cu.section("anchor.cuh", "rows_lookup")
-ROWS_AREF_NEW = """#if DK_ANCHOR
-          s.efc_aref[r0 + t] = t ? -bb * s.con_dot[c][t] - ANC_K * k * imp * ast[t] : -k * imp * pos - bb * s.con_dot[c][0];
-#else
-          s.efc_aref[r0 + t] = t ? -bb * s.con_dot[c][t] : -k * imp * pos - bb * s.con_dot[c][0];
-#endif
-"""
 POST_FORCE = _cu.section("anchor.cuh", "post_force")
 POST_UPDATE = _cu.section("anchor.cuh", "post_update")
-SPLIT_LOAD = r"""#if DK_ANCHOR
-  cudaMemcpy2DAsync(reinterpret_cast<char*>(hand) + offsetof(Hand, anc_tab), sizeof(Hand), warm + NV,
-                    NWARM * sizeof(float), ANC_TW * MAXCON * sizeof(float), nw, cudaMemcpyDeviceToDevice, st);  // (anchor)
-#endif
-"""
 
-ADJ_SIG_NEW = ("                                                    float* Wl, float* dbar, float* frbar\n"
-               "#if DK_ANCHOR\n                                                    , float as1, float as2  // (anchor) k s_t\n#endif\n"
-               "                                                    ) {\n  float vf[3], af[3], lf[3];\n")
-ADJ_X_NEW = """#if DK_ANCHOR  // (anchor) the friction rows' position term k K I s_t
-  const float x[3] = {af[0] + g + b * vf[0], af[1] + b * vf[1] + k * imp * as1, af[2] + b * vf[2] + k * imp * as2};
-  const float ga1 = k * dimp * as1, ga2 = k * dimp * as2;  // its derivative in the distance
-#else
-  const float x[3] = {af[0] + g + b * vf[0], af[1] + b * vf[1], af[2] + b * vf[2]};
-#endif
-"""
-ADJ_DB_BOTTOM_NEW = """    db = lf[0] * (dD * x[0] + D * gd) + dDt * (lf[1] * x[1] + lf[2] * x[2]);
-#if DK_ANCHOR
-    db += Dt * (lf[1] * ga1 + lf[2] * ga2);
-#endif
-"""
-ADJ_CALL4 = ("  contact_psi_vjp_ell4(Vv, Va, Vl, fr, mu, dim, zone, d, D, dD, k, b, imp, dimp, Wv, Wa, Wl, cot, cot + 4,"
-             " Ov, Oa, Ol, dim == 4 ? PMUS(pair) : 0.f, AWv, AWa, AWl);\n")
-ADJ_CALL4_NEW = ("#if DK_ANCHOR\n" + ADJ_CALL4[:-3].replace("dim == 4 ? PMUS(pair) : 0.f", "dim == 4 ? PMUS(pair) * ANC_GT(c) : 0.f")
-                 + ",\n                       ANC_K * s.anc[c][0], ANC_K * s.anc[c][1],"
-                 " ANC_K * s.anc[c][2]);  // (anchor)\n#else\n" + ADJ_CALL4 + "#endif\n")
-ADJ_SIG4 = "float* AWl) {\n  float vf[4], af[4], lf[4];\n"
-ADJ_SIG4_NEW = ("float* AWl\n#if DK_ANCHOR\n                                                     , float as1, float as2, float as3"
-                "  // (anchor) k s_t, k theta\n#endif\n                                                     ) {\n"
-                "  float vf[4], af[4], lf[4];\n")
-ADJ_X4 = "  const float x[4] = {af[0] + g + b * vf[0], af[1] + b * vf[1], af[2] + b * vf[2], af[3] + b * vf[3]};\n"
-ADJ_X4_NEW = """#if DK_ANCHOR  // (anchor) the friction rows' position terms k K I s_t, the torsional row's k K I theta
-  const float x[4] = {af[0] + g + b * vf[0], af[1] + b * vf[1] + k * imp * as1, af[2] + b * vf[2] + k * imp * as2,
-                      af[3] + b * vf[3] + k * imp * as3};
-  const float ga1 = k * dimp * as1, ga2 = k * dimp * as2;  // their derivatives in the distance
-#if ANC_SPIN  // the spin spring kappa f_n theta enters as k K I as3 = kappa f_n theta / D_r, D_r ~ I / (1 - I)
-  const float ga3 = ANC_KAPPA > 0.f ? -k * dimp * as3 / fmaxf(1.f - imp, 1e-6f) : k * dimp * as3;
-#else
-  const float ga3 = k * dimp * as3;
-#endif
-#else
-""" + ADJ_X4 + "#endif\n"
-ADJ_DB_TOR4 = "      db += dDr * lf[3] * x[3];\n"
-ADJ_DB_TOR4_NEW = ADJ_DB_TOR4 + "#if DK_ANCHOR\n      db += Dr * lf[3] * ga3;\n#endif\n"
-ADJ_DB_CONE4_NEW = """      db = ca[0] * gd + psi * dD / D;  // (Psi_c is proportional to D through dm)
-#if DK_ANCHOR
-      db += ca[1] * ga1 + ca[2] * ga2 + ca[3] * ga3;
-#endif
-"""
-ADJ_DB_CONE_NEW = """      db = ca[0] * gd + psi * dD / D;  // (Psi_c is proportional to D through dm)
-#if DK_ANCHOR
-      db += ca[1] * ga1 + ca[2] * ga2;
-#endif
-"""
-ADJ_CALL = "  contact_psi_vjp_ell(Vv, Va, Vl, fr, mu, dim, zone, d, D, dD, k, b, imp, dimp, Wv, Wa, Wl, cot, cot + 4);\n"
-ADJ_CALL_NEW = ("#if DK_ANCHOR\n  contact_psi_vjp_ell(Vv, Va, Vl, fr, mu, dim, zone, d, D, dD, k, b, imp, dimp, Wv, Wa, Wl, cot, cot + 4,\n"
-                "                      ANC_K * s.anc[c][0], ANC_K * s.anc[c][1]);  // (anchor)\n#else\n" + ADJ_CALL + "#endif\n")
-
-EDITS = (  # (name, old, new): new may use {old}
-    ("sim", "  float (*oforce)[3];  // null, or con_fo\n", "{old}" + SIM_MEMBER),
-    ("hand", "  float con_force[MAXCON][3];  // the last substep's contact forces in the contact frames (substep_post)\n",
-     "{old}" + SIM_MEMBER),
-    ("simp", "  float *con_dist, (*con_pos)[3], (*con_frame)[9];  // in Hand\n", "{old}" + PTR_MEMBER),
-    ("simn", "  float (*oforce)[3];  // the contacts' frame forces at the solution (null: not wanted; Hand::con_force)\n",
-     "{old}" + PTR_MEMBER),
-    ("pre_world", "    s.M = g.M; s.con_dist = g.con_dist; s.con_pos = g.con_pos; s.con_frame = g.con_frame;\n",
-     "{old}    s.anc_tab = g.anc_tab; s.con_anc = g.con_anc;  // (anchor)\n"),
-    ("post_world", "    s.con_pair = g.con_pair; s.con_J = g.con_J; s.con_dof = g.con_dof; s.con_mask = g.con_mask;\n"
-                   "    s.kvoff = g.kvoff;\n",  # (not the oforce line: hscale rewrites it)
-     "{old}    s.anc_tab = const_cast<Hand&>(g).anc_tab; s.con_anc = const_cast<Hand&>(g).con_anc;  // (anchor)\n"),
+# Only the 4 warm/owarm stride lines stay patched here (muscle.py / bam_hooks.py anchor on owarm[(size_t)w * NV + i]);
+# all struct members, elliptic row/VJP hooks, split-loop memcpy, adjoint loads, and FFI checks live under #if DK_ANCHOR.
+WARM_EDITS = (
     ("ks_load", "  for (int i = lane; i < NV; i += 32) { s.qvel[i] = qvel[(size_t)w * NV + i]; s.qacc[i] = warm[(size_t)w * NV + i]; }\n",
      "  for (int i = lane; i < NV; i += 32) { s.qvel[i] = qvel[(size_t)w * NV + i]; s.qacc[i] = warm[(size_t)w * NWARM + i]; }\n"
      "  for (int i = lane; i < ANC_TW * MAXCON; i += 32) (&s.anc_tab[0][0])[i] = warm[(size_t)w * NWARM + NV + i];  // (anchor)\n"),
@@ -189,92 +114,51 @@ EDITS = (  # (name, old, new): new may use {old}
      "  for (int i = lane; i < NV; i += 32) owarm[(size_t)w * NWARM + i] = s.qacc[i];\n"
      "  if (k == nsub - 1)  // (anchor) the table after the call\n"
      "    for (int i = lane; i < ANC_TW * MAXCON; i += 32) owarm[(size_t)w * NWARM + NV + i] = (&s.anc_tab[0][0])[i];\n"),
-    ("split_loop", "  for (int k = 0; k < nsub; k++) {\n#if CV_DEFER\n    if (dk_split_only != 2) {\n", SPLIT_LOAD + "{old}"),
-    ("rows_dt", "        const float Dt = D / RMUL(ELL_ISQ, ELL_ISQ);  // friction rows: invweight / impratio (MuJoCo Warp's elliptic D)\n",
-     "{old}" + ROWS_LOOKUP),
-    ("rows_aref", "          s.efc_aref[r0 + t] = t ? -bb * s.con_dot[c][t] : -k * imp * pos - bb * s.con_dot[c][0];\n",
-     ROWS_AREF_NEW),
-    ("post_force", "  if (rec) {  // tape: the final zones and their Hessian factor, before the implicitfast solve overwrites L\n",
-     POST_FORCE + "{old}"),
-    ("post_end", "  PROF(11);\n}\n", POST_UPDATE + "{old}"),
-    ("adj_member", "  unsigned con[MAXCON];  // the record's contact table: pair | slot << 16\n",
-     "{old}  float anc[MAXCON][ANC_TP];  // (anchor) the record's anchor offsets along t1, t2 and the spin (+ spin scale)\n"),
-    ("adj_load", "  for (int i = lane; i < MAXCON; i += 32) s.con[i] = __float_as_uint(__ldcs(rec + OFF_CON + i));\n",
-     "{old}  for (int i = lane; i < ANC_TP * MAXCON; i += 32) (&s.anc[0][0])[i] = __ldcs(rec + OFF_ANC + i);  // (anchor)\n"),
-    ("adj_call", ADJ_CALL, ADJ_CALL_NEW),
-    ("adj_sig", "                                                    float* Wl, float* dbar, float* frbar) {\n  float vf[3], af[3], lf[3];\n",
-     ADJ_SIG_NEW),
-    ("adj_x", "  const float x[3] = {af[0] + g + b * vf[0], af[1] + b * vf[1], af[2] + b * vf[2]};\n", ADJ_X_NEW),
-    ("adj_db_bottom", "    db = lf[0] * (dD * x[0] + D * gd) + dDt * (lf[1] * x[1] + lf[2] * x[2]);\n", ADJ_DB_BOTTOM_NEW),
-    ("adj_db_cone", "      db = ca[0] * gd + psi * dD / D;  // (Psi_c is proportional to D through dm)\n", ADJ_DB_CONE_NEW),
 )
-SPIN_EDITS = (  # the elliptic solver and rows read the contact's scaled torsional friction (DK_ANCHOR_SPIN)
-    ("ell_fj", "      const float fj = j == 3 ? PMUS(s.con_pair[c]) : f;",
-     "      const float fj = j == 3 ? PMUS(s.con_pair[c]) * s.con_anc[c][13] : f;"),
-    ("ell_f3", "  const float f3 = nr > 3 ? PMUS(s.con_pair[c]) : 0.f,",
-     "  const float f3 = nr > 3 ? PMUS(s.con_pair[c]) * s.con_anc[c][13] : 0.f,"),
-    ("ell_e3", "  e.f3 = PMUS(s.con_pair[c]);\n", "  e.f3 = PMUS(s.con_pair[c]) * s.con_anc[c][13];\n"),
-    ("rows_f3", "        const float f3 = PMUS(s.con_pair[c]);\n", "        const float f3 = PMUS(s.con_pair[c]) * s.con_anc[c][13];\n"),
-)
-EDITS4 = tuple(e for e in EDITS if e[0] not in ("adj_sig", "adj_x", "adj_db_cone")) + (  # a unit with condim-4 contacts
-    ("adj_call4", ADJ_CALL4, ADJ_CALL4_NEW),
-    ("adj_sig4", ADJ_SIG4, ADJ_SIG4_NEW),
-    ("adj_x4", ADJ_X4, ADJ_X4_NEW),
-    ("adj_db_tor4", ADJ_DB_TOR4, ADJ_DB_TOR4_NEW),
-    ("adj_db_cone4", "      db = ca[0] * gd + psi * dD / D;  // (Psi_c is proportional to D through dm)\n", ADJ_DB_CONE4_NEW),
-)
-# edits that must land together in a unit (each exactly once there): the structs, the rows and the post-half update
-# (every unit carries the engine's device code), the launch code (the forward unit only) and the adjoint
-GROUPS = dict(
-    device=("sim", "hand", "simp", "simn", "rows_dt", "rows_aref", "post_force", "post_end"),
-    host=("pre_world", "post_world", "ks_load", "ks_store", "pw_load", "pw_store", "split_loop"),
-    adjoint=("adj_member", "adj_load", "adj_call", "adj_sig", "adj_x", "adj_db_bottom", "adj_db_cone"),
-)
-GROUPS4 = dict(GROUPS, adjoint=("adj_member", "adj_load", "adj_call", "adj_call4", "adj_sig4", "adj_x4", "adj_db_bottom",
-                                "adj_db_tor4", "adj_db_cone4"))
-FFI_EDITS = (("dims_are(warm, {B, NV})", "dims_are(warm, {B, NV + ANC_W})"),
-             ("dims_are(*wo, {B, NV})", "dims_are(*wo, {B, NV + ANC_W})"),
-             ("warm (B, nv)", "warm (B, nv + anchor table)"), ("warm' (B, nv)", "warm' (B, nv + anchor table)"))
+SLOTS = (("anchor_rows", ROWS_LOOKUP), ("anchor_post_force", POST_FORCE), ("anchor_post_update", POST_UPDATE))
 
 
 def apply(units):
     """The build's source units with friction anchors (stiffness()); raises where an edit does not land as expected or
     the build is not one the anchors support."""
+    from nablaengine import _patch
     k = stiffness()
     assert k > 0
-    out, maxcon, seen = {}, None, {g: 0 for g in GROUPS}
+    out, maxcon, seen = {}, None, dict(host=0, device=0, adjoint=0)
     for n, t in units.items():
         if n == "dk_ffi.cu":
             continue
         if "#define ELLIPTIC 1" not in t:
             raise RuntimeError(f"anchor: {n} is not an elliptic-cone build (the anchors need cone=elliptic)")
-        c4 = "void contact_psi_vjp_ell4(" in t  # (the adjoint's condim-4 contact VJP in place of the condim-3 one)
-        edits, groups = (EDITS4, GROUPS4) if c4 else (EDITS, GROUPS)
-        if spin_on():
-            if not c4:
-                raise RuntimeError(f"anchor: DK_ANCHOR_SPIN needs condim-4 contacts ({n} has none)")
-            edits = edits + SPIN_EDITS
+        c4 = "void contact_psi_vjp_ell4(" in t
+        if spin_on() and not c4:
+            raise RuntimeError(f"anchor: DK_ANCHOR_SPIN needs condim-4 contacts ({n} has none)")
         m = re.search(r"#define MAXCON (\d+)", t)
         if m:
             mc = int(m.group(1))
             if maxcon is not None and mc != maxcon:
                 raise RuntimeError(f"anchor: units disagree on MAXCON ({maxcon}, {mc})")
             maxcon = mc
-        got = {}
-        for name, old, new in edits:
-            got[name] = t.count(old)
-            if got[name] > 1:
-                raise RuntimeError(f"anchor: edit {name} matches {got[name]} times in {n}")
-            if got[name]:
-                t = t.replace(old, new.replace("{old}", old))
-        for g, names in groups.items():
-            hit = [x for x in names if got.get(x)]
-            if hit and len(hit) != len(names):
-                raise RuntimeError(f"anchor: in {n} the {g} edits landed only partly: missing "
-                                   f"{[x for x in names if not got.get(x)]}")
-            seen[g] += bool(hit)
-        if got.get("sim") and not got.get("rows_dt"):
-            raise RuntimeError(f"anchor: {n} has the structs but not the elliptic rows")
+        if "// @slot anchor_rows" in t:
+            for slot_name, code in SLOTS:
+                t = _patch.slot(t, slot_name, code)
+            seen["device"] += 1
+        elif "// @slot anchor_post_force" in t or "// @slot anchor_post_update" in t:
+            raise RuntimeError(f"anchor: {n} has the post slots without the elliptic rows slot")
+        hit = []
+        for name, old, new in WARM_EDITS:
+            cnt = t.count(old)
+            if cnt > 1:
+                raise RuntimeError(f"anchor: edit {name} matches {cnt} times in {n}")
+            if cnt:
+                t = t.replace(old, new)
+                hit.append(name)
+        if hit and len(hit) != len(WARM_EDITS):
+            raise RuntimeError(f"anchor: in {n} the host edits landed only partly: missing "
+                               f"{[x for x, _, _ in WARM_EDITS if x not in hit]}")
+        seen["host"] += bool(hit)
+        if "contact_psi_vjp_ell" in t:
+            seen["adjoint"] += 1
         kap, f0 = spin()
         sp = (f"#define ANC_SPIN 1\n#define ANC_KAPPA {kap!r}f\n#define ANC_F0 {f0!r}f\n#define ANC_GT(c) (s.anc[c][3])\n"
               if spin_on() else "#define ANC_SPIN 0\n#define ANC_GT(c) 1.f\n")
@@ -285,11 +169,5 @@ def apply(units):
     if not seen["host"] or not seen["device"] or not seen["adjoint"]:
         raise RuntimeError(f"anchor: units with each group of edits: {seen} (each needs at least one)")
     if "dk_ffi.cu" in units:
-        t = units["dk_ffi.cu"]
-        for old, new in FFI_EDITS[:2]:
-            if t.count(old) not in (1, 2):
-                raise RuntimeError(f"anchor: FFI check {old!r} found {t.count(old)} times (want 1 or 2)")
-        for old, new in FFI_EDITS:
-            t = t.replace(old, new)
-        out["dk_ffi.cu"] = f"#define ANC_W {words(maxcon)}\n" + t
+        out["dk_ffi.cu"] = f"#define ANC_W {words(maxcon)}\n" + units["dk_ffi.cu"]
     return out

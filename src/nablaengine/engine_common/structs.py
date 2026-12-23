@@ -19,6 +19,9 @@ def sim_struct(forest=False):
         "  unsigned kvoff[(NV + 31) / 32];  // the dofs whose implicit kv is off (actuator forcerange)\n"
         "  float con_fo[MAXCON][3];  // the contacts' frame forces (oforce of the last substep)\n"
         "  float (*oforce)[3];  // null, or con_fo\n"
+        "#if DK_ANCHOR\n"
+        "  float anc_tab[MAXCON][ANC_TW], con_anc[MAXCON][15];  // (anchor) the world's table; the contacts' s, kKI, f_n, key, t1, t2, theta, spin scale, spin spring\n"
+        "#endif\n"
     ) if forest else ""
     forest_fix = (
         "  float fixq[NFIX > 0 ? NFIX : 1][4], fixx[NFIX > 0 ? NFIX : 1][3];  // the fixtures' placements (com words)\n"
@@ -100,6 +103,9 @@ def split_structs(forest=False):
     simnt_extra = (
         "  const unsigned* kvoff;  // in Hand\n"
         "  float (*oforce)[3];  // the contacts' frame forces at the solution (null: not wanted; Hand::con_force)\n"
+        "#if DK_ANCHOR\n"
+        "  float (*anc_tab)[ANC_TW], (*con_anc)[15];  // (anchor) in Hand\n"
+        "#endif\n"
     ) if forest else ""
     hand_defer = (
         "#if HAS_DEFER\n"
@@ -121,6 +127,9 @@ def split_structs(forest=False):
     hand_kv_force = (
         "  unsigned kvoff[(NV + 31) / 32];\n"
         "  float con_force[MAXCON][3];  // the last substep's contact forces in the contact frames (substep_post)\n"
+        "#if DK_ANCHOR\n"
+        "  float anc_tab[MAXCON][ANC_TW], con_anc[MAXCON][15];  // (anchor) the world's table; the contacts' s, kKI, f_n, key, t1, t2, theta, spin scale, spin spring\n"
+        "#endif\n"
     ) if forest else ""
     simp_cand = (
         "#if BROAD_GROUPS\n"
@@ -244,7 +253,13 @@ def split_structs(forest=False):
         )
         + simp_cap
         + "  float *con_dist, (*con_pos)[3], (*con_frame)[9];  // in Hand\n"
-        f"  float (*con_J)[{cd}][KDOF];\n"
+        + (
+            "#if DK_ANCHOR\n"
+            "  float (*anc_tab)[ANC_TW], (*con_anc)[15];  // (anchor) in Hand\n"
+            "#endif\n"
+            if forest else ""
+        )
+        + f"  float (*con_J)[{cd}][KDOF];\n"
         "  unsigned char (*con_dof)[KDOF];\n"
         "  unsigned long long* con_mask;\n"
         + simp_kv
@@ -271,6 +286,9 @@ def adj_struct(forest=False):
     ) if forest else ""
     con_line = (
         "  unsigned con[MAXCON];  // the record's contact table: pair | slot << 16\n"
+        "#if DK_ANCHOR\n"
+        "  float anc[MAXCON][ANC_TP];  // (anchor) the record's anchor offsets along t1, t2 and the spin (+ spin scale)\n"
+        "#endif\n"
         "#if HAS_TERRAIN\n"
         "  unsigned telem[(MAXCON + 1) / 2];  // the contacts' terrain elements, 16 bits each (terrain build)\n"
         "#if TERRAIN_HF_NATIVE\n"

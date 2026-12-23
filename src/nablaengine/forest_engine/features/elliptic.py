@@ -128,10 +128,19 @@ def adj_hooks(m, src):
     j = src.index("#endif\n", i) + len("#endif\n")
     call_old = src[i:j]
     call_new = ("#if HAS_CONDIM4\n  float AWv[3], AWa[3], AWl[3];\n"
+                "#if DK_ANCHOR\n"
                 "  contact_psi_vjp_ell4(Vv, Va, Vl, fr, mu, dim, zone, d, D, dD, k, b, imp, dimp, Wv, Wa, Wl, cot, cot + 4,"
-                " Ov, Oa, Ol, dim == 4 ? PMUS(pair) : 0.f, AWv, AWa, AWl);\n#else\n"
+                " Ov, Oa, Ol, dim == 4 ? PMUS(pair) * ANC_GT(c) : 0.f, AWv, AWa, AWl,\n"
+                "                       ANC_K * s.anc[c][0], ANC_K * s.anc[c][1], ANC_K * s.anc[c][2]);  // (anchor)\n"
+                "#else\n"
+                "  contact_psi_vjp_ell4(Vv, Va, Vl, fr, mu, dim, zone, d, D, dD, k, b, imp, dimp, Wv, Wa, Wl, cot, cot + 4,"
+                " Ov, Oa, Ol, dim == 4 ? PMUS(pair) : 0.f, AWv, AWa, AWl);\n"
+                "#endif\n#else\n#if DK_ANCHOR\n"
+                "  contact_psi_vjp_ell(Vv, Va, Vl, fr, mu, dim, zone, d, D, dD, k, b, imp, dimp, Wv, Wa, Wl, cot, cot + 4,\n"
+                "                      ANC_K * s.anc[c][0], ANC_K * s.anc[c][1]);  // (anchor)\n"
+                "#else\n"
                 "  contact_psi_vjp_ell(Vv, Va, Vl, fr, mu, dim, zone, d, D, dD, k, b, imp, dimp, Wv, Wa, Wl, cot, cot + 4);\n"
-                "#endif\n")
+                "#endif\n#endif\n")
     hdr = "__device__ __forceinline__ float adj_contact_one("
     k = src.index(hdr)
     return (

@@ -36,25 +36,39 @@ DEVICE = _cu.section("elliptic.cuh", "fwd_device")
 ROWS3 = """        int nr = max(0, min(tri ? 3 : 1, NEFC - r0));  // rows beyond NEFC are dropped
         s.con_row[c] = r0; s.con_nrow[c] = nr;
         const float Dt = D / RMUL(ELL_ISQ, ELL_ISQ);  // friction rows: invweight / impratio (MuJoCo Warp's elliptic D)
+// @slot anchor_rows
 #pragma unroll
         for (int t = 0; t < 3; t++) {
           if (t >= nr) break;
           s.efc_kind[r0 + t] = tri ? 4 : 3; s.efc_a[r0 + t] = c; s.efc_b[r0 + t] = t;
           s.efc_D[r0 + t] = t ? Dt : D;
+#if DK_ANCHOR
+          s.efc_aref[r0 + t] = t ? -bb * s.con_dot[c][t] - ANC_K * k * imp * ast[t] : -k * imp * pos - bb * s.con_dot[c][0];
+#else
           s.efc_aref[r0 + t] = t ? -bb * s.con_dot[c][t] : -k * imp * pos - bb * s.con_dot[c][0];
+#endif
         }
 """
 ROWS4 = """        int nr = max(0, min(tri ? (s.con_dim[c] == 4 ? 4 : 3) : 1, NEFC - r0));  // rows beyond NEFC are dropped
         s.con_row[c] = r0; s.con_nrow[c] = nr;
         const float Dt = D / RMUL(ELL_ISQ, ELL_ISQ);  // friction rows: invweight / impratio (MuJoCo Warp's elliptic D)
+// @slot anchor_rows
+#if ANC_SPIN
+        const float f3 = PMUS(s.con_pair[c]) * s.con_anc[c][13];
+#else
         const float f3 = PMUS(s.con_pair[c]);
+#endif
         const float Dr = D / RMUL(RMUL(ELL_ISQ, ELL_ISQ), RMUL(mu, mu) / RMUL(f3, f3));  // the torsional row's
 #pragma unroll
         for (int t = 0; t < 4; t++) {
           if (t >= nr) break;
           s.efc_kind[r0 + t] = tri ? 4 : 3; s.efc_a[r0 + t] = c; s.efc_b[r0 + t] = t;
           s.efc_D[r0 + t] = t == 3 ? Dr : (t ? Dt : D);
+#if DK_ANCHOR
+          s.efc_aref[r0 + t] = t ? -bb * s.con_dot[c][t] - ANC_K * k * imp * ast[t] : -k * imp * pos - bb * s.con_dot[c][0];
+#else
           s.efc_aref[r0 + t] = t ? -bb * s.con_dot[c][t] : -k * imp * pos - bb * s.con_dot[c][0];
+#endif
         }
 """
 

@@ -1418,6 +1418,9 @@ __device__ void adj_substep(Adj& s, const float* rec, int lane, float* dbg, cons
   }
 #endif
   for (int i = lane; i < MAXCON; i += 32) s.con[i] = __float_as_uint(__ldcs(rec + OFF_CON + i));
+#if DK_ANCHOR
+  for (int i = lane; i < ANC_TP * MAXCON; i += 32) (&s.anc[0][0])[i] = __ldcs(rec + OFF_ANC + i);  // (anchor)
+#endif
 #if HAS_TERRAIN
   for (int i = lane; i < (MAXCON + 1) / 2; i += 32) s.telem[i] = __float_as_uint(__ldcs(rec + OFF_TELEM + i));
 #if TERRAIN_HF_NATIVE

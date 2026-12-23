@@ -2145,6 +2145,9 @@ __device__ void substep_post(S& s, int iterations, int lane, int* niter_out, flo
     __syncwarp();
   }
 // @endif
+// @if FOREST
+// @slot anchor_post_force
+// @endif
   if (rec) {  // tape: the final zones and their Hessian factor, before the implicitfast solve overwrites L
     unsigned z = zone_word(s, lane);
     if (lane < (NEFC + 31) / 32) __stcs(rec + OFF_ZONE + lane, __uint_as_float(z));
@@ -2216,6 +2219,9 @@ __device__ void substep_post(S& s, int iterations, int lane, int* niter_out, flo
   for (int i = 6 + lane; i < NV; i += 32) s.qpos[i + 1] += h * s.qvel[i];
 // @endif
   __syncwarp();
+// @if FOREST
+// @slot anchor_post_update
+// @endif
   PROF(11);
 }
 

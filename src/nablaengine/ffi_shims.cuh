@@ -289,16 +289,33 @@ static ffi::Error forward_impl(cudaStream_t st, ffi::ScratchAllocator& scratch, 
   auto d = qpos.dimensions();
   if (d.size() != 2 || d[1] != NQ) return bad("qpos must be (B, nq) float32");
   const int64_t B = d[0];
-  if (!dims_are(qvel, {B, NV}) || !dims_are(warm, {B, NV}) || !dims_are(ctrl, {B, NU}) || !dims_are(fric, {B})
+#ifdef ANC_W
+#define WARM_DIM (NV + ANC_W)
+#else
+#define WARM_DIM NV
+#endif
+  if (!dims_are(qvel, {B, NV}) || !dims_are(warm, {B, WARM_DIM}) || !dims_are(ctrl, {B, NU}) || !dims_are(fric, {B})
       || !dims_are(com, {B, 3}))
+#ifdef ANC_W
+    return bad("shapes: qpos (B, nq), qvel (B, nv), warm (B, nv + anchor table), ctrl (B, nu), friction (B,), com (B, 3)");
+#else
     return bad("shapes: qpos (B, nq), qvel (B, nv), warm (B, nv), ctrl (B, nu), friction (B,), com (B, 3)");
+#endif
   if (substeps < 1 || iterations < 0) return bad("substeps >= 1 and iterations >= 0");
 #if FEAT_CAPACITY_DIAG
-  if (!dims_are(*qo, {B, NQ}) || !dims_are(*vo, {B, NV}) || !dims_are(*wo, {B, NV}) || !dims_are(*info, {B, 6}))
-    return bad("outputs: qpos' (B, nq), qvel' (B, nv), warm' (B, nv) float32, info (B, 6) int32");
+  if (!dims_are(*qo, {B, NQ}) || !dims_are(*vo, {B, NV}) || !dims_are(*wo, {B, WARM_DIM}) || !dims_are(*info, {B, 6}))
+#ifdef ANC_W
+    return bad("outputs: qpos' (B, nq), qvel' (B, nv), warm' (B, nv + anchor table) float32, info (B, 6) int32");
 #else
-  if (!dims_are(*qo, {B, NQ}) || !dims_are(*vo, {B, NV}) || !dims_are(*wo, {B, NV}) || !dims_are(*info, {B, 4}))
+    return bad("outputs: qpos' (B, nq), qvel' (B, nv), warm' (B, nv) float32, info (B, 6) int32");
+#endif
+#else
+  if (!dims_are(*qo, {B, NQ}) || !dims_are(*vo, {B, NV}) || !dims_are(*wo, {B, WARM_DIM}) || !dims_are(*info, {B, 4}))
+#ifdef ANC_W
+    return bad("outputs: qpos' (B, nq), qvel' (B, nv), warm' (B, nv + anchor table) float32, info (B, 4) int32");
+#else
     return bad("outputs: qpos' (B, nq), qvel' (B, nv), warm' (B, nv) float32, info (B, 4) int32");
+#endif
 #endif
   if (!dims_are(*con, {B, MAXCON * 8})) return bad("contact output must be (B, MAXCON * 8) float32");
   if (tape && !dims_are(**tape, {B, (int64_t)substeps * REC_WORDS}))

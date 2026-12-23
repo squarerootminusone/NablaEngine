@@ -34,7 +34,11 @@ __device__ __forceinline__ int ell_row(const S& s, int r, float* force, float* c
   for (int j = 1; j < ELL_NT; j++)
     if (j < nr) {
 #if ELL_NT == 4
+#if ANC_SPIN
+      const float fj = j == 3 ? PMUS(s.con_pair[c]) * s.con_anc[c][13] : f;  // (condim 4: the torsional row's friction)
+#else
       const float fj = j == 3 ? PMUS(s.con_pair[c]) : f;  // (condim 4: the torsional row's friction)
+#endif
 #else
       const float fj = f;
 #endif
@@ -81,7 +85,11 @@ __device__ __forceinline__ bool ell_coef(const S& s, int c, float* C) {
   if (dm == 0.f) return false;
   const float n = s.efc_jar[r0] * mu, u1 = nr > 1 ? s.efc_jar[r0 + 1] * f : 0.f, u2 = nr > 2 ? s.efc_jar[r0 + 2] * f : 0.f;
 #if ELL_NT == 4
+#if ANC_SPIN
+  const float f3 = nr > 3 ? PMUS(s.con_pair[c]) * s.con_anc[c][13] : 0.f, u3 = nr > 3 ? s.efc_jar[r0 + 3] * f3 : 0.f;
+#else
   const float f3 = nr > 3 ? PMUS(s.con_pair[c]) : 0.f, u3 = nr > 3 ? s.efc_jar[r0 + 3] * f3 : 0.f;
+#endif
   ell_cone_hessian_c<true>(dm, mu, mu2, f, f3, n, u1, u2, u3, nr, C);
 #else
   ell_cone_hessian_c<false>(dm, mu, mu2, f, 0.f, n, u1, u2, 0.f, nr, C);
@@ -112,7 +120,11 @@ __device__ __forceinline__ void ell_ls_load(const S& s, int c, int ncon, EllLs& 
   e.f = s.con_mu[c];
   e.mu = e.f * ELL_ISQ;
 #if ELL_NT == 4
+#if ANC_SPIN
+  e.f3 = PMUS(s.con_pair[c]) * s.con_anc[c][13];
+#else
   e.f3 = PMUS(s.con_pair[c]);
+#endif
 #endif
 #pragma unroll
   for (int k = 0; k < ELL_NT; k++)
@@ -187,7 +199,11 @@ __device__ __forceinline__ void contact_psi_ell_core(
     const float* Vv, const float* Va, const float* Vl, const float* fr, float fric, int dim, unsigned zone, float d,
     float D, float dD, float k, float b, float imp, float dimp, const float* phi, float* Wv, float* Wa, float* Wl,
     float* dbar, float* frbar, const float* Ov, const float* Oa, const float* Ol, float f3, float* AWv, float* AWa,
-    float* AWl) {
+    float* AWl
+#if DK_ANCHOR
+    , float as1 = 0.f, float as2 = 0.f, float as3 = 0.f  // (anchor) k s_t, k theta
+#endif
+    ) {
   float vf[4] = {0.f, 0.f, 0.f, 0.f}, af[4] = {0.f, 0.f, 0.f, 0.f}, lf[4] = {0.f, 0.f, 0.f, 0.f};
 #pragma unroll
   for (int j = 0; j < 3; j++) { vf[j] = dot3(fr + 3 * j, Vv); af[j] = dot3(fr + 3 * j, Va); lf[j] = dot3(fr + 3 * j, Vl); }
@@ -200,7 +216,18 @@ __device__ __forceinline__ void contact_psi_ell_core(
     HAS_TOR ? (HAS_PHI ? lf[3] + phi[3] : lf[3]) : 0.f,
   };
   const float g = k * imp * d, gd = k * (imp + dimp * d);
+#if DK_ANCHOR  // (anchor) the friction rows' position terms k K I s_t, the torsional row's k K I theta
+  const float x[4] = {af[0] + g + b * vf[0], af[1] + b * vf[1] + k * imp * as1, af[2] + b * vf[2] + k * imp * as2,
+                      HAS_TOR ? af[3] + b * vf[3] + k * imp * as3 : 0.f};
+  const float ga1 = k * dimp * as1, ga2 = k * dimp * as2;  // their derivatives in the distance
+#if ANC_SPIN  // the spin spring kappa f_n theta enters as k K I as3 = kappa f_n theta / D_r, D_r ~ I / (1 - I)
+  const float ga3 = ANC_KAPPA > 0.f ? -k * dimp * as3 / fmaxf(1.f - imp, 1e-6f) : k * dimp * as3;
+#else
+  const float ga3 = k * dimp * as3;
+#endif
+#else
   const float x[4] = {af[0] + g + b * vf[0], af[1] + b * vf[1], af[2] + b * vf[2], HAS_TOR ? af[3] + b * vf[3] : 0.f};
+#endif
   float cl[4] = {0.f, 0.f, 0.f, 0.f}, ca[4] = {0.f, 0.f, 0.f, 0.f}, db = 0.f;  // -f and C l (frame components)
   if (dim < 3) {  // condim 1: the frictionless normal row
     if (zone & 1u) { cl[0] = D * x[0]; ca[0] = D * lw[0]; db = lw[0] * (dD * x[0] + D * gd); }
@@ -209,10 +236,16 @@ __device__ __forceinline__ void contact_psi_ell_core(
     cl[0] = D * x[0]; cl[1] = Dt * x[1]; cl[2] = Dt * x[2];
     ca[0] = D * lw[0]; ca[1] = Dt * lw[1]; ca[2] = Dt * lw[2];
     db = lw[0] * (dD * x[0] + D * gd) + dDt * (lw[1] * x[1] + lw[2] * x[2]);
+#if DK_ANCHOR
+    db += Dt * (lw[1] * ga1 + lw[2] * ga2);
+#endif
     if (tor) {
       const float sr = RMUL(s2, RMUL(fric, fric) / RMUL(f3, f3)), Dr = D / sr, dDr = dD / sr;
       cl[3] = Dr * x[3]; ca[3] = Dr * lw[3];
       db += dDr * lw[3] * x[3];
+#if DK_ANCHOR
+      db += Dr * lw[3] * ga3;
+#endif
     }
   } else if (zone & 2u) {  // cone zone
     const float mu = fric * ELL_ISQ, mu2 = mu * mu, dm = D / (mu2 * (1.f + mu2));
@@ -239,6 +272,9 @@ __device__ __forceinline__ void contact_psi_ell_core(
       }
       const float psi = cl[0] * lw[0] + cl[1] * lw[1] + cl[2] * lw[2] + (HAS_TOR ? cl[3] * lw[3] : 0.f);
       db = ca[0] * gd + psi * dD / D;  // (Psi_c is proportional to D through dm)
+#if DK_ANCHOR
+      db += ca[1] * ga1 + ca[2] * ga2 + (HAS_TOR ? ca[3] * ga3 : 0.f);
+#endif
     }
   }
   if (!tor) { cl[3] = 0.f; ca[3] = 0.f; }
@@ -267,9 +303,17 @@ __device__ __forceinline__ void contact_psi_ell_core(
 __device__ __forceinline__ void contact_psi_vjp_ell(const float* Vv, const float* Va, const float* Vl, const float* fr,
                                                     float fric, int dim, unsigned zone, float d, float D, float dD,
                                                     float k, float b, float imp, float dimp, float* Wv, float* Wa,
-                                                    float* Wl, float* dbar, float* frbar) {
+                                                    float* Wl, float* dbar, float* frbar
+#if DK_ANCHOR
+                                                    , float as1, float as2  // (anchor) k s_t
+#endif
+                                                    ) {
   contact_psi_ell_core<false, false>(Vv, Va, Vl, fr, fric, dim, zone, d, D, dD, k, b, imp, dimp, nullptr, Wv, Wa, Wl,
-                                     dbar, frbar, nullptr, nullptr, nullptr, 0.f, nullptr, nullptr, nullptr);
+                                     dbar, frbar, nullptr, nullptr, nullptr, 0.f, nullptr, nullptr, nullptr
+#if DK_ANCHOR
+                                     , as1, as2, 0.f
+#endif
+                                     );
 }
 
 // @section adj4
@@ -280,7 +324,15 @@ __device__ __forceinline__ void contact_psi_vjp_ell4(const float* Vv, const floa
                                                      float k, float b, float imp, float dimp, float* Wv, float* Wa,
                                                      float* Wl, float* dbar, float* frbar, const float* Ov,
                                                      const float* Oa, const float* Ol, float f3, float* AWv, float* AWa,
-                                                     float* AWl) {
+                                                     float* AWl
+#if DK_ANCHOR
+                                                     , float as1, float as2, float as3  // (anchor) k s_t, k theta
+#endif
+                                                     ) {
   contact_psi_ell_core<true, false>(Vv, Va, Vl, fr, fric, dim, zone, d, D, dD, k, b, imp, dimp, nullptr, Wv, Wa, Wl,
-                                    dbar, frbar, Ov, Oa, Ol, f3, AWv, AWa, AWl);
+                                    dbar, frbar, Ov, Oa, Ol, f3, AWv, AWa, AWl
+#if DK_ANCHOR
+                                    , as1, as2, as3
+#endif
+                                    );
 }

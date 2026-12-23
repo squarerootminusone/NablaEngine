@@ -189,6 +189,9 @@ __device__ __forceinline__ void pre_world(SimP& s, Hand& g, int w, int lane, con
 // @endif
     s.M = g.M; s.con_dist = g.con_dist; s.con_pos = g.con_pos; s.con_frame = g.con_frame;
 // @if FOREST
+#if DK_ANCHOR
+    s.anc_tab = g.anc_tab; s.con_anc = g.con_anc;  // (anchor)
+#endif
     s.con_J = g.con_J; s.con_dof = g.con_dof; s.con_mask = g.con_mask; s.kvoff = g.kvoff;
 // @else
     s.con_J = g.con_J; s.con_dof = g.con_dof; s.con_mask = g.con_mask;
@@ -303,6 +306,9 @@ __device__ __forceinline__ void post_world_on(S& s, const Hand& g, int w, int la
     s.con_pair = g.con_pair; s.con_J = g.con_J; s.con_dof = g.con_dof; s.con_mask = g.con_mask;
 // @if FOREST
     s.kvoff = g.kvoff;
+#if DK_ANCHOR
+    s.anc_tab = const_cast<Hand&>(g).anc_tab; s.con_anc = const_cast<Hand&>(g).con_anc;  // (anchor)
+#endif
     s.oforce = k == nsub - 1 ? fo : nullptr;  // the contact forces of the last substep (Hand::con_force)
 // @endif
   }
@@ -580,6 +586,12 @@ static inline cudaError_t dk_forward_split(cudaStream_t st, int nw, const float*
   int* cvn = reinterpret_cast<int*>(reinterpret_cast<char*>(work) + (size_t)nw * sizeof(Hand) + dk_order_bytes(nw));
   int2* cvq = reinterpret_cast<int2*>(reinterpret_cast<char*>(cvn) + 16);
   const int cvcap = nw * CVQ_PER_WORLD;
+#endif
+// @endif
+// @if FOREST
+#if DK_ANCHOR
+  cudaMemcpy2DAsync(reinterpret_cast<char*>(hand) + offsetof(Hand, anc_tab), sizeof(Hand), warm + NV,
+                    NWARM * sizeof(float), ANC_TW * MAXCON * sizeof(float), nw, cudaMemcpyDeviceToDevice, st);  // (anchor)
 #endif
 // @endif
   for (int k = 0; k < nsub; k++) {

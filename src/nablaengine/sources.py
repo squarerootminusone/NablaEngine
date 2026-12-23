@@ -164,8 +164,7 @@ def _tree_chol_info(E, m):
 
 def adj_stage_default(E):
     """The engine E's (engines.modules) default DK_ADJ_STAGE: its adjoint text's #define."""
-    import inspect
-    hit = re.search(r"#ifndef DK_ADJ_STAGE\n#define DK_ADJ_STAGE (\d)", inspect.getsource(E.adjoint))
+    hit = re.search(r"#ifndef DK_ADJ_STAGE\n#define DK_ADJ_STAGE (\d)", E.adjoint.ADJ_DEVICE)
     return int(hit.group(1))
 
 

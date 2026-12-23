@@ -13,8 +13,6 @@ ADJ_GCTRL = ("  for (int i = lane; i < NU; i += 32) gctrl[(size_t)w * NU + i] = 
              "  for (int i = lane; i < NU; i += 32) gctrl[(size_t)w * (NU + NPARAM + 1) + i] = s.ubar[i];  // (world_params)\n"
              "  __syncwarp();\n"
              "  for (int i = lane; i <= NPARAM; i += 32) gctrl[(size_t)w * (NU + NPARAM + 1) + NU + i] = s.gpw[i];\n", 1)
-ADJ_COMPOSE = (G.ADJ[1][0], G.ADJ[1][1].replace("- h * y * aadv;", "- (PW_DAMP_Q ? h * y * aadv : 0.f);"), 1)
-assert ADJ_COMPOSE[1] != G.ADJ[1][1]
 ARMATURE = (
     G.ARMATURE[0],
     ("        s.M[TRI(r0 + j, r0 + i)] = dot3(kw, n) + dot3(kv, f) + (i == j ? c_armature[r0 + j] : 0.f);",
@@ -34,8 +32,10 @@ PARTIALS_CALL = (
     "  }\n"
     "  cot[1] = cot[2] = cot[3] = 0.f;\n  contact_pbar_motion(Wv, Wa, Wl, Ov, Oa, Ol, cot + 1);\n", 1)
 PARTIALS = (
-    (G.PARTIALS[0][0], G.PARTIALS[0][1].replace(
-        G.PARTIALS_DEVICE, "#if HAS_CONDIM4\n" + G.PARTIALS4_DEVICE + "#else\n" + G.PARTIALS_DEVICE + "#endif\n"), 1),
+    ("__device__ __forceinline__ float adj_contact_one(Adj& s, int c, int pair, int slot, unsigned zone, float* cs,\n"
+     "                                                 float* dbg) {",
+     "__device__ __forceinline__ float adj_contact_one(Adj& s, int c, int pair, int slot, unsigned zone, float* cs,\n"
+     "                                                 float* dbg, float* pp) {", 1),
     PARTIALS_CALL,
     (G.PARTIALS[2][0], G.PARTIALS[2][1].replace("float pp[7] = {0.f, 0.f, 0.f, 0.f, 0.f, 0.f, 0.f};",
                                                 "float pp[8] = {0.f, 0.f, 0.f, 0.f, 0.f, 0.f, 0.f, 0.f};"), 1),
@@ -108,9 +108,7 @@ def _cone_hooks(m, src, hooks):
     for h in hooks:
         if src.count(h[0]) == 0:
             continue
-        if h is PARTIALS[0]:
-            out.append((G.PARTIALS[0][0], G.PARTIALS[0][1].replace(G.PARTIALS_DEVICE, PARTIALS_ELL_DEVICE), 1))
-        elif h is PARTIALS_CALL:
+        if h is PARTIALS_CALL:
             out.append(PARTIALS_ELL_CALL)
         else:
             out.append(h)
@@ -133,15 +131,6 @@ def _coop_safe(src, fn):
 
 
 MUS_FOOT = "(PFOOT({p}) ? s.musw : PMUS({p}))"
-TORS_STATE = (
-    ("  float com[3], fric;\n", "  float com[3], fric;\n  float musw;  // the foot pairs' spin friction (world_params)\n",
-     3),
-    ("  const float *qsm, *qacc0, *con_mu, *efc_aref;  // in Hand\n",
-     "  const float *qsm, *qacc0, *con_mu, *efc_aref;  // in Hand\n  float musw;  // (world_params: foot_torsional)\n",
-     1),
-    ("struct Hand {\n  float M[NTRI], qsm[NV], qacc0[NV];\n",
-     "struct Hand {\n  float M[NTRI], qsm[NV], qacc0[NV];\n  float musw;  // (world_params: foot_torsional)\n", 1),
-)
 TORS_LOAD = "  if (lane == 0) s.dampw = s.pw + (PW_DAMP >= 0 ? PW_DAMP : 0);\n"
 TORS_LOAD_NEW = (TORS_LOAD + "  if (lane == 0) s.musw = fmaxf(com[(size_t)w * COM_STRIDE + PW_OFF + (PW_TORS >= 0 ? PW_TORS : 0)],"
                  " 1e-5f);  // (foot_torsional)\n")
@@ -297,15 +286,21 @@ def apply_params(src, m, params, part, pw_off):
     integ = "euler" if damped(m, params) else model_hooks.integrator(m)
     explicit = integ == "explicit"
     lay = params.layout(m.nv)
+    import mujoco
+    ell = int(m.opt.cone) == int(mujoco.mjtCone.mjCONE_ELLIPTIC)
+    pdev = PARTIALS_ELL_DEVICE if ell else ("#if HAS_CONDIM4\n" + G.PARTIALS4_DEVICE + "#else\n" + G.PARTIALS_DEVICE + "#endif\n")
+    src = _patch.slot(src, "world_params_partials", pdev)
+    src = _patch.feature(src, "WORLD_PARAMS")
+    if tors:
+        src = _patch.feature(src, "TORS_PW")
     src = (G.header(m, params, pw_off)
            + f"#define PW_DAMP_Q {0 if explicit else 1}  // the damping in Q (world_params)\n"
            + (f"#define PW_OSIZE {lay['object_size'][0]}  // the object's size (forest_engine.object_size)\n"
               f"#define OSZ_W {lay['object_size'][1]}  // its words (forest_engine.object_size)\n"
               if "object_size" in lay else "")
-           + _coop_safe(src, lambda t: _patch.apply(t, _cone_hooks(m, t, G.STATE + (G.ADJ[0], ADJ_COMPOSE, ADJ_GCTRL)
-                                                                 + G.FOOT + PARTIALS))))
+           + _coop_safe(src, lambda t: _patch.apply(t, _cone_hooks(m, t, (ADJ_GCTRL, G.FOOT[2]) + PARTIALS))))
     if tors:
-        src = _patch.apply(src, TORS_STATE + (TORS_SUM,))
+        src = _patch.apply(src, (TORS_SUM,))
         for a in ("s.con_pair[a]", "s.con_pair[c]"):
             if f"PMUS({a})" not in src:
                 raise RuntimeError(f"world_params (forest): PMUS({a}) not found (foot_torsional)")

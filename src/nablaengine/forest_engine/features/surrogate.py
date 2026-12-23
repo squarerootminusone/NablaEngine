@@ -127,7 +127,7 @@ def _param_device(src):
 def _params(src, m, params):
     tors = "foot_torsional" in params.fields
     mus = "(PFOOT(pair) ? s.musw : PMUS(pair))" if tors else "PMUS(pair)"
-    src = _patch.sub(src, PARAM_ANCHOR, _param_device(src) + PARAM_ANCHOR)
+    src = _patch.slot(src, "surrogate_partials", _param_device(src))
     i = src.index(PARAM_CALL_HEAD)
     j = src.index(PARAM_CALL_TAIL[0], i)
     body = src[i + len(PARAM_CALL_HEAD):j]

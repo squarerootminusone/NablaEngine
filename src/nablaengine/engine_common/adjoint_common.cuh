@@ -146,6 +146,10 @@ __device__ __noinline__ void adj_limits(Adj& s, int lane, float* dbg_in) {
         limit_row_vjp(sg, pos, s.a[i], s.v[i], s.lam[i], k, b, imp, dimp, D, dD, &pq, &pv);
         s.Pq[i] += pq;
         s.Pv[i] += pv;
+#if FEAT_IW
+        if (D < 1e15f)  // dL / d dof_invweight0 (body_params)
+          s.gdiw[i] += sg * s.lam[i] * (sg * s.a[i] + k * imp * pos + b * (sg * s.v[i])) * D / dk_diw[i];
+#endif
       }
 #ifdef DK_ADJ_DEBUG
       if (dbg) {

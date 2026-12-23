@@ -241,6 +241,9 @@ __device__ __forceinline__ bool pair_bound(const S& s, int pr, const float* fn) 
 }
 
 // @endif
+// @if FOREST
+// @slot body_params_geom
+// @endif
 // world poses of the collision geoms (position, rotation quaternion) from the body poses
 template <class S>
 __device__ __forceinline__ void geom_poses(S& s, int lane) {
@@ -250,8 +253,14 @@ __device__ __forceinline__ void geom_poses(S& s, int lane) {
 #if NFIX
     if (c_fixg[g] >= 0) { geom_pose(g, s.fixq[c_fixg[g]], s.fixx[c_fixg[g]], s.gx[g], s.gq[g]); continue; }
 #endif
-// @endif
+#if FEAT_SOLE
+    geom_pose_sole(g, s.Q[b], s.X[b], s.gx[g], s.gq[g], s.pw[PW_SOLE]);  // (body_params)
+#else
     geom_pose(g, s.Q[b], s.X[b], s.gx[g], s.gq[g]);
+#endif
+// @else
+    geom_pose(g, s.Q[b], s.X[b], s.gx[g], s.gq[g]);
+// @endif
   }
 // @if FOREST
 }
@@ -1246,6 +1255,7 @@ __device__ __forceinline__ void xfrc_apply(const float* pw, int b, const float* 
   for (int i = 0; i < 3; i++) { F[i] -= x[i]; N[i] -= x[3 + i] + u[i]; }
 }
 #endif
+// @slot body_params_iw
 template <int PHASE = 0, class S>
 // @else
 template <class S>
@@ -1832,7 +1842,19 @@ __device__ void substep_pre(S& s, const float* ctrl, int lane, float* rec) {
 // @endif
     if (j < ndof + ncon) {
       const float *sref, *simp;
+// @if FOREST
+#if FEAT_WORLD_PARAMS
+#if FEAT_FLOSS_IMP
+      float iw, pos = 0.f, mu = 0.f, fsi[5], fli[5];
+#else
+      float iw, pos = 0.f, mu = 0.f, fsi[5];
+#endif
+#else
       float iw, pos = 0.f, mu = 0.f;
+#endif
+// @else
+      float iw, pos = 0.f, mu = 0.f;
+// @endif
       int i = 0;
       if (!con) {  // dof row j: frictionloss (at 0) or limit
         i = s.efc_a[j];
@@ -1851,7 +1873,31 @@ __device__ void substep_pre(S& s, const float* ctrl, int lane, float* rec) {
         mu = s.con_mu[c];
         iw = contact_invw(pr, mu);
         pos = s.con_dist[c]; sref = PSOLREF(pr); simp = PSOLIMP(pr);
+// @if FOREST
+#if FEAT_WORLD_PARAMS
+        if (PFOOT(pr)) {  // the world's foot-pair impedance (world_params)
+          if (PW_SOLREF >= 0) sref = s.pw + (PW_SOLREF >= 0 ? PW_SOLREF : 0);
+          if (PW_SOLIMP >= 0) {
+            for (int k = 0; k < 4; k++) fsi[k] = s.pw[(PW_SOLIMP >= 0 ? PW_SOLIMP : 0) + k];
+            fsi[4] = PSOLIMP(pr)[4];
+            simp = fsi;
+          }
+        }
+#endif
+// @endif
       }
+// @if FOREST
+#if FEAT_FLOSS_IMP
+      if (!con && s.efc_kind[j] == 0) {  // a frictionloss row: the world's impedance (forest_engine.floss)
+        if (PW_FSREF >= 0) sref = s.pw + (PW_FSREF >= 0 ? PW_FSREF : 0);
+        if (PW_FSIMP >= 0) {
+          for (int q = 0; q < 4; q++) fli[q] = s.pw[(PW_FSIMP >= 0 ? PW_FSIMP : 0) + q];
+          fli[4] = simp[4];
+          simp = fli;
+        }
+      }
+#endif
+// @endif
       float k, bb, imp;
       kbimp(sref, simp, pos, h, &k, &bb, &imp);
       float D = efc_D(iw, imp);

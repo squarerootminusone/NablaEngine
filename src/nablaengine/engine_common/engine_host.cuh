@@ -42,6 +42,11 @@ __global__ void k_substep(int nw, const float* qpos, const float* qvel, const fl
   if (lane < NPROF) s.prof[lane] = 0;
 #endif
   __syncwarp();
+// @if FOREST
+#if FEAT_IW
+  iw0_world(s.com, s.com + 7, s.pw, lane, dk_biw, dk_diw, nullptr);  // (body_params)
+#endif
+// @endif
   int nit = 0;
 // @if FOREST
   for (int k = 0; k < nsub; k++) {
@@ -208,6 +213,10 @@ __device__ __forceinline__ void pre_world(SimP& s, Hand& g, int w, int lane, con
 #endif
 // @if FOREST
   }
+#if FEAT_IW
+  for (int i = lane; i < NB; i += 32) dk_biw[i] = g.iwb[i];  // the world's inverse weights (body_params: k_iw)
+  for (int i = lane; i < NV; i += 32) dk_diw[i] = g.iwd[i];
+#endif
 // @endif
   __syncwarp();
 // @if FOREST
@@ -526,6 +535,7 @@ __global__ void SPLIT_POST_BOUNDS k_post(int nw, const float* qpos, const float*
 
 // work memory of dk_forward_split for nw worlds: nw records of struct Hand (and DK_SPLIT_ORDER's ordering memory)
 // @if FOREST
+// @slot iw_host_kernel
 static inline size_t dk_order_bytes(int nw) {
   return DK_SPLIT_ORDER ? (SPLIT_MAXSUB + (size_t)2 * nw) * SPLIT_NBUCKET * sizeof(int) : 0;
 }
@@ -592,6 +602,9 @@ static inline cudaError_t dk_forward_split(cudaStream_t st, int nw, const float*
 #if DK_ANCHOR
   cudaMemcpy2DAsync(reinterpret_cast<char*>(hand) + offsetof(Hand, anc_tab), sizeof(Hand), warm + NV,
                     NWARM * sizeof(float), ANC_TW * MAXCON * sizeof(float), nw, cudaMemcpyDeviceToDevice, st);  // (anchor)
+#endif
+#if FEAT_IW
+  if (dk_split_only != 2) k_iw<<<(nw + 3) / 4, 128, 0, st>>>(nw, com, hand, tape, nsub);  /* (DK_IW_HOIST) */  // (body_params)
 #endif
 // @endif
   for (int k = 0; k < nsub; k++) {

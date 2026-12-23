@@ -258,37 +258,12 @@ def inertial(src, part):
     return _sub(src, TORSO_GRAD_TAIL, TORSO_GRAD_TAIL + INERTIAL_GRAD)
 
 
-SOLE_DEVICE = r"""
-// body_params: a geom's pose with the world's sole thickness th: a sole geom (SOLE_SLOT) at geom_pos + th n (body frame)
-__device__ __forceinline__ void geom_pose_sole(int g, const float* Qb, const float* Xb, float* gx, float* gq, float th) {
-  const int k = SOLE_SLOT(g);
-  if (k < 0) { geom_pose(g, Qb, Xb, gx, gq); return; }
-  float p[3], t[3];
-  for (int i = 0; i < 3; i++) p[i] = RFMA(th, c_sole_n[3 * k + i], c_gpos[3 * g + i]);
-  qrot_rn(Qb, p, t);
-  for (int i = 0; i < 3; i++) gx[i] = RADD(Xb[i], t[i]);
-  qmul_rn(Qb, c_gquat + 4 * g, gq);
-}
-"""
-SOLE_POSE = ("    geom_pose(g, s.Q[b], s.X[b], s.gx[g], s.gq[g]);\n",
-             "    geom_pose_sole(g, s.Q[b], s.X[b], s.gx[g], s.gq[g], s.pw[PW_SOLE]);  // (body_params)\n")
-SOLE_VJP_DEVICE = r"""
-// body_params: a contact's geom-position cotangent xbar on geom g of body b into the sole thickness's (this lane's sum)
-__device__ __forceinline__ void sole_vjp(Adj& s, int g, int b, const float* xbar) {
-  const int k = SOLE_SLOT(g);
-  if (k < 0) return;
-  float n[3];
-  qrot(s.Q[b], c_sole_n + 3 * k, n);
-  s.sole_acc[threadIdx.x & 31] += dot3(xbar, n);
-}
-"""
+SOLE_DEVICE = _cu.section("body_params.cuh", "sole")
+SOLE_VJP_DEVICE = _cu.section("body_params.cuh", "sole_vjp")
 SOLE_GTB = (("if (b1) geom_to_body_vjp(s.gx[g1], s.X[b1], gb, gb + 3, fg, fg + 3);",
              "if (b1) { geom_to_body_vjp(s.gx[g1], s.X[b1], gb, gb + 3, fg, fg + 3); sole_vjp(s, g1, b1, gb); }"),
             ("geom_to_body_vjp(s.gx[g2], s.X[b2], gb + 6, gb + 9, fg + 6, fg + 9);",
              "geom_to_body_vjp(s.gx[g2], s.X[b2], gb + 6, gb + 9, fg + 6, fg + 9); sole_vjp(s, g2, b2, gb + 6);"))
-SOLE_ADJ_STATE = ("  float gpw[NPARAM + 1];",
-                  "  float sole_acc[32];  // the sole thickness's cotangent per contact lane (body_params)\n"
-                  "  float gpw[NPARAM + 1];")
 SOLE_ADJ_ZERO = ("  for (int i = lane; i <= NPARAM; i += 32) s.gpw[i] = 0.f;  // (world_params)\n",
                  "  for (int i = lane; i <= NPARAM; i += 32) s.gpw[i] = 0.f;  // (world_params)\n"
                  "  s.sole_acc[lane] = 0.f;  // (body_params)\n")
@@ -302,22 +277,17 @@ SOLE_ADJ_OUT = ("  __syncwarp();\n  for (int i = lane; i <= NPARAM; i += 32) gct
                 "  __syncwarp();\n"
                 "  for (int i = lane; i <= NPARAM; i += 32) gctrl[(size_t)w * (NU + NPARAM + 1) + NU + i] = s.gpw[i];\n")
 
+
 def sole(src):
     """The sole_thickness edits of the final engine text."""
-    src = _sub(src, "// world poses of the collision geoms (position, rotation quaternion) from the body poses\n",
-               SOLE_DEVICE + "// world poses of the collision geoms (position, rotation quaternion) from the body poses\n")
-    n = 3 if "void cyp_pre(" in src else 2  # (contact_coop's cy_pool pre pass poses the geoms as well)
-    src = _sub(src, *SOLE_POSE, n, "the geom poses (forward, adjoint, cy_pool's pre pass)")
+    src = _patch.feature(src, "SOLE")
+    src = _patch.slot(src, "body_params_geom", SOLE_DEVICE)
     n = src.count(SOLE_GTB[0][0])
     if n < 1 or src.count(SOLE_GTB[1][0]) != n:
         raise RuntimeError("body_params: the contact VJP's geom_to_body_vjp calls not found in pairs")
     for a, b in SOLE_GTB:
         src = src.replace(a, b)
-    i = src.find("__device__ __forceinline__ float adj_contact_one(")
-    if i < 0:
-        raise RuntimeError("body_params: adj_contact_one not found")
-    src = src[:i] + SOLE_VJP_DEVICE.lstrip("\n") + "\n" + src[i:]
-    src = _sub(src, *SOLE_ADJ_STATE)
+    src = _patch.slot(src, "body_params_contact", SOLE_VJP_DEVICE.lstrip("\n") + "\n// @slot body_params_contact")
     src = _sub(src, *SOLE_ADJ_ZERO)
     return _sub(src, *SOLE_ADJ_OUT)
 
@@ -419,23 +389,13 @@ def iw_header_mass(m, params):
 
 
 IW_DEVICE_MASS = _cu.section("body_params.cuh", "iw_mass")
-IW_GRAD_DEVICE_MASS = r"""
-// body_params: per_world_mass's cotangents: d (1 / m) / d m = -1 / m^2 on each target's mass word (Adj.giw: dL / d iw)
-__device__ __noinline__ void iw0_grad(Adj& s, int lane) {
-  __syncwarp();
-  if (lane == 0)
-    for (int j = 0; j < IWM_N; j++) {
-      const int b = c_iwm_b[2 * j] >= 0 ? c_iwm_b[2 * j] : (int)c_misc[1];
-      const double m = iw0_mass(b, s.com + 7, s.pw);
-      s.gpw[c_iwm_b[2 * j + 1]] += (float)(-(double)s.giw[b] / (m * m));
-    }
-  __syncwarp();
-}
-"""
+IW_GRAD_DEVICE_MASS = _cu.section("body_params.cuh", "iw_grad_mass")
 IW_DEVICE = _cu.section("body_params.cuh", "iw")
 IW_GRAD_DEVICE = _cu.section("body_params.cuh", "iw_grad")
 IW_CONTACT_DEVICE = _cu.section("body_params.cuh", "iw_contact")
 IW_CONTACT_ELL_DEVICE = _cu.section("body_params.cuh", "iw_contact_ell")
+IWH_LOAD_DEVICE = _cu.section("body_params.cuh", "iwh_load")
+IWH_KERNEL_NEW = _cu.section("body_params.cuh", "iwh")
 IW_CONTACT_CALL = ("  cot[1] = cot[2] = cot[3] = 0.f;\n  contact_pbar_motion(Wv, Wa, Wl, Ov, Oa, Ol, cot + 1);\n",
                    "  if (zone) {  // dL / d (iw_b1 + iw_b2) of this contact (body_params)\n"
                    "    s.iwg[threadIdx.x & 31] = contact_iw_vjp(Vv, Va, Vl, fr, mu, dim, zone, d, D, k, b, imp, Ov, Oa, Ol,\n"
@@ -455,21 +415,14 @@ IW_BATCH = ("    const unsigned skip = __ballot_sync(0xffffffffu, on && !use), m
             "    __syncwarp();\n"
             "    s.iwg[lane] = 0.f;\n"
             "    const unsigned skip = __ballot_sync(0xffffffffu, on && !use), mis = __ballot_sync(0xffffffffu, bad);\n")
-IW_LIMIT = ("        s.Pq[i] += pq;\n        s.Pv[i] += pv;\n",
-            "        s.Pq[i] += pq;\n        s.Pv[i] += pv;\n"
-            "        if (D < 1e15f)  // dL / d dof_invweight0 (body_params)\n"
-            "          s.gdiw[i] += sg * s.lam[i] * (sg * s.a[i] + k * imp * pos + b * (sg * s.v[i])) * D / dk_diw[i];\n")
-IW_ADJ_STATE = ("  float gpw[NPARAM + 1];",
-                "  double iwsh[NV * IW_MAXDEP];  // the invweight0 factor's rows (iw0_world / iw0_grad, body_params)\n"
-                "  float giw[NB], gdiw[NV], iwg[32];  // dL / d invweight0 per body / dof; a batch's per contact lane\n"
-                "  int iwp[32];  // (body_params)\n  float gpw[NPARAM + 1];")
 IW_ADJ_ZERO = ("  for (int i = lane; i <= NPARAM; i += 32) s.gpw[i] = 0.f;  // (world_params)\n",
                "  for (int i = lane; i <= NPARAM; i += 32) s.gpw[i] = 0.f;  // (world_params)\n"
                "  for (int i = lane; i < NB; i += 32) s.giw[i] = 0.f;  // (body_params)\n"
                "  for (int i = lane; i < NV; i += 32) s.gdiw[i] = 0.f;\n"
                "  s.iwg[lane] = 0.f;\n")
 IW_ADJ_OUT = ("  for (int i = lane; i <= NPARAM; i += 32) gctrl[(size_t)w * (NU + NPARAM + 1) + NU + i] = s.gpw[i];\n",
-              "  iw0_grad(s, lane);  // (body_params: the invweight0 path's cotangents)\n"
+              "  if (!iw_nopg) iw0_grad(s, lane);  // (body_params: the invweight0 path's cotangents; DK_IW_HOIST: "
+              "skipped when unused)\n"
               "  for (int i = lane; i <= NPARAM; i += 32) gctrl[(size_t)w * (NU + NPARAM + 1) + NU + i] = s.gpw[i];\n")
 
 
@@ -487,10 +440,32 @@ def iw_targets(m, params, com_body_fields):
     return out
 
 
-def iw_grad(src, m, params):
-    """The invweight0 gradient's edits of the final engine text (after iw()); per_world_mass: its light iw0_grad."""
-    import mujoco
+IW_DECL = "DKC float c_binvw[NB], c_dinvw[NV],"
+
+
+def iw_engine(src, m, params):
+    """Per-world invweight0, its gradient, and DK_IW_HOIST tape/cache wiring on the final engine text."""
+    import mujoco, re
     from nablaengine.model import invweight
+    if src.count(IW_DECL) != 1:
+        raise RuntimeError("body_params: c_binvw / c_dinvw's declaration not found")
+    i = src.index(IW_DECL)
+    rest = src[i + len(IW_DECL):]
+    n = rest.count("c_binvw[") + rest.count("c_dinvw[")
+    if n < 2:
+        raise RuntimeError(f"body_params: {n} inverse-weight reads")
+    rest = rest.replace("c_binvw[", "dk_biw[").replace("c_dinvw[", "dk_diw[")
+    src = src[:i + len(IW_DECL)] + rest
+    j = src.index("\n", src.index(";", src.index(IW_DECL))) + 1
+    mass = iw_mass(params)
+    src = src[:j] + (iw_header_mass(m, params) if mass else iw_header(m)) + src[j:]
+    mt = re.search(r"^#define REC_WORDS (\d+)", src, re.M)
+    if mt is None or len(re.findall(r"^#define REC_WORDS ", src, re.M)) != 1:
+        raise RuntimeError("body_params (DK_IW_HOIST): the tape's REC_WORDS")
+    src = re.sub(r"REC_WORDS - (OFF_\w+)", r"OFF_IW - \1", src)
+    old, w = int(mt.group(1)), iw_tape_words(m, params)
+    src = src.replace(mt.group(0), f"#define OFF_IW {old}  // the world's inverse weights, first record only "
+                                   f"(body_params DK_IW_HOIST), NB + NV words\n#define REC_WORDS {old + w}", 1)
     tg = iw_targets(m, params, None)
     tors = "foot_torsional" in params.fields
     ell = int(m.opt.cone) == int(mujoco.mjtCone.mjCONE_ELLIPTIC)
@@ -499,11 +474,10 @@ def iw_grad(src, m, params):
             + _itab("c_iw_tg", [x for t in (tg or [(0, -1, -1, -1)]) for x in t])
             + ("#define IW_MUS(p) (PFOOT(p) ? s.musw : PMUS(p))\n" if tors else
                "#define IW_MUS(p) (PMUS(p))\n"))
-    src = _sub(src, "template <int PHASE = 0, class S>\n__device__ void substep_pre(",
-               head + "template <int PHASE = 0, class S>\n__device__ void substep_pre(")
+    src = _patch.feature(src, "IW")
+    src = _patch.slot(src, "body_params_iw", (IW_DEVICE_MASS if mass else IW_DEVICE).lstrip("\n") + "\n" + head)
     cdev = IW_CONTACT_ELL_DEVICE if ell else IW_CONTACT_DEVICE
-    src = _sub(src, "__device__ __forceinline__ float adj_contact_one(",
-               cdev.lstrip("\n") + "\n__device__ __forceinline__ float adj_contact_one(")
+    src = _patch.slot(src, "body_params_contact", cdev.lstrip("\n"))
     call_new = IW_CONTACT_CALL[1]
     batch_new = IW_BATCH[1]
     if has_ginvw:
@@ -517,71 +491,14 @@ def iw_grad(src, m, params):
             "          if (c_ginvw[PG2(pr)] < 0.f) s.giw[c_gbody[PG2(pr)]] += s.iwg[l];\n")
     src = _sub(src, IW_CONTACT_CALL[0], call_new)
     src = _sub(src, IW_BATCH[0], batch_new)
-    src = _sub(src, *IW_LIMIT)
-    src = _sub(src, *IW_ADJ_STATE)
     src = _sub(src, *IW_ADJ_ZERO)
-    dev = IW_GRAD_DEVICE_MASS if iw_mass(params) else IW_GRAD_DEVICE
-    src = _sub(src, "__global__ void k_adjoint(", dev.lstrip("\n") + "\n__global__ void k_adjoint(")
+    dev = IW_GRAD_DEVICE_MASS if mass else IW_GRAD_DEVICE
+    src = _patch.slot(src, "body_params_iw_grad", dev.lstrip("\n") + "\n" + IWH_LOAD_DEVICE.lstrip("\n"))
     return _sub(src, *IW_ADJ_OUT)
 
 
-IW_SUBSTEP = ("  __syncwarp();\n  int nit = 0;\n  for (int k = 0; k < nsub; k++) {\n",
-              "  __syncwarp();\n  iw0_world(s.com, s.com + 7, s.pw, lane, dk_biw, dk_diw, nullptr);  // (body_params)\n  int nit = 0;\n"
-              "  for (int k = 0; k < nsub; k++) {\n")
-IW_PRE = ("  __syncwarp();\n#if CV_DEFER\n  {  // the contacts of k_pre_a and k_ccd\n",
-          "  for (int i = lane; i < NB; i += 32) dk_biw[i] = g.iwb[i];  // the world's inverse weights (body_params: k_iw)\n"
-          "  for (int i = lane; i < NV; i += 32) dk_diw[i] = g.iwd[i];\n"
-          "  __syncwarp();\n#if CV_DEFER\n  {  // the contacts of k_pre_a and k_ccd\n")
-IW_KERNEL = ("static inline size_t dk_order_bytes(int nw) {",
-             "__global__ void __launch_bounds__(128) k_iw(int nw, const float* com, Hand* work) {  // (body_params)\n"
-             "  const int lane = threadIdx.x & 31, w = blockIdx.x * 4 + (threadIdx.x >> 5);\n"
-             "  if (w >= nw) return;  // (a whole warp)\n"
-             "  __shared__ double sh[4][NV * IW_MAXDEP];  // the warps' factor rows\n"
-             "  const float* row = com + (size_t)w * COM_STRIDE;\n"
-             "  iw0_world(row, row + IW_INR, row + PW_OFF, lane, work[w].iwb, work[w].iwd, sh[threadIdx.x >> 5]);\n"
-             "}\n"
-             "static inline size_t dk_order_bytes(int nw) {")
-IW_LAUNCH = ("  for (int k = 0; k < nsub; k++) {\n#if CV_DEFER\n    if (dk_split_only != 2) {",
-             "  if (dk_split_only != 2) k_iw<<<(nw + 3) / 4, 128, 0, st>>>(nw, com, hand);  // (body_params)\n"
-             "  for (int k = 0; k < nsub; k++) {\n#if CV_DEFER\n    if (dk_split_only != 2) {")
-IW_ADJ = ("  __syncwarp();\n  APROF(APROF_IO);\n  for (int k = nsub - 1; k >= 0; k--) {\n",
-          "  __syncwarp();\n  iw0_world(s.com, s.com + 7, s.pw, lane, dk_biw, dk_diw, s.iwsh);  // (body_params)\n  APROF(APROF_IO);\n"
-          "  for (int k = nsub - 1; k >= 0; k--) {\n")
-IW_HAND = ("struct Hand {\n  float M[NTRI], qsm[NV], qacc0[NV];\n",
-           "struct Hand {\n  float M[NTRI], qsm[NV], qacc0[NV];\n"
-           "  float iwb[NB], iwd[NV];  // the world's inverse weights (body_params: invweight0 per world)\n")
-IW_DECL = "DKC float c_binvw[NB], c_dinvw[NV],"
-
-
-def iw(src, m, params=None):
-    """The per-world invweight0 edits of the final engine text: the constants, iw0_world, the reads, k_adjoint's call,
-    struct Hand's copy (per_world_mass: its light constants and iw0_world)."""
-    if src.count(IW_DECL) != 1:
-        raise RuntimeError("body_params: c_binvw / c_dinvw's declaration not found")
-    i = src.index(IW_DECL)
-    rest = src[i + len(IW_DECL):]
-    n = rest.count("c_binvw[") + rest.count("c_dinvw[")
-    if n < 2:
-        raise RuntimeError(f"body_params: {n} inverse-weight reads")
-    rest = rest.replace("c_binvw[", "dk_biw[").replace("c_dinvw[", "dk_diw[")
-    src = src[:i + len(IW_DECL)] + rest
-    j = src.index("\n", src.index(";", src.index(IW_DECL))) + 1
-    mass = iw_mass(params)
-    src = src[:j] + (iw_header_mass(m, params) if mass else iw_header(m)) + src[j:]
-    src = _sub(src, "template <int PHASE = 0, class S>\n__device__ void substep_pre(",
-               (IW_DEVICE_MASS if mass else IW_DEVICE).lstrip("\n") + "\ntemplate <int PHASE = 0, class S>\n__device__ void substep_pre(")
-    src = _sub(src, *IW_HAND)
-    return _sub(src, *IW_ADJ)
-
-
 def iw_host(src):
-    src = _sub(_sub(src, *IW_SUBSTEP), *IW_PRE)
-    if src.count(IW_LAUNCH[0]) == 1:
-        src = _sub(_sub(src, *IW_KERNEL), *IW_LAUNCH)
-    else:
-        src = _sub(_sub(src, *IW_KERNEL), IW_LAUNCH[0].replace("\n#if CV_DEFER\n    if (dk_split_only != 2) {", "\n"),
-                   IW_LAUNCH[1].replace("\n#if CV_DEFER\n    if (dk_split_only != 2) {", "\n"))
-    return hoist_host(src)
+    return _patch.feature(_patch.slot(src, "iw_host_kernel", IWH_KERNEL_NEW), "IW")
 
 
 def engine(src, m, params, foot_pairs=()):
@@ -592,18 +509,8 @@ def engine(src, m, params, foot_pairs=()):
     if sole_active(params):
         src = sole(src)
     if iw_active(params):
-        src = hoist_engine(iw_grad(iw(src, m, params), m, params), m, params)
+        src = iw_engine(src, m, params)
     return defines(m, params, foot_pairs) + src
-
-
-# ---- per_world / per_world_mass: the inverse weights out of the per-step path (DK_IW_HOIST, always since 21 Dec) ------
-# - k_iw keeps each world's values in a device cache (g_iwc, by world index up to IWC_CAP) keyed by the world's whole com
-#   row (bitwise): it runs iw0_world only when the row changed (a reset with another object), else it copies.
-# - k_iw writes the values into the first substep's tape record (OFF_IW, NB + NV words): k_adjoint loads them there
-#   in place of its own iw0_world at qpos0 (the same function of the same row: the same bits).
-# - k_adjoint skips iw0_grad (the invweight0 path's parameter cotangents) when its caller says the parameter
-#   cotangents are not wanted: jax_ffi's step VJP passes that flag in bit 16 of the substeps attribute when com is not
-#   perturbed (custom_vjp symbolic zeros); every other output is unchanged, and with com perturbed nothing changes.
 
 
 def hoist_active(params):
@@ -618,65 +525,5 @@ def iw_tape_words(m, params):
     return -(-(int(m.nbody) + int(m.nv)) // tape.ALIGN) * tape.ALIGN
 
 
-IWH_LOAD_DEVICE = r"""
-// body_params (DK_IW_HOIST): the world's inverse weights from the first record of the call (k_iw's)
-__device__ __forceinline__ void iw_load(const float* rec0, int lane, float* biw, float* diw) {
-  __syncwarp();
-  for (int i = lane; i < NB; i += 32) biw[i] = __ldcs(rec0 + OFF_IW + i);
-  for (int i = lane; i < NV; i += 32) diw[i] = __ldcs(rec0 + OFF_IW + NB + i);
-  __syncwarp();
-}
-"""
-IWH_ADJ_CALL = "iw0_world(s.com, s.com + 7, s.pw, lane, dk_biw, dk_diw, s.iwsh);"
-IWH_ADJ_NEW = "iw_load(tape + (size_t)w * nsub * REC_WORDS, lane, dk_biw, dk_diw);  /* (DK_IW_HOIST) */"
-IWH_ADJ_TOP = "  if (w >= nw) return;\n#ifdef DK_PROFILE\n  if (lane < NAPROF) s.aprof[lane] = 0;\n"
-IWH_ADJ_TOP_NEW = ("  if (w >= nw) return;\n" + "  const int iw_nopg = (nsub >> 16) & 1;  // (body_params DK_IW_HOIST: no parameter "
-                   "cotangents wanted)\n  nsub &= 0xFFFF;\n" + IWH_ADJ_TOP[len("  if (w >= nw) return;\n"):])
-IWH_GRAD = "  iw0_grad(s, lane);  // (body_params: the invweight0 path's cotangents)\n"
-IWH_GRAD_NEW = ("  if (!iw_nopg) iw0_grad(s, lane);  // (body_params: the invweight0 path's cotangents; DK_IW_HOIST: "
-                "skipped when unused)\n")
-
-
-def hoist_engine(src, m, params):
-    """DK_IW_HOIST's edits of the final engine text (after iw / iw_grad)."""
-    import re
-    mt = re.search(r"^#define REC_WORDS (\d+)", src, re.M)
-    if mt is None or len(re.findall(r"^#define REC_WORDS ", src, re.M)) != 1:
-        raise RuntimeError("body_params (DK_IW_HOIST): the tape's REC_WORDS")
-    src = re.sub(r"REC_WORDS - (OFF_\w+)", r"OFF_IW - \1", src)
-    old, w = int(mt.group(1)), iw_tape_words(m, params)
-    src = src.replace(mt.group(0), f"#define OFF_IW {old}  // the world's inverse weights, first record only "
-                                   f"(body_params DK_IW_HOIST), NB + NV words\n#define REC_WORDS {old + w}", 1)
-    src = _sub(src, "__global__ void k_adjoint(", IWH_LOAD_DEVICE.lstrip("\n") + "\n__global__ void k_adjoint(")
-    src = _sub(src, IWH_ADJ_CALL, IWH_ADJ_NEW)
-    src = _sub(src, IWH_ADJ_TOP, IWH_ADJ_TOP_NEW)
-    return _sub(src, IWH_GRAD, IWH_GRAD_NEW)
-
-
-IWH_KERNEL_OLD = ("__global__ void __launch_bounds__(128) k_iw(int nw, const float* com, Hand* work) {  // (body_params)\n"
-                  "  const int lane = threadIdx.x & 31, w = blockIdx.x * 4 + (threadIdx.x >> 5);\n"
-                  "  if (w >= nw) return;  // (a whole warp)\n"
-                  "  __shared__ double sh[4][NV * IW_MAXDEP];  // the warps' factor rows\n"
-                  "  const float* row = com + (size_t)w * COM_STRIDE;\n"
-                  "  iw0_world(row, row + IW_INR, row + PW_OFF, lane, work[w].iwb, work[w].iwd, sh[threadIdx.x >> 5]);\n"
-                  "}\n")
-IWH_KERNEL_NEW = _cu.section("body_params.cuh", "iwh")
-
-
-def hoist_host(src):
-    src = _sub(src, IWH_KERNEL_OLD, IWH_KERNEL_NEW)
-    return _sub(src, "k_iw<<<(nw + 3) / 4, 128, 0, st>>>(nw, com, hand);",
-                "k_iw<<<(nw + 3) / 4, 128, 0, st>>>(nw, com, hand, tape, nsub);  /* (DK_IW_HOIST) */")
-
-
-IWH_FFI = ("  auto d = tape.dimensions();\n  if (substeps < 1 || d.size() != 2 || d[1] != (int64_t)substeps * REC_WORDS)\n",
-           "  const int32_t iw_pf = (substeps >> 16) & 1;  // (body_params DK_IW_HOIST: no parameter cotangents wanted)\n"
-           "  substeps &= 0xFFFF;\n"
-           "  auto d = tape.dimensions();\n  if (substeps < 1 || d.size() != 2 || d[1] != (int64_t)substeps * REC_WORDS)\n")
-IWH_FFI_CALL = ("  int rc = adj(st, (int)B, substeps, tape.typed_data(),",
-                "  int rc = adj(st, (int)B, substeps | (iw_pf << 16), tape.typed_data(),")
-
-
 def hoist_ffi(t):
-    t = _sub(t, *IWH_FFI)
-    return _sub(t, *IWH_FFI_CALL)
+    return _patch.feature(t, "IW_HOIST")

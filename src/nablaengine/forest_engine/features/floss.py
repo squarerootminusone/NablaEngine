@@ -2,32 +2,16 @@
 forest engine's text, applied by world_params.apply_params on a parameter build that has one of them (other builds:
 the text unchanged)."""
 
+from nablaengine import _patch
+
 FIELDS = ("dof_frictionloss", "frictionloss_solref", "frictionloss_solimp")
 ROW_FLOSS_READ = "c_floss[s.efc_a[r]]"
-STATE_PTR = "  const float* dampw;\n"
-STATE_PTR_NEW = STATE_PTR + "  const float* flossw;  // the world's frictionloss bounds (forest_engine.floss)\n"
-NT_PTR = "  const float* dampw;  // in Hand (world_params)\n"
-NT_PTR_NEW = NT_PTR + "  const float* flossw;  // in Hand (forest_engine.floss)\n"
-HAND = "  float dampw[NV];  // the world's damping (world_params)\n"
-HAND_NEW = HAND + "  float flossw[NV];  // the world's frictionloss bounds (forest_engine.floss)\n"
 LOAD = "  if (lane == 0) s.dampw = s.pw + (PW_DAMP >= 0 ? PW_DAMP : 0);\n"
 LOAD_NEW = LOAD + "  if (lane == 0) s.flossw = s.pw + (PW_FLOSS >= 0 ? PW_FLOSS : 0);  // (forest_engine.floss)\n"
 SPLIT_COPY = "g.dampw[i] = s.dampw[i]; }"
 SPLIT_COPY_NEW = "g.dampw[i] = s.dampw[i]; g.flossw[i] = s.flossw[i]; }"
 SPLIT_PTR = "s.dampw = g.dampw;"
 SPLIT_PTR_NEW = "s.dampw = g.dampw; s.flossw = g.flossw;"
-FWD_DECL = "      float iw, pos = 0.f, mu = 0.f, fsi[5];\n"
-FWD_DECL_NEW = "      float iw, pos = 0.f, mu = 0.f, fsi[5], fli[5];\n"
-FWD_KB = "      float k, bb, imp;\n      kbimp(sref, simp, pos, h, &k, &bb, &imp);\n"
-FWD_KB_NEW = """      if (!con && s.efc_kind[j] == 0) {  // a frictionloss row: the world's impedance (forest_engine.floss)
-        if (PW_FSREF >= 0) sref = s.pw + (PW_FSREF >= 0 ? PW_FSREF : 0);
-        if (PW_FSIMP >= 0) {
-          for (int q = 0; q < 4; q++) fli[q] = s.pw[(PW_FSIMP >= 0 ? PW_FSIMP : 0) + q];
-          fli[4] = simp[4];
-          simp = fli;
-        }
-      }
-""" + FWD_KB
 LOOP_OLD = """    const unsigned bal = __ballot_sync(0xffffffffu, on);
     if (on) {
       const int r = nf + __popc(bal & below);
@@ -121,17 +105,12 @@ def apply(src, m, params, part):
     _count(src, SUM_OLD, 1, "the frictionloss rows' adjoint count")
     src = src.replace(LOOP_OLD, LOOP_NEW).replace(SUM_OLD, SUM_NEW)
     if bound:
-        _count(src, STATE_PTR, 3, "the states' dampw")
-        _count(src, NT_PTR, 1, "SimNT's dampw")
-        _count(src, HAND, 1, "Hand's dampw")
         _count(src, LOAD, 1, "the adjoint's parameter load")
         _count(src, ROW_FLOSS_READ, None, "row_floss's bound")
-        src = (src.replace(STATE_PTR, STATE_PTR_NEW).replace(NT_PTR, NT_PTR_NEW).replace(HAND, HAND_NEW)
-               .replace(LOAD, LOAD_NEW).replace(ROW_FLOSS_READ, "s.flossw[s.efc_a[r]]"))
+        src = _patch.feature(src, "FLOSS_BOUND")
+        src = src.replace(LOAD, LOAD_NEW).replace(ROW_FLOSS_READ, "s.flossw[s.efc_a[r]]")
     if "frictionloss_solref" in params.fields or "frictionloss_solimp" in params.fields:
-        _count(src, FWD_DECL, 1, "substep_pre's row impedance declarations")
-        _count(src, FWD_KB, 1, "substep_pre's kbimp call")
-        src = src.replace(FWD_DECL, FWD_DECL_NEW).replace(FWD_KB, FWD_KB_NEW)
+        src = _patch.feature(src, "FLOSS_IMP")
     return (f"#define PW_FLOSS {off('dof_frictionloss')}  // the world's dof_frictionloss (forest_engine.floss)\n"
             f"#define PW_FSREF {off('frictionloss_solref')}\n#define PW_FSIMP {off('frictionloss_solimp')}\n" + src)
 

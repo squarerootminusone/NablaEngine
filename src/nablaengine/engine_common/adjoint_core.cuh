@@ -679,6 +679,17 @@ __device__ __forceinline__ float lam_soft(const Adj& s, int i) {
 // kp lam~; DK_ADJ_CLAMP_KV=2: lam~ of lam_soft), then the substep's input cotangents q bar = q bar_dir -
 // dof_to_qpos(P_q; xi_k) (MuJoCo Warp's _dof_to_qpos: 2 xi (0, P_rot), xi not normalized) and v bar = v' bar - P_v
 __device__ void adj_compose(Adj& s, int lane) {
+#if FEAT_WORLD_PARAMS
+  {  // the parameters' cotangents of this substep (world_params)
+    const float h = c_misc[0];
+    for (int i = lane; i < NV; i += 32) {
+      const float y = -s.ny[i], aadv = s.a[i] - s.at[i];
+      (void)y; (void)aadv; (void)h;
+      if (PW_DAMP >= 0) s.gpw[(PW_DAMP >= 0 ? PW_DAMP : 0) + i] += -s.v[i] * s.lam[i] - (PW_DAMP_Q ? h * y * aadv : 0.f);
+      if (PW_ARM >= 0) s.gpw[(PW_ARM >= 0 ? PW_ARM : 0) + i] += y * s.at[i] - s.a[i] * s.lam[i];
+    }
+  }
+#endif
 #if FEAT_FREE_GYRO
   fg_adj_compose(s, lane);
 #endif
@@ -736,6 +747,9 @@ __device__ void adj_compose(Adj& s, int lane) {
 // Returns the replayed distance. dbg (-DDK_ADJ_DEBUG, may be null): the contact's debug entries
 // @if FOREST
 // @slot noslip_psi
+// @slot world_params_partials
+// @slot surrogate_partials
+// @slot body_params_contact
 // @endif
 __device__ __forceinline__ float adj_contact_one(Adj& s, int c, int pair, int slot, unsigned zone, float* cs,
                                                  float* dbg) {
@@ -990,9 +1004,13 @@ __device__ __noinline__ void adj_contacts(Adj& s, int lane, float* dbg_in) {
 #if NFIX
     if (c_fixg[g] >= 0) { geom_pose(g, s.fixq[c_fixg[g]], s.fixx[c_fixg[g]], s.gx[g], s.gq[g]); continue; }
 #endif
-// @endif
+#if FEAT_SOLE
+    geom_pose_sole(g, s.Q[b], s.X[b], s.gx[g], s.gq[g], s.pw[PW_SOLE]);  // (body_params)
+#else
     geom_pose(g, s.Q[b], s.X[b], s.gx[g], s.gq[g]);
-// @if !FOREST
+#endif
+// @else
+    geom_pose(g, s.Q[b], s.X[b], s.gx[g], s.gq[g]);
   }
   if (lane < 3) {
     const float e[3] = {lane == 0 ? 1.f : 0.f, lane == 1 ? 1.f : 0.f, lane == 2 ? 1.f : 0.f};
@@ -1582,6 +1600,9 @@ __device__ unsigned long long g_aprof[NAPROF];
 // fric: the worlds' foot friction (the foot pairs' mu, as the forward). dbg, ctrl: -DDK_ADJ_DEBUG (nw * nsub records of
 // DBG_WORDS, ctrl for the residual check), may be null. DK_ADJ_CLAMP_KV=2: ctrl (nw * nu, the control step's) is
 // required, and clamp_soft (ADJ_SOFT_PARAM) is the soft clamp's delta
+// @if FOREST
+// @slot body_params_iw_grad
+// @endif
 __global__ void k_adjoint(int nw, int nsub, const float* tape, const float* fric, const float* com, const float* gq_out,
                           const float* gv_out, float* gq_in, float* gv_in, float* gctrl, int* info, float* dbg,
                           const float* ctrl ADJ_SOFT_PARAM) {
@@ -1589,6 +1610,12 @@ __global__ void k_adjoint(int nw, int nsub, const float* tape, const float* fric
   Adj& s = *reinterpret_cast<Adj*>(dk_smem);
   const int lane = threadIdx.x & 31, w = blockIdx.x;  // (& 31: see host.py k_substep)
   if (w >= nw) return;
+// @if FOREST
+#if FEAT_IW
+  const int iw_nopg = (nsub >> 16) & 1;  // (body_params DK_IW_HOIST: no parameter cotangents wanted)
+  nsub &= 0xFFFF;
+#endif
+// @endif
 #ifdef DK_PROFILE
   if (lane < NAPROF) s.aprof[lane] = 0;
 #endif
@@ -1632,6 +1659,11 @@ __global__ void k_adjoint(int nw, int nsub, const float* tape, const float* fric
   }
 // @endif
   __syncwarp();
+// @if FOREST
+#if FEAT_IW
+  iw_load(tape + (size_t)w * nsub * REC_WORDS, lane, dk_biw, dk_diw);  /* (DK_IW_HOIST) */  // (body_params)
+#endif
+// @endif
   APROF(APROF_IO);
   for (int k = nsub - 1; k >= 0; k--) {
     const size_t r = (size_t)w * nsub + k;

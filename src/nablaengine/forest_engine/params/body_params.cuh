@@ -504,3 +504,47 @@ __global__ void __launch_bounds__(128) k_iw(int nw, const float* com, Hand* work
     for (int i = lane; i < NV; i += 32) r0[NB + i] = work[w].iwd[i];
   }
 }
+// @section sole
+
+// body_params: a geom's pose with the world's sole thickness th: a sole geom (SOLE_SLOT) at geom_pos + th n (body frame)
+__device__ __forceinline__ void geom_pose_sole(int g, const float* Qb, const float* Xb, float* gx, float* gq, float th) {
+  const int k = SOLE_SLOT(g);
+  if (k < 0) { geom_pose(g, Qb, Xb, gx, gq); return; }
+  float p[3], t[3];
+  for (int i = 0; i < 3; i++) p[i] = RFMA(th, c_sole_n[3 * k + i], c_gpos[3 * g + i]);
+  qrot_rn(Qb, p, t);
+  for (int i = 0; i < 3; i++) gx[i] = RADD(Xb[i], t[i]);
+  qmul_rn(Qb, c_gquat + 4 * g, gq);
+}
+// @section sole_vjp
+
+// body_params: a contact's geom-position cotangent xbar on geom g of body b into the sole thickness's (this lane's sum)
+__device__ __forceinline__ void sole_vjp(Adj& s, int g, int b, const float* xbar) {
+  const int k = SOLE_SLOT(g);
+  if (k < 0) return;
+  float n[3];
+  qrot(s.Q[b], c_sole_n + 3 * k, n);
+  s.sole_acc[threadIdx.x & 31] += dot3(xbar, n);
+}
+// @section iw_grad_mass
+
+// body_params: per_world_mass's cotangents: d (1 / m) / d m = -1 / m^2 on each target's mass word (Adj.giw: dL / d iw)
+__device__ __noinline__ void iw0_grad(Adj& s, int lane) {
+  __syncwarp();
+  if (lane == 0)
+    for (int j = 0; j < IWM_N; j++) {
+      const int b = c_iwm_b[2 * j] >= 0 ? c_iwm_b[2 * j] : (int)c_misc[1];
+      const double m = iw0_mass(b, s.com + 7, s.pw);
+      s.gpw[c_iwm_b[2 * j + 1]] += (float)(-(double)s.giw[b] / (m * m));
+    }
+  __syncwarp();
+}
+// @section iwh_load
+
+// body_params (DK_IW_HOIST): the world's inverse weights from the first record of the call (k_iw's)
+__device__ __forceinline__ void iw_load(const float* rec0, int lane, float* biw, float* diw) {
+  __syncwarp();
+  for (int i = lane; i < NB; i += 32) biw[i] = __ldcs(rec0 + OFF_IW + i);
+  for (int i = lane; i < NV; i += 32) diw[i] = __ldcs(rec0 + OFF_IW + NB + i);
+  __syncwarp();
+}

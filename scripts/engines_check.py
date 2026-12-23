@@ -180,7 +180,7 @@ def sec_switch():
                                       params=as_params(("foot_solref", "foot_torsional")))[0]
         u_s = jax_ffi.library_sources(m4, mt["foot_pairs"], com_body="torso_link", params=as_params(("foot_solref",)))[0]
         res["f4_musw_reads"] = sum(v.count("s.musw") for v in u_t.values())
-        res["f4_without_field"] = sum(v.count("musw") for v in u_s.values())
+        res["f4_without_field"] = sum(v.count("s.musw") + v.count("#define FEAT_TORS_PW 1") for v in u_s.values())
         res["f4_sum"] = "else if (q == 7) s.gpw[PW_TORS" in u_t["dk_kv0_n3.cu"]
         mo, _ = g1()
         engines.prefer_forest(mo)

@@ -59,6 +59,19 @@ def sim_struct(forest=False):
         + forest_kv_force
         + f"  alignas(16) float cbuf[{cb}];  // CHOL_SOLVE's scratch (chol_solve_bcast)\n"
         "  float com[3], fric;\n"
+        + (
+            "#if FEAT_TORS_PW\n"
+            "  float musw;  // the foot pairs' spin friction (world_params)\n"
+            "#endif\n"
+            "#if FEAT_WORLD_PARAMS\n"
+            "  float pw[NPARAM];  // the world's parameters (world_params)\n"
+            "  const float* dampw;\n"
+            "#if FEAT_FLOSS_BOUND\n"
+            "  const float* flossw;  // the world's frictionloss bounds (forest_engine.floss)\n"
+            "#endif\n"
+            "#endif\n"
+            if forest else ""
+        )
         + forest_fix
         + "  float gx[NGEOMC][3], gq[NGEOMC][4];  // world poses of the collision geoms\n"
         + forest_cap
@@ -177,8 +190,23 @@ def split_structs(forest=False):
         "  unsigned short con_row[NC];\n"
         "  unsigned char con_dim[NC], con_nrow[NC], con_nd[NC];\n"
         "  float *qpos, *qvel;  // the kernel's outputs (implicitfast only)\n"
-        "  const float *qsm, *qacc0, *con_mu, *efc_aref;  // in Hand\n"
-        "  const int* con_pair;\n"
+        + (
+            "#if FEAT_WORLD_PARAMS\n"
+            "  const float* dampw;  // in Hand (world_params)\n"
+            "#if FEAT_FLOSS_BOUND\n"
+            "  const float* flossw;  // in Hand (forest_engine.floss)\n"
+            "#endif\n"
+            "#endif\n"
+            if forest else ""
+        )
+        + "  const float *qsm, *qacc0, *con_mu, *efc_aref;  // in Hand\n"
+        + (
+            "#if FEAT_TORS_PW\n"
+            "  float musw;  // (world_params: foot_torsional)\n"
+            "#endif\n"
+            if forest else ""
+        )
+        + "  const int* con_pair;\n"
         f"  const float (*con_J)[{cd}][KDOF];\n"
         "  const unsigned char (*con_dof)[KDOF];\n"
         "  const unsigned long long* con_mask;\n"
@@ -195,6 +223,21 @@ def split_structs(forest=False):
         "\n"
         "struct Hand {\n"
         "  float M[NTRI], qsm[NV], qacc0[NV];\n"
+        + (
+            "#if FEAT_IW\n"
+            "  float iwb[NB], iwd[NV];  // the world's inverse weights (body_params: invweight0 per world)\n"
+            "#endif\n"
+            "#if FEAT_TORS_PW\n"
+            "  float musw;  // (world_params: foot_torsional)\n"
+            "#endif\n"
+            "#if FEAT_WORLD_PARAMS\n"
+            "  float dampw[NV];  // the world's damping (world_params)\n"
+            "#if FEAT_FLOSS_BOUND\n"
+            "  float flossw[NV];  // the world's frictionloss bounds (forest_engine.floss)\n"
+            "#endif\n"
+            "#endif\n"
+            if forest else ""
+        )
         + hand_defer
         + "  float efc_D[NEFC], efc_aref[NEFC];\n"
         f"  alignas(16) float con_J[MAXCON][{cd}][KDOF];  // (16-byte aligned: con_jv's 128-bit loads)\n"
@@ -237,6 +280,19 @@ def split_structs(forest=False):
         "  float* M;  // in Hand (the stores of the CRB, the loads of qacc_smooth's factorization)\n"
         "  float qpos[NQ], qvel[NV], zero[NV], qsm[NV], qacc0[NV];\n"
         "  float com[3], fric;\n"
+        + (
+            "#if FEAT_TORS_PW\n"
+            "  float musw;  // the foot pairs' spin friction (world_params)\n"
+            "#endif\n"
+            "#if FEAT_WORLD_PARAMS\n"
+            "  float pw[NPARAM];  // the world's parameters (world_params)\n"
+            "  const float* dampw;\n"
+            "#if FEAT_FLOSS_BOUND\n"
+            "  const float* flossw;  // the world's frictionloss bounds (forest_engine.floss)\n"
+            "#endif\n"
+            "#endif\n"
+            if forest else ""
+        )
         + simp_fix
         + "  int ncon, nefc, unsupported, min_nu_bits, nefc_dof;\n"
         "  int con_pair[MAXCON], con_dim[MAXCON], con_row[MAXCON], con_nrow[MAXCON], con_nd[MAXCON];\n"
@@ -327,7 +383,34 @@ def adj_struct(forest=False):
             if forest else ""
         )
         + "  float com[3], fric;\n"
+        + (
+            "#if FEAT_TORS_PW\n"
+            "  float musw;  // the foot pairs' spin friction (world_params)\n"
+            "#endif\n"
+            "#if FEAT_WORLD_PARAMS\n"
+            "  float pw[NPARAM];  // the world's parameters (world_params)\n"
+            "  const float* dampw;\n"
+            "#if FEAT_FLOSS_BOUND\n"
+            "  const float* flossw;  // the world's frictionloss bounds (forest_engine.floss)\n"
+            "#endif\n"
+            "#endif\n"
+            if forest else ""
+        )
         + fix_line
+        + (
+            "#if FEAT_SOLE\n"
+            "  float sole_acc[32];  // the sole thickness's cotangent per contact lane (body_params)\n"
+            "#endif\n"
+            "#if FEAT_IW\n"
+            "  double iwsh[NV * IW_MAXDEP];  // the invweight0 factor's rows (iw0_world / iw0_grad, body_params)\n"
+            "  float giw[NB], gdiw[NV], iwg[32];  // dL / d invweight0 per body / dof; a batch's per contact lane\n"
+            "  int iwp[32];  // (body_params)\n"
+            "#endif\n"
+            "#if FEAT_WORLD_PARAMS\n"
+            "  float gpw[NPARAM + 1];  // the parameters' cotangents and the foot friction's, summed over the substeps (world_params)\n"
+            "#endif\n"
+            if forest else ""
+        )
         + "  unsigned clamp[(NV + 31) / 32];  // the record's actuator clamp mask (dof bits)\n"
         + kv_line
         + "  unsigned zone[(NEFC + 31) / 32];  // the record's quadratic-zone bits of the constraint rows (forward row order)\n"

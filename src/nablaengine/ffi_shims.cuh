@@ -405,6 +405,10 @@ static ffi::Error bwd_impl(cudaStream_t st, ffi::Buffer<ffi::F32> tape, ffi::Buf
                            ffi::Result<ffi::Buffer<ffi::F32>> gv, ffi::Result<ffi::Buffer<ffi::F32>> gu,
                            ffi::Result<ffi::Buffer<ffi::S32>> info, const KinBwd* kin = nullptr,
                            ffi::ScratchAllocator* scratch = nullptr) {
+#if FEAT_IW_HOIST
+  const int32_t iw_pf = (substeps >> 16) & 1;  // (body_params DK_IW_HOIST: no parameter cotangents wanted)
+  substeps &= 0xFFFF;
+#endif
   auto d = tape.dimensions();
   if (substeps < 1 || d.size() != 2 || d[1] != (int64_t)substeps * REC_WORDS)
     return bad("tape must be (B, substeps * REC_WORDS) float32");
@@ -440,7 +444,13 @@ static ffi::Error bwd_impl(cudaStream_t st, ffi::Buffer<ffi::F32> tape, ffi::Buf
     cq = sq;
     cv = sv;
   }
-  int rc = adj(st, (int)B, substeps, tape.typed_data(), fric.typed_data(), com.typed_data(), cq, cv, gq->typed_data(),
+  int rc = adj(st, (int)B,
+#if FEAT_IW_HOIST
+               substeps | (iw_pf << 16),
+#else
+               substeps,
+#endif
+               tape.typed_data(), fric.typed_data(), com.typed_data(), cq, cv, gq->typed_data(),
                gv->typed_data(), gu->typed_data(), info->typed_data(), ctrl ? ctrl->typed_data() : nullptr,
                clamp_soft);
   if (rc) return cuda_error((cudaError_t)rc, "k_adjoint launch");

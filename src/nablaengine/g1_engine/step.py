@@ -9,9 +9,6 @@
 # code.
 """CUDA source of one G1 physics substep (block per world): collision, constraints, Newton solver, implicitfast update."""
 
-import math
-import warnings
-
 import mujoco
 import numpy as np
 
@@ -21,7 +18,13 @@ from nablaengine import _cuh
 _cu = _cuh.here(__file__)
 from nablaengine._shared import dof_body_root6  # noqa: F401 (also this module's API)
 from nablaengine import config
-from nablaengine.engine_common import rigid_body as _rb, structs as _structs
+from nablaengine.engine_common.plumbing import (
+    EXTRA_HEADER, PAIR_LAYOUT, SOLVER_LAYOUT,
+    STEP_PROF_PARTITION as PROF_PARTITION, STEP_PROF_PHASES as PROF_PHASES,
+    build_step_device as _build_step_device, build_step_kernel as _build_step_kernel,
+    extra_constants as _extra_constants, floor_geom as _floor_geom,
+    hess_columns, max_support as _max_support, maxcon_override as _maxcon_override,
+)
 
 NEFC = 192
 MAX_CONTACTS = 64
@@ -96,27 +99,11 @@ def capacity_hooks(m, max_rows=None, terrain=None):
     if wide_pairs(m, terrain):
         hooks += _WIDE_PAIRS_HOOKS
     return hooks
-PROF_PHASES = ("smooth", "qacc_smooth", "collision", "contact_jac", "rows", "newton_init", "newton_grad",
-               "newton_hessian", "newton_chol", "newton_linesearch", "newton_update", "integrate", "ls_jv_Mp",
-               "count_ls_steps",
-               "sm_kin", "sm_force", "sm_accum", "sm_crb",
-               "ni_matvec", "ni_rowsjv",
-               "ng_rows", "ng_jtf_conf", "ng_jtf_dof", "ng_jtf_scatter",
-               "ls_rowsjv", "ls_matvec",
-               "col_geom", "nh_conC", "nh_copy_dof", "col_broad")
-PROF_PARTITION = 12
-PAIR_LAYOUT = (
-    ("c_pword", "u", 1),
-)
 PSET_WIDTH = 8
 GEOM_LAYOUT = (
     ("c_gbody", "i", 1), ("c_gtype", "i", 1), ("c_gsize", "f", 3), ("c_gpos", "f", 3), ("c_gquat", "f", 4),
     ("c_grbound", "f", 1),
 )
-SOLVER_LAYOUT = (
-    ("c_binvw", "f", "nb"), ("c_dinvw", "f", "nv"), ("c_floss", "f", "nv"), ("c_jrange", "f", "nv2"),
-    ("c_jlim", "f", "nv"), ("c_jsolref", "f", 2), ("c_jsolimp", "f", 5), ("c_dsolref", "f", 2), ("c_dsolimp", "f", 5),
-    ("c_sopt", "f", 4))
 GEOM_TYPE = {int(mujoco.mjtGeom.mjGEOM_PLANE): 0, int(mujoco.mjtGeom.mjGEOM_SPHERE): 1,
              int(mujoco.mjtGeom.mjGEOM_CAPSULE): 2, int(mujoco.mjtGeom.mjGEOM_BOX): 3,
              int(mujoco.mjtGeom.mjGEOM_CYLINDER): 5,
@@ -125,22 +112,14 @@ GEOM_TYPE = {int(mujoco.mjtGeom.mjGEOM_PLANE): 0, int(mujoco.mjtGeom.mjGEOM_SPHE
 
 def maxcon(m):
     """Contact capacity per world: 32 for the Menagerie model (49 pairs, at most 11 contacts seen), 64 for the mjlab
-    model (502 pairs; up to 28 foot contacts alone). $DK_MAXCON overrides it (experiments); it
-    changes every build, the FFI library included, so it warns."""
-    default = 32 if m.npair <= 64 else 64
-    if config.env.get("DK_MAXCON"):
-        warnings.warn(f"DK_MAXCON={config.env['DK_MAXCON']} overrides the contact capacity (default {default}) of the "
-                      "engine builds and the FFI library (an experiment switch)", RuntimeWarning, stacklevel=2)
-        return int(config.env["DK_MAXCON"])
-    return default
+    model (502 pairs; up to 28 foot contacts alone). $DK_MAXCON overrides it (experiments)."""
+    return _maxcon_override(32 if m.npair <= 64 else 64)
 
 
 def max_support(m):
     """Largest number of dofs a contact Jacobian can touch: the dofs on exactly one of the two bodies' chains, over all
     pairs (16 for both G1 models: a hand on the floor, root 6 + waist 3 + arm 7)."""
-    dofbody, mask = extra_constants(m)
-    return max(sum(1 for i in range(m.nv) if ((mask[b1] >> int(dofbody[i])) ^ (mask[b2] >> int(dofbody[i]))) & 1)
-               for b1, b2 in ((m.geom_bodyid[m.pair_geom1[p]], m.geom_bodyid[m.pair_geom2[p]]) for p in range(m.npair)))
+    return _max_support(m, extra_constants)
 
 
 from nablaengine.engine_common.helpers import collision_geoms  # noqa: F401
@@ -224,34 +203,9 @@ def pair_constants(m, foot_pairs, terrain=None):
     return np.concatenate([np.asarray(x, np.float64).ravel() for x in out]).astype(np.float32)
 
 
-def hess_columns(kdof, passes=3):
-    """Support pairs (a, b), b <= a < kdof, of the Hessian assembly per lane: one fixed column b per lane and set, so
-    that a lane computes G_b = C J_b once per contact. Set k covers the rows lo_k <= a < lo_(k+1), the largest range
-    whose columns (each split over ceil(rows / passes) lanes, rows interleaved) fit 32 lanes. Returns [(lo, hi, table)],
-    table[pass][lane] = (a, b, thr), the pair valid when a < nd, i.e. nd > thr (thr = 255: none)."""
-    sets, lo = [], 0
-    while lo < kdof:
-        def lanes(hi):
-            return sum(math.ceil((hi - max(lo, b)) / passes) for b in range(hi))
-        hi = max(h for h in range(lo + 1, kdof + 1) if lanes(h) <= 32)
-        tab = [[(0, 0, 255)] * 32 for _ in range(passes)]
-        lane = 0
-        for b in range(hi):
-            rows = math.ceil((hi - max(lo, b)) / passes)
-            for j in range(rows):
-                for t in range(passes):
-                    a = max(lo, b) + j + rows * t
-                    tab[t][lane] = (a, b, a) if a < hi else (b, b, 255)
-                lane += 1
-        sets.append((lo, hi, tab))
-        lo = hi
-    return sets
-
-
 def floor_geom(m):
     """Index in the collision-geom table of the model's only plane, or -1 (none or several)."""
-    planes = [i for i, g in enumerate(collision_geoms(m)) if GEOM_TYPE[int(m.geom_type[g])] == 0]
-    return planes[0] if len(planes) == 1 else -1
+    return _floor_geom(m, GEOM_TYPE)
 
 
 def solimp_pow2(m):
@@ -382,28 +336,8 @@ DKC float c_binvw[NB], c_dinvw[NV], c_floss[NV], c_jrange[NV * 2], c_jlim[NV], c
 {_invw.header(m, collision_geoms(m))}"""
 
 
-STEP_DEVICE = (
-    _cu.render("engine_common/step_core.cuh", "dev_head", FOREST=False)
-    + _structs.sim_struct(forest=False)
-    + _cu.render("engine_common/step_core.cuh", "dev_collide", FOREST=False)
-    + _rb.STEP_IMPEDANCE_DEVICE
-    + _cu.render("engine_common/step_core.cuh", "dev_pre_conjv", FOREST=False)
-    + _rb.con_jv_device(forest=False)
-    + _cu.render("engine_common/step_core.cuh", "dev_pre_roweval", FOREST=False)
-    + _rb.ROW_EVAL_DEVICE
-    + _cu.render("engine_common/step_core.cuh", "dev_hess", FOREST=False)
-    + _rb.newton_common_device(forest=False)
-    + _cu.render("engine_common/step_core.cuh", "dev_tail", FOREST=False)
-)
-from nablaengine._cuda_shared import prim_collide_device as _prim_collide_device
-STEP_DEVICE = STEP_DEVICE.replace("@@PRIM_COLLIDE_DEVICE@@", _prim_collide_device(forest=False))
-
-STEP_KERNEL = (
-    _cu.render("engine_common/step_core.cuh", "kern_pre", FOREST=False)
-    + _cu.load("engine_common/newton_ls.cuh")
-    + _cu.render("engine_common/step_core.cuh", "kern_post", FOREST=False)
-    + _structs.split_structs(forest=False)
-)
+STEP_DEVICE = _build_step_device(_cu, forest=False)
+STEP_KERNEL = _build_step_kernel(_cu, forest=False)
 
 
 
@@ -429,17 +363,7 @@ def terrain_source(src, terrain=None):
 
 def extra_constants(m):
     """dof -> body map and per-body ancestor bitmasks (bit k: body k is the body or one of its ancestors)."""
-    dofbody = np.asarray(m.dof_bodyid, np.float64)
-    mask = np.zeros(m.nbody, np.int64)
-    for b in range(m.nbody):
-        k = b
-        while k > 0:
-            mask[b] |= 1 << k
-            k = int(m.body_parentid[k])
-    return dofbody, mask
-
-
-EXTRA_HEADER = "DKC int c_dofbody[NV];\nDKC unsigned int c_ancmask[NB];\n"
+    return _extra_constants(m, allow_wide=False)
 
 
 def ancmask_packed(m, mask):

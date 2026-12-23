@@ -2,62 +2,28 @@
 
 import numpy as np
 
+from nablaengine import _cuh, _patch
+_cu = _cuh.here(__file__)
 from nablaengine.dual import DUAL_DEVICE
-from nablaengine.engine_common import linalg as _linalg, rigid_body as _rb, structs as _structs
-from nablaengine.g1_engine import adjoint_contact, condim4, elliptic, model_hooks, motor_hooks, source, step, tape
-from nablaengine import _patch
-
-ADJ_ROWS_SKIPPED = 1 << 12
-ADJ_REPLAY_MISMATCH = 1 << 13
-NO_ROW = 1e30
-
-PROF_PHASES = ("record", "poses", "integrator", "solve_Q", "solve_H", "tree_down", "limits", "contact_setup",
-               "contact_rows", "contact_reduce", "tree_up", "compose", "io", "count_contacts",
-               "count_contacts_active", "count_limit_rows")
-PROF_PARTITION = 13
-PROF_DESIGN = dict(record="A0", poses="A3", integrator="A1", solve_Q="A1", solve_H="A2", tree_down="A3+A4",
-                   limits="A5+A6", contact_setup="A5", contact_rows="A5+A6", contact_reduce="A6", tree_up="A7",
-                   compose="A8", io="kernel")
-
-DEBUG_FIELDS = (
-    ("g_qpos_out", "nq"), ("g_qvel_out", "nv"),
-    ("adj_qpos_int", "nq"), ("adj_qvel_int", "nv"), ("adj_qacc_adv", "nv"),
-    ("y", "nv"), ("adj_qacc", "nv"), ("lam", "nv"), ("w_dir", "nv"),
-    ("adj_qpos_M", "nq"), ("res_qpos_rne", "nq"), ("res_qpos_act", "nq"), ("res_qvel_rne", "nv"), ("res_qvel_act", "nv"),
-    ("res_qpos_contact", "nq"), ("res_qvel_contact", "nv"), ("res_qpos_limit", "nq"), ("res_qvel_limit", "nv"),
-    ("grad_qpos_in", "nq"), ("grad_qvel_in", "nv"), ("grad_ctrl_k", "nu"),
-    ("resid", "nv"), ("resid_norm", 1), ("tau_norm", 1), ("id_norm", 1),
-    ("ma_norm", 1),
-    ("jtf_norm", 1),
-    ("con_dist", "mc"), ("con_pos", ("mc", 3)), ("con_dist_bar", "mc"), ("con_pos_bar", ("mc", 3)),
-    ("con_frame_bar", ("mc", 9)), ("con_x", ("mc", 4)), ("con_force", ("mc", 3)), ("con_br", "mc"),
-    ("con_kink", "mc"), ("con_basis", "mc"), ("con_sin_free", "mc"),
-    ("lim_x", "nv"), ("lim_force", "nv"), ("lim_kink", "nv"),
-    ("body_q", ("nb", 4)), ("body_x", ("nb", 3)), ("geom_x", ("ng", 3)), ("geom_q", ("ng", 4)),
+from nablaengine.engine_common.plumbing import (
+    ADJ_PROF_DESIGN as PROF_DESIGN, ADJ_PROF_PARTITION as PROF_PARTITION, ADJ_PROF_PHASES as PROF_PHASES,
+    ADJ_REPLAY_MISMATCH, ADJ_ROWS_SKIPPED, DEBUG_FIELDS, NO_ROW,
+    adj_header as _adj_header, build_adj_device as _build_adj_device,
+    debug_layout as _debug_layout, decode_debug as _decode_debug,
 )
+from nablaengine.g1_engine import adjoint_contact, condim4, elliptic, model_hooks, motor_hooks, source, step, tape
 
 
 def debug_layout(m, max_contacts=None):
     """{name: (offset, length, shape)} of a -DDK_ADJ_DEBUG record (words; shape: the decoded trailing shape), and its
     length."""
-    sizes = {"nq": m.nq, "nv": m.nv, "nu": m.nv - 6, "mc": max_contacts or step.maxcon(m), "nb": m.nbody,
-             "ng": len(step.collision_geoms(m))}
-    out, off = {}, 0
-    for name, n in DEBUG_FIELDS:
-        unit, width = n if isinstance(n, tuple) else (n, 1)
-        cnt = sizes[unit] if isinstance(unit, str) else unit
-        shape = () if (cnt == 1 and width == 1) else ((cnt,) if width == 1 else (cnt, width))
-        out[name], off = (off, cnt * width, shape), off + cnt * width
-    return out, off
+    return _debug_layout(m, step.maxcon, max_contacts)
 
 
 def decode_debug(arr, m, max_contacts=None):
     """-DDK_ADJ_DEBUG records (..., debug words) -> dict of arrays (leading shape kept; scalars per record, per-contact
     vectors as (..., maxcon, width))."""
-    lay, nw = debug_layout(m, max_contacts)
-    a = np.asarray(arr, np.float32)
-    assert a.shape[-1] == nw, (a.shape, nw)
-    return {k: a[..., o:o + n].reshape(a.shape[:-1] + shape) for k, (o, n, shape) in lay.items()}
+    return _decode_debug(arr, *debug_layout(m, max_contacts))
 
 
 def solimp_powers(m):
@@ -74,41 +40,15 @@ def header(m):
     assert not has_box or box_ok, "the adjoint has box contacts with planes and boxes only (model_hooks)"
     assert m.nu == m.nv - 6, "one position actuator per hinge dof"
     lay, nw = debug_layout(m)
-    lines = [f"#define ADJ_ROWS_SKIPPED {ADJ_ROWS_SKIPPED}u", f"#define ADJ_REPLAY_MISMATCH {ADJ_REPLAY_MISMATCH}u",
-             f"#define DBG_NO_ROW {NO_ROW:.0e}f", f"#define DBG_WORDS {nw}  // -DDK_ADJ_DEBUG record",
-             f"#define NAPROF {len(PROF_PHASES)}  // -DDK_PROFILE: PROF_PHASES"]
-    lines += [f"#define APROF_{k.upper()} {i}" for i, k in enumerate(PROF_PHASES)]
     dof0 = int(m.body_dofadr[2]) - 2
     assert m.body_dofadr[1] == 0 and m.body_dofnum[1] == 6 and all(
         m.body_dofnum[b] == 1 and m.body_dofadr[b] == b + dof0 for b in range(2, m.nbody)), \
         "a free root (dofs 0-5), then one hinge dof per body, in body order"
-    lines.append(f"#define ADJ_HINGE_DOF0 {dof0}  // the hinge dof of body b >= 2 is b + ADJ_HINGE_DOF0")
-    pw = solimp_powers(m)
-    if len(pw) == 1:
-        lines.append(f"#define ADJ_SOLIMP_POWER {pw[0].hex()}f  // {pw[0]:g}, every row's solimp power")
-    lines += [f"#define DBG_{k.upper()} {o}" for k, (o, n, _) in lay.items()]
-    return "\n" + "\n".join(lines) + "\n"
+    return _adj_header(lay, nw, f"#define ADJ_HINGE_DOF0 {dof0}  // the hinge dof of body b >= 2 is b + ADJ_HINGE_DOF0",
+                       solimp_powers(m))
 
 
-from nablaengine import _cuh
-_cu = _cuh.here(__file__)
-
-ADJ_DEVICE = (
-    _cu.render("engine_common/adjoint_core.cuh", "head", FOREST=False)
-    + _structs.adj_struct(forest=False)
-    + "\n"
-    + _linalg.adj_tri_device(forest=False)
-    + "\n"
-    + _rb.ADJ_MATH_DEVICE
-    + _cu.render("engine_common/adjoint_core.cuh", "pre_body_vjp", FOREST=False)
-    + _rb.body_local_vjp_device(gravcomp=False)
-    + _cu.render("engine_common/adjoint_core.cuh", "mid_a", FOREST=False)
-    + _rb.adj_limits_device(forest=False)
-    + _cu.render("engine_common/adjoint_core.cuh", "contacts", FOREST=False)
-    + _rb.adj_debug_device(forest=False)
-    + _cu.render("engine_common/adjoint_core.cuh", "substep", FOREST=False)
-)
-
+ADJ_DEVICE = _build_adj_device(_cu, forest=False)
 ADJ_KERNEL = _cu.render("engine_common/adjoint_core.cuh", "kernel", FOREST=False)
 
 

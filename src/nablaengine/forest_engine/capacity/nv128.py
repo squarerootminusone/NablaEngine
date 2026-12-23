@@ -355,7 +355,6 @@ static size_t nv128_smem(int k) {
 def wpsm():
     """$DK_NV128_PRE_WPSM / $DK_NV128_POST_WPSM at source generation (more than 64 dofs): caps on the resident worlds per
     SM of k_pre / k_post through their dynamic shared memory (0 / unset: none, the default)."""
-    import os
     out = []
     for k in ("PRE", "POST"):
         v = int(config.env.get(f"DK_NV128_{k}_WPSM", "") or 0)
@@ -435,34 +434,43 @@ def _tri(i, j):
     return i * (i + 1) // 2 + j
 
 
-def tree(par):
-    """The dof tree of a parent array (MuJoCo's dof_parentid: a parent has a smaller index): dict of anc (nearest
-    first), depth, height, desc (sorted), the leaves-first pivot order (height, then index) and the root-first order
-    (depth, then index)."""
+def _tree_data(par, *, kpar=False):
     nv = len(par)
     anc = []
     for i in range(nv):
         a, j = [], int(par[i])
         while j >= 0:
-            assert j < i, "nv128 tree: a dof's parent must come first"
+            if kpar:
+                assert j > i, "nv128 ktree: a row's parent must come after it"
+            else:
+                assert j < i, "nv128 tree: a dof's parent must come first"
             a.append(j)
             j = int(par[j])
         anc.append(a)
-    children = [[] for _ in range(nv)]
-    for i in range(nv):
-        if par[i] >= 0:
-            children[int(par[i])].append(i)
-    height = [0] * nv
-    for i in reversed(range(nv)):
-        height[i] = 1 + max((height[c] for c in children[i]), default=-1)
     depth = [len(a) for a in anc]
     desc = [[] for _ in range(nv)]
     for j in range(nv):
         for i in anc[j]:
             desc[i].append(j)
-    return dict(nv=nv, anc=anc, depth=depth, height=height, desc=desc,
-                leaves_first=sorted(range(nv), key=lambda k: (height[k], k)),
-                root_first=sorted(range(nv), key=lambda k: (depth[k], k)))
+    out = dict(nv=nv, anc=anc, depth=depth, desc=desc, root_first=sorted(range(nv), key=lambda k: (depth[k], k)))
+    if not kpar:
+        children = [[] for _ in range(nv)]
+        for i in range(nv):
+            if par[i] >= 0:
+                children[int(par[i])].append(i)
+        height = [0] * nv
+        for i in reversed(range(nv)):
+            height[i] = 1 + max((height[c] for c in children[i]), default=-1)
+        out["height"] = height
+        out["leaves_first"] = sorted(range(nv), key=lambda k: (height[k], k))
+    return out
+
+
+def tree(par):
+    """The dof tree of a parent array (MuJoCo's dof_parentid: a parent has a smaller index): dict of anc (nearest
+    first), depth, height, desc (sorted), the leaves-first pivot order (height, then index) and the root-first order
+    (depth, then index)."""
+    return _tree_data(par, kpar=False)
 
 
 def tree_ok(m):
@@ -586,105 +594,222 @@ S5_LH = (
 )
 
 
-def tree_chol_loop(par, name="chol_solve_tree", aidx=None, lidx=None, pfx="nvt"):
-    """chol_solve_tree as loops over the pivots (compact code: the straight-line form's ~5 instructions per factor
-    entry come to ~100 KB of SASS per copy at nv 65, which evicts the Newton loop's code from the instruction caches).
-    Same contract and factor as tree_chol, other order: pivots by decreasing index (a valid leaves-first order, MuJoCo's
-    mj_factorM order), one loop per register slot t (rows 32 t .. 32 t + 31; their ancestors are in slots <= t), so
-    the pivot row's slot is a compile-time constant. Rows in registers by depth (a<t>_<e>, e < the row's depth; the
-    diagonal in g<t>). Pivot k (lane k & 31): its row broadcast, unrolled to the slot's deepest row without branches
-    (registers past a row's depth hold 0, so r_e = 0 there), every lane forms r_e = A[k][e] inv; lane e keeps r_e (w)
-    and stores it to L (its column from nvt_pa); the lanes of k's ancestors (nvt_anc, per slot u <= t) take
-    c = r_{depth row} by one shuffle of w and update A[i][e] -= c r_e for every e of the slot's depth range (entries
-    past the row's own depth are scratch, never read), A[i][i] -= c c, y_i -= c z_k (the R' z = b solve). Then R x = z
-    root first from L (the descendants' lanes, nvt_desc). Explicit roundings; the pivot formula is chol_solve_dense's.
-    aidx, lidx (the pattern storage): the storage of A and of L as functions (i, j) -> index for a dof i and j = i or an ancestor
-    of i (None: the packed triangle TRI(i, j)); with either given, the same factor through index tables (prefix pfx):
-    _tree_chol_loop_map."""
-    if aidx is not None or lidx is not None:
-        return _tree_chol_loop_map(par, name, aidx or _tri, lidx or _tri, pfx)
-    T = tree(par)
+def _chol_loop_emit(T, name, pfx, mode, *, aidx=None, lidx=None, perm=None, cl=False):
+    """Shared CUDA emitter for tree_chol_loop (mode='tree'), _tree_chol_loop_map ('map'), and perm_chol_loop ('perm')."""
     nv, anc, depth, desc = T["nv"], T["anc"], T["depth"], T["desc"]
     ndl = (nv + 31) // 32
+    if mode == "perm":
+        assert max(depth) <= 64, "nv128 perm_chol_loop: at most 64 ancestors (two registers on 32 lanes)"
+    else:
+        assert max(depth) <= 32, "nv128 tree_chol_loop: at most 32 ancestors (one lane each)"
     rows = lambda t: [r for r in range(32 * t, min(32 * t + 32, nv))]
     D = [max(depth[r] for r in rows(t)) for t in range(ndl)]
     base = [sum(D[u] for u in range(t)) for t in range(ndl)]
     ntab = max(base[-1] + D[-1], 1)
-    off = [0] * (ntab * 32)
-    for t in range(ndl):
-        for r in rows(t):
-            for e, c in enumerate(reversed(anc[r])):
-                off[(base[t] + e) * 32 + (r & 31)] = _tri(r, c)
     dep = [depth[32 * t + l] if 32 * t + l < nv else -1 for t in range(ndl) for l in range(32)]
-    assert max(depth) <= 32, "nv128 tree_chol_loop: at most 32 ancestors (one lane each)"
-    pa = [_tri(k, list(reversed(anc[k]))[l]) if l < depth[k] else 0 for k in range(nv) for l in range(32)]
     ancm = [sum(1 << (i & 31) for i in anc[k] if i >> 5 == u) for k in range(nv) for u in range(ndl)]
     rf = T["root_first"]
     dm = [sum(1 << (j & 31) for j in desc[i] if j >> 5 == t) for i in rf for t in range(ndl)]
     lst = lambda v: ", ".join(map(str, v))
     F = "0xffffffffu"
-    o = [f"// (nv128 stage 3) {name}: see forest_engine.nv128.tree_chol_loop",
-         f"__device__ const unsigned short nvt_off[{ntab * 32}] = {{{lst(off)}}};",
-         f"__device__ const signed char nvt_dep[{ndl * 32}] = {{{lst(dep)}}};",
-         f"__device__ const unsigned short nvt_pa[{nv * 32}] = {{{lst(pa)}}};",
-         f"__constant__ unsigned char nvt_dk[{nv}] = {{{lst(depth)}}};",
-         f"__constant__ unsigned nvt_anc[{nv * ndl}] = {{{lst(ancm)}}};",
-         f"__constant__ unsigned char nvt_rf[{nv}] = {{{lst(rf)}}};",
-         f"__constant__ unsigned nvt_desc[{nv * ndl}] = {{{lst(dm)}}};",
-         f"__device__ __noinline__ void {name}(const float* A, float* L, float* b, int lane) {{",
-         "  const unsigned bit = 1u << lane;",
-         "  const unsigned short* off = nvt_off + lane;",
-         "  __syncwarp();"]
+    lo = None
+    if mode == "tree":
+        off = [0] * (ntab * 32)
+        for t in range(ndl):
+            for r in rows(t):
+                for e, c in enumerate(reversed(anc[r])):
+                    off[(base[t] + e) * 32 + (r & 31)] = _tri(r, c)
+        pa = [_tri(k, list(reversed(anc[k]))[l]) if l < depth[k] else 0 for k in range(nv) for l in range(32)]
+        o = [f"// (nv128 stage 3) {name}: see forest_engine.nv128.tree_chol_loop",
+             f"__device__ const unsigned short nvt_off[{ntab * 32}] = {{{lst(off)}}};",
+             f"__device__ const signed char nvt_dep[{ndl * 32}] = {{{lst(dep)}}};",
+             f"__device__ const unsigned short nvt_pa[{nv * 32}] = {{{lst(pa)}}};",
+             f"__constant__ unsigned char nvt_dk[{nv}] = {{{lst(depth)}}};",
+             f"__constant__ unsigned nvt_anc[{nv * ndl}] = {{{lst(ancm)}}};",
+             f"__constant__ unsigned char nvt_rf[{nv}] = {{{lst(rf)}}};",
+             f"__constant__ unsigned nvt_desc[{nv * ndl}] = {{{lst(dm)}}};"]
+    elif mode == "map":
+        aoff, loff = [0] * (ntab * 32), [0] * (ntab * 32)
+        for t in range(ndl):
+            for r in rows(t):
+                for e, c in enumerate(reversed(anc[r])):
+                    aoff[(base[t] + e) * 32 + (r & 31)] = aidx(r, c)
+                    loff[(base[t] + e) * 32 + (r & 31)] = lidx(r, c)
+        same = aoff == loff
+        lo = f"{pfx}_aoff" if same else f"{pfx}_loff"
+        ad = [aidx(32 * t + l, 32 * t + l) if 32 * t + l < nv else 0 for t in range(ndl) for l in range(32)]
+        ld = [lidx(k, k) for k in range(nv)]
+        o = [f"// (nv128 stage 5) {name}: forest_engine.nv128.tree_chol_loop with A and L stored on patterns",
+             f"__device__ const unsigned short {pfx}_aoff[{ntab * 32}] = {{{lst(aoff)}}};"]
+        if not same:
+            o.append(f"__device__ const unsigned short {pfx}_loff[{ntab * 32}] = {{{lst(loff)}}};")
+        o += [f"__device__ const signed char {pfx}_dep[{ndl * 32}] = {{{lst(dep)}}};",
+              f"__device__ const unsigned short {pfx}_ad[{ndl * 32}] = {{{lst(ad)}}};",
+              f"__constant__ unsigned short {pfx}_ld[{nv}] = {{{lst(ld)}}};",
+              f"__constant__ unsigned char {pfx}_dk[{nv}] = {{{lst(depth)}}};",
+              f"__constant__ unsigned {pfx}_anc[{nv * ndl}] = {{{lst(ancm)}}};",
+              f"__constant__ unsigned char {pfx}_rf[{nv}] = {{{lst(rf)}}};",
+              f"__constant__ unsigned {pfx}_desc[{nv * ndl}] = {{{lst(dm)}}};"]
+    else:
+        off = [0] * (ntab * 32)
+        for t in range(ndl):
+            for r in rows(t):
+                for e, c in enumerate(reversed(anc[r])):
+                    off[(base[t] + e) * 32 + (r & 31)] = _ptri(perm[r], perm[c])
+        pv = [perm[32 * t + l] if 32 * t + l < nv else 0 for t in range(ndl) for l in range(32)]
+        cb = _cbase(depth)
+        o = [f"// (nv128 stage 4) {name}: see forest_engine.nv128.perm_chol_loop"]
+        if cl:
+            o += [f"__device__ const unsigned short {pfx}_cb[{ndl * 32}] = "
+                  f"{{{lst([cb[32 * t + l] if 32 * t + l < nv else 0 for t in range(ndl) for l in range(32)])}}};",
+                  f"__constant__ unsigned short {pfx}_cbk[{nv}] = {{{lst(cb[:nv])}}};",
+                  f"__constant__ unsigned char {pfx}_kd[{nv}] = {{{lst(depth)}}};"]
+        else:
+            o.append(f"__device__ const unsigned short {pfx}_off[{ntab * 32}] = {{{lst(off)}}};")
+        o += [f"__device__ const signed char {pfx}_dep[{ndl * 32}] = {{{lst(dep)}}};",
+              f"__device__ const unsigned char {pfx}_pv[{ndl * 32}] = {{{lst(pv)}}};",
+              f"__constant__ unsigned {pfx}_anc[{nv * ndl}] = {{{lst(ancm)}}};",
+              f"__constant__ unsigned char {pfx}_rf[{nv}] = {{{lst(rf)}}};",
+              f"__constant__ unsigned char {pfx}_pk[{nv}] = {{{lst(perm)}}};",
+              f"__constant__ unsigned {pfx}_desc[{nv * ndl}] = {{{lst(dm)}}};"]
+
+    sig_tail = ", bool back = true" if mode == "perm" else ""
+    o += [f"__device__ __noinline__ void {name}(const float* A, float* L, float* b, int lane{sig_tail}) {{",
+          "  const unsigned bit = 1u << lane;"]
+    if not (mode == "perm" and cl):
+        off_sym = f"{pfx}_aoff" if mode == "map" else f"{pfx}_off"
+        o.append(f"  const unsigned short* off = {off_sym} + lane;")
+    o.append("  __syncwarp();")
+
     for t in range(ndl):
         r = f"lane + {32 * t}"
-        o.append(f"  const int d{t} = nvt_dep[{r}], o{t} = ({r}) * ({r} + 1) / 2;  // the row's depth, TRI(row, 0)")
-        regs = [f"a{t}_{e} = d{t} > {e} ? A[off[{(base[t] + e) * 32}]] : 0.f" for e in range(D[t])]
-        o.append("  float " + ", ".join(regs + [f"g{t} = d{t} >= 0 ? A[o{t} + {r}] : 0.f"]) + ";")
-        o.append(f"  float y{t} = d{t} >= 0 ? b[{r}] : 0.f;")
+        if mode == "perm" and cl:
+            o.append(f"  const int d{t} = {pfx}_dep[{r}], p{t} = {pfx}_pv[{r}], c{t} = {pfx}_cb[{r}];"
+                     "  // depth, dof, the row's start on the closure")
+            regs = [f"a{t}_{e} = d{t} > {e} ? A[c{t} + {e}] : 0.f" for e in range(D[t])]
+            diag_expr = f"A[c{t} + d{t}]"
+        else:
+            if mode == "tree":
+                o.append(f"  const int d{t} = nvt_dep[{r}], o{t} = ({r}) * ({r} + 1) / 2;  // the row's depth, TRI(row, 0)")
+                diag_expr = f"A[o{t} + {r}]"
+            elif mode == "map":
+                o.append(f"  const int d{t} = {pfx}_dep[{r}];  // the row's depth")
+                diag_expr = f"A[{pfx}_ad[{r}]]"
+            else:
+                o.append(f"  const int d{t} = {pfx}_dep[{r}], p{t} = {pfx}_pv[{r}], o{t} = p{t} * (p{t} + 1) / 2;"
+                         "  // depth, dof, TRI(dof, 0)")
+                diag_expr = f"A[o{t} + p{t}]"
+            regs = [f"a{t}_{e} = d{t} > {e} ? A[off[{(base[t] + e) * 32}]] : 0.f" for e in range(D[t])]
+        o.append("  float " + ", ".join(regs + [f"g{t} = d{t} >= 0 ? {diag_expr} : 0.f"]) + ";")
+        o.append(f"  float y{t} = d{t} >= 0 ? b[{'p' + str(t) if mode == 'perm' else r}] : 0.f;")
     o.append("  __syncwarp();  // (A and b read: L may alias A)")
-    for t in reversed(range(ndl)):
-        o.append(f"  for (int k = {min(32 * t + 31, nv - 1)}; k >= {32 * t}; k--) {{  // the pivots of slot {t}")
-        o.append("    const int sl = k & 31;")
-        o.append(f"    const float dkk = fmaxf(__shfl_sync({F}, g{t}, sl), 1e-30f);")
-        o.append("    float inv;")
-        o.append('    asm("rsqrt.approx.ftz.f32 %0, %1;" : "=f"(inv) : "f"(dkk));')
-        o.append("    inv = TMUL(inv, TFMS(TMUL(TMUL(0.5f, dkk), inv), inv, 1.5f));")
-        o.append(f"    const float z = TMUL(__shfl_sync({F}, y{t}, sl), inv);")
-        o.append("    float w = 0.f;  // r_lane")
+
+    slot_iter = range(ndl) if mode == "perm" else reversed(range(ndl))
+    for t in slot_iter:
+        wide = mode == "perm" and D[t] > 32
+        k_hdr = (f"for (int k = {32 * t}; k <= {min(32 * t + 31, nv - 1)}; k++)" if mode == "perm"
+                 else f"for (int k = {min(32 * t + 31, nv - 1)}; k >= {32 * t}; k--)")
+        o += [f"  {k_hdr} {{  // the pivots of slot {t}",
+              "    const int sl = k & 31;",
+              f"    const float dkk = fmaxf(__shfl_sync({F}, g{t}, sl), 1e-30f);",
+              "    float inv;",
+              '    asm("rsqrt.approx.ftz.f32 %0, %1;" : "=f"(inv) : "f"(dkk));',
+              "    inv = TMUL(inv, TFMS(TMUL(TMUL(0.5f, dkk), inv), inv, 1.5f));",
+              f"    const float z = TMUL(__shfl_sync({F}, y{t}, sl), inv);"]
+        if mode != "perm":
+            o.append("    float w = 0.f;  // r_lane")
+        elif D[t]:
+            o.append("    float w = 0.f" + (", w1 = 0.f;" if wide else ";") + "  // r_lane (, r_lane+32)")
         for e in range(D[t]):
             o.append(f"    const float r{e} = TMUL(__shfl_sync({F}, a{t}_{e}, sl), inv);  // (0 from depth k on)")
-            o.append(f"    if (lane == {e}) w = r{e};")
-        o.append("    if (lane < nvt_dk[k]) L[nvt_pa[k * 32 + lane]] = w;")
-        o.append(f"    if (lane == sl) {{ L[k * (k + 1) / 2 + k] = g{t} = TMUL(dkk, inv); y{t} = z; }}")
-        for u in range(t + 1):
-            o.append(f"    {{ const unsigned am = nvt_anc[k * {ndl} + {u}];")
-            o.append(f"      if (am) {{ const float c = __shfl_sync({F}, w, d{u} & 31);")
+            o.append(f"    if (lane == {e}) w = r{e};" if e < 32 else f"    if (lane == {e - 32}) w1 = r{e};")
+        if mode == "tree":
+            o.append("    if (lane < nvt_dk[k]) L[nvt_pa[k * 32 + lane]] = w;")
+            o.append(f"    if (lane == sl) {{ L[k * (k + 1) / 2 + k] = g{t} = TMUL(dkk, inv); y{t} = z; }}")
+        elif mode == "map":
+            o.append(f"    if (lane < {pfx}_dk[k]) L[{lo}[({base[t]} + lane) * 32 + sl]] = w;")
+            o.append(f"    if (lane == sl) {{ L[{pfx}_ld[k]] = g{t} = TMUL(dkk, inv); y{t} = z; }}")
+        else:
+            keep = " ".join(f"a{t}_{e} = r{e};" for e in range(D[t]))
+            o.append(f"    if (lane == sl) {{ {keep} g{t} = TMUL(dkk, inv); y{t} = z; }}  // (the finished row of R)")
+        anc_slots = range(t, ndl) if mode == "perm" else range(t + 1)
+        for u in anc_slots:
+            if mode == "perm" and not D[t]:
+                break
+            o.append(f"    {{ const unsigned am = {pfx}_anc[k * {ndl} + {u}];")
+            if wide and D[u] > 32:
+                o.append(f"      if (am) {{ const float c0 = __shfl_sync({F}, w, d{u} & 31), "
+                         f"c1 = __shfl_sync({F}, w1, d{u} & 31), c = d{u} >= 32 ? c1 : c0;")
+            else:
+                o.append(f"      if (am) {{ const float c = __shfl_sync({F}, w, d{u} & 31);")
             o.append("        if (am & bit) {")
             for e in range(min(D[u], D[t])):
                 o.append(f"          a{u}_{e} = TFMS(c, r{e}, a{u}_{e});")
             o.append(f"          g{u} = TFMS(c, c, g{u}); y{u} = TFMS(c, z, y{u});")
             o.append("        } } }")
         o.append("  }")
+
+    if mode == "perm":
+        for t in range(ndl):
+            o.append(f"  if (d{t} >= 0) L[c{t} + d{t}] = g{t};" if cl else f"  if (d{t} >= 0) L[o{t} + p{t}] = g{t};")
+            for e in range(D[t]):
+                o.append(f"  if (d{t} > {e}) L[c{t} + {e}] = a{t}_{e};" if cl else
+                         f"  if (d{t} > {e}) L[off[{(base[t] + e) * 32}]] = a{t}_{e};")
     o.append("  __syncwarp();")
     o.append("  const float " + ", ".join(f"rq{t} = __frcp_rn(d{t} >= 0 ? g{t} : 1.f)" for t in range(ndl))
              + ";  // (stage 6: the reciprocals of the diagonal before the chain)")
+    if mode == "perm":
+        o.append("  if (back)  // (false: z = R'^-1 b to b, for hp_lowrank)")
     o.append("  for (int q = 0; q < NV; q++) {  // R x = z, root first")
-    o.append("    const int i = nvt_rf[q], li = i & 31, si = i >> 5;")
     ysel = " : ".join([f"si == {t} ? y{t}" for t in range(ndl - 1)] + [f"y{ndl - 1}"])
     csel = " : ".join([f"si == {t} ? rq{t}" for t in range(ndl - 1)] + [f"rq{ndl - 1}"])
+    if mode == "tree":
+        o.append("    const int i = nvt_rf[q], li = i & 31, si = i >> 5;")
+        diag_b = "L[i * (i + 1) / 2 + i]"
+    elif mode == "map":
+        o.append(f"    const int i = {pfx}_rf[q], li = i & 31, si = i >> 5, di = {pfx}_dk[i];")
+        diag_b = f"L[{pfx}_ld[i]]"
+    elif cl:
+        o.append(f"    const int i = {pfx}_rf[q], li = i & 31, si = i >> 5, ki = {pfx}_kd[i];")
+        diag_b = f"L[{pfx}_cbk[i] + ki]"
+    else:
+        o.append(f"    const int i = {pfx}_rf[q], li = i & 31, si = i >> 5, pi = {pfx}_pk[i], ti = pi * (pi + 1) / 2;")
+        diag_b = "L[ti + pi]"
     o.append(f"    const float a_ = __shfl_sync({F}, {ysel}, li), r_ = __shfl_sync({F}, {csel}, li);")
-    o.append(f"    const float x = {_mk_div('a_', 'r_', 'L[i * (i + 1) / 2 + i]')};")
+    o.append(f"    const float x = {_mk_div('a_', 'r_', diag_b)};")
     for t in range(ndl):
         o.append(f"    if (lane == li && si == {t}) y{t} = x;")
-        o.append(f"    if (nvt_desc[q * {ndl} + {t}] & bit) y{t} = TFMS(L[o{t} + i], x, y{t});")
+        if mode == "tree":
+            ent = f"L[o{t} + i]"
+        elif mode == "map":
+            ent = f"L[{lo}[({base[t]} + di) * 32 + lane]]"
+        elif cl:
+            ent = f"L[c{t} + ki]"
+        else:
+            ent = f"L[p{t} > pi ? o{t} + pi : ti + p{t}]"
+        o.append(f"    if ({pfx}_desc[q * {ndl} + {t}] & bit) y{t} = TFMS({ent}, x, y{t});")
     o.append("  }")
     o.append("  __syncwarp();")
     for t in range(ndl):
-        o.append(f"  if (d{t} >= 0) b[lane + {32 * t}] = y{t};")
+        o.append(f"  if (d{t} >= 0) b[{'p' + str(t) if mode == 'perm' else f'lane + {32 * t}'}] = y{t};")
     o.append("  __syncwarp();")
     o.append("}")
     return ("#define TFMS(a, b, c) __fmaf_rn(-(a), (b), (c))\n#define TMUL(a, b) __fmul_rn((a), (b))\n"
             + "\n".join(o) + "\n#undef TFMS\n#undef TMUL\n")
+
+
+def tree_chol_loop(par, name="chol_solve_tree", aidx=None, lidx=None, pfx="nvt"):
+    """chol_solve_tree as loops over the pivots (compact code: the straight-line form's ~5 instructions per factor
+    entry come to ~100 KB of SASS per copy at nv 65, which evicts the Newton loop's code from the instruction caches).
+    Same contract and factor as tree_chol, other order: pivots by decreasing index (a valid leaves-first order, MuJoCo's
+    mj_factorM order), one loop per register slot t (rows 32 t .. 32 t + 31; their ancestors are in slots <= t), so
+    the pivot row's slot is a compile-time constant. Rows in registers by depth (a<t>_<e>, e < the row's depth; the
+    diagonal in g<t>). Explicit roundings; the pivot formula is chol_solve_dense's.
+    aidx, lidx (the pattern storage): the storage of A and of L as functions (i, j) -> index for a dof i and j = i or an ancestor
+    of i (None: the packed triangle TRI(i, j)); with either given, the same factor through index tables (prefix pfx)."""
+    if aidx is not None or lidx is not None:
+        return _chol_loop_emit(tree(par), name, pfx, "map", aidx=aidx or _tri, lidx=lidx or _tri)
+    return _chol_loop_emit(tree(par), name, pfx, "tree")
 
 
 def _mk_div(a, r, d):
@@ -698,21 +823,7 @@ def _ptri(i, j):
 def ktree(kpar):
     """The tree of kernel rows kpar (the sparse Newton factor: a parent has a LARGER index than its children, rows leaves first): dict of
     anc (nearest first), depth, desc and root_first (depth, then index)."""
-    nv = len(kpar)
-    anc = []
-    for i in range(nv):
-        a, j = [], int(kpar[i])
-        while j >= 0:
-            assert j > i, "nv128 ktree: a row's parent must come after it"
-            a.append(j)
-            j = int(kpar[j])
-        anc.append(a)
-    depth = [len(a) for a in anc]
-    desc = [[] for _ in range(nv)]
-    for j in range(nv):
-        for i in anc[j]:
-            desc[i].append(j)
-    return dict(nv=nv, anc=anc, depth=depth, desc=desc, root_first=sorted(range(nv), key=lambda k: (depth[k], k)))
+    return _tree_data(kpar, kpar=True)
 
 
 def hpattern(m, extra=()):
@@ -777,10 +888,7 @@ HREG_BUDGET = 96
 def hchol():
     """$DK_NV128_HCHOL at source generation (more than 64 dofs only): auto (default: the Newton Hessian factored on its
     static pattern P_H by chol_solve_hp when every contact pair of the model is on P_H, else dense) or dense
-    (chol_solve_dense for every world). V100, every world on P_H (s3noself: S3 without its off-pattern pairs): auto
-    40.5-41.2 ms forward / 94.5-95.5 forward + backward against dense 45.4-48.4 / 102.5-103.0. (A low-rank correction
-    for the worlds with contacts off P_H was slower than dense on S3, 54.1-56.9 against 48.4-51.8 ms: removed.)"""
-    import os
+    (chol_solve_dense for every world)."""
     raw = config.env.get("DK_NV128_HCHOL", "") or "auto"
     if raw not in ("auto", "dense"):
         raise ValueError(f"DK_NV128_HCHOL={raw!r}: auto or dense")
@@ -804,136 +912,8 @@ def hsparse(m, src=None, info=None):
 
 def perm_chol_loop(kpar, perm, name="chol_solve_hp", pfx="nvh", cl=False):
     """chol_solve_hp(A, L, b, lane): A = R' R on the dof tree kpar of kernel rows (leaves first: kpar[r] > r) whose dofs
-    are perm[r], b := A^-1 b in place (A, L the packed triangles of the original dof order, L may alias A: entry
-    (r, c) at TRI(max(perm r, perm c), min(..)); b in dof order). For P_H's elimination tree (hpattern): R on the
-    tree's ancestor closure, no fill. As tree_chol_loop (the tree factor) with the slot order mirrored: lane l holds the rows
-    l, l + 32, .. (slot t = row >> 5), each row's entries by depth in registers (a<t>_<e>: the ancestor at depth e,
-    the diagonal in g<t>), one loop per slot over its pivots by increasing index (ancestors are in slots >= t), the
-    entries of the slot's depth range unrolled without branches (entries past a row's depth are scratch, never read
-    as R), the pivot's entries r_e kept by lane e (w; e >= 32: lane e - 32, w1) for the ancestors' c = r_{depth}. The
-    pivot's lane keeps its finished row in its registers; R goes to L in one pass after the loop (through the table of
-    the loads), R x = z (root first) computes its addresses. Entries of L outside the closure are left as they are
-    (zero for a Hessian on P_H). Explicit roundings; the pivot formula is chol_solve_dense's. cl (the pattern storage): A and L
-    are stored on the closure itself (clayout: kernel row r's entries by depth from <pfx>_cb[r], the diagonal last)
-    instead of the packed triangle: the same factor, addresses c<t> + e."""
-    T = ktree(kpar)
-    nv, anc, depth, desc = T["nv"], T["anc"], T["depth"], T["desc"]
-    ndl = (nv + 31) // 32
-    assert max(depth) <= 64, "nv128 perm_chol_loop: at most 64 ancestors (two registers on 32 lanes)"
-    rows = lambda t: [r for r in range(32 * t, min(32 * t + 32, nv))]
-    D = [max(depth[r] for r in rows(t)) for t in range(ndl)]
-    base = [sum(D[u] for u in range(t)) for t in range(ndl)]
-    ntab = max(base[-1] + D[-1], 1)
-    off = [0] * (ntab * 32)
-    for t in range(ndl):
-        for r in rows(t):
-            for e, c in enumerate(reversed(anc[r])):
-                off[(base[t] + e) * 32 + (r & 31)] = _ptri(perm[r], perm[c])
-    lane_of = lambda t, l: 32 * t + l
-    dep = [depth[lane_of(t, l)] if lane_of(t, l) < nv else -1 for t in range(ndl) for l in range(32)]
-    pv = [perm[lane_of(t, l)] if lane_of(t, l) < nv else 0 for t in range(ndl) for l in range(32)]
-    ancm = [sum(1 << (i & 31) for i in anc[k] if i >> 5 == u) for k in range(nv) for u in range(ndl)]
-    rf = T["root_first"]
-    dm = [sum(1 << (j & 31) for j in desc[i] if j >> 5 == t) for i in rf for t in range(ndl)]
-    lst = lambda v: ", ".join(map(str, v))
-    F = "0xffffffffu"
-    cb = _cbase(depth)
-    o = [f"// (nv128 stage 4) {name}: see forest_engine.nv128.perm_chol_loop"]
-    if cl:
-        o += [f"__device__ const unsigned short {pfx}_cb[{ndl * 32}] = "
-              f"{{{lst([cb[lane_of(t, l)] if lane_of(t, l) < nv else 0 for t in range(ndl) for l in range(32)])}}};",
-              f"__constant__ unsigned short {pfx}_cbk[{nv}] = {{{lst(cb[:nv])}}};",
-              f"__constant__ unsigned char {pfx}_kd[{nv}] = {{{lst(depth)}}};"]
-    else:
-        o.append(f"__device__ const unsigned short {pfx}_off[{ntab * 32}] = {{{lst(off)}}};")
-    o += [f"__device__ const signed char {pfx}_dep[{ndl * 32}] = {{{lst(dep)}}};",
-         f"__device__ const unsigned char {pfx}_pv[{ndl * 32}] = {{{lst(pv)}}};",
-         f"__constant__ unsigned {pfx}_anc[{nv * ndl}] = {{{lst(ancm)}}};",
-         f"__constant__ unsigned char {pfx}_rf[{nv}] = {{{lst(rf)}}};",
-         f"__constant__ unsigned char {pfx}_pk[{nv}] = {{{lst(perm)}}};",
-         f"__constant__ unsigned {pfx}_desc[{nv * ndl}] = {{{lst(dm)}}};",
-         f"__device__ __noinline__ void {name}(const float* A, float* L, float* b, int lane, bool back = true) {{",
-         "  const unsigned bit = 1u << lane;"]
-    if not cl:
-        o.append(f"  const unsigned short* off = {pfx}_off + lane;")
-    o.append("  __syncwarp();")
-    for t in range(ndl):
-        r = f"lane + {32 * t}"
-        if cl:
-            o.append(f"  const int d{t} = {pfx}_dep[{r}], p{t} = {pfx}_pv[{r}], c{t} = {pfx}_cb[{r}];"
-                     "  // depth, dof, the row's start on the closure")
-            regs = [f"a{t}_{e} = d{t} > {e} ? A[c{t} + {e}] : 0.f" for e in range(D[t])]
-            o.append("  float " + ", ".join(regs + [f"g{t} = d{t} >= 0 ? A[c{t} + d{t}] : 0.f"]) + ";")
-        else:
-            o.append(f"  const int d{t} = {pfx}_dep[{r}], p{t} = {pfx}_pv[{r}], o{t} = p{t} * (p{t} + 1) / 2;"
-                     "  // depth, dof, TRI(dof, 0)")
-            regs = [f"a{t}_{e} = d{t} > {e} ? A[off[{(base[t] + e) * 32}]] : 0.f" for e in range(D[t])]
-            o.append("  float " + ", ".join(regs + [f"g{t} = d{t} >= 0 ? A[o{t} + p{t}] : 0.f"]) + ";")
-        o.append(f"  float y{t} = d{t} >= 0 ? b[p{t}] : 0.f;")
-    o.append("  __syncwarp();  // (A and b read: L may alias A)")
-    for t in range(ndl):
-        wide = D[t] > 32
-        o.append(f"  for (int k = {32 * t}; k <= {min(32 * t + 31, nv - 1)}; k++) {{  // the pivots of slot {t}")
-        o.append("    const int sl = k & 31;")
-        o.append(f"    const float dkk = fmaxf(__shfl_sync({F}, g{t}, sl), 1e-30f);")
-        o.append("    float inv;")
-        o.append('    asm("rsqrt.approx.ftz.f32 %0, %1;" : "=f"(inv) : "f"(dkk));')
-        o.append("    inv = TMUL(inv, TFMS(TMUL(TMUL(0.5f, dkk), inv), inv, 1.5f));")
-        o.append(f"    const float z = TMUL(__shfl_sync({F}, y{t}, sl), inv);")
-        if D[t]:
-            o.append("    float w = 0.f" + (", w1 = 0.f;" if wide else ";") + "  // r_lane (, r_lane+32)")
-        for e in range(D[t]):
-            o.append(f"    const float r{e} = TMUL(__shfl_sync({F}, a{t}_{e}, sl), inv);  // (0 from depth k on)")
-            o.append(f"    if (lane == {e}) w = r{e};" if e < 32 else f"    if (lane == {e - 32}) w1 = r{e};")
-        keep = " ".join(f"a{t}_{e} = r{e};" for e in range(D[t]))
-        o.append(f"    if (lane == sl) {{ {keep} g{t} = TMUL(dkk, inv); y{t} = z; }}  // (the finished row of R)")
-        for u in range(t, ndl):
-            if not D[t]:
-                break
-            o.append(f"    {{ const unsigned am = {pfx}_anc[k * {ndl} + {u}];")
-            if wide and D[u] > 32:
-                o.append(f"      if (am) {{ const float c0 = __shfl_sync({F}, w, d{u} & 31), "
-                         f"c1 = __shfl_sync({F}, w1, d{u} & 31), c = d{u} >= 32 ? c1 : c0;")
-            else:
-                o.append(f"      if (am) {{ const float c = __shfl_sync({F}, w, d{u} & 31);")
-            o.append("        if (am & bit) {")
-            for e in range(min(D[u], D[t])):
-                o.append(f"          a{u}_{e} = TFMS(c, r{e}, a{u}_{e});")
-            o.append(f"          g{u} = TFMS(c, c, g{u}); y{u} = TFMS(c, z, y{u});")
-            o.append("        } } }")
-        o.append("  }")
-    for t in range(ndl):
-        o.append(f"  if (d{t} >= 0) L[c{t} + d{t}] = g{t};" if cl else f"  if (d{t} >= 0) L[o{t} + p{t}] = g{t};")
-        for e in range(D[t]):
-            o.append(f"  if (d{t} > {e}) L[c{t} + {e}] = a{t}_{e};" if cl else
-                     f"  if (d{t} > {e}) L[off[{(base[t] + e) * 32}]] = a{t}_{e};")
-    o.append("  __syncwarp();")
-    o.append("  const float " + ", ".join(f"rq{t} = __frcp_rn(d{t} >= 0 ? g{t} : 1.f)" for t in range(ndl))
-             + ";  // (stage 6: the reciprocals of the diagonal before the chain)")
-    o.append("  if (back)  // (false: z = R'^-1 b to b, for hp_lowrank)")
-    o.append("  for (int q = 0; q < NV; q++) {  // R x = z, root first")
-    ysel = " : ".join([f"si == {t} ? y{t}" for t in range(ndl - 1)] + [f"y{ndl - 1}"])
-    csel = " : ".join([f"si == {t} ? rq{t}" for t in range(ndl - 1)] + [f"rq{ndl - 1}"])
-    if cl:
-        o.append(f"    const int i = {pfx}_rf[q], li = i & 31, si = i >> 5, ki = {pfx}_kd[i];")
-        o.append(f"    const float a_ = __shfl_sync({F}, {ysel}, li), r_ = __shfl_sync({F}, {csel}, li);")
-        o.append(f"    const float x = {_mk_div('a_', 'r_', f'L[{pfx}_cbk[i] + ki]')};")
-    else:
-        o.append(f"    const int i = {pfx}_rf[q], li = i & 31, si = i >> 5, pi = {pfx}_pk[i], ti = pi * (pi + 1) / 2;")
-        o.append(f"    const float a_ = __shfl_sync({F}, {ysel}, li), r_ = __shfl_sync({F}, {csel}, li);")
-        o.append(f"    const float x = {_mk_div('a_', 'r_', 'L[ti + pi]')};")
-    for t in range(ndl):
-        o.append(f"    if (lane == li && si == {t}) y{t} = x;")
-        ent = f"L[c{t} + ki]" if cl else f"L[p{t} > pi ? o{t} + pi : ti + p{t}]"
-        o.append(f"    if ({pfx}_desc[q * {ndl} + {t}] & bit) y{t} = TFMS({ent}, x, y{t});")
-    o.append("  }")
-    o.append("  __syncwarp();")
-    for t in range(ndl):
-        o.append(f"  if (d{t} >= 0) b[p{t}] = y{t};")
-    o.append("  __syncwarp();")
-    o.append("}")
-    return ("#define TFMS(a, b, c) __fmaf_rn(-(a), (b), (c))\n#define TMUL(a, b) __fmul_rn((a), (b))\n"
-            + "\n".join(o) + "\n#undef TFMS\n#undef TMUL\n")
+    are perm[r], b := A^-1 b in place. cl (the pattern storage): A and L stored on the closure itself (clayout)."""
+    return _chol_loop_emit(ktree(kpar), name, pfx, "perm", perm=perm, cl=cl)
 
 
 def perm_solve_loop(kpar, perm, name, div="div_fast(y_, d, rcp_step(d))", pfx=None, cl=False):
@@ -1133,98 +1113,6 @@ def storage(m):
     cl = clayout(hpattern(m)) if lh else None
     return dict(lq=lq, lh=lh, ntri=ntri, nnz_lq=tl["nnz"] if lq else ntri, nnz_lh=cl["nnz"] if lh else ntri,
                 tl=tl, cl=cl)
-
-
-def _tree_chol_loop_map(par, name, aidx, lidx, pfx):
-    T = tree(par)
-    nv, anc, depth, desc = T["nv"], T["anc"], T["depth"], T["desc"]
-    ndl = (nv + 31) // 32
-    rows = lambda t: [r for r in range(32 * t, min(32 * t + 32, nv))]
-    D = [max(depth[r] for r in rows(t)) for t in range(ndl)]
-    base = [sum(D[u] for u in range(t)) for t in range(ndl)]
-    ntab = max(base[-1] + D[-1], 1)
-    aoff, loff = [0] * (ntab * 32), [0] * (ntab * 32)
-    for t in range(ndl):
-        for r in rows(t):
-            for e, c in enumerate(reversed(anc[r])):
-                aoff[(base[t] + e) * 32 + (r & 31)] = aidx(r, c)
-                loff[(base[t] + e) * 32 + (r & 31)] = lidx(r, c)
-    same = aoff == loff
-    assert max(depth) <= 32, "nv128 tree_chol_loop: at most 32 ancestors (one lane each)"
-    dep = [depth[32 * t + l] if 32 * t + l < nv else -1 for t in range(ndl) for l in range(32)]
-    ad = [aidx(32 * t + l, 32 * t + l) if 32 * t + l < nv else 0 for t in range(ndl) for l in range(32)]
-    ld = [lidx(k, k) for k in range(nv)]
-    ancm = [sum(1 << (i & 31) for i in anc[k] if i >> 5 == u) for k in range(nv) for u in range(ndl)]
-    rf = T["root_first"]
-    dm = [sum(1 << (j & 31) for j in desc[i] if j >> 5 == t) for i in rf for t in range(ndl)]
-    lst = lambda v: ", ".join(map(str, v))
-    F = "0xffffffffu"
-    lo = f"{pfx}_aoff" if same else f"{pfx}_loff"
-    o = [f"// (nv128 stage 5) {name}: forest_engine.nv128.tree_chol_loop with A and L stored on patterns",
-         f"__device__ const unsigned short {pfx}_aoff[{ntab * 32}] = {{{lst(aoff)}}};"]
-    if not same:
-        o.append(f"__device__ const unsigned short {pfx}_loff[{ntab * 32}] = {{{lst(loff)}}};")
-    o += [f"__device__ const signed char {pfx}_dep[{ndl * 32}] = {{{lst(dep)}}};",
-          f"__device__ const unsigned short {pfx}_ad[{ndl * 32}] = {{{lst(ad)}}};",
-          f"__constant__ unsigned short {pfx}_ld[{nv}] = {{{lst(ld)}}};",
-          f"__constant__ unsigned char {pfx}_dk[{nv}] = {{{lst(depth)}}};",
-          f"__constant__ unsigned {pfx}_anc[{nv * ndl}] = {{{lst(ancm)}}};",
-          f"__constant__ unsigned char {pfx}_rf[{nv}] = {{{lst(rf)}}};",
-          f"__constant__ unsigned {pfx}_desc[{nv * ndl}] = {{{lst(dm)}}};",
-          f"__device__ __noinline__ void {name}(const float* A, float* L, float* b, int lane) {{",
-          "  const unsigned bit = 1u << lane;",
-          f"  const unsigned short* off = {pfx}_aoff + lane;",
-          "  __syncwarp();"]
-    for t in range(ndl):
-        r = f"lane + {32 * t}"
-        o.append(f"  const int d{t} = {pfx}_dep[{r}];  // the row's depth")
-        regs = [f"a{t}_{e} = d{t} > {e} ? A[off[{(base[t] + e) * 32}]] : 0.f" for e in range(D[t])]
-        o.append("  float " + ", ".join(regs + [f"g{t} = d{t} >= 0 ? A[{pfx}_ad[{r}]] : 0.f"]) + ";")
-        o.append(f"  float y{t} = d{t} >= 0 ? b[{r}] : 0.f;")
-    o.append("  __syncwarp();  // (A and b read: L may alias A)")
-    for t in reversed(range(ndl)):
-        o.append(f"  for (int k = {min(32 * t + 31, nv - 1)}; k >= {32 * t}; k--) {{  // the pivots of slot {t}")
-        o.append("    const int sl = k & 31;")
-        o.append(f"    const float dkk = fmaxf(__shfl_sync({F}, g{t}, sl), 1e-30f);")
-        o.append("    float inv;")
-        o.append('    asm("rsqrt.approx.ftz.f32 %0, %1;" : "=f"(inv) : "f"(dkk));')
-        o.append("    inv = TMUL(inv, TFMS(TMUL(TMUL(0.5f, dkk), inv), inv, 1.5f));")
-        o.append(f"    const float z = TMUL(__shfl_sync({F}, y{t}, sl), inv);")
-        o.append("    float w = 0.f;  // r_lane")
-        for e in range(D[t]):
-            o.append(f"    const float r{e} = TMUL(__shfl_sync({F}, a{t}_{e}, sl), inv);  // (0 from depth k on)")
-            o.append(f"    if (lane == {e}) w = r{e};")
-        o.append(f"    if (lane < {pfx}_dk[k]) L[{lo}[({base[t]} + lane) * 32 + sl]] = w;")
-        o.append(f"    if (lane == sl) {{ L[{pfx}_ld[k]] = g{t} = TMUL(dkk, inv); y{t} = z; }}")
-        for u in range(t + 1):
-            o.append(f"    {{ const unsigned am = {pfx}_anc[k * {ndl} + {u}];")
-            o.append(f"      if (am) {{ const float c = __shfl_sync({F}, w, d{u} & 31);")
-            o.append("        if (am & bit) {")
-            for e in range(min(D[u], D[t])):
-                o.append(f"          a{u}_{e} = TFMS(c, r{e}, a{u}_{e});")
-            o.append(f"          g{u} = TFMS(c, c, g{u}); y{u} = TFMS(c, z, y{u});")
-            o.append("        } } }")
-        o.append("  }")
-    o.append("  __syncwarp();")
-    o.append("  const float " + ", ".join(f"rq{t} = __frcp_rn(d{t} >= 0 ? g{t} : 1.f)" for t in range(ndl))
-             + ";  // (stage 6: the reciprocals of the diagonal before the chain)")
-    o.append("  for (int q = 0; q < NV; q++) {  // R x = z, root first")
-    o.append(f"    const int i = {pfx}_rf[q], li = i & 31, si = i >> 5, di = {pfx}_dk[i];")
-    ysel = " : ".join([f"si == {t} ? y{t}" for t in range(ndl - 1)] + [f"y{ndl - 1}"])
-    csel = " : ".join([f"si == {t} ? rq{t}" for t in range(ndl - 1)] + [f"rq{ndl - 1}"])
-    o.append(f"    const float a_ = __shfl_sync({F}, {ysel}, li), r_ = __shfl_sync({F}, {csel}, li);")
-    o.append(f"    const float x = {_mk_div('a_', 'r_', f'L[{pfx}_ld[i]]')};")
-    for t in range(ndl):
-        o.append(f"    if (lane == li && si == {t}) y{t} = x;")
-        o.append(f"    if ({pfx}_desc[q * {ndl} + {t}] & bit) y{t} = TFMS(L[{lo}[({base[t]} + di) * 32 + lane]], x, y{t});")
-    o.append("  }")
-    o.append("  __syncwarp();")
-    for t in range(ndl):
-        o.append(f"  if (d{t} >= 0) b[lane + {32 * t}] = y{t};")
-    o.append("  __syncwarp();")
-    o.append("}")
-    return ("#define TFMS(a, b, c) __fmaf_rn(-(a), (b), (c))\n#define TMUL(a, b) __fmul_rn((a), (b))\n"
-            + "\n".join(o) + "\n#undef TFMS\n#undef TMUL\n")
 
 
 def tree_solve_t(par, name="tree_solve_packed"):

@@ -383,16 +383,18 @@ def _stub_dir():
 def preprocess(text, defines, target):
     """sha of the unit after the C preprocessor (host cpp, system headers stubbed), whitespace collapsed: the device
     pass (__CUDA_ARCH__ of target) and the host pass. Equal hashes: the same code reaches the compiler."""
+    import shutil
     import subprocess
     import tempfile
     out = {}
     arch = int(target[3:]) * 10 if target.startswith("sm_") and target[3:].isdigit() else 860
+    cpp_bin = (["clang", "-E"] if sys.platform == "darwin" and shutil.which("clang") else ["cpp"])
     with tempfile.NamedTemporaryFile("w", suffix=".cu", delete=False) as f:
         f.write(text)
         path = f.name
     try:
         for pas, extra in (("device", [f"-D__CUDA_ARCH__={arch}"]), ("host", [])):
-            cmd = ["cpp", "-P", "-undef", "-nostdinc", "-x", "c++", "-I", str(_stub_dir()), "-D__CUDACC__",
+            cmd = [*cpp_bin, "-P", "-undef", "-nostdinc", "-x", "c++", "-I", str(_stub_dir()), "-D__CUDACC__",
                    "-D__CUDACC_VER_MAJOR__=12", "-D__CUDACC_VER_MINOR__=8", "-D__NVCC__",
                    *[d for d in defines if d.startswith(("-D", "-U"))], *extra, path]
             r = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, universal_newlines=True)

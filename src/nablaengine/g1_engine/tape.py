@@ -4,14 +4,10 @@ import numpy as np
 
 from nablaengine.g1_engine import step
 from nablaengine._shared import tri_unpack  # noqa: F401 (also this module's API)
-
-ALIGN = 32
-FLAG_UNSUPPORTED = 31
-FLAG_REFACT = 1 << 8
-FLAG_NONCONV = 1 << 9
-FLAG_SINGULAR = 1 << 10
-FLAG_VERIFY_DIFF = 1 << 11
-SINGULAR_NU = 5e-3
+from nablaengine.engine_common.plumbing import (
+    TAPE_ALIGN as ALIGN, FLAG_UNSUPPORTED, FLAG_REFACT, FLAG_NONCONV, FLAG_SINGULAR, FLAG_VERIFY_DIFF, SINGULAR_NU,
+    tape_decode_masks as _decode_masks, tape_header as _format_header,
+)
 CON_NONE = 0xFFFF
 CON_NONE_WIDE = 0xFFFFFFFF
 
@@ -98,13 +94,7 @@ def rec_words(m, max_contacts=None, terrain=False, max_rows=None, motor=False):
 def header(m, max_contacts=None, terrain=False, max_rows=None, motor=False):
     """#define OFF_* / REC_WORDS / TAPE_* for the engine's CUDA code (step.py)."""
     tab, total = _table(m, max_contacts, terrain, max_rows, motor)
-    lines = [f"#define REC_WORDS {total}  // tape record (tape.py): words per world and substep"]
-    lines += [f"#define {define} {off}  // {name}, {n} words" for name, define, off, n in tab]
-    lines += [f"#define TAPE_REFACT {FLAG_REFACT}u", f"#define TAPE_NONCONV {FLAG_NONCONV}u",
-              f"#define TAPE_SINGULAR {FLAG_SINGULAR}u", f"#define TAPE_VERIFY_DIFF {FLAG_VERIFY_DIFF}u",
-              f"#define TAPE_SINGULAR_NU {SINGULAR_NU}f",
-              f"#define TAPE_CON_NONE {CON_NONE_WIDE if _wide(m, terrain) else CON_NONE}u"]
-    return "\n" + "\n".join(lines) + "\n"
+    return _format_header(tab, total, CON_NONE_WIDE if _wide(m, terrain) else CON_NONE)
 
 
 def factor_forms(m):
@@ -140,13 +130,7 @@ def decode(arr, m, max_contacts=None, terrain=False, max_rows=None, motor=False)
                verify_diff=(flags & FLAG_VERIFY_DIFF) != 0, min_nu=a[..., lay["min_nu"][0]])
     if nefc > 255:
         out["nefc"] = u[..., lay["reserved"][0]].astype(np.int64)
-    cw = u[..., sl("clamp")].astype(np.uint64)
-    out["clamp"] = sum(cw[..., k] << np.uint64(32 * k) for k in range(cw.shape[-1]))
-    out["clamp_dof"] = ((cw[..., :, None] >> np.arange(32, dtype=np.uint64)) & np.uint64(1)).astype(bool).reshape(
-        cw.shape[:-1] + (-1,))[..., :m.nv]
-    zw = u[..., sl("zone")].astype(np.uint64)
-    out["zone"] = ((zw[..., :, None] >> np.arange(32, dtype=np.uint64)) & np.uint64(1)).astype(bool).reshape(
-        zw.shape[:-1] + (-1,))[..., :nefc]
+    out.update(_decode_masks(u, sl, m.nv, nefc))
     nc = max_contacts or step.maxcon(m)
     if _wide(m, terrain):
         e = u[..., sl("con")].astype(np.int64)

@@ -30,6 +30,5 @@ benchmarks/data/*.npz
 benchmarks/data/truth/*.npz
 fixtures/mjlab/mjw317_*.npz
 fixtures/robots/*/ref.npz
-fixtures/robots/n1/meshes/*.stl
 parity/data/data14/*.mpc_ctrl.npy
 parity/data/data14/*.mpc.json

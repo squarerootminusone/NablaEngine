@@ -10,7 +10,6 @@ import json
 from pathlib import Path
 
 import mujoco
-import numpy as np
 
 from hoi import scenes
 

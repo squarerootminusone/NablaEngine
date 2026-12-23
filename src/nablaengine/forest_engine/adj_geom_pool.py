@@ -46,14 +46,6 @@ HEAD = _cu.section("adj_geom_pool.cuh", "head")
 POOL_DEVICE = _cu.section("adj_geom_pool.cuh", "dev")
 
 
-def _extract_block(src, start_anchor, end_anchor, what):
-    if src.count(start_anchor) != 1:
-        raise RuntimeError(f"adj_geom_pool: {what} start anchor found {src.count(start_anchor)} times")
-    i = src.index(start_anchor)
-    j = src.index(end_anchor, i)
-    return src[i:j]
-
-
 def _wrap_geom_branch(src, start_anchor, macro_guard, what):
     """Wrap an `if (...) { ... return br;\n  }\n` branch inside adj_contact_geom with `#if !<macro> || defined(DK_ADJ_DEBUG)`."""
     if src.count(start_anchor) != 1:

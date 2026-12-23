@@ -253,16 +253,6 @@ def find(rel_path):
     return None
 
 
-def find_dir(rel_dir):
-    """Return the first existing directory ``Path`` for ``rel_dir`` containing files, else ``None``."""
-    rel = str(rel_dir).replace("\\", "/").lstrip("/")
-    for root in search_roots():
-        cand = root / rel
-        if cand.is_dir() and any(cand.iterdir()):
-            return cand
-    return None
-
-
 def resolve(rel_path, pack=None, download=True):
     """Resolve ``rel_path`` to an existing file, lazily downloading its owning pack if needed.
 

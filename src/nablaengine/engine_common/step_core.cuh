@@ -148,6 +148,14 @@ __device__ __forceinline__ bool add_contact(S& s, int pair, int slot, float dist
 // @endif
   s.con_pair[c] = pair;
   s.con_slot[c] = (unsigned char)slot;
+// @if FOREST
+#if HAS_TERRAIN
+  s.con_elem[c] = (unsigned short)(slot >> 8);
+#if TERRAIN_HF_NATIVE
+  s.con_aux[c] = 0u;
+#endif
+#endif
+// @endif
   s.con_dim[c] = PDIM(pair);
   s.con_dist[c] = dist;
   for (int k = 0; k < 3; k++) s.con_pos[c][k] = pos[k];
@@ -217,6 +225,9 @@ __device__ __forceinline__ bool pair_bound(const S& s, int pr, const float* fn) 
   int g1 = PG1(pr), g2 = PG2(pr);
   float dif[3] = {RSUB(s.gx[g2][0], s.gx[g1][0]), RSUB(s.gx[g2][1], s.gx[g1][1]), RSUB(s.gx[g2][2], s.gx[g1][2])};
   if (PPLANE(pr)) {
+#if HAS_TERRAIN && !TERRAIN_FLOOR
+    return false;  // (terrain build: the terrain replaces the floor)
+#endif
 #if FLOOR_G >= 0
     const float* n = fn;
 #else
@@ -459,10 +470,24 @@ __device__ void sort_contacts(S& s, int lane) {
     int pr[CPL], dm[CPL];
     unsigned char sl[CPL];
     float mu[CPL], ds[CPL];
+#if HAS_TERRAIN
+    unsigned short el[CPL];  // (forest_engine.terrain: the terrain element)
+#if TERRAIN_HF_NATIVE
+    unsigned ax[CPL];  // (the native candidate id)
+#endif
+#endif
 #pragma unroll
     for (int h = 0; h < CPL; h++) {
       const int c = lane + 32 * h;
-      if (c < n) { pr[h] = s.con_pair[c]; sl[h] = s.con_slot[c]; dm[h] = s.con_dim[c]; mu[h] = s.con_mu[c]; ds[h] = s.con_dist[c]; }
+      if (c < n) {
+        pr[h] = s.con_pair[c]; sl[h] = s.con_slot[c]; dm[h] = s.con_dim[c]; mu[h] = s.con_mu[c]; ds[h] = s.con_dist[c];
+#if HAS_TERRAIN
+        el[h] = s.con_elem[c];
+#if TERRAIN_HF_NATIVE
+        ax[h] = s.con_aux[c];
+#endif
+#endif
+      }
     }
     __syncwarp();
 #pragma unroll
@@ -470,6 +495,12 @@ __device__ void sort_contacts(S& s, int lane) {
       if (lane + 32 * h < n) {
         const int r = rank[h];
         s.con_pair[r] = pr[h]; s.con_slot[r] = sl[h]; s.con_dim[r] = dm[h]; s.con_mu[r] = mu[h]; s.con_dist[r] = ds[h];
+#if HAS_TERRAIN
+        s.con_elem[r] = el[h];
+#if TERRAIN_HF_NATIVE
+        s.con_aux[r] = ax[h];
+#endif
+#endif
       }
     }
   }
@@ -513,6 +544,9 @@ __device__ void sort_contacts(S& s, int lane) {
 // @endif
 }
 
+// @if FOREST
+// @slot terrain_dev
+// @endif
 template <class S>
 __device__ DK_INL_COLLIDE void collide_pair(S& s, int pair) {
   int g1 = PG1(pair), g2 = PG2(pair), t1 = c_gtype[g1], t2 = c_gtype[g2];
@@ -1598,6 +1632,9 @@ __device__ void substep_pre(S& s, const float* ctrl, int lane, float* rec) {
     SUBPROF(29);
     for (int i = lane; i < ncand; i += 32) collide_pair(s, s.cand[i]);
 // @if FOREST
+#if HAS_TERRAIN
+    collide_terrain(s, lane);
+#endif
 #undef FN
 // @endif
   }
@@ -1613,6 +1650,9 @@ __device__ void substep_pre(S& s, const float* ctrl, int lane, float* rec) {
   if (lane == 0 && s.ncon > MAXCON) s.unsupported |= 4;
 // @if FOREST
   int ncon = uniform_int(min(s.ncon, MAXCON), CON_BITS);
+#if HAS_TERRAIN
+  terrain_sort_contacts(s, ncon, lane);
+#endif
 // @else
   int ncon = uniform_int(min(s.ncon, MAXCON), 7);
 // @endif
@@ -1748,6 +1788,23 @@ __device__ void substep_pre(S& s, const float* ctrl, int lane, float* rec) {
     ndof += __popc(bal);
   }
   con_jv(s, s.qvel, lane);  // contact J qvel for the contact rows' velocities (its __syncwarp also publishes the above)
+// @if FOREST
+#if OBJ_VEL
+  for (int c = lane; c < ncon; c += 32)  // (forest_engine.terrain, OBJ_VEL) relative to the object slot's surface
+    if (s.con_pair[c] >= NPAIR && s.con_elem[c] >= OBJ_E0) {
+      const int e = s.con_elem[c] - OBJ_E0;
+      float p[3], fr[9], u[3], A[3];
+      for (int t = 0; t < 3; t++) p[t] = s.con_pos[c][t];
+      for (int t = 0; t < 9; t++) fr[t] = s.con_frame[c][t];
+      obj_point_motion(e, p, fr, u, A);
+      for (int d = 0; d < 3; d++) s.con_dot[c][d] -= dot3(fr + 3 * d, u);
+#if HAS_CONDIM4
+      s.con_dot[c][3] -= dot3(fr, obj_vel(e) + 3);
+#endif
+    }
+  __syncwarp();
+#endif
+// @endif
   // then one lane per job, a dof row (job j < ndof) or a contact (c = j - ndof): impedance, D and aref of its rows;
   // contact c's first row is ndof + c + 3 * (the number of condim-3 contacts before c)
 // @if FOREST
@@ -1798,6 +1855,21 @@ __device__ void substep_pre(S& s, const float* ctrl, int lane, float* rec) {
       float k, bb, imp;
       kbimp(sref, simp, pos, h, &k, &bb, &imp);
       float D = efc_D(iw, imp);
+// @if FOREST
+#if OBJ_VEL
+      if (con && s.con_pair[c] >= NPAIR && s.con_elem[c] >= OBJ_E0 && bb != 0.f) {  // (OBJ_VEL) the slot's acceleration
+        const int e = s.con_elem[c] - OBJ_E0;
+        float p[3], fr[9], u[3], A[3];
+        for (int t = 0; t < 3; t++) p[t] = s.con_pos[c][t];
+        for (int t = 0; t < 9; t++) fr[t] = s.con_frame[c][t];
+        obj_point_motion(e, p, fr, u, A);
+        for (int d = 0; d < 3; d++) s.con_dot[c][d] -= dot3(fr + 3 * d, A) / bb;
+#if HAS_CONDIM4
+        s.con_dot[c][3] -= dot3(fr, obj_vel(e) + 12) / bb;
+#endif
+      }
+#endif
+// @endif
       if (!con) {
         s.efc_D[j] = D; s.efc_aref[j] = -k * imp * pos - bb * (s.efc_b[j] * s.qvel[i]);
       } else {
@@ -1859,12 +1931,39 @@ __device__ void substep_pre(S& s, const float* ctrl, int lane, float* rec) {
 // @endif
     }
 // @if FOREST
+#if HAS_TERRAIN
+  if (rec)  // tape (terrain): the contacts' terrain elements, 16 bits each
+    for (int i = lane; i < (MAXCON + 1) / 2; i += 32) {
+      const unsigned x0 = 2 * i < ncon ? (unsigned)s.con_elem[2 * i] : 0u;
+      const unsigned x1 = 2 * i + 1 < ncon ? (unsigned)s.con_elem[2 * i + 1] : 0u;
+      __stcs(rec + OFF_TELEM + i, __uint_as_float(x0 | x1 << 16));
+    }
+#if TERRAIN_HF_NATIVE
+  if (rec)  // tape (native heightfields): the contacts' candidate ids
+    for (int i = lane; i < MAXCON; i += 32) __stcs(rec + OFF_TAUX + i, __uint_as_float(i < ncon ? s.con_aux[i] : 0u));
+#endif
+#endif
+#if FEAT_NOSLIP
+  if (rec) {  // tape (forest_engine.noslip): each contact's position, frame and its rows' D
+    __syncwarp();
+    for (int i = lane; i < MAXCON; i += 32) {
+      float* o = rec + OFF_NSCON + NS_CON_WORDS * i;
+      const bool v = i < ncon;
+      for (int t = 0; t < 3; t++) __stcs(o + t, v ? s.con_pos[i][t] : 0.f);
+      for (int t = 0; t < 9; t++) __stcs(o + 3 + t, v ? s.con_frame[i][t] : 0.f);
+      __stcs(o + 12, v && s.con_nrow[i] > 0 ? s.efc_D[s.con_row[i]] : 0.f);
+    }
+  }
+#endif
   }  // warp 1 (or the only warp)
 // @endif
 }
 // @if FOREST
 
 // @slot free_gyro_defs
+#if FEAT_NOSLIP
+template <class S> __device__ void noslip_pass(S& s, int lane, float* rec);  // (forest_engine.noslip)
+#endif
 // @endif
 
 template <class S>
@@ -2029,12 +2128,14 @@ __device__ void substep_post(S& s, int iterations, int lane, int* niter_out, flo
   if (s.oforce) {  // the contacts' forces at the solution (the last substep): the rows' forces -s'(J a* - aref) on
     // their pieces, per contact in its frame (con_force: normal, t1, t2); recomputed here, as a re-assembly of H for
     // the tape reuses their memory
+#if !FEAT_NOSLIP
     for (int r = lane; r < s.nefc; r += 32) {
       float ds, dd, cst;
       row_eval(s, r, s.efc_jar[r], &ds, &dd, &cst);
       s.efc_jv[r] = -ds;
     }
     __syncwarp();
+#endif
     const int nc = min(s.ncon, MAXCON);
     for (int c = lane; c < nc; c += 32) {
       float g[CD];

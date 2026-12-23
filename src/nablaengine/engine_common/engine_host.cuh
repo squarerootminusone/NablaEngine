@@ -45,6 +45,9 @@ __global__ void k_substep(int nw, const float* qpos, const float* qvel, const fl
   int nit = 0;
 // @if FOREST
   for (int k = 0; k < nsub; k++) {
+#if OBJ_VEL
+    obj_advance(k, c_misc[0], lane);  // (forest_engine.terrain, OBJ_VEL) the slots at the substep
+#endif
     if (lane == 0) s.oforce = k == nsub - 1 ? s.con_fo : nullptr;  // the contact forces of the last substep
     __syncwarp();
     substep(s, ctrl + (size_t)w * NU, iterations, lane, &nit,
@@ -170,6 +173,9 @@ __device__ __forceinline__ void pre_world(SimP& s, Hand& g, int w, int lane, con
 // @if FOREST
   if (lane < 3) s.com[lane] = com[(size_t)w * COM_WORDS + lane];
   load_fixtures(s, com, w, lane);
+#if OBJ_VEL
+  obj_advance(k, c_misc[0], lane);  // (forest_engine.terrain, OBJ_VEL) the slots at the substep
+#endif
 // @else
   if (lane < 3) s.com[lane] = com[w * 3 + lane];
 // @endif
@@ -208,6 +214,12 @@ __device__ __forceinline__ void pre_world(SimP& s, Hand& g, int w, int lane, con
     for (int c = lane; c < n; c += 32) {
       s.con_pair[c] = g.con_pair[c]; s.con_slot[c] = g.con_slot[c]; s.con_dim[c] = g.con_dim[c];
       s.con_mu[c] = g.con_mu[c];
+#if HAS_TERRAIN
+      s.con_elem[c] = g.con_elem[c];  // (forest_engine.terrain)
+#if TERRAIN_HF_NATIVE
+      s.con_aux[c] = g.con_aux[c];
+#endif
+#endif
     }
     if (lane == 0) {
       s.ncon = g.ncon; s.min_nu_bits = g.min_nu_bits; s.unsupported = g.unsupported;
@@ -374,6 +386,9 @@ __global__ void SPLIT_PRE_BOUNDS k_pre_a(int nw, const float* qpos, const float*
   for (int i = lane; i < NV; i += 32) s.qvel[i] = qvel[(size_t)w * NV + i];
   if (lane < 3) s.com[lane] = com[(size_t)w * COM_WORDS + lane];
   load_fixtures(s, com, w, lane);
+#if OBJ_VEL
+  obj_advance(k, c_misc[0], lane);  // (forest_engine.terrain, OBJ_VEL) the slots at the substep
+#endif
   if (lane == 0) {
     s.fric = fric[w];
     s.unsupported = k ? g.unsupported : 0;
@@ -386,6 +401,12 @@ __global__ void SPLIT_PRE_BOUNDS k_pre_a(int nw, const float* qpos, const float*
   for (int c = lane; c < n; c += 32) {
     g.con_pair[c] = s.con_pair[c]; g.con_slot[c] = s.con_slot[c]; g.con_dim[c] = s.con_dim[c];
     g.con_mu[c] = s.con_mu[c];
+#if HAS_TERRAIN
+    g.con_elem[c] = s.con_elem[c];  // (forest_engine.terrain)
+#if TERRAIN_HF_NATIVE
+    g.con_aux[c] = s.con_aux[c];
+#endif
+#endif
   }
   for (int i = lane; i < NGEOMC; i += 32) {
     for (int t = 0; t < 3; t++) g.gx[i][t] = s.gx[i][t];
@@ -437,6 +458,12 @@ __global__ void k_ccd(const int2* cvq, const int* cvn, int cap, Hand* work, cons
     if (c >= MAXCON) { atomicOr(&g.unsupported, 4); continue; }
 #endif
     g.con_pair[c] = pair; g.con_slot[c] = (unsigned char)o.slot[j]; g.con_dim[c] = PDIM(pair);
+#if HAS_TERRAIN
+    g.con_elem[c] = 0;  // (forest_engine.terrain: a model pair)
+#if TERRAIN_HF_NATIVE
+    g.con_aux[c] = 0u;
+#endif
+#endif
     g.con_mu[c] = PFOOT(pair) ? fric[w] : PMU(pair);
     g.con_dist[c] = o.dist[j];
     for (int t = 0; t < 3; t++) g.con_pos[c][t] = o.pos[j][t];

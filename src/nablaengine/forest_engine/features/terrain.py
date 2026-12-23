@@ -152,252 +152,7 @@ def device_text(src):
     return g1.capbox_segs_source(src) + "\n" + dev.lstrip("\n") + "\n"
 
 
-STEP_HOOKS = (
-    ("""template <class S>
-__device__ DK_INL_COLLIDE void collide_pair(S& s, int pair) {""", None),
-    ("""  unsigned char con_slot[MAXCON];  // which contact of its pair (tape): plane-capsule end, parallel capsule-capsule candidate
-""",
-     """  unsigned char con_slot[MAXCON];  // which contact of its pair (tape): plane-capsule end, parallel capsule-capsule candidate
-  unsigned short con_elem[MAXCON];  // terrain builds: the contact's terrain element (add_contact's slot >> 8)
-"""),
-    ("""  float con_mu[MAXCON];
-  unsigned char con_slot[MAXCON];""",
-     """  float con_mu[MAXCON];
-  unsigned char con_slot[MAXCON];
-  unsigned short con_elem[MAXCON];"""),
-    ("""  s.con_slot[c] = (unsigned char)slot;
-""",
-     """  s.con_slot[c] = (unsigned char)slot;
-  s.con_elem[c] = (unsigned short)(slot >> 8);
-"""),
-    ("""      __stcs(rec + OFF_CON + i, __uint_as_float(e));
-    }
-""",
-     """      __stcs(rec + OFF_CON + i, __uint_as_float(e));
-    }
-  if (rec)  // tape (terrain): the contacts' terrain elements, 16 bits each
-    for (int i = lane; i < (MAXCON + 1) / 2; i += 32) {
-      const unsigned x0 = 2 * i < ncon ? (unsigned)s.con_elem[2 * i] : 0u;
-      const unsigned x1 = 2 * i + 1 < ncon ? (unsigned)s.con_elem[2 * i + 1] : 0u;
-      __stcs(rec + OFF_TELEM + i, __uint_as_float(x0 | x1 << 16));
-    }
-"""),
-    ("""  if (PPLANE(pr)) {
-#if FLOOR_G >= 0
-    const float* n = fn;""",
-     """  if (PPLANE(pr)) {
-#if !TERRAIN_FLOOR
-    return false;  // (terrain build: the terrain replaces the floor)
-#endif
-#if FLOOR_G >= 0
-    const float* n = fn;"""),
-    ("""    for (int i = lane; i < ncand; i += 32) collide_pair(s, s.cand[i]);
-""",
-     """    for (int i = lane; i < ncand; i += 32) collide_pair(s, s.cand[i]);
-    collide_terrain(s, lane);
-"""),
-    ("""  int ncon = uniform_int(min(s.ncon, MAXCON), CON_BITS);
-  {  // contact Jacobians:""",
-     """  int ncon = uniform_int(min(s.ncon, MAXCON), CON_BITS);
-  terrain_sort_contacts(s, ncon, lane);
-  {  // contact Jacobians:"""),
-)
-
-STEP_NATIVE_HOOKS = (
-    ("""  unsigned short con_elem[MAXCON];  // terrain builds: the contact's terrain element (add_contact's slot >> 8)
-""",
-     """  unsigned short con_elem[MAXCON];  // terrain builds: the contact's terrain element (add_contact's slot >> 8)
-  unsigned con_aux[MAXCON];  // native heightfield contacts: the candidate id (HfCand.pid), else 0
-"""),
-    ("""  unsigned char con_slot[MAXCON];
-  unsigned short con_elem[MAXCON];""",
-     """  unsigned char con_slot[MAXCON];
-  unsigned short con_elem[MAXCON];
-  unsigned con_aux[MAXCON];"""),
-    ("""  s.con_elem[c] = (unsigned short)(slot >> 8);
-  s.con_dim[c] = PDIM(pair);
-  s.con_dist[c] = dist;
-  for (int k = 0; k < 3; k++) s.con_pos[c][k] = pos[k];
-  for (int k = 0; k < 9; k++) s.con_frame[c][k] = frame[k];
-  s.con_mu[c] = PFOOT(pair) ? s.fric : PMU(pair);
-  return true;""",
-     """  s.con_elem[c] = (unsigned short)(slot >> 8);
-  s.con_aux[c] = 0u;
-  s.con_dim[c] = PDIM(pair);
-  s.con_dist[c] = dist;
-  for (int k = 0; k < 3; k++) s.con_pos[c][k] = pos[k];
-  for (int k = 0; k < 9; k++) s.con_frame[c][k] = frame[k];
-  s.con_mu[c] = PFOOT(pair) ? s.fric : PMU(pair);
-  return true;"""),
-    ("""      __stcs(rec + OFF_TELEM + i, __uint_as_float(x0 | x1 << 16));
-    }
-""",
-     """      __stcs(rec + OFF_TELEM + i, __uint_as_float(x0 | x1 << 16));
-    }
-  if (rec)  // tape (native heightfields): the contacts' candidate ids
-    for (int i = lane; i < MAXCON; i += 32) __stcs(rec + OFF_TAUX + i, __uint_as_float(i < ncon ? s.con_aux[i] : 0u));
-"""),
-)
-
-
 OBJ_VEL_SLOT = _cu.section("terrain_forest.cuh", "obj_vel")
-OBJ_VEL_FORWARD = (
-    ("  con_jv(s, s.qvel, lane);  // contact J qvel for the contact rows' velocities (its __syncwarp also publishes the "
-     "above)\n",
-     "  con_jv(s, s.qvel, lane);  // contact J qvel for the contact rows' velocities (its __syncwarp also publishes the "
-     "above)\n"
-     "  for (int c = lane; c < ncon; c += 32)  // (forest_engine.terrain, OBJ_VEL) relative to the object slot's surface\n"
-     "    if (s.con_pair[c] >= NPAIR && s.con_elem[c] >= OBJ_E0) {\n"
-     "      const int e = s.con_elem[c] - OBJ_E0;\n"
-     "      float p[3], fr[9], u[3], A[3];\n"
-     "      for (int t = 0; t < 3; t++) p[t] = s.con_pos[c][t];\n"
-     "      for (int t = 0; t < 9; t++) fr[t] = s.con_frame[c][t];\n"
-     "      obj_point_motion(e, p, fr, u, A);\n"
-     "      for (int d = 0; d < 3; d++) s.con_dot[c][d] -= dot3(fr + 3 * d, u);\n"
-     "#if HAS_CONDIM4\n"
-     "      s.con_dot[c][3] -= dot3(fr, obj_vel(e) + 3);\n"
-     "#endif\n"
-     "    }\n"
-     "  __syncwarp();\n"),
-    ("      float D = efc_D(iw, imp);\n",
-     "      float D = efc_D(iw, imp);\n"
-     "      if (con && s.con_pair[c] >= NPAIR && s.con_elem[c] >= OBJ_E0 && bb != 0.f) {  // (OBJ_VEL) the slot's acceleration\n"
-     "        const int e = s.con_elem[c] - OBJ_E0;\n"
-     "        float p[3], fr[9], u[3], A[3];\n"
-     "        for (int t = 0; t < 3; t++) p[t] = s.con_pos[c][t];\n"
-     "        for (int t = 0; t < 9; t++) fr[t] = s.con_frame[c][t];\n"
-     "        obj_point_motion(e, p, fr, u, A);\n"
-     "        for (int d = 0; d < 3; d++) s.con_dot[c][d] -= dot3(fr + 3 * d, A) / bb;\n"
-     "#if HAS_CONDIM4\n"
-     "        s.con_dot[c][3] -= dot3(fr, obj_vel(e) + 12) / bb;\n"
-     "#endif\n"
-     "      }\n"),
-)
-OBJ_VEL_HOST = (
-    ("    if (lane == 0) s.oforce = k == nsub - 1 ? s.con_fo : nullptr;  // the contact forces of the last substep\n",
-     "    obj_advance(k, c_misc[0], lane);  // (forest_engine.terrain, OBJ_VEL) the slots at the substep\n"
-     "    if (lane == 0) s.oforce = k == nsub - 1 ? s.con_fo : nullptr;  // the contact forces of the last substep\n",
-     1),
-    ("  load_fixtures(s, com, w, lane);\n  if (lane == 0) {\n    s.fric = fric[w];\n    s.unsupported = k ? g.unsupported : 0;",
-     "  load_fixtures(s, com, w, lane);\n"
-     "  obj_advance(k, c_misc[0], lane);  // (forest_engine.terrain, OBJ_VEL) the slots at the substep\n"
-     "  if (lane == 0) {\n    s.fric = fric[w];\n    s.unsupported = k ? g.unsupported : 0;", 2),
-)
-OBJ_VEL_ADJ_KERNEL = (
-    ("    const size_t r = (size_t)w * nsub + k;\n    adj_substep(",
-     "    const size_t r = (size_t)w * nsub + k;\n"
-     "    obj_advance(k, c_misc[0], lane);  // (forest_engine.terrain, OBJ_VEL) the slots at the substep\n"
-     "    adj_substep(", 1),
-)
-OBJ_VEL_ADJOINT = (
-    ("#define CS_N (HAS_CONDIM4 ? 33 : 24)",
-     "#define CS_OV (HAS_CONDIM4 ? 33 : 24)  // (forest_engine.terrain, OBJ_VEL) the slot's motion cotangents (18 + 6)\n"
-     "#define CS_N (CS_OV + 24)"),
-    ("  float Wv[3], Wa[3], Wl[3], cot[13], fg[12];  // cot = (d bar, p bar, frame bar): adj_contact_geom's cotangent\n",
-     "  const int oe = pair >= NPAIR && (slot >> 8) >= OBJ_E0 ? (slot >> 8) - OBJ_E0 : -1;  // (OBJ_VEL) its slot\n"
-     "  if (oe >= 0) {  // (forest_engine.terrain, OBJ_VEL) relative to the slot's surface\n"
-     "    float u[3], A[3];\n"
-     "    obj_point_motion(oe, p, fr, u, A);\n"
-     "    const float* ov = obj_vel(oe);\n"
-     "    for (int t = 0; t < 3; t++) { Vv[t] -= u[t]; Ov[t] -= ov[3 + t]; Va[t] -= A[t]; Oa[t] -= ov[12 + t]; }\n"
-     "  }\n"
-     "  float Wv[3], Wa[3], Wl[3], cot[13], fg[12];  // cot = (d bar, p bar, frame bar): adj_contact_geom's cotangent\n"),
-    ("  cot[1] = cot[2] = cot[3] = 0.f;\n  contact_pbar_motion(Wv, Wa, Wl, Ov, Oa, Ol, cot + 1);\n",
-     "  float og[24];  // (OBJ_VEL) the slot's motion cotangents (18), then the pose partials' contact parts (6)\n"
-     "#pragma unroll\n"
-     "  for (int t = 0; t < 24; t++) og[t] = 0.f;\n"
-
-     "  if (oe >= 0) {\n"
-     "    const float *ov = obj_vel(oe), *ob = dk_obj + 15 * oe;\n"
-     "    float rs[3], rd[3], r[3], x[3];\n"
-     "    obj_rot(ob, ov + 6, rs);\n"
-     "    obj_rot(ob, ov + 15, rd);\n"
-     "    for (int t = 0; t < 3; t++) r[t] = p[t] - ob[t];\n"
-     "    const float rn = dot3(fr, rs), dn = dot3(fr, rd), wn = dot3(fr, Wv), an = dot3(fr, Wa);\n"
-     "    for (int t = 0; t < 3; t++) cot[4 + t] += rn * Wv[t] + wn * rs[t] + dn * Wa[t] + an * rd[t];  // n bar\n"
-
-     "    float wt[3], at[3];\n"
-     "    for (int t = 0; t < 3; t++) { og[t] = Wv[t]; og[9 + t] = Wa[t]; wt[t] = Wv[t] - fr[t] * wn; at[t] = Wa[t] - fr[t] * an; }\n"
-     "    cross(r, Wv, og + 3);\n"
-
-     "    cross(r, Wa, og + 12);\n"
-     "#if HAS_CONDIM4\n"
-     "    for (int t = 0; t < 3; t++) { og[3 + t] += AWv[t]; og[12 + t] += AWa[t]; }\n"
-     "#endif\n"
-     "    for (int j = 0; j < 3; j++) {\n"
-     "      og[6 + j] = ob[3 + j] * wt[0] + ob[6 + j] * wt[1] + ob[9 + j] * wt[2];\n"
-     "      og[15 + j] = ob[3 + j] * at[0] + ob[6 + j] * at[1] + ob[9 + j] * at[2];\n"
-     "    }\n"
-     "    cross(rs, wt, x);  // the rotation partial's surface terms (og[21 ..] completed below)\n"
-     "    for (int t = 0; t < 3; t++) og[21 + t] = -x[t];\n"
-     "    cross(rd, at, x);\n"
-     "    for (int t = 0; t < 3; t++) og[21 + t] -= x[t];\n"
-     "  }\n"
-     "  cot[1] = cot[2] = cot[3] = 0.f;\n  contact_pbar_motion(Wv, Wa, Wl, Ov, Oa, Ol, cot + 1);\n"
-),
-    ("  for (int t = 0; t < 12; t++) cs[12 + t] = fg[t];\n",
-     "  for (int t = 0; t < 12; t++) cs[12 + t] = fg[t];\n"
-     "  if (oe >= 0) {  // (OBJ_VEL) the slot pose's partials without the robot geom's terms\n"
-     "    const float *ov = obj_vel(oe), *ob = dk_obj + 15 * oe;\n"
-     "    float x[3], y[3], nb[3], r[3];\n"
-     "    cross(Wv, ov + 3, x);\n"
-     "    cross(Wa, ov + 12, y);\n"
-     "    for (int t = 0; t < 3; t++) { og[18 + t] = cot[1 + t] + x[t] + y[t]; r[t] = p[t] - ob[t]; }\n"
-     "    make_frame_vjp(fr, cot + 4, nb);\n"
-     "    cross(fr, nb, x);\n"
-     "    cross(r, cot + 1, y);\n"
-     "    for (int t = 0; t < 3; t++) og[21 + t] += x[t] + y[t];\n"
-     "  }\n"
-     "#pragma unroll\n"
-     "  for (int t = 0; t < 24; t++) cs[CS_OV + t] = og[t];  // (OBJ_VEL)\n"),
-)
-OBJ_VEL_GRAD = (
-    ("  float qbar[NQ], vbar[NV], ubar[NU];  // cotangents of the substep's output, then of its input; ctrl (summed)\n",
-     "  float qbar[NQ], vbar[NV], ubar[NU];  // cotangents of the substep's output, then of its input; ctrl (summed)\n"
-     "  float ovbar[OBJ_VW * TERRAIN_NOBJ];  // (forest_engine.terrain, OBJ_VEL) the slots' motion cotangents (summed)\n"),
-    ("  for (int i = lane; i < NU; i += 32) s.ubar[i] = 0.f;\n",
-     "  for (int i = lane; i < NU; i += 32) s.ubar[i] = 0.f;\n"
-     "  for (int i = lane; i < OBJ_VW * TERRAIN_NOBJ; i += 32) s.ovbar[i] = 0.f;  // (OBJ_VEL)\n"),
-    ("    APROF(APROF_CONTACT_ROWS);\n",
-     "    APROF(APROF_CONTACT_ROWS);\n"
-     "    {  // (forest_engine.terrain, OBJ_VEL) the batch's object contacts' slot motion cotangents (after cb_coop)\n"
-     "      const int oe = cb >= 0 && pair >= NPAIR && (slot >> 8) >= OBJ_E0 ? (slot >> 8) - OBJ_E0 : -1;\n"
-     "      float g[18];\n"
-     "      const float t = dk_objt, tq = 0.5f * t * (t + c_misc[0]);  // d v_k / d a, d pos_k / d a\n"
-     "#pragma unroll\n"
-     "      for (int q = 0; q < 9; q++) { g[q] = cw[CS_OV + q]; g[9 + q] = cw[CS_OV + 9 + q] + t * cw[CS_OV + q]; }\n"
-     "      if (oe >= 0 && t > 0.f) {  // the slot's motion within the step through the contact geometry\n"
-     "        const float *ov = obj_vel(oe), *ob = dk_obj + 15 * oe, *X = s.X[c_gbody[PG2(pair)]];\n"
-     "        float xs[3], ts[3], r[3], u[3];\n"
-     "        for (int i = 0; i < 3; i++) { xs[i] = cw[CS_OV + 18 + i] - cw[18 + i]; r[i] = X[i] - ob[i]; }\n"
-     "        cross(r, cw + 18, u);\n"
-     "        for (int i = 0; i < 3; i++) ts[i] = cw[CS_OV + 21 + i] - cw[21 + i] - u[i];\n"
-     "        const float w0[3] = {ov[3] - t * ov[12], ov[4] - t * ov[13], ov[5] - t * ov[14]};  // the step's w\n"
-     "        const float ph[3] = {t * w0[0], t * w0[1], t * w0[2]}, th2 = dot3(ph, ph), th = sqrtf(th2);\n"
-     "        const float ca = th < 1e-3f ? 0.5f - th2 / 24.f : (1.f - cosf(th)) / th2;\n"
-     "        const float cb3 = th < 1e-3f ? 1.f / 6.f - th2 / 120.f : (th - sinf(th)) / (th2 * th);\n"
-     "        float a1[3], a2[3];\n"
-     "        cross(ph, ts, a1);\n"
-     "        cross(ph, a1, a2);\n"
-     "        for (int i = 0; i < 3; i++) {\n"
-     "          const float jt = ts[i] - ca * a1[i] + cb3 * a2[i];\n"
-     "          g[i] -= t * xs[i]; g[9 + i] -= tq * xs[i]; g[3 + i] -= t * jt; g[12 + i] -= tq * jt;\n"
-     "        }\n"
-     "      }\n"
-     "      unsigned om = __ballot_sync(0xffffffffu, oe >= 0);\n"
-     "      while (om) {  // slot by slot (uniform: om is the warp's)\n"
-     "        const int k = __shfl_sync(0xffffffffu, oe, __ffs(om) - 1);\n"
-     "        const bool mine = oe == k;\n"
-     "        om &= ~__ballot_sync(0xffffffffu, mine);\n"
-     "#pragma unroll\n"
-     "        for (int q = 0; q < 18; q++) {\n"
-     "          float sv = mine ? g[q] : 0.f;\n"
-     "          for (int o = 16; o > 0; o >>= 1) sv += __shfl_xor_sync(0xffffffffu, sv, o);\n"
-     "          if (lane == 0) s.ovbar[OBJ_VW * k + q] += sv;\n"
-     "        }\n"
-     "      }\n"
-     "    }\n"),
-)
 
 
 MAT_DECL = _cu.section("terrain_forest.cuh", "mat_decl")
@@ -558,94 +313,14 @@ def velocity_grad_out(src, terrain):
 
 
 def step_source(src, terrain, m=None):
-    """The forest's STEP_DEVICE + STEP_KERNEL (src) with the terrain's device code and hooks (m: the model, for box
-    robot geoms' CCD text, box_ccd_device)."""
+    """The forest's STEP_DEVICE + STEP_KERNEL (src) with the terrain's device code (m: the model, for box
+    robot geoms' CCD text, box_ccd_device); struct/loop hooks live under #if HAS_TERRAIN / TERRAIN_HF_NATIVE / OBJ_VEL."""
     dev = device_text(src)
     if m is not None and has_box_geoms(m, terrain):
         dev = box_ccd_device(m) + dev
     if _cfg(terrain).object_velocity:
         dev = dev + OBJ_VEL_SLOT
-    src = _patch.apply(src, [(a, dev + a if b is None else b) for a, b in STEP_HOOKS], "forward")
-    if _cfg(terrain).object_velocity:
-        src = _patch.apply(src, OBJ_VEL_FORWARD, "forward (object velocity)")
-    if _cfg(terrain).mode == "native":
-        src = _patch.apply(src, STEP_NATIVE_HOOKS, "forward (native)")
-    if m is not None and step.has_defer(m):
-        src = _patch.apply(src, DEFER_ENGINE_HOOKS, "forward (Hand)")
-    # step.sort_contacts runs in every build, so the terrain's own contact words must move with the contacts
-    src = _patch.apply(src, SORT_ELEM_HOOKS, "forward (sort_contacts)")
-    if _cfg(terrain).mode == "native":
-        src = _patch.apply(src, SORT_AUX_HOOKS, "forward (sort_contacts, native)")
-    return src
-
-
-SORT_ELEM_HOOKS = (
-    ("""    unsigned char sl[CPL];
-    float mu[CPL], ds[CPL];
-""", """    unsigned char sl[CPL];
-    float mu[CPL], ds[CPL];
-    unsigned short el[CPL];  // (forest_engine.terrain: the terrain element)
-"""),
-    ("""      if (c < n) { pr[h] = s.con_pair[c]; sl[h] = s.con_slot[c]; dm[h] = s.con_dim[c]; mu[h] = s.con_mu[c]; ds[h] = s.con_dist[c]; }
-""", """      if (c < n) { pr[h] = s.con_pair[c]; sl[h] = s.con_slot[c]; dm[h] = s.con_dim[c]; mu[h] = s.con_mu[c]; ds[h] = s.con_dist[c]; el[h] = s.con_elem[c]; }
-"""),
-    ("""        s.con_pair[r] = pr[h]; s.con_slot[r] = sl[h]; s.con_dim[r] = dm[h]; s.con_mu[r] = mu[h]; s.con_dist[r] = ds[h];
-""", """        s.con_pair[r] = pr[h]; s.con_slot[r] = sl[h]; s.con_dim[r] = dm[h]; s.con_mu[r] = mu[h]; s.con_dist[r] = ds[h];
-        s.con_elem[r] = el[h];
-"""),
-)
-SORT_AUX_HOOKS = (
-    ("""    unsigned short el[CPL];  // (forest_engine.terrain: the terrain element)
-""", """    unsigned short el[CPL];  // (forest_engine.terrain: the terrain element)
-    unsigned ax[CPL];  // (the native candidate id)
-"""),
-    ("""el[h] = s.con_elem[c]; }
-""", """el[h] = s.con_elem[c]; ax[h] = s.con_aux[c]; }
-"""),
-    ("""        s.con_elem[r] = el[h];
-""", """        s.con_elem[r] = el[h];
-        s.con_aux[r] = ax[h];
-"""),
-)
-
-DEFER_ENGINE_HOOKS = (
-    ("""  float gx[NGEOMC][3], gq[NGEOMC][4];  // k_pre_a's geom poses, for k_ccd
-  unsigned char con_slot[MAXCON];
-""", """  float gx[NGEOMC][3], gq[NGEOMC][4];  // k_pre_a's geom poses, for k_ccd
-  unsigned char con_slot[MAXCON];
-  unsigned short con_elem[MAXCON];  // (forest_engine.terrain: the contacts' terrain elements)
-#if TERRAIN_HF_NATIVE
-  unsigned con_aux[MAXCON];
-#endif
-"""),
-)
-DEFER_HOST_HOOKS = (
-    ("""      s.con_pair[c] = g.con_pair[c]; s.con_slot[c] = g.con_slot[c]; s.con_dim[c] = g.con_dim[c];
-      s.con_mu[c] = g.con_mu[c];
-""", """      s.con_pair[c] = g.con_pair[c]; s.con_slot[c] = g.con_slot[c]; s.con_dim[c] = g.con_dim[c];
-      s.con_mu[c] = g.con_mu[c];
-      s.con_elem[c] = g.con_elem[c];  // (forest_engine.terrain)
-#if TERRAIN_HF_NATIVE
-      s.con_aux[c] = g.con_aux[c];
-#endif
-"""),
-    ("""    g.con_pair[c] = s.con_pair[c]; g.con_slot[c] = s.con_slot[c]; g.con_dim[c] = s.con_dim[c];
-    g.con_mu[c] = s.con_mu[c];
-""", """    g.con_pair[c] = s.con_pair[c]; g.con_slot[c] = s.con_slot[c]; g.con_dim[c] = s.con_dim[c];
-    g.con_mu[c] = s.con_mu[c];
-    g.con_elem[c] = s.con_elem[c];  // (forest_engine.terrain)
-#if TERRAIN_HF_NATIVE
-    g.con_aux[c] = s.con_aux[c];
-#endif
-"""),
-    ("""    g.con_pair[c] = pair; g.con_slot[c] = (unsigned char)o.slot[j]; g.con_dim[c] = PDIM(pair);
-""", """    g.con_pair[c] = pair; g.con_slot[c] = (unsigned char)o.slot[j]; g.con_dim[c] = PDIM(pair);
-    g.con_elem[c] = 0;  // (forest_engine.terrain: a model pair)
-#if TERRAIN_HF_NATIVE
-    g.con_aux[c] = 0u;
-#endif
-"""),
-)
+    return _patch.slot(src, "terrain_dev", dev)
 
 
 _COM_LOAD = "  if (lane < 3) s.com[lane] = com[(size_t)w * COM_WORDS + lane];\n"
@@ -656,14 +331,8 @@ OBJECT_HOOKS = {"host": ((_COM_LOAD, _COM_LOAD + _OBJ_PTR, 3),),
                 "kinematics": ()}
 
 
-_CF_KSUB = "    if (lane == 0) {  // (contact_forces: the table carries the forces, oforce stays null)\n"
-
-
 def object_hooks(src, hooks, terrain, m=None):
-    """src with OBJECT_HOOKS[hooks] (step.OBJECT_*_HOOKS) for a terrain build with object slots, else unchanged; m (the
-    model; hooks "host"): with deferred pairs (step.has_defer) also DEFER_HOST_HOOKS."""
-    if m is not None and hooks == "host" and step.has_defer(m):
-        src = _patch.apply(src, DEFER_HOST_HOOKS, "host (deferred pairs)")
+    """src with OBJECT_HOOKS[hooks] (step.OBJECT_*_HOOKS) for a terrain build with object slots, else unchanged."""
     if not _cfg(terrain).objects:
         return src
     vel, mat = _cfg(terrain).object_velocity, getattr(_cfg(terrain), "object_material", False)
@@ -672,10 +341,7 @@ def object_hooks(src, hooks, terrain, m=None):
         from nablaengine import terrain as T
         off = (T.OBJ_WORDS + (T.OBJ_VEL_WORDS if vel else 0)) * int(_cfg(terrain).objects)
         ptr += f"  dk_omat = dk_obj + {off};  // the world's slot materials (forest_engine.terrain, OBJ_MAT)\n"
-    extra = {"host": OBJ_VEL_HOST, "adjoint": OBJ_VEL_ADJ_KERNEL, "kinematics": ()}[hooks] if vel else ()
-    for a, b, n in tuple((a, b.replace(_OBJ_PTR, ptr), n) for a, b, n in OBJECT_HOOKS[hooks]) + extra:
-        if src.count(a) == 0 and a == OBJ_VEL_HOST[0][0] and src.count(_CF_KSUB) == 1:
-            a, b = _CF_KSUB, b.replace(OBJ_VEL_HOST[0][0], _CF_KSUB)
+    for a, b, n in tuple((a, b.replace(_OBJ_PTR, ptr), n) for a, b, n in OBJECT_HOOKS[hooks]):
         if src.count(a) != n:
             raise RuntimeError(f"forest object hook anchor found {src.count(a)} times, expected {n}: {a[:70]!r}")
         src = src.replace(a, b)
@@ -698,33 +364,10 @@ def _adj_hooks():
                             pos, fr, nu, cot, gb);
   int g1 = PG1(pair), g2 = PG2(pair);
   return adj_contact_geom("""),
-        ("""  unsigned con[MAXCON];  // the record's contact table: pair | slot << 16
-""",
-         """  unsigned con[MAXCON];  // the record's contact table: pair | slot << 16
-  unsigned telem[(MAXCON + 1) / 2];  // the contacts' terrain elements, 16 bits each (terrain build)
-"""),
-        ("""  for (int i = lane; i < MAXCON; i += 32) s.con[i] = __float_as_uint(__ldcs(rec + OFF_CON + i));
-""",
-         """  for (int i = lane; i < MAXCON; i += 32) s.con[i] = __float_as_uint(__ldcs(rec + OFF_CON + i));
-  for (int i = lane; i < (MAXCON + 1) / 2; i += 32) s.telem[i] = __float_as_uint(__ldcs(rec + OFF_TELEM + i));
-"""),
-        ("""    const int pair = e & 0xFFFFu, slot = e >> 16, dim = on ? PDIM(pair) : 0;""",
-         """    const unsigned x = on ? (s.telem[c >> 1] >> (16 * (c & 1))) & 0xFFFFu : 0u;  // (terrain: the element)
-    const int pair = e & 0xFFFFu, slot = (int)(e >> 16 | x << 8), dim = on ? PDIM(pair) : 0;"""),
     )
 
 
 ADJ_NATIVE_HOOKS = (
-    ("""  unsigned telem[(MAXCON + 1) / 2];  // the contacts' terrain elements, 16 bits each (terrain build)
-""",
-     """  unsigned telem[(MAXCON + 1) / 2];  // the contacts' terrain elements, 16 bits each (terrain build)
-  unsigned taux[MAXCON];  // native heightfield contacts: the candidate ids
-"""),
-    ("""  for (int i = lane; i < (MAXCON + 1) / 2; i += 32) s.telem[i] = __float_as_uint(__ldcs(rec + OFF_TELEM + i));
-""",
-     """  for (int i = lane; i < (MAXCON + 1) / 2; i += 32) s.telem[i] = __float_as_uint(__ldcs(rec + OFF_TELEM + i));
-  for (int i = lane; i < MAXCON; i += 32) s.taux[i] = __float_as_uint(__ldcs(rec + OFF_TAUX + i));
-"""),
     ("""// a geom's pose cotangent (xbar, tbar = gb + 6 j of adj_contact_geom) onto its body's:""",
      """// adj_pair_geom with a terrain contact's candidate id
 __device__ __forceinline__ int adj_pair_geom_aux(int pair, int slot, unsigned aux, const float (*gx)[3],
@@ -748,8 +391,6 @@ def adjoint_source(src, terrain):
     """The forest's contact adjoint (adjoint_contact.source(m) + ADJ_DEVICE + ADJ_KERNEL) with the terrain contacts and
     the object pointer."""
     src = _patch.apply(src, _adj_hooks(), "adjoint")
-    if _cfg(terrain).object_velocity:
-        src = _patch.apply(src, OBJ_VEL_ADJOINT + OBJ_VEL_GRAD, "adjoint (object velocity)")
     if _cfg(terrain).mode == "native":
         src = _patch.apply(src, ADJ_NATIVE_HOOKS, "adjoint (native)")
     return object_hooks(src, "adjoint", terrain)

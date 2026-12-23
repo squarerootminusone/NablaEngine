@@ -73,7 +73,16 @@ def sim_struct(forest=False):
         f"  alignas(16) float con_J[MAXCON][{cd}][KDOF];  // (16-byte aligned: con_jv's 128-bit loads)\n"
         "  alignas(16) unsigned char con_dof[MAXCON][KDOF];\n"
         "  unsigned char con_slot[MAXCON];  // which contact of its pair (tape): plane-capsule end, parallel capsule-capsule candidate\n"
-        "  int con_nd[MAXCON];\n"
+        + (
+            "#if HAS_TERRAIN\n"
+            "  unsigned short con_elem[MAXCON];  // terrain builds: the contact's terrain element (add_contact's slot >> 8)\n"
+            "#if TERRAIN_HF_NATIVE\n"
+            "  unsigned con_aux[MAXCON];  // native heightfield contacts: the candidate id (HfCand.pid), else 0\n"
+            "#endif\n"
+            "#endif\n"
+            if forest else ""
+        )
+        + "  int con_nd[MAXCON];\n"
         "  unsigned long long con_mask[MAXCON];  // the support as dof bits (bit i: dof i; con_dof[c][k] is the k-th set bit)\n"
         "#ifdef DK_PROFILE\n"
         "  long long prof[NPROF], prof_t, prof_u;\n"
@@ -96,6 +105,12 @@ def split_structs(forest=False):
         "#if HAS_DEFER\n"
         "  float gx[NGEOMC][3], gq[NGEOMC][4];  // k_pre_a's geom poses, for k_ccd\n"
         "  unsigned char con_slot[MAXCON];\n"
+        "#if HAS_TERRAIN\n"
+        "  unsigned short con_elem[MAXCON];  // (forest_engine.terrain: the contacts' terrain elements)\n"
+        "#if TERRAIN_HF_NATIVE\n"
+        "  unsigned con_aux[MAXCON];\n"
+        "#endif\n"
+        "#endif\n"
         "#endif\n"
     ) if forest else ""
     hand_cap = (
@@ -185,7 +200,22 @@ def split_structs(forest=False):
         + hand_kv_force
         + "  float con_dist[MAXCON], con_pos[MAXCON][3], con_frame[MAXCON][9];  // substep_pre's (collision, Jacobians, rows)\n"
         "  SimNfull big;  // k_post's state of a world whose contacts or rows exceed SimN's capacity\n"
-        "};\n"
+        + (
+            "#if FEAT_NOSLIP\n"
+            "  // forest_engine.noslip: the pass's scratch (k_post)\n"
+            "  float ns_f[NEFC];  // the rows' forces (Newton, then noslip)\n"
+            "  float ns_f0[NEFC];  // the Newton forces f*\n"
+            "  float ns_Z[NS_CAP][NV];  // L^-1 g_k of direction k\n"
+            "  float ns_A[NS_CAP][NS_CAP];  // A = Z' Z = G M^-1 G'\n"
+            "  int ns_dir[NS_CAP];  // direction k: its first row | pair t << 10 (3: a frictionloss row) | contact << 12\n"
+            "  int ns_dst[NS_CAP];  // its final status (noslip.NS_STATUS)\n"
+            "  int ns_k0[MAXCON];  // contact c's first direction\n"
+            "  int ns_isl[NB];  // tree (root body) -> island representative, -1: no rows\n"
+            "  float ns_scale[NB];  // island representative -> 1 / trace(M) over its dofs\n"
+            "#endif\n"
+            if forest else ""
+        )
+        + "};\n"
         "\n"
         "struct SimP {  // substep_pre: smooth dynamics, qacc_smooth, collision, contact Jacobians (into Hand), rows (into Hand)\n"
         "  float Q[NB][4], X[NB][3];\n"
@@ -203,6 +233,15 @@ def split_structs(forest=False):
         "  int con_pair[MAXCON], con_dim[MAXCON], con_row[MAXCON], con_nrow[MAXCON], con_nd[MAXCON];\n"
         "  float con_mu[MAXCON];\n"
         "  unsigned char con_slot[MAXCON];\n"
+        + (
+            "#if HAS_TERRAIN\n"
+            "  unsigned short con_elem[MAXCON];\n"
+            "#if TERRAIN_HF_NATIVE\n"
+            "  unsigned con_aux[MAXCON];\n"
+            "#endif\n"
+            "#endif\n"
+            if forest else ""
+        )
         + simp_cap
         + "  float *con_dist, (*con_pos)[3], (*con_frame)[9];  // in Hand\n"
         f"  float (*con_J)[{cd}][KDOF];\n"
@@ -217,6 +256,7 @@ def split_structs(forest=False):
         "  long long prof[NPROF], prof_t, prof_u;\n"
         "#endif\n"
         "};\n"
+        + ("// @slot noslip_fwd\n" if forest else "")
     )
 
 
@@ -231,6 +271,12 @@ def adj_struct(forest=False):
     ) if forest else ""
     con_line = (
         "  unsigned con[MAXCON];  // the record's contact table: pair | slot << 16\n"
+        "#if HAS_TERRAIN\n"
+        "  unsigned telem[(MAXCON + 1) / 2];  // the contacts' terrain elements, 16 bits each (terrain build)\n"
+        "#if TERRAIN_HF_NATIVE\n"
+        "  unsigned taux[MAXCON];  // native heightfield contacts: the candidate ids\n"
+        "#endif\n"
+        "#endif\n"
         "  int hdr;  // the record's header: ncon | nefc << 8 | nlim << 18 | niter << 24\n"
     ) if forest else (
         "  unsigned con[(MAXCON + 1) / 2];  // the record's contact table: pair | slot << 9 per 16 bits\n"
@@ -256,7 +302,13 @@ def adj_struct(forest=False):
         "  float q[NQ], v[NV], a[NV], at[NV];  // input state, a*, a~ = a* - a_adv\n"
         "  float ny[NV], lam[NV];  // -y, lambda\n"
         f"  float qbar[NQ], vbar[NV], ubar[{nu}];  // cotangents of the substep's output, then of its input; ctrl (summed)\n"
-        "  float com[3], fric;\n"
+        + (
+            "#if OBJ_VEL\n"
+            "  float ovbar[OBJ_VW * TERRAIN_NOBJ];  // (forest_engine.terrain, OBJ_VEL) the slots' motion cotangents (summed)\n"
+            "#endif\n"
+            if forest else ""
+        )
+        + "  float com[3], fric;\n"
         + fix_line
         + "  unsigned clamp[(NV + 31) / 32];  // the record's actuator clamp mask (dof bits)\n"
         + kv_line
@@ -315,7 +367,24 @@ def adj_struct(forest=False):
         "#ifdef DK_PROFILE\n"
         "  long long aprof[NAPROF], aprof_t;  // phase cycles and counts of lane 0 (APROF), the last mark\n"
         "#endif\n"
-        "#if DK_ADJ_CLAMP_KV == 2\n"
+        + (
+            "#if FEAT_NOSLIP\n"
+            "  float ns_qn[NV], ns_an[NV], ns_l1[NV], ns_lN[NV], ns_u[NV], ns_w[NV], ns_g[NV], ns_zero[NV], ns_h[NS_QC];\n"
+            "  float ns_B[32][NV], ns_Q[NS_QC][NV], ns_R[NS_QC * (NS_QC + 1) / 2];\n"
+            "  float ns_Hb[32][NS_QC], ns_n0[32];\n"
+            "  int ns_dk[32];\n"
+            "  float ns_fns[MAXCON][6], ns_phi[MAXCON][6], ns_kap[MAXCON][3];\n"
+            "  int ns_col[MAXCON][3], ns_pass;\n"
+            "#if FEAT_NOSLIP_ELL\n"
+            "  float ns_Mt[NTRI];  // (elliptic) M~, packed\n"
+            "#endif\n"
+            "#if FEAT_NOSLIP_FLOSS\n"
+            "  float ns_kf[NV];  int ns_colf[NV];  // (frictionloss rows) kappa, Q column\n"
+            "#endif\n"
+            "#endif\n"
+            if forest else ""
+        )
+        + "#if DK_ADJ_CLAMP_KV == 2\n"
         f"  float u[{nu}], soft;  // the world's ctrl and delta (clamp_soft) for lam_soft (120 B: still 9 worlds per SM)\n"
         "#endif\n"
         + sur_block

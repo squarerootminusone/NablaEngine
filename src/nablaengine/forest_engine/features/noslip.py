@@ -213,27 +213,12 @@ def defines(m, max_contacts=None):
 
 
 
-HAND = """  // forest_engine.noslip: the pass's scratch (k_post)
-  float ns_f[NEFC];  // the rows' forces (Newton, then noslip)
-  float ns_f0[NEFC];  // the Newton forces f*
-  float ns_Z[NS_CAP][NV];  // L^-1 g_k of direction k
-  float ns_A[NS_CAP][NS_CAP];  // A = Z' Z = G M^-1 G'
-  int ns_dir[NS_CAP];  // direction k: its first row | pair t << 10 (3: a frictionloss row) | contact << 12
-  int ns_dst[NS_CAP];  // its final status (noslip.NS_STATUS)
-  int ns_k0[MAXCON];  // contact c's first direction
-  int ns_isl[NB];  // tree (root body) -> island representative, -1: no rows
-  float ns_scale[NB];  // island representative -> 1 / trace(M) over its dofs
-"""
-
-FWD_DECL = """
-#if NOSLIP
-template <class S> __device__ void noslip_pass(S& s, int lane, float* rec);  // (forest_engine.noslip)
-#endif
-"""
-
 FWD_DEVICE = _cu.section("noslip.cuh", "fwd")
-
 ELL_FWD_DEVICE = _cu.section("noslip.cuh", "ell_fwd")
+ELL_ADJ_DEVICE = _cu.section("noslip.cuh", "ell_adj")
+ELL_PSI_DEVICE = _cu.section("noslip.cuh", "ell_psi")
+ADJ_DEVICE = _cu.section("noslip.cuh", "adj")
+PSI_DEVICE = _cu.section("noslip.cuh", "psi")
 
 
 def _fwd_text(m):
@@ -298,160 +283,23 @@ def _fwd_text(m):
     return ELL_FWD_DEVICE + t
 
 
-PRE_ANCHOR = ("      __stcs(rec + OFF_CON + i, __uint_as_float(e));\n    }\n}\n")
-PRE_ADD = ("      __stcs(rec + OFF_CON + i, __uint_as_float(e));\n    }\n"
-           "  if (rec) {  // tape (forest_engine.noslip): each contact's position, frame and its rows' D\n"
-           "    __syncwarp();\n"
-           "    for (int i = lane; i < MAXCON; i += 32) {\n"
-           "      float* o = rec + OFF_NSCON + NS_CON_WORDS * i;\n"
-           "      const bool v = i < ncon;\n"
-           "      for (int t = 0; t < 3; t++) __stcs(o + t, v ? s.con_pos[i][t] : 0.f);\n"
-           "      for (int t = 0; t < 9; t++) __stcs(o + 3 + t, v ? s.con_frame[i][t] : 0.f);\n"
-           "      __stcs(o + 12, v && s.con_nrow[i] > 0 ? s.efc_D[s.con_row[i]] : 0.f);\n"
-           "    }\n"
-           "  }\n}\n")
-
-PRE_ANCHOR_W1 = ("      __stcs(rec + OFF_CON + i, __uint_as_float(e));\n    }\n  }  // warp 1 (or the only warp)\n")
-
 ZONE_BLOCK = ("  if (rec) {  // tape: the final zones and their Hessian factor, before the implicitfast solve overwrites L\n"
               "    unsigned z = zone_word(s, lane);\n"
               "    if (lane < (NEFC + 31) / 32) __stcs(rec + OFF_ZONE + lane, __uint_as_float(z));\n"
               "    tape_put(rec + OFF_LH, s.L, NTRI, OFF_LQ - OFF_LH, lane);\n"
               "  }\n")
 NITER = "  if (niter_out && lane == 0) *niter_out = it;\n"
-OFORCE_EVAL = ("    for (int r = lane; r < s.nefc; r += 32) {\n"
-               "      float ds, dd, cst;\n"
-               "      row_eval(s, r, s.efc_jar[r], &ds, &dd, &cst);\n"
-               "      s.efc_jv[r] = -ds;\n"
-               "    }\n"
-               "    __syncwarp();\n"
-               "    const int nc = min(s.ncon, MAXCON);\n")
 LQ_PUT = "    tape_put(rec + OFF_LQ, s.L, NTRI, REC_WORDS - OFF_LQ, lane);\n"
-POST_ANCHOR = "template <class S>\n__device__ void substep_post(S& s, int iterations, int lane, int* niter_out, float* rec) {\n"
-HAND_ANCHOR = "  SimNfull big;  // k_post's state of a world whose contacts or rows exceed SimN's capacity\n"
 
 
 def apply_forward(src, m, max_contacts=None, pairs=None):
     """The engine text (adjoint.cuda_source's) with the forward pass; asserts every anchor."""
+    src = _patch.feature(src, "NOSLIP")
     src = _patch.sub(src, "#define REC_WORDS", defines(m, max_contacts) + mask_text(m, pairs) + "#define REC_WORDS")
-    src = _patch.sub(src, HAND_ANCHOR, HAND_ANCHOR + HAND)
-    if src.count(PRE_ANCHOR) == 0 and src.count(PRE_ANCHOR_W1) == 1:
-        src = _patch.sub(src, PRE_ANCHOR_W1, PRE_ADD[:-len("}\n")] + "  }  // warp 1 (or the only warp)\n")
-    else:
-        src = _patch.sub(src, PRE_ANCHOR, PRE_ADD)
     src = _patch.sub(src, ZONE_BLOCK, "")
     src = _patch.sub(src, NITER, NITER + ZONE_BLOCK + "  noslip_pass(s, lane, rec);  // (forest_engine.noslip)\n")
-    src = _patch.sub(src, OFORCE_EVAL, "    const int nc = min(s.ncon, MAXCON);  // (noslip_pass left the rows' forces)\n")
     src = _patch.sub(src, LQ_PUT, "    tape_put(rec + OFF_LQ, s.L, NTRI, OFF_NSQN - OFF_LQ, lane);\n")
-    src = _patch.sub(src, POST_ANCHOR, FWD_DECL + POST_ANCHOR)
-    i = src.index("struct SimP {")
-    j = src.index("\n};\n", i) + 4
-    src = src[:j] + _fwd_text(m) + src[j:]
-    return src
-
-
-ELL_ADJ_DEVICE = r"""
-// ---------------------------------------------------------------- noslip adjoint, elliptic cone (forest_engine.noslip)
-// a contact's status for the adjoint: the tape's (0 interior, 1 on the ellipse, 2 zero, 3 untouched); on the ellipse
-// with no positive multiplier: as interior
-__device__ __forceinline__ int ns_ell_status(unsigned st, float la) {
-  const int s0 = (int)(st & 3u);
-  return s0 == 1 && !(la > 0.f) ? 0 : s0;
-}
-
-// the contact's Hessian block C (g1_engine.elliptic ell_coef's order) at the Newton rows' jar (ELL_NT rows of D0 the
-// normal row's D, friction f, torsional f3)
-__device__ __forceinline__ void ns_ell_C(const float* jar, int nr, int dim, float D0, float f, float f3, float* C) {
-  for (int q = 0; q < 10; q++) C[q] = 0.f;
-  if (nr <= 0) return;
-  if (dim < 3) { C[0] = jar[0] < 0.f ? D0 : 0.f; return; }
-  const float s2 = RMUL(ELL_ISQ, ELL_ISQ), Dt = D0 / s2;
-  const float mu = f * ELL_ISQ, N = jar[0] * mu;
-  const float u1 = nr > 1 ? jar[1] * f : 0.f, u2 = nr > 2 ? jar[2] * f : 0.f, u3 = nr > 3 ? jar[3] * f3 : 0.f;
-  const float TT = u1 * u1 + u2 * u2 + u3 * u3, T = TT <= 0.f ? 0.f : sqrtf(TT);
-  if (N >= mu * T || (T <= 0.f && N >= 0.f)) return;  // top zone
-  if (mu * N + T <= 0.f || (T <= 0.f && N < 0.f)) {  // bottom zone: the rows' D
-    C[0] = D0; C[2] = nr > 1 ? Dt : 0.f; C[4] = nr > 2 ? Dt : 0.f;
-    if (nr > 3) C[7] = D0 / RMUL(s2, RMUL(f, f) / RMUL(f3, f3));
-    return;
-  }
-  const float mu2 = mu * mu, dm = D0 / (mu2 * (1.f + mu2));
-  if (dm == 0.f) return;
-  ell_cone_hessian_c<true>(dm, mu, mu2, f, f3, N, u1, u2, u3, nr, C);
-}
-
-// M~ = M + sum over the contacts on their ellipse of J_c' P_c J_c, factored into s.L (s.L holds chol(M) on entry, and
-// keeps it when no contact is on its ellipse)
-__device__ __noinline__ void ns_ell_metric(Adj& s, const float* rec, int lane) {
-  const int ncon = s.hdr & 255, nlim = ((unsigned)s.hdr >> 18) & 63;
-  bool any = false;
-  for (int c = 0; c < ncon; c++) {
-    const int dim = PDIM(s.con[c] & 0xFFFFu);
-    if (dim < 3) continue;
-    const unsigned st = __float_as_uint(__ldcs(rec + OFF_NSST + c));
-    if (ns_ell_status(st, __ldcs(rec + OFF_NSCON + NS_CON_WORDS * c + 13)) == 1) { any = true; break; }
-  }
-  if (!any) return;
-  for (int i = lane; i < NV; i += 32)
-    for (int j = 0; j <= i; j++) {
-      float acc = 0.f;
-      for (int k = 0; k <= j; k++) acc += s.L[TRI(i, k)] * s.L[TRI(j, k)];
-      s.ns_Mt[TRI(i, j)] = acc;
-    }
-  __syncwarp();
-  int r0 = NFLOSS + nlim + NS_NEQR;
-  for (int c = 0; c < ncon; c++) {
-    const unsigned e = s.con[c];
-    const int pair = e & 0xFFFFu, dim = PDIM(pair);
-    const int nr = max(0, min(dim >= 3 ? (dim == 4 ? 4 : 3) : 1, NEFC - r0)), rc = r0;
-    r0 += dim >= 3 ? (dim == 4 ? 4 : 3) : 1;
-    if (dim < 3 || nr < 2) continue;
-    const float* cw = rec + OFF_NSCON + NS_CON_WORDS * c;
-    const unsigned st = __float_as_uint(__ldcs(rec + OFF_NSST + c));
-    const float la = __ldcs(cw + 13);
-    if (ns_ell_status(st, la) != 1) continue;
-    const int nb = nr - 1;
-    float p[3], fr[9], x[3] = {0.f, 0.f, 0.f}, mt[3];
-    for (int t = 0; t < 3; t++) p[t] = __ldcs(cw + t);
-    for (int t = 0; t < 9; t++) fr[t] = __ldcs(cw + 3 + t);
-    const float mu = PFOOT(pair) ? s.fric : PMU(pair);
-    mt[0] = mt[1] = mu;
-#if HAS_CONDIM4
-    mt[2] = dim == 4 ? PMUS(pair) : 0.f;
-#else
-    mt[2] = 0.f;
-#endif
-    const float fN = __ldcs(rec + OFF_NSF + rc);
-    for (int t = 0; t < nb; t++) x[t] = __ldcs(rec + OFF_NSF + rc + 1 + t);
-    float P[3][3];
-    for (int a = 0; a < 3; a++)
-      for (int b = 0; b < 3; b++)
-        P[a][b] = a < nb && b < nb ? ((a == b ? mt[a] * mt[a] : 0.f) - x[a] * x[b] / (fN * fN)) / la : 0.f;
-    for (int i = lane; i < NV; i += 32) {  // J_c's columns (the friction rows) into ns_B[0 .. 2]
-      float col[3], ang[3];
-      ns_dof_col(s, pair, p, i, col, ang);
-      s.ns_B[0][i] = dot3(fr + 3, col); s.ns_B[1][i] = dot3(fr + 6, col); s.ns_B[2][i] = nb > 2 ? dot3(fr, ang) : 0.f;
-    }
-    __syncwarp();
-    for (int i = lane; i < NV; i += 32) {
-      float u[3];
-      for (int a = 0; a < 3; a++) u[a] = P[a][0] * s.ns_B[0][i] + P[a][1] * s.ns_B[1][i] + P[a][2] * s.ns_B[2][i];
-      if (u[0] == 0.f && u[1] == 0.f && u[2] == 0.f) continue;
-      for (int j = 0; j <= i; j++) s.ns_Mt[TRI(i, j)] += u[0] * s.ns_B[0][j] + u[1] * s.ns_B[1][j] + u[2] * s.ns_B[2][j];
-    }
-    __syncwarp();
-  }
-#if NV > 64
-  chol_solve_dense(s.ns_Mt, s.L, s.ns_g, lane);
-#else
-  chol_solve_compact(s.ns_Mt, s.L, s.ns_g, lane);
-#endif
-  __syncwarp();
-}
-
-"""
-
-ELL_PSI_DEVICE = _cu.section("noslip.cuh", "ell_psi")
+    return _patch.slot(src, "noslip_fwd", _fwd_text(m))
 
 ELL_PSI_OLD4 = ("  contact_psi_vjp_ell4(Vv, Va, Vl, fr, mu, dim, zone, d, D, dD, k, b, imp, dimp, Wv, Wa, Wl, cot, cot + 4,"
                 " Ov, Oa, Ol, dim == 4 ? PMUS(pair) : 0.f, AWv, AWa, AWl);\n")
@@ -546,137 +394,6 @@ def _adj_text(m):
     return t[:k] + ELL_ADJ_DEVICE.lstrip("\n") + "\n" + t[k:]
 
 
-ADJ_STRUCT_ANCHOR = "#if DK_ADJ_CLAMP_KV == 2\n  float u[NU], soft;"
-ADJ_STRUCT = ("  // forest_engine.noslip: a*, a_ns, lam1, lam_tot, scratch, the free directions' QR in L^-1 space, per contact\n"
-              "  // the rows' f_ns - f*, psi and kappa (2 mu lam2), and the pass (1: B, 0: A)\n"
-              "  float ns_qn[NV], ns_an[NV], ns_l1[NV], ns_lN[NV], ns_u[NV], ns_w[NV], ns_g[NV], ns_zero[NV], ns_h[NS_QC];\n"
-              "  float ns_B[32][NV], ns_Q[NS_QC][NV], ns_R[NS_QC * (NS_QC + 1) / 2];  // a batch of L^-1 g, Q, R\n"
-              "  float ns_Hb[32][NS_QC], ns_n0[32];  // the batch's Gram-Schmidt coefficients, squared norms\n  int ns_dk[32];  // Q column -> its direction; direction -> contact | pair << 8\n"
-              "  float ns_fns[MAXCON][6], ns_phi[MAXCON][6], ns_kap[MAXCON][3];\n"
-              "  int ns_col[MAXCON][3], ns_pass;\n" + ADJ_STRUCT_ANCHOR)
-
-ADJ_DEVICE = _cu.section("noslip.cuh", "adj")
-
-PSI_DEVICE = r"""
-// pass A: contact_psi_vjp with the offset psi_e of each row added to u_e . V_lam in the force-value terms
-__device__ __forceinline__ void contact_psi_phi(const float* Vv, const float* Va, const float* Vl, const float* fr,
-                                                float mu, int dim, unsigned zone, float d, float D, float dD, float k,
-                                                float b, float imp, float dimp, const float* phi, float* Wv, float* Wa,
-                                                float* Wl, float* dbar, float* frbar
-#if HAS_CONDIM4
-                                                , const float* Ov, const float* Oa, const float* Ol, float mus,
-                                                float* AWv, float* AWa, float* AWl
-#endif
-                                                ) {
-  float vf[3], af[3], lf[3];
-#pragma unroll
-  for (int j = 0; j < 3; j++) {
-    vf[j] = dot3(fr + 3 * j, Vv); af[j] = dot3(fr + 3 * j, Va); lf[j] = dot3(fr + 3 * j, Vl);
-  }
-  float g = k * imp * d, gd = k * (imp + dimp * d);
-  float cl[3] = {0.f, 0.f, 0.f}, ca[3] = {0.f, 0.f, 0.f}, db = 0.f;
-#pragma unroll
-  for (int e = 0; e < 4; e++) {
-    if (!((zone >> e) & 1u) || (e > 0 && dim < 3)) continue;
-    const int t = 1 + (e >> 1);
-    float sm = (e & 1) ? -mu : mu;
-    float uv = vf[0], ua = af[0], ul = lf[0];
-    if (dim >= 3) { uv += sm * vf[t]; ua += sm * af[t]; ul += sm * lf[t]; }
-    const float uw = ul + phi[e];
-    float x = ua + g + b * uv, Dx = D * x, Dl = D * uw;
-    cl[0] += Dx; ca[0] += Dl;
-    if (dim >= 3) { cl[t] += sm * Dx; ca[t] += sm * Dl; }
-    db += uw * (dD * x + D * gd);
-  }
-#if HAS_CONDIM4
-  float awl = 0.f, awa = 0.f;
-  if (dim == 4) {
-    const float wv = dot3(fr, Ov), wa = dot3(fr, Oa), wl = dot3(fr, Ol);
-#pragma unroll
-    for (int e = 4; e < 6; e++) {
-      if (!((zone >> e) & 1u)) continue;
-      const float sm = (e & 1) ? -mus : mus;
-      const float uv = vf[0] + sm * wv, ua = af[0] + sm * wa, ul = lf[0] + sm * wl, uw = ul + phi[e];
-      const float x = ua + g + b * uv, Dx = D * x, Dl = D * uw;
-      cl[0] += Dx; ca[0] += Dl;
-      awl += sm * Dx; awa += sm * Dl;
-      db += uw * (dD * x + D * gd);
-    }
-  }
-#pragma unroll
-  for (int i = 0; i < 3; i++) { AWl[i] = awl * fr[i]; AWa[i] = awa * fr[i]; AWv[i] = b * AWa[i]; }
-#endif
-#pragma unroll
-  for (int i = 0; i < 3; i++) {
-    Wl[i] = cl[0] * fr[i] + cl[1] * fr[3 + i] + cl[2] * fr[6 + i];
-    Wa[i] = ca[0] * fr[i] + ca[1] * fr[3 + i] + ca[2] * fr[6 + i];
-    Wv[i] = b * Wa[i];
-  }
-  float ab[3] = {Va[0] + b * Vv[0], Va[1] + b * Vv[1], Va[2] + b * Vv[2]};
-#pragma unroll
-  for (int j = 0; j < 3; j++)
-#pragma unroll
-    for (int i = 0; i < 3; i++) frbar[3 * j + i] = cl[j] * Vl[i] + ca[j] * ab[i];
-#if HAS_CONDIM4
-#pragma unroll
-  for (int i = 0; i < 3; i++) frbar[i] += awl * Ol[i] + awa * (Oa[i] + b * Ov[i]);
-#endif
-  *dbar = db;
-}
-
-// pass B: Psi = -sum_e f_e (u_e . V_lam) + sum_t kappa_t T_t . (V_a + b V_v) (f: f_ns - f* of the rows, V_lam of
-// lam1, V_a of the noslip acceleration); no distance term
-__device__ __forceinline__ void contact_psi_ns(const float* Vv, const float* Va, const float* Vl, const float* fr,
-                                               float mu, int dim, float b, const float* fns, const float* kap,
-                                               float* Wv, float* Wa, float* Wl, float* dbar, float* frbar
-#if HAS_CONDIM4
-                                               , const float* Ov, const float* Oa, const float* Ol, float mus,
-                                               float* AWv, float* AWa, float* AWl
-#endif
-                                               ) {
-  float cl[3] = {0.f, 0.f, 0.f}, ca[3] = {0.f, 0.f, 0.f};
-#pragma unroll
-  for (int e = 0; e < 4; e++) {
-    if (e > 0 && dim < 3) continue;
-    const int t = 1 + (e >> 1);
-    const float sm = (e & 1) ? -mu : mu, f = fns[e];
-    cl[0] -= f;
-    if (dim >= 3) cl[t] -= sm * f;
-  }
-  if (dim >= 3) { ca[1] = kap[0]; ca[2] = kap[1]; }
-#if HAS_CONDIM4
-  float awl = 0.f, awa = 0.f;
-  if (dim == 4) {
-#pragma unroll
-    for (int e = 4; e < 6; e++) {
-      const float sm = (e & 1) ? -mus : mus, f = fns[e];
-      cl[0] -= f;
-      awl -= sm * f;
-    }
-    awa = kap[2];
-  }
-#pragma unroll
-  for (int i = 0; i < 3; i++) { AWl[i] = awl * fr[i]; AWa[i] = awa * fr[i]; AWv[i] = b * AWa[i]; }
-#endif
-#pragma unroll
-  for (int i = 0; i < 3; i++) {
-    Wl[i] = cl[0] * fr[i] + cl[1] * fr[3 + i] + cl[2] * fr[6 + i];
-    Wa[i] = ca[0] * fr[i] + ca[1] * fr[3 + i] + ca[2] * fr[6 + i];
-    Wv[i] = b * Wa[i];
-  }
-  float ab[3] = {Va[0] + b * Vv[0], Va[1] + b * Vv[1], Va[2] + b * Vv[2]};
-#pragma unroll
-  for (int j = 0; j < 3; j++)
-#pragma unroll
-    for (int i = 0; i < 3; i++) frbar[3 * j + i] = cl[j] * Vl[i] + ca[j] * ab[i];
-#if HAS_CONDIM4
-#pragma unroll
-  for (int i = 0; i < 3; i++) frbar[i] += awl * Ol[i] + awa * (Oa[i] + b * Ov[i]);
-#endif
-  *dbar = 0.f;
-}
-"""
-
 PSI_CALL4 = ("  contact_psi_vjp(Vv, Va, Vl, fr, mu, dim, zone, d, D, dD, k, b, imp, dimp, Wv, Wa, Wl, cot, cot + 4, Ov, Oa, Ol,\n"
              "                  dim == 4 ? PMUS(pair) : 0.f, AWv, AWa, AWl);\n")
 PSI_CALL3 = "  contact_psi_vjp(Vv, Va, Vl, fr, mu, dim, zone, d, D, dD, k, b, imp, dimp, Wv, Wa, Wl, cot, cot + 4);\n"
@@ -692,50 +409,6 @@ PSI_NEW3 = ("  if (s.ns_pass)  // (forest_engine.noslip: the two passes' contact
             "    contact_psi_phi(Vv, Va, Vl, fr, mu, dim, zone, d, D, dD, k, b, imp, dimp, s.ns_phi[c], Wv, Wa, Wl, cot,\n"
             "                    cot + 4);\n")
 
-FLAGS_ANCHOR = "    s.flags |= (int)__float_as_uint(__ldcs(rec + OFF_FLAGS));\n"
-FLAGS_ADD = FLAGS_ANCHOR + ("    if (__float_as_uint(__ldcs(rec + OFF_NSHDR)) & (NS_FLAG_NONCONV | NS_FLAG_OVERFLOW | NS_FLAG_SKIPPED))\n"
-                            f"      s.flags |= {ADJ_NOSLIP};  // (noslip.ADJ_NOSLIP)\n")
-A0_ANCHOR = "  if (lane < (NEFC + 31) / 32) s.zone[lane] = __float_as_uint(__ldcs(rec + OFF_ZONE + lane));\n"
-A0_ADD = A0_ANCHOR + ("  for (int i = lane; i < NV; i += 32) {  // (noslip: a_ns kept, the main pass at the Newton a*; at =\n"
-                      "    s.ns_an[i] = s.a[i]; s.ns_qn[i] = __ldcs(rec + OFF_NSQN + i); s.a[i] = s.ns_qn[i];  // a_ns - a_adv)\n"
-                      "  }\n")
-PASSES_OLD = "  adj_tree_down(s, s.lam, s.ny, lane);  // A3 (channel 2, twists), A4\n"
-PASSES_NEW = """  // forest_engine.noslip: lam1, lam_tot = lamN + lam1, psi, kappa, f_ns - f*; pass A: the Newton residual's VJP at a*
-  // with lam_tot (contacts: psi offsets) and the integrator's -y at a_ns - a_adv; pass B (after A8): lam1's terms
-  adj_noslip(s, rec, lane);
-  for (int i = lane; i < NV; i += 32) s.lam[i] = s.ns_lN[i];
-  if (lane == 0) s.ns_pass = 0;
-  __syncwarp();
-  adj_tree_down(s, s.lam, s.ny, lane);  // A3 (channel 2, twists), A4
-"""
-COMPOSE_OLD = "  adj_compose(s, lane);  // A8\n  APROF(APROF_COMPOSE);\n"
-COMPOSE_NEW = COMPOSE_OLD + """  // pass B (forest_engine.noslip): lam1' M(q) (a_ns - a*) as channel 2 (seed lam1, accelerations a_ns - a*), the
-  // contacts' -lam1' J' (f_ns - f*) and lam2' G (a_ns + b v) (geometry only); no channel 1, actuator or limit terms
-  for (int i = lane; i < NV; i += 32) {
-    s.at[i] = s.ns_an[i] - s.ns_qn[i]; s.a[i] = s.ns_an[i]; s.lam[i] = s.ns_l1[i]; s.ny[i] = 0.f; s.ns_zero[i] = 0.f;
-  }
-  if (lane == 0) s.ns_pass = 1;
-  __syncwarp();
-  adj_poses(s, lane);
-  adj_tree_down(s, s.ns_zero, s.ns_l1, lane);
-#if DK_ADJ_STAGE >= 2 && DK_ADJ_CONTACTS
-  adj_contacts<false>(s, lane, nullptr);
-#endif
-  adj_tree_up(s, s.ns_zero, s.ns_l1, lane);
-  for (int i = lane; i < NV; i += 32) s.lam[i] = 0.f;
-  __syncwarp();
-  adj_compose(s, lane);
-"""
-SUBSTEP_ANCHOR = "// one substep's VJP (A0-A8)"
-
-# contact_coop's cy_pool pre pass (cyp_pre, with cylinder pairs and CY_NT >= 2) repeats adj_substep's A0 loads, the
-# zone line A0_ANCHOR among them; it replays the substep's geometry only, so noslip's a_ns / a* swap stays in adj_substep
-def _a0(src):
-    """A0_ANCHOR -> A0_ADD in adj_substep, not in cy_pool's pre pass."""
-    from nablaengine.forest_engine import contact_coop
-    src, pre = contact_coop.pre_aside(src)
-    return contact_coop.pre_back(_patch.sub(src, A0_ANCHOR, A0_ADD), pre)
-
 
 def apply_adjoint(src, m, surrogate=False):
     ell, fl = elliptic(m), bool((m.dof_frictionloss > 0).any())
@@ -743,6 +416,10 @@ def apply_adjoint(src, m, surrogate=False):
         raise ValueError("noslip with the elliptic cone: not with the contact-gradient surrogates (not implemented)")
     if fl and surrogate:
         raise ValueError("noslip with frictionloss rows: not with the contact-gradient surrogates (not implemented)")
+    if ell:
+        src = _patch.feature(src, "NOSLIP_ELL")
+    if fl:
+        src = _patch.feature(src, "NOSLIP_FLOSS")
     if ell or fl or m.neq:
         src = _patch.sub(src, "#define REC_WORDS", f"#define NS_NEQR {'NEQR' if m.neq else '0'}  // (noslip adjoint) the "
                    "equality rows before the contacts\n#define REC_WORDS")
@@ -751,11 +428,7 @@ def apply_adjoint(src, m, surrogate=False):
                "#define NS_TOT_SOLVE(L, w, lane) tri_solve_packed(L, w, lane)\n#define NS_ALL_ROWS 0\n"
                "#ifdef DK_ADJ_DEBUG\n#error \"forest_engine.noslip: no -DDK_ADJ_DEBUG build\"\n#endif\n"
                "#define REC_WORDS")
-    extra = (("  float ns_Mt[NTRI];  // (elliptic) M~, packed\n" if ell else "")
-             + ("  float ns_kf[NV];  int ns_colf[NV];  // (frictionloss rows) kappa, Q column\n" if fl else ""))
-    src = _patch.sub(src, ADJ_STRUCT_ANCHOR, ADJ_STRUCT.replace(ADJ_STRUCT_ANCHOR, extra + ADJ_STRUCT_ANCHOR))
-    src = _patch.sub(src, "__device__ __forceinline__ float adj_contact_one(", PSI_DEVICE + (ELL_PSI_DEVICE if ell else "")
-               + "__device__ __forceinline__ float adj_contact_one(")
+    src = _patch.slot(src, "noslip_psi", PSI_DEVICE + (ELL_PSI_DEVICE if ell else ""))
     if ell:
         if src.count(ELL_PSI_OLD4):
             src = _patch.sub(src, ELL_PSI_OLD4, ELL_PSI_NEW4)
@@ -767,23 +440,7 @@ def apply_adjoint(src, m, surrogate=False):
     if fl:
         src = _patch.sub(src, "        s.Pv[i] += ri[4] * ri[1] * s.lam[i];\n", "        s.Pv[i] += ri[4] * ri[1] * (s.lam[i] - s.ns_l1[i]);  // (noslip: the row's Newton force"
                    " is replaced; pass A only)\n")
-    src = _a0(src)
-    src = _patch.sub(src, FLAGS_ANCHOR, FLAGS_ADD)
-    src = _patch.sub(src, PASSES_OLD, PASSES_NEW)
-    compose = COMPOSE_NEW
-    if fl:
-        compose = compose.replace("  adj_tree_up(s, s.ns_zero, s.ns_l1, lane);\n",
-                                  "  adj_tree_up(s, s.ns_zero, s.ns_l1, lane);\n"
-                                  "  for (int i = lane; i < NV; i += 32)  // (a free frictionloss row: lam2 (a_i + b v_i))\n"
-                                  "    if (c_floss[i] > 0.f && s.ns_kf[i] != 0.f) {\n"
-                                  "      float ri[6];\n"
-                                  "      adj_row_impedance(c_dsolref, c_dsolimp, 0.f, c_dinvw[i], ri);\n"
-                                  "      s.Pv[i] += s.ns_kf[i] * ri[1];\n"
-                                  "    }\n  __syncwarp();\n", 1)
-        assert compose != COMPOSE_NEW
-    src = _patch.sub(src, COMPOSE_OLD, compose)
-    src = _patch.sub(src, SUBSTEP_ANCHOR, _adj_text(m) + SUBSTEP_ANCHOR)
-    return src
+    return _patch.slot(src, "noslip_adj", _adj_text(m))
 
 
 def apply(src, m, max_contacts=None, pairs=None, surrogate=False):
@@ -791,19 +448,6 @@ def apply(src, m, max_contacts=None, pairs=None, surrogate=False):
     surrogate: a contact_surrogate build (surrogate_hooks follows surrogate.apply)."""
     src = apply_forward(src, m, max_contacts, pairs)
     return apply_adjoint(src, m, surrogate)
-
-
-SUR_DOC = """
-noslip with the contact-gradient surrogates (init(contact_surrogate=True), backward cone_mu > 0): the main (Newton)
-solve's contact rows take the surrogate's central-path relaxation exactly as without noslip (surrogate.py): pass A's
-contact partials weight the slope terms by w_e and the force-value terms by the zone bit, and lam_tot = H_mu^-1 (M lam1
-- sum_e w_e D_e J_e' psi_e) with the surrogate's relaxed Hessian H_mu (every row of a contact with a quadratic row;
-psi_e = phi_e - J_e lam1 on every row, also of the contacts without a quadratic row: as the main solve's linearized
-law, the noslip pass sees their forces move). The noslip pass's own discrete state
-(the pairs at the cone's bound or free) stays exact. impulse_clip scales pass A's contact partials by the Newton
-forces' impulse; pass B is not clipped. cone_mu = 0 and no clip: the exact noslip adjoint's arithmetic.
-Not with per-world parameters (not verified).
-"""
 
 
 def surrogate_hooks(src):

@@ -791,3 +791,221 @@ __device__ __noinline__ void adj_noslip(Adj& s, const float* rec, int lane) {
   for (int i = lane; i < NV; i += 32) s.ns_lN[i] = s.ns_w[i];  // lam_tot = lamN + lam1
   __syncwarp();
 }
+// @section ell_adj
+
+// ---------------------------------------------------------------- noslip adjoint, elliptic cone (forest_engine.noslip)
+// a contact's status for the adjoint: the tape's (0 interior, 1 on the ellipse, 2 zero, 3 untouched); on the ellipse
+// with no positive multiplier: as interior
+__device__ __forceinline__ int ns_ell_status(unsigned st, float la) {
+  const int s0 = (int)(st & 3u);
+  return s0 == 1 && !(la > 0.f) ? 0 : s0;
+}
+
+// the contact's Hessian block C (g1_engine.elliptic ell_coef's order) at the Newton rows' jar (ELL_NT rows of D0 the
+// normal row's D, friction f, torsional f3)
+__device__ __forceinline__ void ns_ell_C(const float* jar, int nr, int dim, float D0, float f, float f3, float* C) {
+  for (int q = 0; q < 10; q++) C[q] = 0.f;
+  if (nr <= 0) return;
+  if (dim < 3) { C[0] = jar[0] < 0.f ? D0 : 0.f; return; }
+  const float s2 = RMUL(ELL_ISQ, ELL_ISQ), Dt = D0 / s2;
+  const float mu = f * ELL_ISQ, N = jar[0] * mu;
+  const float u1 = nr > 1 ? jar[1] * f : 0.f, u2 = nr > 2 ? jar[2] * f : 0.f, u3 = nr > 3 ? jar[3] * f3 : 0.f;
+  const float TT = u1 * u1 + u2 * u2 + u3 * u3, T = TT <= 0.f ? 0.f : sqrtf(TT);
+  if (N >= mu * T || (T <= 0.f && N >= 0.f)) return;  // top zone
+  if (mu * N + T <= 0.f || (T <= 0.f && N < 0.f)) {  // bottom zone: the rows' D
+    C[0] = D0; C[2] = nr > 1 ? Dt : 0.f; C[4] = nr > 2 ? Dt : 0.f;
+    if (nr > 3) C[7] = D0 / RMUL(s2, RMUL(f, f) / RMUL(f3, f3));
+    return;
+  }
+  const float mu2 = mu * mu, dm = D0 / (mu2 * (1.f + mu2));
+  if (dm == 0.f) return;
+  ell_cone_hessian_c<true>(dm, mu, mu2, f, f3, N, u1, u2, u3, nr, C);
+}
+
+// M~ = M + sum over the contacts on their ellipse of J_c' P_c J_c, factored into s.L (s.L holds chol(M) on entry, and
+// keeps it when no contact is on its ellipse)
+__device__ __noinline__ void ns_ell_metric(Adj& s, const float* rec, int lane) {
+  const int ncon = s.hdr & 255, nlim = ((unsigned)s.hdr >> 18) & 63;
+  bool any = false;
+  for (int c = 0; c < ncon; c++) {
+    const int dim = PDIM(s.con[c] & 0xFFFFu);
+    if (dim < 3) continue;
+    const unsigned st = __float_as_uint(__ldcs(rec + OFF_NSST + c));
+    if (ns_ell_status(st, __ldcs(rec + OFF_NSCON + NS_CON_WORDS * c + 13)) == 1) { any = true; break; }
+  }
+  if (!any) return;
+  for (int i = lane; i < NV; i += 32)
+    for (int j = 0; j <= i; j++) {
+      float acc = 0.f;
+      for (int k = 0; k <= j; k++) acc += s.L[TRI(i, k)] * s.L[TRI(j, k)];
+      s.ns_Mt[TRI(i, j)] = acc;
+    }
+  __syncwarp();
+  int r0 = NFLOSS + nlim + NS_NEQR;
+  for (int c = 0; c < ncon; c++) {
+    const unsigned e = s.con[c];
+    const int pair = e & 0xFFFFu, dim = PDIM(pair);
+    const int nr = max(0, min(dim >= 3 ? (dim == 4 ? 4 : 3) : 1, NEFC - r0)), rc = r0;
+    r0 += dim >= 3 ? (dim == 4 ? 4 : 3) : 1;
+    if (dim < 3 || nr < 2) continue;
+    const float* cw = rec + OFF_NSCON + NS_CON_WORDS * c;
+    const unsigned st = __float_as_uint(__ldcs(rec + OFF_NSST + c));
+    const float la = __ldcs(cw + 13);
+    if (ns_ell_status(st, la) != 1) continue;
+    const int nb = nr - 1;
+    float p[3], fr[9], x[3] = {0.f, 0.f, 0.f}, mt[3];
+    for (int t = 0; t < 3; t++) p[t] = __ldcs(cw + t);
+    for (int t = 0; t < 9; t++) fr[t] = __ldcs(cw + 3 + t);
+    const float mu = PFOOT(pair) ? s.fric : PMU(pair);
+    mt[0] = mt[1] = mu;
+#if HAS_CONDIM4
+    mt[2] = dim == 4 ? PMUS(pair) : 0.f;
+#else
+    mt[2] = 0.f;
+#endif
+    const float fN = __ldcs(rec + OFF_NSF + rc);
+    for (int t = 0; t < nb; t++) x[t] = __ldcs(rec + OFF_NSF + rc + 1 + t);
+    float P[3][3];
+    for (int a = 0; a < 3; a++)
+      for (int b = 0; b < 3; b++)
+        P[a][b] = a < nb && b < nb ? ((a == b ? mt[a] * mt[a] : 0.f) - x[a] * x[b] / (fN * fN)) / la : 0.f;
+    for (int i = lane; i < NV; i += 32) {  // J_c's columns (the friction rows) into ns_B[0 .. 2]
+      float col[3], ang[3];
+      ns_dof_col(s, pair, p, i, col, ang);
+      s.ns_B[0][i] = dot3(fr + 3, col); s.ns_B[1][i] = dot3(fr + 6, col); s.ns_B[2][i] = nb > 2 ? dot3(fr, ang) : 0.f;
+    }
+    __syncwarp();
+    for (int i = lane; i < NV; i += 32) {
+      float u[3];
+      for (int a = 0; a < 3; a++) u[a] = P[a][0] * s.ns_B[0][i] + P[a][1] * s.ns_B[1][i] + P[a][2] * s.ns_B[2][i];
+      if (u[0] == 0.f && u[1] == 0.f && u[2] == 0.f) continue;
+      for (int j = 0; j <= i; j++) s.ns_Mt[TRI(i, j)] += u[0] * s.ns_B[0][j] + u[1] * s.ns_B[1][j] + u[2] * s.ns_B[2][j];
+    }
+    __syncwarp();
+  }
+#if NV > 64
+  chol_solve_dense(s.ns_Mt, s.L, s.ns_g, lane);
+#else
+  chol_solve_compact(s.ns_Mt, s.L, s.ns_g, lane);
+#endif
+  __syncwarp();
+}
+// @section psi
+
+// pass A: contact_psi_vjp with the offset psi_e of each row added to u_e . V_lam in the force-value terms
+__device__ __forceinline__ void contact_psi_phi(const float* Vv, const float* Va, const float* Vl, const float* fr,
+                                                float mu, int dim, unsigned zone, float d, float D, float dD, float k,
+                                                float b, float imp, float dimp, const float* phi, float* Wv, float* Wa,
+                                                float* Wl, float* dbar, float* frbar
+#if HAS_CONDIM4
+                                                , const float* Ov, const float* Oa, const float* Ol, float mus,
+                                                float* AWv, float* AWa, float* AWl
+#endif
+                                                ) {
+  float vf[3], af[3], lf[3];
+#pragma unroll
+  for (int j = 0; j < 3; j++) {
+    vf[j] = dot3(fr + 3 * j, Vv); af[j] = dot3(fr + 3 * j, Va); lf[j] = dot3(fr + 3 * j, Vl);
+  }
+  float g = k * imp * d, gd = k * (imp + dimp * d);
+  float cl[3] = {0.f, 0.f, 0.f}, ca[3] = {0.f, 0.f, 0.f}, db = 0.f;
+#pragma unroll
+  for (int e = 0; e < 4; e++) {
+    if (!((zone >> e) & 1u) || (e > 0 && dim < 3)) continue;
+    const int t = 1 + (e >> 1);
+    float sm = (e & 1) ? -mu : mu;
+    float uv = vf[0], ua = af[0], ul = lf[0];
+    if (dim >= 3) { uv += sm * vf[t]; ua += sm * af[t]; ul += sm * lf[t]; }
+    const float uw = ul + phi[e];
+    float x = ua + g + b * uv, Dx = D * x, Dl = D * uw;
+    cl[0] += Dx; ca[0] += Dl;
+    if (dim >= 3) { cl[t] += sm * Dx; ca[t] += sm * Dl; }
+    db += uw * (dD * x + D * gd);
+  }
+#if HAS_CONDIM4
+  float awl = 0.f, awa = 0.f;
+  if (dim == 4) {
+    const float wv = dot3(fr, Ov), wa = dot3(fr, Oa), wl = dot3(fr, Ol);
+#pragma unroll
+    for (int e = 4; e < 6; e++) {
+      if (!((zone >> e) & 1u)) continue;
+      const float sm = (e & 1) ? -mus : mus;
+      const float uv = vf[0] + sm * wv, ua = af[0] + sm * wa, ul = lf[0] + sm * wl, uw = ul + phi[e];
+      const float x = ua + g + b * uv, Dx = D * x, Dl = D * uw;
+      cl[0] += Dx; ca[0] += Dl;
+      awl += sm * Dx; awa += sm * Dl;
+      db += uw * (dD * x + D * gd);
+    }
+  }
+#pragma unroll
+  for (int i = 0; i < 3; i++) { AWl[i] = awl * fr[i]; AWa[i] = awa * fr[i]; AWv[i] = b * AWa[i]; }
+#endif
+#pragma unroll
+  for (int i = 0; i < 3; i++) {
+    Wl[i] = cl[0] * fr[i] + cl[1] * fr[3 + i] + cl[2] * fr[6 + i];
+    Wa[i] = ca[0] * fr[i] + ca[1] * fr[3 + i] + ca[2] * fr[6 + i];
+    Wv[i] = b * Wa[i];
+  }
+  float ab[3] = {Va[0] + b * Vv[0], Va[1] + b * Vv[1], Va[2] + b * Vv[2]};
+#pragma unroll
+  for (int j = 0; j < 3; j++)
+#pragma unroll
+    for (int i = 0; i < 3; i++) frbar[3 * j + i] = cl[j] * Vl[i] + ca[j] * ab[i];
+#if HAS_CONDIM4
+#pragma unroll
+  for (int i = 0; i < 3; i++) frbar[i] += awl * Ol[i] + awa * (Oa[i] + b * Ov[i]);
+#endif
+  *dbar = db;
+}
+
+// pass B: Psi = -sum_e f_e (u_e . V_lam) + sum_t kappa_t T_t . (V_a + b V_v) (f: f_ns - f* of the rows, V_lam of
+// lam1, V_a of the noslip acceleration); no distance term
+__device__ __forceinline__ void contact_psi_ns(const float* Vv, const float* Va, const float* Vl, const float* fr,
+                                               float mu, int dim, float b, const float* fns, const float* kap,
+                                               float* Wv, float* Wa, float* Wl, float* dbar, float* frbar
+#if HAS_CONDIM4
+                                               , const float* Ov, const float* Oa, const float* Ol, float mus,
+                                               float* AWv, float* AWa, float* AWl
+#endif
+                                               ) {
+  float cl[3] = {0.f, 0.f, 0.f}, ca[3] = {0.f, 0.f, 0.f};
+#pragma unroll
+  for (int e = 0; e < 4; e++) {
+    if (e > 0 && dim < 3) continue;
+    const int t = 1 + (e >> 1);
+    const float sm = (e & 1) ? -mu : mu, f = fns[e];
+    cl[0] -= f;
+    if (dim >= 3) cl[t] -= sm * f;
+  }
+  if (dim >= 3) { ca[1] = kap[0]; ca[2] = kap[1]; }
+#if HAS_CONDIM4
+  float awl = 0.f, awa = 0.f;
+  if (dim == 4) {
+#pragma unroll
+    for (int e = 4; e < 6; e++) {
+      const float sm = (e & 1) ? -mus : mus, f = fns[e];
+      cl[0] -= f;
+      awl -= sm * f;
+    }
+    awa = kap[2];
+  }
+#pragma unroll
+  for (int i = 0; i < 3; i++) { AWl[i] = awl * fr[i]; AWa[i] = awa * fr[i]; AWv[i] = b * AWa[i]; }
+#endif
+#pragma unroll
+  for (int i = 0; i < 3; i++) {
+    Wl[i] = cl[0] * fr[i] + cl[1] * fr[3 + i] + cl[2] * fr[6 + i];
+    Wa[i] = ca[0] * fr[i] + ca[1] * fr[3 + i] + ca[2] * fr[6 + i];
+    Wv[i] = b * Wa[i];
+  }
+  float ab[3] = {Va[0] + b * Vv[0], Va[1] + b * Vv[1], Va[2] + b * Vv[2]};
+#pragma unroll
+  for (int j = 0; j < 3; j++)
+#pragma unroll
+    for (int i = 0; i < 3; i++) frbar[3 * j + i] = cl[j] * Vl[i] + ca[j] * ab[i];
+#if HAS_CONDIM4
+#pragma unroll
+  for (int i = 0; i < 3; i++) frbar[i] += awl * Ol[i] + awa * (Oa[i] + b * Ov[i]);
+#endif
+  *dbar = 0.f;
+}

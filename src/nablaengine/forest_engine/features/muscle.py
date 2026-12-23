@@ -8,7 +8,8 @@ the activation as a per-world state of the step (forward and adjoint)."""
 import mujoco
 import numpy as np
 from nablaengine import _patch
-from nablaengine import cuda_src as _cu
+from nablaengine import _cuh
+_cu = _cuh.here(__file__)
 
 Dyn, Gain, Bias, Trn = mujoco.mjtDyn, mujoco.mjtGain, mujoco.mjtBias, mujoco.mjtTrn
 DYN_CODE = {int(Dyn.mjDYN_NONE): 0, int(Dyn.mjDYN_INTEGRATOR): 1, int(Dyn.mjDYN_FILTER): 2,

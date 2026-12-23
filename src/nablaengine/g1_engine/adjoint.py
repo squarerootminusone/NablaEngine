@@ -90,25 +90,26 @@ def header(m):
     return "\n" + "\n".join(lines) + "\n"
 
 
-from nablaengine import cuda_src as _cu
+from nablaengine import _cuh
+_cu = _cuh.here(__file__)
 
 ADJ_DEVICE = (
-    _cu.render("adjoint_core.cuh", "head", FOREST=False)
+    _cu.render("engine_common/adjoint_core.cuh", "head", FOREST=False)
     + _structs.adj_struct(forest=False)
     + "\n"
     + _linalg.adj_tri_device(forest=False)
     + "\n"
     + _rb.ADJ_MATH_DEVICE
-    + _cu.render("adjoint_core.cuh", "pre_body_vjp", FOREST=False)
+    + _cu.render("engine_common/adjoint_core.cuh", "pre_body_vjp", FOREST=False)
     + _rb.body_local_vjp_device(gravcomp=False)
-    + _cu.render("adjoint_core.cuh", "mid_a", FOREST=False)
+    + _cu.render("engine_common/adjoint_core.cuh", "mid_a", FOREST=False)
     + _rb.adj_limits_device(forest=False)
-    + _cu.render("adjoint_core.cuh", "contacts", FOREST=False)
+    + _cu.render("engine_common/adjoint_core.cuh", "contacts", FOREST=False)
     + _rb.adj_debug_device(forest=False)
-    + _cu.render("adjoint_core.cuh", "substep", FOREST=False)
+    + _cu.render("engine_common/adjoint_core.cuh", "substep", FOREST=False)
 )
 
-ADJ_KERNEL = _cu.render("adjoint_core.cuh", "kernel", FOREST=False)
+ADJ_KERNEL = _cu.render("engine_common/adjoint_core.cuh", "kernel", FOREST=False)
 
 
 

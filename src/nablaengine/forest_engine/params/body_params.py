@@ -4,7 +4,8 @@ them is unchanged (every function here returns its text as is)."""
 import numpy as np
 from nablaengine import _patch
 from nablaengine import config
-from nablaengine import cuda_src as _cu
+from nablaengine import _cuh
+_cu = _cuh.here(__file__)
 
 INERTIAL, SOLE = "body_inertial", "sole_thickness"
 

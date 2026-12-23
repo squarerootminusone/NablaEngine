@@ -5,12 +5,13 @@ forward (k_pre / k_post, two launches per substep, dk_forward_split: the product
 default; bitwise the same results), and loader(), the host code that copies the packed model constants into the
 kernels' DKC arrays (scripts/engine_step_check.py re-exports both)."""
 
-from nablaengine import cuda_src as _cu
+from nablaengine import _cuh
+_cu = _cuh.here(__file__)
 from nablaengine._shared import loader  # noqa: F401 (also this module's API)
 from nablaengine.engine_common import rigid_body as _rb
 
 KERNEL = (
-    _cu.render("engine_host.cuh", "pre_order", FOREST=True)
+    _cu.render("engine_common/engine_host.cuh", "pre_order", FOREST=True)
     + _rb.ORDER_WORLD_DEVICE
-    + _cu.render("engine_host.cuh", "post_order", FOREST=True)
+    + _cu.render("engine_common/engine_host.cuh", "post_order", FOREST=True)
 )

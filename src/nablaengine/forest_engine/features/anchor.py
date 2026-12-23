@@ -35,7 +35,8 @@ choices: play2perfect bptt/tools/anchorpyr.py (MuJoCo C, step split with mj_step
 bptt/tools/anchorslip.py, anchortwist.py."""
 import re
 from nablaengine import config
-from nablaengine import cuda_src as _cu
+from nablaengine import _cuh
+_cu = _cuh.here(__file__)
 
 
 def stiffness():

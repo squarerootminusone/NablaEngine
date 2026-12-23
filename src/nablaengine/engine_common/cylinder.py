@@ -2,7 +2,8 @@
 (mujoco_warp/_src/collision_primitive_core.py plane_cylinder, sphere_cylinder; Copyright 2025 The Newton Developers,
 Apache License 2.0) in their order of operations, so that the contacts agree with MuJoCo Warp's up to float rounding."""
 import mujoco
-from nablaengine import cuda_src as _cu
+from nablaengine import _cuh
+_cu = _cuh.here(__file__)
 
 GEOM = 5
 

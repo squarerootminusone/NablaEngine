@@ -4,7 +4,8 @@ no passive forces) and the Jacobians of world points on bodies (MuJoCo's mj_jac:
 VJP of the Jacobians with respect to qpos and the points."""
 import mujoco
 import numpy as np
-from nablaengine import cuda_src as _cu
+from nablaengine import _cuh
+_cu = _cuh.here(__file__)
 
 KQ_WPB = 4
 

@@ -6,7 +6,8 @@ import re
 
 import mujoco
 from nablaengine import _patch
-from nablaengine import cuda_src as _cu
+from nablaengine import _cuh
+_cu = _cuh.here(__file__)
 
 
 def check(m, spec, terrain=None, surrogate=False, bam=None):

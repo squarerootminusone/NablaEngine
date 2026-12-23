@@ -23,7 +23,8 @@ from nablaengine import config
 ID_BOX, ID_HFIELD, ID_FLOOR, ID_OBJECT, ID_ROBOT = 0 << 24, 1 << 24, 2 << 24, 3 << 24, 4 << 24
 ID_MASK = (1 << 24) - 1
 
-from nablaengine import cuda_src as _cu
+from nablaengine import _cuh
+_cu = _cuh.here(__file__)
 
 SOURCE = _cu.section("raycore.cuh", "source")
 

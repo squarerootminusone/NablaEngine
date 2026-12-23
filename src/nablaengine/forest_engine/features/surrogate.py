@@ -4,7 +4,8 @@ The fixed code (Adj's fields, the device functions, the relaxed solve, k_adjoint
 under #if FEAT_SURROGATE, adj_sur_hessian is generated into the slot surrogate_hessian. Still edits of the text: the
 contact wrapper (it shares its lines with world_params, noslip and replay_guard), the parameter partials and
 k_adjoint's arguments (bam_hooks edits the same line)."""
-from nablaengine import cuda_src as _cu
+from nablaengine import _cuh
+_cu = _cuh.here(__file__)
 
 PSI_CALL4 = (
     "  contact_psi_vjp(Vv, Va, Vl, fr, mu, dim, zone, d, D, dD, k, b, imp, dimp, Wv, Wa, Wl, cot, cot + 4, Ov, Oa, Ol,\n"

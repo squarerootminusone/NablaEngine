@@ -1,5 +1,6 @@
 """Shared Cholesky and packed-triangular linear-algebra CUDA primitives for forest_engine and g1_engine."""
-from nablaengine import cuda_src as _cu
+from nablaengine import _cuh
+_cu = _cuh.here(__file__)
 
 
 def tri(i, j):

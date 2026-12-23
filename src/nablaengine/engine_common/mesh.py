@@ -6,7 +6,8 @@ normal, pruned to at most four vertices keeping the deepest (MuJoCo's hull4), ea
 mesh's centre; up to 4 contacts, slots 0 .. 3."""
 import mujoco
 import numpy as np
-from nablaengine import cuda_src as _cu
+from nablaengine import _cuh
+_cu = _cuh.here(__file__)
 
 GEOM = 6
 

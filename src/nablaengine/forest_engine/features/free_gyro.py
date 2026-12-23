@@ -2,7 +2,8 @@
 import mujoco
 import numpy as np
 from nablaengine import _patch
-from nablaengine import cuda_src as _cu
+from nablaengine import _cuh
+_cu = _cuh.here(__file__)
 
 ADJ_Y_ANCHOR = "  for (int i = lane; i < NV; i += 32) s.y[i] = s.abar[i];\n"
 HAND_HEAD = "struct Hand {\n  float M[NTRI], qsm[NV], qacc0[NV];\n"

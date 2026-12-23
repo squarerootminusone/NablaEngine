@@ -38,7 +38,8 @@ import re
 import mujoco
 import numpy as np
 from nablaengine import _patch
-from nablaengine import cuda_src as _cu
+from nablaengine import _cuh
+_cu = _cuh.here(__file__)
 
 MODES = "dent_modes:"
 LAW = "dent_law:"

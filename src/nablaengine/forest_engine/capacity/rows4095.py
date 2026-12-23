@@ -4,7 +4,7 @@ A build of at most 1023 rows is not touched: apply() returns its text unchanged,
 1023 rows, on adjoint.cuda_source's final text (after con512, whose edits such a build always takes, whatever its
 contact capacity: 16-bit row contact index, k_post's shared state at 128 contacts / 512 rows, bigger worlds in
 Hand::big):
-  - defines ROWS4095=1, selecting the register-free Newton line search in cuda_src/newton_ls.cuh (pyramidal & elliptic);
+  - defines ROWS4095=1, selecting the register-free Newton line search in engine_common/newton_ls.cuh (pyramidal & elliptic);
   - the tape header ncon(9) | nefc(12) << 9 | nlim(6) << 21 | niter(5, saturating at 31) << 27, and its device reads;
   - EFC_BITS 12 (the warp-uniform row count);
   - the tape's zone words (one bit per row, 32 rows per word): written and read lane-strided over all

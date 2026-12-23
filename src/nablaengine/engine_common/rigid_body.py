@@ -1,5 +1,6 @@
 """Shared rigid-body, solver, adjoint, and split-ordering CUDA primitives for forest_engine and g1_engine."""
-from nablaengine import cuda_src as _cu
+from nablaengine import _cuh
+_cu = _cuh.here(__file__)
 
 ACCUMULATE_DEVICE = _cu.section("rigid_body.cuh", "accumulate")
 BODY_INERTIA_DEVICE = _cu.section("rigid_body.cuh", "body_inertia")

@@ -4,7 +4,8 @@ the generated text only for a build with them; every other build is unchanged.""
 import mujoco
 import numpy as np
 from nablaengine import _patch
-from nablaengine import cuda_src as _cu
+from nablaengine import _cuh
+_cu = _cuh.here(__file__)
 
 FIELD = "foot_offset"
 

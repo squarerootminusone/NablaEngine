@@ -1,5 +1,6 @@
 """CUDA device code fragments shared verbatim by both g1_engine and forest_engine."""
-from nablaengine import cuda_src as _cu
+from nablaengine import _cuh
+_cu = _cuh.here(__file__)
 
 MATH_DEVICE = _cu.load("math_prim.cuh")
 

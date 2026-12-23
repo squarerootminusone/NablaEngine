@@ -1211,14 +1211,7 @@ def backward(tape, friction, com, g_qpos, g_qvel, *, substeps=SUBSTEPS, clamp_kv
     nu = int(_STATE["info"]["nu"])
     npw, nov = int(_STATE["info"].get("param_words", 0)), int(_STATE["info"].get("obj_vel_words", 0))
     nom = int(_STATE["info"].get("obj_mat_words", 0))
-    gw = r[2].shape[1]
-    ov = (r[2][:, gw - nom - nov:gw - nom],) if nov else ()
-    ov += (r[2][:, gw - nom:],) if nom else ()
-    if npw:
-        return (r[0], r[1], r[2][:, :nu], r[3], r[2][:, nu:nu + npw], r[2][:, nu + npw]) + ov
-    if nov or nom:
-        return (r[0], r[1], r[2][:, :nu], r[3]) + ov
-    return r
+    return _ffi_common.unpack_backward_grads(r, nu, npw, nov, nom)
 
 
 def _make_scale_fn():

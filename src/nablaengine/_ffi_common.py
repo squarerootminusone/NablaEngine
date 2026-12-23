@@ -49,6 +49,18 @@ def raycast_rotation(rot, alignment, yaw_fn, eye_fn):
     raise ValueError(f"alignment {alignment!r}: 'base', 'yaw' or 'world'")
 
 
+def unpack_backward_grads(r, nu, npw, nov, nom):
+    """Unpack packed backward outputs (gq, gv, gu_packed, info) into the public gradient tuple."""
+    gw = r[2].shape[1]
+    ov = (r[2][:, gw - nom - nov:gw - nom],) if nov else ()
+    ov += (r[2][:, gw - nom:],) if nom else ()
+    if npw:
+        return (r[0], r[1], r[2][:, :nu], r[3], r[2][:, nu:nu + npw], r[2][:, nu + npw]) + ov
+    if nov or nom:
+        return (r[0], r[1], r[2][:, :nu], r[3]) + ov
+    return r
+
+
 def validate_soft(clamp_kv, clamp_soft, default_soft, err_fn, float32=False):
     """Validate (clamp_kv, clamp_soft) for jax_ffi and torch_ffi."""
     if int(clamp_kv) != 2:

@@ -271,11 +271,7 @@ def _sq1(x):
 
 
 def _quat_mat_t(o, q):
-    w, x, y, z = q[0], q[1], q[2], q[3]
-    r = [1 - 2 * (y * y + z * z), 2 * (x * y - w * z), 2 * (x * z + w * y),
-         2 * (x * y + w * z), 1 - 2 * (x * x + z * z), 2 * (y * z - w * x),
-         2 * (x * z - w * y), 2 * (y * z + w * x), 1 - 2 * (x * x + y * y)]
-    return o.stack(r, 0).reshape((3, 3) + tuple(q.shape[1:]))
+    return _quat_mat(o, q, axis=0)
 
 
 def _sq(x):

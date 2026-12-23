@@ -739,13 +739,7 @@ def backward(tape, friction, com, g_qpos, g_qvel, *, substeps=SUBSTEPS, clamp_kv
         call = jax.ffi.ffi_call(_STATE["targets"]["bwd" + sfx], outs)
         r = tuple(call(tape, friction, com, *kin, substeps=np.int32(substeps | sflag), clamp_kv=np.int32(clamp_kv),
                        normal=np.int32(normal)))
-    ov = (r[2][:, gw - nom - nov:gw - nom],) if nov else ()
-    ov += (r[2][:, gw - nom:],) if nom else ()
-    if npw:
-        return (r[0], r[1], r[2][:, :nu], r[3], r[2][:, nu:nu + npw], r[2][:, nu + npw]) + ov
-    if nov or nom:
-        return (r[0], r[1], r[2][:, :nu], r[3]) + ov
-    return r
+    return _ffi_common.unpack_backward_grads(r, nu, npw, nov, nom)
 
 
 def _backward_act(lib, tape, friction, com, g_qpos, g_qvel, substeps, clamp_kv, normal, kinematics, act, g_act):

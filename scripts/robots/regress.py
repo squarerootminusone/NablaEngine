@@ -61,6 +61,13 @@ def main():
     res, failed = {}, []
     for r in names:
         model, ref = root / r / f"{r}_flat", root / r / "ref.npz"
+        if root.resolve() == (REPO / "fixtures" / "robots").resolve():
+            from nablaengine import _assets
+            if not ref.exists():
+                ref = _assets.resolve(f"fixtures/robots/{r}/ref.npz", pack="fixtures-ref")
+            if r in ("n1", "n1_full"):
+                for stl in ("left_foot_pitch_link.stl", "right_foot_pitch_link.stl"):
+                    _assets.ensure_in_place(f"fixtures/robots/n1/meshes/{stl}", pack="fixtures-ref")
         got = dict(forward_vs_mjw=_run(a, env, "check", model, ref))
         if a.grad:
             got["gradient_vs_mujoco_c64"] = _run(a, env, "grad64", model, ref, "--nworld", str(a.grad))

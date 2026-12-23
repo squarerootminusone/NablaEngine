@@ -6,6 +6,7 @@ from pathlib import Path
 import mujoco
 import numpy as np
 
+from nablaengine import _assets
 from nablaengine import _paths
 from nablaengine import config
 
@@ -30,16 +31,26 @@ def bench_dir():
 
 
 def bench_path(name):
-    return bench_dir() / f"{name}.npz"
+    p = bench_dir() / f"{name}.npz"
+    if p.exists() or config.env.get("DK_BENCH_DATA"):
+        return p
+    return _assets.resolve(f"benchmarks/data/{name}.npz", pack="benchmarks-data")
 
 
 def reference_path(name):
     """The MuJoCo Warp reference of a benchmark corpus (it may not exist)."""
-    return fixtures_dir() / MJW_REFERENCE.format(name=name)
+    fname = MJW_REFERENCE.format(name=name)
+    p = fixtures_dir() / fname
+    if p.exists() or config.env.get("DK_FIXTURES"):
+        return p
+    return _assets.resolve(f"fixtures/mjlab/{fname}", pack="fixtures-ref")
 
 
 def truth_path(name):
-    return bench_dir() / "truth" / f"{name}.npz"
+    p = bench_dir() / "truth" / f"{name}.npz"
+    if p.exists() or config.env.get("DK_BENCH_DATA"):
+        return p
+    return _assets.resolve(f"benchmarks/data/truth/{name}.npz", pack="benchmarks-data")
 
 
 def is_fixture(name):
@@ -51,7 +62,16 @@ def corpora():
     """Names of the corpora: those of the fixtures directory (<name>_fwd.npz), then the benchmark corpora of the
     mjlab G1 (<bench data>/mf_s*.npz)."""
     names = sorted(p.name[:-len("_fwd.npz")] for p in fixtures_dir().glob("*_fwd.npz"))
-    return names + sorted(p.stem for p in bench_dir().glob(BENCH_PATTERN) if p.stem not in names)
+    found = {p.stem for p in bench_dir().glob(BENCH_PATTERN)}
+    if not config.env.get("DK_BENCH_DATA"):
+        for root in _assets.search_roots():
+            d = root / "benchmarks" / "data"
+            if d.is_dir():
+                found.update(p.stem for p in d.glob(BENCH_PATTERN))
+        if not found and (bench_dir() / "corpora.json").is_file():
+            meta_c = json.loads((bench_dir() / "corpora.json").read_text())
+            found.update(k for k in meta_c.get("corpora", meta_c) if k.startswith("mf_s"))
+    return names + sorted(n for n in found if n not in names)
 
 
 def meta(d=None):

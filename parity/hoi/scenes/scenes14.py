@@ -24,11 +24,19 @@ SOURCES = {   # stage 14 name: (source scene, words)
 }
 
 
+def _data14_file(fname):
+    p = HERE / fname
+    if p.is_file():
+        return p
+    from nablaengine import _assets
+    return _assets.resolve(f"parity/data/data14/{fname}", pack="parity-data14")
+
+
 def held_scene(name, source, words):
     from .. import scenes
     sc = scenes.registry()[source]()
-    res = json.loads((HERE / f"{source}{TAG}.mpc.json").read_text())
-    C = np.load(HERE / f"{source}{TAG}.mpc_ctrl.npy")
+    res = json.loads(_data14_file(f"{source}{TAG}.mpc.json").read_text())
+    C = np.load(_data14_file(f"{source}{TAG}.mpc_ctrl.npy"))
     wins = [int(b) for b in res["wins"]]
     assert C.shape == (sc.ctrl.shape[0], len(wins), sc.ctrl.shape[2]), (C.shape, sc.ctrl.shape)
     held = sum(r["track"] < 0.05 for r in res["tracked"])

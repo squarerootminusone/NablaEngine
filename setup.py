@@ -27,7 +27,13 @@ class BuildPyWithFixtures(build_py):
         for src, dst in PACKAGED_FIXTURES.items():
             out = pkg / dst
             out.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copyfile(HERE / src, out)
+            src_path = HERE / src
+            if not src_path.is_file():
+                import sys
+                sys.path.insert(0, str(HERE / "src"))
+                from nablaengine import _assets
+                src_path = _assets.resolve(src)
+            shutil.copyfile(src_path, out)
 
     def get_outputs(self, include_bytecode=True):
         pkg = Path(self.build_lib) / "nablaengine"

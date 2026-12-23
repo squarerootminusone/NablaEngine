@@ -1,0 +1,7 @@
+# NablaEngine externalized binary assets (private HuggingFace dataset)
+# repo: squarerootminusone/NablaEngine-assets
+# revision: 55b9a168d700819135b390c37aa1337aace9eb1c
+# Fetch with: python tools/fetch_assets.py  (or lazily via nablaengine._assets)
+ae15317bc536bfae4a53855d56193c537b50189dd6243e8da4534bc96cc89224  benchmarks-data-v1.tar.gz
+52032d0802504d960e2bb69d7f346b0345452973e20c060c47092abaf7f91d7d  fixtures-ref-v1.tar.gz
+570e245eabc3f754b57c9145180acc0152ae56db521036c67cac9099ad8c7966  parity-data14-v1.tar.gz

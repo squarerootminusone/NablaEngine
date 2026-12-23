@@ -22,3 +22,13 @@ parity/report/site/
 parity/results/-*.json
 parity/clariden/
 parity/*/clariden/
+
+# Externalized binary assets (fetched lazily from HF or via tools/fetch_assets.py)
+.nablaengine-assets/
+benchmarks/data/*.npz
+benchmarks/data/truth/*.npz
+fixtures/mjlab/mjw317_*.npz
+fixtures/robots/*/ref.npz
+fixtures/robots/n1/meshes/*.stl
+parity/data/data14/*.mpc_ctrl.npy
+parity/data/data14/*.mpc.json

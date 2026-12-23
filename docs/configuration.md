@@ -26,6 +26,11 @@ knobs. There are two kinds of `DK_*` knobs:
 | `CUDA_VISIBLE_DEVICES` | all GPUs | GPUs a process uses; `DK_ARCH` follows the first | no (one GPU type) |
 | `DK_FIXTURES` | `<checkout>/fixtures/mjlab`, else the packaged copy (model only) | fixtures directory (default model and references) | selects data |
 | `DK_BENCH_DATA` | `<checkout>/benchmarks/data`, else the packaged copy (`mf_s0` only) | where benchmark state sets are read from | selects data |
+| `DK_ASSETS_DIR` | unset (`$SCRATCH/nablaengine-assets`, else `~/.cache/nablaengine/assets`) | local/offline directory of externalized binary assets (`assets.sha256`, `tools/fetch_assets.py`) | selects data |
+| `DK_ASSETS_OFFLINE` | `0` | `1`: disable lazy HuggingFace asset downloads (fail fast if not cached locally) | no |
+| `DK_ASSETS_REPO` | `squarerootminusone/NablaEngine-assets` | HuggingFace dataset repo for externalized binary assets (overrides `assets.sha256`) | selects data |
+| `DK_ASSETS_REVISION` | pinned commit SHA in `assets.sha256` | HuggingFace dataset revision for externalized binary assets | selects data |
+| `HF_TOKEN` | `$HF_TOKEN`, `$HUGGING_FACE_HUB_TOKEN`, or `~/.cache/huggingface/token` | HuggingFace token for private asset downloads (`squarerootminusone/NablaEngine-assets`) | no |
 | `DK_KEEP_WORK` | unset | `1` keeps the scripts' temporary work directories (and the JAX FFI library's build directory) | no |
 | `TMPDIR` | `/tmp` | where work directories are made | no |
 | `JAX_PLATFORMS` | JAX's | some scripts set `cpu` | no |

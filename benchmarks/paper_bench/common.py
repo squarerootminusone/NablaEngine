@@ -68,6 +68,10 @@ def corpora(names=None):
     the first one is the "first corpus" of the sweeps, Jacobians and splits. names (comma-separated or a list) selects
     (and orders) among every benchmarks/data/mf_s*.npz (and the corpora local_parts.py adds)."""
     allc = {p.stem: p for p in sorted(MF_DIR.glob("mf_s*.npz"))}
+    if not allc:
+        from nablaengine import _assets
+        d = _assets.ensure_dir("benchmarks/data", "benchmarks-data", probe_file="mf_s0.npz")
+        allc = {p.stem: p for p in sorted(d.glob("mf_s*.npz"))}
     extra = dict(getattr(LOCAL, "CORPORA", {}) or {})
     allc.update({n: Path(v) for n, v in extra.items()})
     if names:

@@ -832,6 +832,11 @@ def main():
     p.add_argument("--ref", required=True)
     p.add_argument("other", nargs="+")
     a = ap.parse_args()
+    if getattr(a, "ref", None) and not Path(a.ref).exists():
+        from nablaengine import _assets
+        resolved = _assets.resolve(a.ref)
+        if resolved.is_file():
+            a.ref = str(resolved)
     {"ref": cmd_ref, "check": cmd_check, "grad": cmd_grad, "grad64": cmd_grad64, "eval": cmd_eval, "flathf": cmd_flathf,
      "time": cmd_time, "raysref": cmd_raysref, "rays": cmd_rays,
      "vjp": cmd_vjp, "vjpcmp": cmd_vjpcmp, "replay": cmd_replay}[a.cmd](a)

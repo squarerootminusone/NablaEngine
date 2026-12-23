@@ -311,6 +311,11 @@ def corpus_files(name):
     bench = data_dir() / f"{name}.npz"
     if bench.exists():
         return "bench", bench, None
+    if not os.environ.get("DK_BENCH_DATA"):
+        from nablaengine import _assets
+        resolved = _assets.resolve(f"benchmarks/data/{name}.npz", pack="benchmarks-data")
+        if resolved.exists():
+            return "bench", resolved, None
     tried = [_rel(bench)]
     fdir = fixture_dir()
     if fdir is not None:

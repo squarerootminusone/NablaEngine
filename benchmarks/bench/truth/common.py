@@ -4,6 +4,7 @@ problem a corpus belongs to, the cache directory and its keyed npz files."""
 
 import hashlib
 import json
+import os
 from pathlib import Path
 
 import numpy as np
@@ -72,7 +73,11 @@ def truth_dir():
 
 
 def truth_path(corpus_name):
-    return truth_dir() / f"{corpus_name}.npz"
+    p = truth_dir() / f"{corpus_name}.npz"
+    if p.exists() or os.environ.get("DK_BENCH_DATA"):
+        return p
+    from nablaengine import _assets
+    return _assets.resolve(f"benchmarks/data/truth/{corpus_name}.npz", pack="benchmarks-data")
 
 
 def save_cached(path, meta, arrays):

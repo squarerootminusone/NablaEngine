@@ -750,6 +750,10 @@ __device__ void adj_compose(Adj& s, int lane) {
 // @slot world_params_partials
 // @slot surrogate_partials
 // @slot body_params_contact
+// @slot contact_vjp_dev
+#if FEAT_CONTACT_VJP
+template <bool CGPRE>
+#endif
 // @endif
 __device__ __forceinline__ float adj_contact_one(Adj& s, int c, int pair, int slot, unsigned zone, float* cs,
                                                  float* dbg) {
@@ -839,6 +843,20 @@ __device__ __forceinline__ float adj_contact_one(Adj& s, int c, int pair, int sl
   }
 #endif
 // @endif
+// @if FOREST
+#if FEAT_CONTACT_VJP
+  float cg_fbe[4] = {0.f, 0.f, 0.f, 0.f}, cg_Ft[3] = {0.f, 0.f, 0.f}, cg_pb[3] = {0.f, 0.f, 0.f};
+  float cg_dmu = 0.f;  // (contact_vjp) the explicit friction derivative
+  const bool cgo = s.cgt || s.cgw;  // (contact_vjp) the substep has cotangents
+  if (cgo) cg_row(s, c, pair, dim, mu, fr, p, cg_fbe, cg_Ft, cg_pb);
+  if (CGPRE) {  // (contact_vjp) the pre-pass: w = -D sum_e fbe_e u_e and the contact point
+    cg_wa(fr, mu, dim, zone, D, cg_fbe, cs);
+    for (int t = 0; t < 3; t++) cs[3 + t] = p[t];
+    (void)br; (void)nu; (void)dimp; (void)dD;
+    return d;
+  }
+#endif
+// @endif
   float Wv[3], Wa[3], Wl[3], cot[13], fg[12];  // cot = (d bar, p bar, frame bar): adj_contact_geom's cotangent
 // @if FOREST
 #if HAS_CONDIM4
@@ -882,10 +900,48 @@ __device__ __forceinline__ float adj_contact_one(Adj& s, int c, int pair, int sl
   }
 #endif
 // @endif
+// @if FOREST
+#if OBJ_MAT
+  if (om_e >= 0 && zone)  // (OBJ_MAT) the slot material's partials (P sign)
+    contact_param_vjp(Vv, Va, Vl, fr, mu, dim, zone, d, D, k, b, imp, contact_invw(pair, mu), sref, simp, mg
+#if FEAT_CONTACT_VJP
+                      , cg_fbe
+#endif
+                      );
+#endif
+// @endif
   cot[1] = cot[2] = cot[3] = 0.f;
   contact_pbar_motion(Wv, Wa, Wl, Ov, Oa, Ol, cot + 1);
+// @if FOREST
+#if FEAT_CONTACT_VJP
+  if (cgo)  // (contact_vjp) the words' geometry, F's frame, the moments' arm
+    cg_dmu = cg_geom(s, c, pair, dim, mu, zone, fr, p, Vv, Va, d, D, k, b, imp, cg_Ft, cg_pb, cot, cgx);
+#if FEAT_CVJP_PP
+#if FEAT_CVJP_EMMU
+  if (PFOOT(pair) && zone && !em_mu) pp[6] -= cg_dmu;  // (contact_vjp: the frame forces' mu, world_params)
+#else
+  if (PFOOT(pair) && zone) pp[6] -= cg_dmu;  // (contact_vjp: the frame forces' mu, world_params)
+#endif
+#endif
+#if FEAT_CVJP_MG
+  if (om_e >= 0 && zone) mg[6] -= cg_dmu;  // (contact_vjp: the frame forces' mu, OBJ_MAT)
+#endif
+  (void)cg_dmu;
+#endif
+// @endif
   for (int t = 0; t < 12; t++) fg[t] = 0.f;
+// @if FOREST
+  // @slot contact_pre_prim
+  if (zone
+#if FEAT_SURROGATE
+      || s.sur_mu > 0.f
+#elif FEAT_CONTACT_VJP
+      || cgo
+#endif
+      ) {  // the primitive's VJP (it replays again) and the geoms' pose cotangents on their bodies
+// @else
   if (zone) {  // the primitive's VJP (it replays again) and the geoms' pose cotangents on their bodies
+// @endif
     float d2, p2[3], fr2[9], nu2, gb[12];
 // @if FOREST
     // (NablaMimic 0024) ptxas/nvcc 12 codegen barrier before divergent adj_pair_geom VJP call (without it, converged
@@ -899,6 +955,16 @@ __device__ __forceinline__ float adj_contact_one(Adj& s, int c, int pair, int sl
     adj_pair_geom(pair, slot, s.gx, s.gq, &d2, p2, fr2, &nu2, cot, gb);
     if (b1) geom_to_body_vjp(s.gx[g1], s.X[b1], gb, gb + 3, fg, fg + 3);
     geom_to_body_vjp(s.gx[g2], s.X[b2], gb + 6, gb + 9, fg + 6, fg + 9);
+// @if FOREST
+#if FEAT_FOOT_OFFSET
+    if (fo_C != 0.f) {  // (foot_offset) the x term on the foot's pose
+      const float r[3] = {p[0] - s.X[b2][0], p[1] - s.X[b2][1], p[2] - s.X[b2][2]};
+      float u[3];
+      cross(fo_aw, r, u);
+      for (int t = 0; t < 3; t++) { fg[6 + t] -= fo_C * fo_aw[t]; fg[9 + t] += fo_C * u[t]; }
+    }
+#endif
+// @endif
   }
   for (int t = 0; t < 3; t++) {
     cs[t] = Wv[t]; cs[3 + t] = Wa[t]; cs[6 + t] = Wl[t]; cs[9 + t] = p[t];
@@ -1127,6 +1193,15 @@ __device__ __noinline__ void adj_contacts(Adj& s, int lane, float* dbg_in) {
     float cw[CS_N];  // the lane's contact (adj_contact_one), read by the body lanes by shuffles
 #pragma unroll
     for (int k = 0; k < CS_N; k++) cw[k] = 0.f;
+// @if FOREST
+#if FEAT_CONTACT_VJP
+    float cgx[CF_NFOOT ? 3 * CF_NFOOT : 1];  // (contact_vjp) the feet's origin cotangents
+    for (int k = 0; k < (CF_NFOOT ? 3 * CF_NFOOT : 1); k++) cgx[k] = 0.f;
+#endif
+#if OBJ_MAT
+    float mg[7] = {0.f, 0.f, 0.f, 0.f, 0.f, 0.f, 0.f};  // (OBJ_MAT) its slot material's partials
+#endif
+// @endif
     if (use && (zone || dbg)) {  // a contact without a quadratic row adds nothing (MuJoCo Warp's _contact_any_active)
       bad = !(adj_contact_one(s, c, pair, slot, zone, cw, dbg) < 0.f);
       if (zone) cb = c_gbody[PG1(pair)] | c_gbody[PG2(pair)] << 8;
@@ -1136,6 +1211,9 @@ __device__ __noinline__ void adj_contacts(Adj& s, int lane, float* dbg_in) {
     __syncwarp();
     APROF_COUNT(APROF_COUNT_CONTACTS_ACTIVE, __popc(__ballot_sync(0xffffffffu, cb >= 0)));
     APROF(APROF_CONTACT_ROWS);
+// @if FOREST
+// @slot terrain_mat_reduce
+// @endif
 // @if FOREST
 #if OBJ_VEL
     {  // (forest_engine.terrain, OBJ_VEL) the batch's object contacts' slot motion cotangents (after cb_coop)
@@ -1333,10 +1411,33 @@ __device__ __noinline__ void adj_contacts(Adj& s, int lane, float* dbg_in) {
 // @if FOREST
 #endif
 // @endif
+// @if FOREST
+#if FEAT_CONTACT_VJP
+    __syncwarp();
+#if CF_NFOOT
+    if (s.cgw) {  // (contact_vjp) the feet's origin cotangents, summed over the batch (a fixed order)
+      for (int q = 0; q < 3 * CF_NFOOT; q++) {
+        const float v = warp_sum(cgx[q]);
+        if (lane == 0) s.fb[cg_foot(q / 3)][q % 3] += v;
+      }
+    }
+#endif
+#endif
+// @endif
     __syncwarp();
     APROF(APROF_CONTACT_REDUCE);
   }
 }
+// @if FOREST
+// @slot contact_vjp_pre
+#else
+#if FEAT_CONTACT_VJP
+__device__ void cg_pre(Adj& s, int lane) {  // (contact_vjp; DK_ADJ_STAGE 1: no contacts)
+  for (int i = lane; i < NV; i += 32) s.cga[i] = 0.f;
+  __syncwarp();
+}
+#endif
+// @endif
 #endif
 
 // @if FOREST
@@ -1468,6 +1569,11 @@ __device__ void adj_substep(Adj& s, const float* rec, int lane, float* dbg, cons
   APROF(APROF_RECORD);
   adj_poses(s, lane);  // A3: poses and channel 1
   APROF(APROF_POSES);
+// @if FOREST
+#if FEAT_CONTACT_VJP
+  cg_pre(s, lane);  // (contact_vjp) the contacts' a* bar term
+#endif
+// @endif
 #ifdef DK_ADJ_DEBUG
   if (dbg) { dbg_put(dbg + DBG_G_QPOS_OUT, s.qbar, NQ, 1.f, lane); dbg_put(dbg + DBG_G_QVEL_OUT, s.vbar, NV, 1.f, lane); }
   __syncwarp();  // lane 0 of adj_integrator overwrites qbar[3..6], vbar[3..5] that other lanes just read
@@ -1630,6 +1736,9 @@ __global__ void k_adjoint(int nw, int nsub, const float* tape, const float* fric
 #if OBJ_VEL
   for (int i = lane; i < OBJ_VW * TERRAIN_NOBJ; i += 32) s.ovbar[i] = 0.f;  // (OBJ_VEL)
 #endif
+#if OBJ_MAT
+  for (int i = lane; i < OBJ_MW * TERRAIN_NOBJ; i += 32) s.omg[i] = 0.f;  // (OBJ_MAT)
+#endif
   for (int i = lane; i < NU; i += 32) s.ubar[i] = 0.f;
   if (lane < 3) s.com[lane] = com[(size_t)w * COM_WORDS + lane];
   load_fixtures(s, com, w, lane);
@@ -1667,6 +1776,11 @@ __global__ void k_adjoint(int nw, int nsub, const float* tape, const float* fric
   APROF(APROF_IO);
   for (int k = nsub - 1; k >= 0; k--) {
     const size_t r = (size_t)w * nsub + k;
+// @if FOREST
+#if FEAT_CONTACT_VJP
+    cg_set(s, gcon, w, k, nsub, lane);  // (contact_vjp)
+#endif
+// @endif
 // @if FOREST
 #if OBJ_VEL
     obj_advance(k, c_misc[0], lane);  // (forest_engine.terrain, OBJ_VEL) the slots at the substep

@@ -118,6 +118,9 @@ __device__ __forceinline__ void make_frame(const float* n, float* fr) {
   for (int k = 0; k < 3; k++) { fr[k] = n[k]; fr[3 + k] = b[k]; fr[6 + k] = c[k]; }
 }
 
+// @if FOREST
+// @slot terrain_mat_decl
+// @endif
 // slot: which contact of the pair this is (the tape's contact table, tape.py): the end e of a plane-capsule pair
 // (0: +axis, 1: -axis), the candidate e = 0..3 of a parallel capsule-capsule pair, a box corner / clip point; else 0.
 // (The atomicAdd's result in divergent code: see UNIFORM)
@@ -129,6 +132,7 @@ __device__ __forceinline__ void make_frame(const float* n, float* fr) {
 #define CAP_ROWS(d) ((d) >= 3 ? ((d) == 4 ? 6 : 4) : 1)
 #endif
 #endif
+// @slot foot_offset_dev
 // @endif
 template <class S>
 __device__ __forceinline__ bool add_contact(S& s, int pair, int slot, float dist, const float* pos,
@@ -1651,6 +1655,9 @@ __device__ void substep_pre(S& s, const float* ctrl, int lane, float* rec) {
 // @if FOREST
   __syncwarp();
   if constexpr (PHASE == 1) return;  // (k_pre_a: the caller hands the contacts and geom poses to k_ccd)
+#if FEAT_FOOT_OFFSET
+  foff_contacts(s, lane);  // (foot_offset)
+#endif
   // the canonical contact order (pair, slot): the split forward's k_ccd appends in no fixed order, and the fused
   // forward's lanes reach add_contact in an order the compiled code decides (any change of it would permute the rows)
   sort_contacts(s, lane);
@@ -1894,6 +1901,20 @@ __device__ void substep_pre(S& s, const float* ctrl, int lane, float* rec) {
           for (int q = 0; q < 4; q++) fli[q] = s.pw[(PW_FSIMP >= 0 ? PW_FSIMP : 0) + q];
           fli[4] = simp[4];
           simp = fli;
+        }
+      }
+#endif
+// @endif
+// @if FOREST
+#if OBJ_MAT || TER_MAT
+      float omsi[5];  // (forest_engine.terrain, OBJ_MAT / TER_MAT) an overriding material's impedance
+      if (con) {
+        const float* em;
+        if (el_mat(s.con_pair[c], s.con_elem[c], &em) == 2) {
+          for (int t = 0; t < 4; t++) omsi[t] = em[3 + t];
+          omsi[4] = simp[4];
+          sref = em + 1;
+          simp = omsi;
         }
       }
 #endif

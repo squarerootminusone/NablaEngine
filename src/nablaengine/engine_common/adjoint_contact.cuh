@@ -64,7 +64,20 @@ __device__ __forceinline__ void limit_row_vjp(float sigma, float pos, float a, f
 __device__ __forceinline__ void contact_psi_vjp(const float* Vv, const float* Va, const float* Vl, const float* fr,
                                                 float mu, int dim, unsigned zone, float d, float D, float dD, float k,
                                                 float b, float imp, float dimp, float* Wv, float* Wa, float* Wl,
+// @if FOREST
+#if FEAT_CONTACT_VJP
+                                                float* dbar, float* frbar, const float* fbe
+#else
+                                                float* dbar, float* frbar
+#endif
+#if HAS_CONDIM4
+                                                , const float* Ov, const float* Oa, const float* Ol, float mus,
+                                                float* AWv, float* AWa, float* AWl
+#endif
+                                                ) {
+// @else
                                                 float* dbar, float* frbar) {
+// @endif
   float vf[3], af[3], lf[3];  // frame components
 #pragma unroll
   for (int j = 0; j < 3; j++) {
@@ -74,16 +87,58 @@ __device__ __forceinline__ void contact_psi_vjp(const float* Vv, const float* Va
   float cl[3] = {0.f, 0.f, 0.f}, ca[3] = {0.f, 0.f, 0.f}, db = 0.f;  // frame components of W_lam, W_a
 #pragma unroll
   for (int e = 0; e < 4; e++) {
+// @if FOREST
+    if (!((zone >> e) & 1u) || (e > 0 && dim < 3)) continue;
+// @else
     if (!((zone >> e) & 1u) || (e > 0 && dim != 3)) continue;
+// @endif
     const int t = 1 + (e >> 1);
     float sm = (e & 1) ? -mu : mu;  // u_e = n + sm t_t (condim 1: n)
     float uv = vf[0], ua = af[0], ul = lf[0];
+// @if FOREST
+    if (dim >= 3) { uv += sm * vf[t]; ua += sm * af[t]; ul += sm * lf[t]; }
+#if FEAT_CONTACT_VJP
+    float x = ua + g + b * uv, Dx = D * x, Dl = D * (ul + fbe[e]);  // (contact_vjp: + fbe)
+#else
+    float x = ua + g + b * uv, Dx = D * x, Dl = D * ul;
+#endif
+    cl[0] += Dx; ca[0] += Dl;
+    if (dim >= 3) { cl[t] += sm * Dx; ca[t] += sm * Dl; }
+#if FEAT_CONTACT_VJP
+    db += (ul + fbe[e]) * (dD * x + D * gd);  // (contact_vjp: + fbe)
+#else
+    db += ul * (dD * x + D * gd);
+#endif
+// @else
     if (dim == 3) { uv += sm * vf[t]; ua += sm * af[t]; ul += sm * lf[t]; }
     float x = ua + g + b * uv, Dx = D * x, Dl = D * ul;
     cl[0] += Dx; ca[0] += Dl;
     if (dim == 3) { cl[t] += sm * Dx; ca[t] += sm * Dl; }
     db += ul * (dD * x + D * gd);
+// @endif
   }
+// @if FOREST
+#if HAS_CONDIM4
+  // condim 4: the spin rows u = n +- mus r (rows 4, 5), r the normal's angular row: on the contact's relative angular
+  // motions Om (n . Om_v, n . Om_a, n . Om_lam); their weights on the angular columns AW = (aw n) and n's cotangent
+  float awl = 0.f, awa = 0.f;
+  if (dim == 4) {
+    const float wv = dot3(fr, Ov), wa = dot3(fr, Oa), wl = dot3(fr, Ol);
+#pragma unroll
+    for (int e = 4; e < 6; e++) {
+      if (!((zone >> e) & 1u)) continue;
+      const float sm = (e & 1) ? -mus : mus;
+      const float uv = vf[0] + sm * wv, ua = af[0] + sm * wa, ul = lf[0] + sm * wl;
+      const float x = ua + g + b * uv, Dx = D * x, Dl = D * ul;
+      cl[0] += Dx; ca[0] += Dl;
+      awl += sm * Dx; awa += sm * Dl;
+      db += ul * (dD * x + D * gd);
+    }
+  }
+#pragma unroll
+  for (int i = 0; i < 3; i++) { AWl[i] = awl * fr[i]; AWa[i] = awa * fr[i]; AWv[i] = b * AWa[i]; }
+#endif
+// @endif
 #pragma unroll
   for (int i = 0; i < 3; i++) {
     Wl[i] = cl[0] * fr[i] + cl[1] * fr[3 + i] + cl[2] * fr[6 + i];
@@ -95,6 +150,12 @@ __device__ __forceinline__ void contact_psi_vjp(const float* Vv, const float* Va
   for (int j = 0; j < 3; j++)
 #pragma unroll
     for (int i = 0; i < 3; i++) frbar[3 * j + i] = cl[j] * Vl[i] + ca[j] * ab[i];
+// @if FOREST
+#if HAS_CONDIM4
+#pragma unroll
+  for (int i = 0; i < 3; i++) frbar[i] += awl * Ol[i] + awa * (Oa[i] + b * Ov[i]);
+#endif
+// @endif
   *dbar = db;
 }
 
@@ -240,7 +301,11 @@ __device__ __noinline__ int adj_contact_geom(int t1, int t2, int slot, const flo
     float axis[3];
     zaxis_rn(q2, axis);
     const float bn = plane_capsule_frame(n, axis, fr), *b = fr + 3;
+// @if FOREST
+    if (bn < 1e-6f) {  // the forward's test (plane_capsule_frame)
+// @else
     if (bn < 0.5f) {
+// @endif
       br |= ADJ_BR_FALLBACK;
       if (!(-0.5f < n[1] && n[1] < 0.5f)) br |= ADJ_BR_FRAME_Z;
     }

@@ -8,9 +8,9 @@ with forest-specific condim-4 support and MuJoCo C's 1e-6 plane-capsule fallback
 
 import mujoco
 
-from nablaengine import _patch
+from nablaengine import _cuh
 from nablaengine.forest_engine import step
-from nablaengine.engine_common import adjoint_contact as _g1_ac
+_cu = _cuh.here(__file__)
 
 
 def check_model(m):
@@ -49,53 +49,7 @@ static_assert(NFLOSS == 0, "(the forest engine: the contact adjoint is not used,
 """
 
 
-_FOREST_EDITS = (
-    ("                                                float* dbar, float* frbar) {\n",
-     "                                                float* dbar, float* frbar\n"
-     "#if HAS_CONDIM4\n"
-     "                                                , const float* Ov, const float* Oa, const float* Ol, float mus,\n"
-     "                                                float* AWv, float* AWa, float* AWl\n"
-     "#endif\n"
-     "                                                ) {\n", 1),
-    ("    if (!((zone >> e) & 1u) || (e > 0 && dim != 3)) continue;\n",
-     "    if (!((zone >> e) & 1u) || (e > 0 && dim < 3)) continue;\n", 1),
-    ("    if (dim == 3) { uv += sm * vf[t]; ua += sm * af[t]; ul += sm * lf[t]; }\n",
-     "    if (dim >= 3) { uv += sm * vf[t]; ua += sm * af[t]; ul += sm * lf[t]; }\n", 1),
-    ("    if (dim == 3) { cl[t] += sm * Dx; ca[t] += sm * Dl; }\n",
-     "    if (dim >= 3) { cl[t] += sm * Dx; ca[t] += sm * Dl; }\n", 1),
-    ("    db += ul * (dD * x + D * gd);\n  }\n#pragma unroll\n  for (int i = 0; i < 3; i++) {\n",
-     "    db += ul * (dD * x + D * gd);\n  }\n"
-     "#if HAS_CONDIM4\n"
-     "  // condim 4: the spin rows u = n +- mus r (rows 4, 5), r the normal's angular row: on the contact's relative angular\n"
-     "  // motions Om (n . Om_v, n . Om_a, n . Om_lam); their weights on the angular columns AW = (aw n) and n's cotangent\n"
-     "  float awl = 0.f, awa = 0.f;\n"
-     "  if (dim == 4) {\n"
-     "    const float wv = dot3(fr, Ov), wa = dot3(fr, Oa), wl = dot3(fr, Ol);\n"
-     "#pragma unroll\n"
-     "    for (int e = 4; e < 6; e++) {\n"
-     "      if (!((zone >> e) & 1u)) continue;\n"
-     "      const float sm = (e & 1) ? -mus : mus;\n"
-     "      const float uv = vf[0] + sm * wv, ua = af[0] + sm * wa, ul = lf[0] + sm * wl;\n"
-     "      const float x = ua + g + b * uv, Dx = D * x, Dl = D * ul;\n"
-     "      cl[0] += Dx; ca[0] += Dl;\n"
-     "      awl += sm * Dx; awa += sm * Dl;\n"
-     "      db += ul * (dD * x + D * gd);\n"
-     "    }\n"
-     "  }\n"
-     "#pragma unroll\n"
-     "  for (int i = 0; i < 3; i++) { AWl[i] = awl * fr[i]; AWa[i] = awa * fr[i]; AWv[i] = b * AWa[i]; }\n"
-     "#endif\n"
-     "#pragma unroll\n  for (int i = 0; i < 3; i++) {\n", 1),
-    ("    for (int i = 0; i < 3; i++) frbar[3 * j + i] = cl[j] * Vl[i] + ca[j] * ab[i];\n  *dbar = db;\n",
-     "    for (int i = 0; i < 3; i++) frbar[3 * j + i] = cl[j] * Vl[i] + ca[j] * ab[i];\n"
-     "#if HAS_CONDIM4\n#pragma unroll\n"
-     "  for (int i = 0; i < 3; i++) frbar[i] += awl * Ol[i] + awa * (Oa[i] + b * Ov[i]);\n#endif\n"
-     "  *dbar = db;\n", 1),
-    ("    if (bn < 0.5f) {\n",
-     "    if (bn < 1e-6f) {  // the forward's test (plane_capsule_frame)\n", 1),
-)
-
-DEVICE = _patch.apply(_g1_ac.DEVICE, _FOREST_EDITS, what="forest adjoint_contact")
+DEVICE = _cu.render("engine_common/adjoint_contact.cuh", "dev", FOREST=True)
 
 
 def source(m):

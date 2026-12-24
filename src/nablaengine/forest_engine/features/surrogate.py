@@ -34,9 +34,6 @@ def _sur_call(call, cond4):
             .replace("@CALL@", body))
 
 
-PRIMITIVE = ("  if (zone) {  // the primitive's VJP (it replays again) and the geoms' pose cotangents on their bodies\n",
-             "  if (zone || s.sur_mu > 0.f) {  // the primitive's VJP (it replays again) and the geoms' pose cotangents on "
-             "their bodies (surrogate: also contacts without a quadratic row)\n")
 CONTACTS_USE = (
     "    if (use && (zone || dbg)) {  // a contact without a quadratic row adds nothing (MuJoCo Warp's _contact_any_active)\n"
     "      bad = !(adj_contact_one(s, c, pair, slot, zone, cw, dbg) < 0.f);\n"
@@ -158,7 +155,6 @@ def apply(src, m, params=None):
     if src.count(call4):
         src = _patch.sub(src, call4, _kap(_sur_call(call4, True).replace(ARGS4, ARGS4.replace("PMUS(pair)", mus)), params))
     src = _patch.sub(src, PSI_CALL3, _kap(_sur_call(PSI_CALL3, False), params))
-    src = _patch.sub(src, *PRIMITIVE)
     cu = CONTACTS_USE if not params else tuple(x.replace("cw, dbg)", "cw, dbg, pp)") for x in CONTACTS_USE)
     if src.count(cu[0]) == 0 and "CC_REC_ARG" in src:
         cu = tuple(re.sub(r"(adj_contact_one\([^)]+)\)", r"\1 CC_REC_ARG)", x) for x in cu)

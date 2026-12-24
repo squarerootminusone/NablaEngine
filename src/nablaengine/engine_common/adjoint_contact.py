@@ -2,7 +2,7 @@
 from nablaengine import _cuh
 _cu = _cuh.here(__file__)
 
-DEVICE = _cu.section("adjoint_contact.cuh", "dev")
+DEVICE = _cu.render("adjoint_contact.cuh", "dev", FOREST=False)
 
 
 

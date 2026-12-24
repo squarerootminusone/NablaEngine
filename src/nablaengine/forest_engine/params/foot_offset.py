@@ -90,8 +90,6 @@ def defines(m, params):
 
 DEVICE = _cu.section("foot_offset.cuh", "dev")
 COMPACT = _cu.section("foot_offset.cuh", "compact")
-_COMPACT_AT = "  if constexpr (PHASE == 1) return;  // (k_pre_a: the caller hands the contacts and geom poses to k_ccd)\n"
-_COMPACT_CALL = "  foff_contacts(s, lane);  // (foot_offset)\n"
 _HEAD = "__device__ __forceinline__ float adj_contact_one(Adj& s, int c, int pair, int slot, unsigned zone,"
 _REPLAY_TAIL = """  const int fo_s = foff_side(pair);  // (foot_offset) the replayed distance d + s(x)
   float fo_aw[3] = {0.f, 0.f, 0.f}, fo_x = 0.f, fo_w = 0.f;
@@ -101,7 +99,6 @@ _REPLAY_TAIL = """  const int fo_s = foff_side(pair);  // (foot_offset) the repl
     d = RADD(d, foff_s(s.pw + PW_FOFF + 2 * fo_s, fo_w));
   }
 """
-_PRIM = "  if (zone) {  // the primitive's VJP"
 _XTERM = """  float fo_C = 0.f;  // (foot_offset) the distance cotangent onto the offsets, the x term's P coefficient
   if (fo_s >= 0) {
     const float* sp = s.pw + PW_FOFF + 2 * fo_s;
@@ -113,14 +110,6 @@ _XTERM = """  float fo_C = 0.f;  // (foot_offset) the distance cotangent onto th
     fop[4] = fo_C;  // (a capsule-box terrain contact of the cooperative pass: its foot-pose term after cb_coop)
     for (int t = 0; t < 3; t++) cot[1 + t] += fo_C * fo_aw[t];
   }
-"""
-_B2VJP = "    geom_to_body_vjp(s.gx[g2], s.X[b2], gb + 6, gb + 9, fg + 6, fg + 9);\n"
-_B2VJP_NEW = _B2VJP + """    if (fo_C != 0.f) {  // (foot_offset) the x term on the foot's pose
-      const float r[3] = {p[0] - s.X[b2][0], p[1] - s.X[b2][1], p[2] - s.X[b2][2]};
-      float u[3];
-      cross(fo_aw, r, u);
-      for (int t = 0; t < 3; t++) { fg[6 + t] -= fo_C * fo_aw[t]; fg[9 + t] += fo_C * u[t]; }
-    }
 """
 _COOP_AT = ("    cb_coop(s, lane, cb >= 0 && CB_COOP_PAIR(pair, slot), pair, slot, cw);  // (model_hooks.capbox_coop_hooks)\n"
             "#endif\n")
@@ -143,16 +132,6 @@ _SUM = """    for (int q = 0; q < 4; q++) {  // (foot_offset) the batch's offset
       if (lane == 0) s.gpw[PW_FOFF + q] += v;
     }
 """
-
-
-def _sub_line(src, a, tail, what):
-    head = a.rstrip("\n")
-    k = src.count(head)
-    if k != 1:
-        raise RuntimeError(f"foot_offset: {what}: anchor found {k} times, expected 1: {head[:80]!r}")
-    i = src.index(head)
-    j = src.index("\n", i) + 1
-    return src[:j] + tail + src[j:]
 
 
 SAND_DEVICE = r"""// ---- (TerrainConfig.terrain_sand) a foot contact's sand fraction k: its terrain element's (g_tmat word 8),
@@ -204,16 +183,12 @@ def engine(src, m, params, terrain=None):
     if not active(params):
         return src
     sand, kother = _sand_cfg(terrain)
-    add = """template <class S>
-__device__ __forceinline__ bool add_contact(S& s, int pair, int slot, float dist, const float* pos,
-                                            const float* frame) {
-"""
     compact = COMPACT
     if sand:
         compact = _patch.sub(compact, *_SAND_COMPACT, 1, "foff_contacts (terrain_sand)")
         compact = f"#define FOFF_KOTHER {_f(kother)}  // (terrain_sand) k off the terrain\n" + SAND_DEVICE + compact
-    src = _patch.sub(src, add, DEVICE + compact + add, 1, what="add_contact")
-    src = _patch.sub(src, _COMPACT_AT, _COMPACT_AT + _COMPACT_CALL, 1, what="substep_pre's collision end")
+    src = _patch.feature(src, "FOOT_OFFSET")
+    src = _patch.slot(src, "foot_offset_dev", DEVICE + compact)
     i = src.index(_HEAD) if src.count(_HEAD) == 1 else -1
     if i < 0:
         raise RuntimeError("foot_offset: adj_contact_one's head")
@@ -240,8 +215,7 @@ __device__ __forceinline__ bool add_contact(S& s, int pair, int slot, float dist
         for a, b in _SAND_XTERM:
             xterm = _patch.sub(xterm, a, b, 1, what="x term (terrain_sand)")
     fn = fn.replace(rp[0], rp[0] + tail)
-    fn = _patch.sub(fn, _PRIM, xterm + _PRIM, 1, what="adj_contact_one's primitive VJP")
-    fn = _sub_line(fn, _B2VJP, _B2VJP_NEW[len(_B2VJP):], "adj_contact_one's body-2 pose cotangent")
+    fn = _patch.slot(fn, "contact_pre_prim", xterm)
     src = src[:body] + fn + src[end:]
     src = _patch.sub(src, _PP_DECL, _PP_DECL + "\n    float fop[5] = {0.f, 0.f, 0.f, 0.f, 0.f};  // (foot_offset)", 1, what="adj_contacts' pp")
     if "HAS_TERRAIN 1" in src and "#define CB_COOP_ON" in src:

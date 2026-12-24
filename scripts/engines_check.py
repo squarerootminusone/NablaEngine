@@ -191,7 +191,7 @@ def sec_switch():
                                       params=as_params(("foot_solref",)))[0]
         res["f14_pass"] = sum(v.count("foff_contacts(s, lane);") for v in u_o.values())
         res["f14_split_words"] = "#define CF_FSPLIT 1" in u_o["dk_kv0_n3.cu"] and sp_o.con_words == 14
-        res["f14_without_field"] = sum(v.count("foff_") + v.count("CF_FSPLIT") for v in u_n.values())
+        res["f14_without_field"] = sum(v.count("#define FEAT_FOOT_OFFSET 1") + v.count("#define PW_FOFF") + v.count("CF_FSPLIT") for v in u_n.values())
         mt_, _ = g1()
         engines.prefer_tree(mt_)
         try:

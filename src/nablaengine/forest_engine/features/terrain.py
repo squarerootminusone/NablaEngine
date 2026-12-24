@@ -156,8 +156,6 @@ OBJ_VEL_SLOT = _cu.section("terrain_forest.cuh", "obj_vel")
 
 
 MAT_DECL = _cu.section("terrain_forest.cuh", "mat_decl")
-_MAT_DECL_AT = ("// slot: which contact of the pair this is (the tape's contact table, tape.py): the end e of a plane-capsule "
-                "pair\n")
 _MAT_MU = "  s.con_mu[c] = PFOOT(pair) ? s.fric : PMU(pair);\n"
 _MAT_MU_NEW = ("  s.con_mu[c] = el_mu(pair, slot >> 8, PFOOT(pair) ? s.fric : PMU(pair));  // (forest_engine.terrain, "
                "OBJ_MAT / TER_MAT)\n")
@@ -172,18 +170,6 @@ __device__ __noinline__ float el_mu(int pair, int e, float mu) {
   return md == 2 ? em[0] : (md == 1 ? fmaxf(mu, em[0]) : mu);
 }
 
-"""
-_MAT_KB = "      float k, bb, imp;\n      kbimp(sref, simp, pos, h, &k, &bb, &imp);\n"
-_MAT_KB_NEW = """      float omsi[5];  // (forest_engine.terrain, OBJ_MAT / TER_MAT) an overriding material's impedance
-      if (con) {
-        const float* em;
-        if (el_mat(s.con_pair[c], s.con_elem[c], &em) == 2) {
-          for (int t = 0; t < 4; t++) omsi[t] = em[3 + t];
-          omsi[4] = simp[4];
-          sref = em + 1;
-          simp = omsi;
-        }
-      }
 """
 _MAT_ADJ_MU = "  const float mu = PFOOT(pair) ? s.fric : PMU(pair);\n"
 _MAT_ADJ_MU_NEW = """  const int om_e = pair >= NPAIR && (slot >> 8) >= OBJ_E0 ? (slot >> 8) - OBJ_E0 : -1;  // (OBJ_MAT) its slot
@@ -205,8 +191,6 @@ _MAT_ADJ_SEL = """  float omsi[5];  // (forest_engine.terrain, OBJ_MAT / TER_MAT
 _MAT_ADJ_IMP_P = "  adj_row_impedance(sref, simp, d, contact_invw(pair, mu), ri);\n"
 _MAT_ADJ_IMP = "  adj_row_impedance(PSOLREF(pair), PSOLIMP(pair), d, contact_invw(pair, mu), ri);\n"
 _MAT_PB = "  cot[1] = cot[2] = cot[3] = 0.f;\n  contact_pbar_motion(Wv, Wa, Wl, Ov, Oa, Ol, cot + 1);\n"
-_MAT_PARTIALS = ("  if (om_e >= 0 && zone)  // (OBJ_MAT) the slot material's partials (P sign)\n"
-                 "    contact_param_vjp(Vv, Va, Vl, fr, mu, dim, zone, d, D, k, b, imp, contact_invw(pair, mu), sref, simp, mg);\n")
 _MAT_REDUCE = _cu.section("terrain_forest.cuh", "mat_reduce")
 
 
@@ -231,14 +215,14 @@ def material_engine(src, m, terrain):
         from nablaengine.forest_engine.params import foot_offset as _fo
         decl = _patch.sub(decl, "#define TER_MW 8\n", f"#define TER_MW {_fo.sand_words(cfg)}  // (with the sand fields: "
                      "TerrainConfig.terrain_sand)\n", what="TER_MW (terrain_sand)")
-    src = _patch.sub(src, _MAT_DECL_AT, decl + _MAT_DECL_AT, what="forward (contact material)")
+    if objm or term:
+        decl = _patch.sub(decl, _EL_MU_AT, _EL_MU, what="forward (contact material: el_mu)")
+    src = _patch.slot(src, "terrain_mat_decl", decl)
     if not (objm or term):
         return src
     if src.count(_MAT_MU) != 2:
         raise RuntimeError(f"forest terrain (contact material): contact friction sites {src.count(_MAT_MU)}, expected 2")
     src = src.replace(_MAT_MU, _MAT_MU_NEW)
-    src = _patch.sub(src, decl, decl.replace(_EL_MU_AT, _EL_MU), what="forward (contact material: el_mu)")
-    src = _patch.sub(src, _MAT_KB, _MAT_KB_NEW + _MAT_KB, what="forward (contact material impedance)")
     src = G.enable_direct_solref(src, "(terrain: contact material)")
     src = _patch.sub(src, _MAT_ADJ_MU, _MAT_ADJ_MU_NEW, what="adjoint (contact material mu)")
     if _MAT_ADJ_IMP_P in src:
@@ -255,7 +239,7 @@ def material_engine(src, m, terrain):
         return src
     head = "__device__ __forceinline__ float adj_contact_one(Adj& s, int c, int pair, int slot, unsigned zone,"
     if "void contact_param_vjp(" not in src:
-        src = _patch.sub(src, head, G.PARTIALS_DEVICE.lstrip("\n") + head, what="adjoint (object material partials)")
+        src = _patch.slot(src, "world_params_partials", G.PARTIALS_DEVICE.lstrip("\n"))
     sig = "                                                 float* dbg"
     i = src.index(head)
     j = src.index(sig, i)
@@ -263,16 +247,7 @@ def material_engine(src, m, terrain):
         raise RuntimeError("forest terrain (object material): adj_contact_one's dbg parameter")
     src = src[:j] + sig + ", float* mg" + src[j + len(sig):]
     src = _patch.sub(src, "adj_contact_one(s, c, pair, slot, zone, cw, dbg", "adj_contact_one(s, c, pair, slot, zone, cw, dbg, mg", what="adjoint (object material call)")
-    src = _patch.sub(src, _MAT_PB, _MAT_PARTIALS + _MAT_PB, what="adjoint (object material partials)")
-    cw = "    float cw[CS_N];  // the lane's contact (adj_contact_one), read by the body lanes by shuffles\n"
-    src = _patch.sub(src, cw, cw + "    float mg[7] = {0.f, 0.f, 0.f, 0.f, 0.f, 0.f, 0.f};  // (OBJ_MAT) its slot material's "
-                "partials\n", what="adjoint (object material words)")
-    src = _patch.sub(src, "    APROF(APROF_CONTACT_ROWS);\n", "    APROF(APROF_CONTACT_ROWS);\n" + _MAT_REDUCE, what="adjoint (object material reduction)")
-    ub = "  float qbar[NQ], vbar[NV], ubar[NU];  // cotangents of the substep's output, then of its input; ctrl (summed)\n"
-    src = _patch.sub(src, ub, ub + "  float omg[OBJ_MW * TERRAIN_NOBJ];  // (forest_engine.terrain, OBJ_MAT) the slots' material "
-                "cotangents (summed)\n", what="adjoint (object material state)")
-    z = "  for (int i = lane; i < NU; i += 32) s.ubar[i] = 0.f;\n"
-    src = _patch.sub(src, z, z + "  for (int i = lane; i < OBJ_MW * TERRAIN_NOBJ; i += 32) s.omg[i] = 0.f;  // (OBJ_MAT)\n", what="adjoint (object material zero)")
+    src = _patch.slot(src, "terrain_mat_reduce", _MAT_REDUCE)
     return material_grad_out(src, terrain)
 
 

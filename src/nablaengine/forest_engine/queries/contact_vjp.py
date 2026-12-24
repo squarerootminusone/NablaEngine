@@ -70,20 +70,11 @@ def engine(src, spec, m):
     assert spec is not None
     if "#define HAS_CONDIM4 1" in src:
         raise ValueError("contact_grad: condim-4 (torsional) contacts are not supported (condim 1 and 3)")
-    gl = "          float gx[NGEOMC][3], gq[NGEOMC][4];  // world poses of the collision geoms (the forward's geom_poses)\n"
-    src = _patch.sub(src, gl, "          float cg_unused;  // (contact_vjp: gx, gq out of the union)\n", 1, what="Adj's geom poses")
-    flags = "  int flags;  // union of the records' flags (tape.py), ADJ_ROWS_SKIPPED, ADJ_REPLAY_MISMATCH\n"
-    src = _patch.sub(src, flags, flags
-               + "  const float *cgt, *cgw;  // (contact_vjp) the substep's table / wrench cotangents (null: none)\n"
-               "  float cga[NV];  // (contact_vjp) the contacts' a* bar term (cg_pre)\n"
-               "  float gx[NGEOMC][3], gq[NGEOMC][4];  // world poses of the collision geoms (the forward's geom_poses)\n", 1, what="struct Adj")
-    src = _patch.sub(src, "                                                float* dbar, float* frbar\n", "                                                float* dbar, float* frbar, const float* fbe\n", 1, what="contact_psi_vjp's signature")
-    src = _patch.sub(src, "    float x = ua + g + b * uv, Dx = D * x, Dl = D * ul;\n", "    float x = ua + g + b * uv, Dx = D * x, Dl = D * (ul + fbe[e]);  // (contact_vjp: + fbe)\n", 1, what="contact_psi_vjp's rows")
-    src = _patch.sub(src, "    db += ul * (dD * x + D * gd);\n  }\n", "    db += (ul + fbe[e]) * (dD * x + D * gd);  // (contact_vjp: + fbe)\n  }\n", 1, what="contact_psi_vjp's d bar")
+    src = _patch.feature(src, "CONTACT_VJP")
+    src = _patch.slot(src, "contact_vjp_dev", DEVICE)
     head = "__device__ __forceinline__ float adj_contact_one(Adj& s, int c, int pair, int slot, unsigned zone,"
     if src.count(head) != 1:
         raise RuntimeError("contact_vjp: adj_contact_one's head")
-    src = src.replace(head, DEVICE + "template <bool CGPRE>\n" + head)
     sig = "                                                 float* dbg"
     i = src.index(head)
     j = src.index(sig, i)
@@ -94,41 +85,27 @@ def engine(src, spec, m):
     extra = re.findall(r"float\* (\w+)", src[j + len(sig) + len(", float* cgx"):k])
     has_pp = "pp" in extra
     has_mg = "mg" in extra
+    if has_pp:
+        src = _patch.feature(src, "CVJP_PP")
+        if "const bool em_mu" in src:
+            src = _patch.feature(src, "CVJP_EMMU")
+    if has_mg:
+        src = _patch.feature(src, "CVJP_MG")
     calls = src.count("adj_contact_one(s, c, pair, slot, zone, cw, dbg")
     if calls != 1:
         raise RuntimeError(f"contact_vjp: adj_contact_one's calls ({calls})")
     src = src.replace("adj_contact_one(s, c, pair, slot, zone, cw, dbg",
                       "adj_contact_one<false>(s, c, pair, slot, zone, cw, dbg, cgx")
-    wv = "  float Wv[3], Wa[3], Wl[3], cot[13], fg[12];  // cot = (d bar, p bar, frame bar): adj_contact_geom's cotangent\n"
-    src = _patch.sub(src, wv, "  float cg_fbe[4] = {0.f, 0.f, 0.f, 0.f}, cg_Ft[3] = {0.f, 0.f, 0.f}, cg_pb[3] = {0.f, 0.f, 0.f};\n"
-               "  float cg_dmu = 0.f;  // (contact_vjp) the explicit friction derivative\n"
-               "  const bool cgo = s.cgt || s.cgw;  // (contact_vjp) the substep has cotangents\n"
-               "  if (cgo) cg_row(s, c, pair, dim, mu, fr, p, cg_fbe, cg_Ft, cg_pb);\n"
-               "  if (CGPRE) {  // (contact_vjp) the pre-pass: w = -D sum_e fbe_e u_e and the contact point\n"
-               "    cg_wa(fr, mu, dim, zone, D, cg_fbe, cs);\n"
-               "    for (int t = 0; t < 3; t++) cs[3 + t] = p[t];\n"
-               "    (void)br; (void)nu; (void)dimp; (void)dD;\n"
-               "    return d;\n"
-               "  }\n" + wv, 1, what="adj_contact_one's cotangents")
     n = src.count("Wv, Wa, Wl, cot, cot + 4")
     if n not in (1, 2):
         raise RuntimeError(f"contact_vjp: contact_psi_vjp calls ({n})")
     src = src.replace("Wv, Wa, Wl, cot, cot + 4", "Wv, Wa, Wl, cot, cot + 4, cg_fbe")
-    pb = "  cot[1] = cot[2] = cot[3] = 0.f;\n  contact_pbar_motion(Wv, Wa, Wl, Ov, Oa, Ol, cot + 1);\n"
-    src = _patch.sub(src, pb, pb + "  if (cgo)  // (contact_vjp) the words' geometry, F's frame, the moments' arm\n"
-               "    cg_dmu = cg_geom(s, c, pair, dim, mu, zone, fr, p, Vv, Va, d, D, k, b, imp, cg_Ft, cg_pb, cot, cgx);\n"
-               + ("  if (PFOOT(pair) && zone" + (" && !em_mu" if "const bool em_mu" in src else "")
-                  + ") pp[6] -= cg_dmu;  // (contact_vjp: the frame forces' mu, world_params)\n" if has_pp else "")
-               + ("  if (om_e >= 0 && zone) mg[6] -= cg_dmu;  // (contact_vjp: the frame forces' mu, OBJ_MAT)\n"
-                  if has_mg else "")
-               + "  (void)cg_dmu;\n", 1, what="adj_contact_one's geometry cotangent")
-    src = _patch.sub(src, "  if (zone) {  // the primitive's VJP", "  if (zone || cgo) {  // the primitive's VJP", 1, what="adj_contact_one's primitive VJP")
     if has_pp or has_mg:
-        for x in ("pp", "mg"):
-            a = f"imp, contact_invw(pair, mu), sref, simp, {x});\n"
-            if src.count(a) != (1 if x in extra else 0):
-                raise RuntimeError(f"contact_vjp: contact_param_vjp's call with {x}")
-            src = src.replace(a, a.replace(f"{x});", f"{x}, cg_fbe);"))
+        if has_pp:
+            a = "imp, contact_invw(pair, mu), sref, simp, pp);\n"
+            if src.count(a) != 1:
+                raise RuntimeError("contact_vjp: contact_param_vjp's call with pp")
+            src = src.replace(a, a.replace("pp);", "pp, cg_fbe);"))
         for a_, b_, what in (
                 ("const float* solimp,\n                                               float* pp) {",
                  "const float* solimp,\n                                               float* pp, const float* fbe) {",
@@ -147,40 +124,17 @@ def engine(src, spec, m):
         raise RuntimeError(f"contact_vjp: adj_contacts' reduction gate found {len(gate)} times")
     src = src.replace(gate[0], gate[0].replace("if (zone", "if ((zone || s.cgt || s.cgw)", 1)
                       .replace("if ((zone || s.cgt || s.cgw))", "if (zone || s.cgt || s.cgw)", 1) + "  // (contact_vjp)")
-    cw = "    float cw[CS_N];  // the lane's contact (adj_contact_one), read by the body lanes by shuffles\n"
-    src = _patch.sub(src, cw, cw + "    float cgx[CF_NFOOT ? 3 * CF_NFOOT : 1];  // (contact_vjp) the feet's origin cotangents\n"
-               "    for (int k = 0; k < (CF_NFOOT ? 3 * CF_NFOOT : 1); k++) cgx[k] = 0.f;\n", 1, what="adj_contacts' words")
-    red = "    __syncwarp();\n    APROF(APROF_CONTACT_REDUCE);\n"
-    src = _patch.sub(src, red, "    __syncwarp();\n"
-               "#if CF_NFOOT\n"
-               "    if (s.cgw) {  // (contact_vjp) the feet's origin cotangents, summed over the batch (a fixed order)\n"
-               "      for (int q = 0; q < 3 * CF_NFOOT; q++) {\n"
-               "        const float v = warp_sum(cgx[q]);\n"
-               "        if (lane == 0) s.fb[cg_foot(q / 3)][q % 3] += v;\n"
-               "      }\n"
-               "    }\n"
-               "#endif\n" + red, 1, what="adj_contacts' batch end")
     pre = (PRE.replace("@GEOM_POSES@", _geom_poses(src)).replace("@NCON_NLIM@", _ncon_nlim(src))
            .replace("@PAIR_SLOT@", _pair_slot(src)).replace("@ROW0@", _row_line(src))
            .replace("@PP_DECL@", "".join(f"      float {x}_[8] = {{0.f, 0.f, 0.f, 0.f, 0.f, 0.f, 0.f, 0.f}};\n"
                                          for x in extra).rstrip("\n"))
            .replace("@PP_ARG@", "".join(f", {x}_" for x in extra)))
-    lim = "template <bool DBG>\n__device__ __noinline__ void adj_contacts(Adj& s, int lane, float* dbg_in) {"
-    src = _patch.sub(src, lim, lim, 1, what="adj_contacts' head")
-    ps = "  adj_poses(s, lane);  // A3: poses and channel 1\n  APROF(APROF_POSES);\n"
-    src = _patch.sub(src, ps, ps + "  cg_pre(s, lane);  // (contact_vjp) the contacts' a* bar term\n", 1, what="adj_substep's poses")
+    src = _patch.slot(src, "contact_vjp_pre", pre)
     lam = "  for (int i = lane; i < NV; i += 32) s.lam[i] = s.abar[i];\n"
     src = _patch.sub(src, lam, "  for (int i = lane; i < NV; i += 32)  // (contact_vjp) + the contacts' a* bar term\n"
                "    s.lam[i] = s.cgt || s.cgw ? s.abar[i] + s.cga[i] : s.abar[i];\n", 1, what="adj_solves' lambda")
-    end = ("\n#endif\n\n// (forest_engine.surrogate: adj_sur_hessian, generated for the build)\n"
-           "// @slot surrogate_hessian\n#ifdef DK_ADJ_DEBUG\n__device__ void dbg_put(")
-    stub = ("#else\n__device__ void cg_pre(Adj& s, int lane) {  // (contact_vjp; DK_ADJ_STAGE 1: no contacts)\n"
-            "  for (int i = lane; i < NV; i += 32) s.cga[i] = 0.f;\n  __syncwarp();\n}\n")
-    src = _patch.sub(src, end, "\n" + pre + stub + end[1:], 1, what="cg_pre's place")
     kp = "                          const float* ctrl ADJ_SOFT_PARAM) {"
     src = _patch.sub(src, kp, "                          const float* ctrl ADJ_SOFT_PARAM, const float* gcon) {", 1, what="k_adjoint's signature")
-    kr = "    const size_t r = (size_t)w * nsub + k;\n"
-    src = _patch.sub(src, kr, kr + "    cg_set(s, gcon, w, k, nsub, lane);  // (contact_vjp)\n", 1, what="k_adjoint's substeps")
     return src
 
 

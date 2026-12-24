@@ -78,6 +78,9 @@ Tooling:
   against MuJoCo C.
 - `nablaengine.config` and a documented list of every switch (`docs/configuration.md`); CI generates the engine's
   code for every model, option and switch and diffs it against the base branch.
+- Structural refactor (bitwise identical generated CUDA): split large modules into packages — `envs/convert/`,
+  `sources/` (with `ffi_shims.cuh`), `dist_query/` & `dyn_query/` (with co-located `shims.cuh` and separate build,
+  JAX, and PyTorch APIs), and `model/capability/` (declarative rule tables for tree and forest checks).
 - Cluster scripts take paths from `$SCRATCH` and `$USER`; recorded results write them as `$SCRATCH` and `$HOME`.
 - Python check & benchmark cleanup: shared CLI / stats / CUDA probe harness (`scripts/_check_util.py`), unified NumPy
   `quat_mul` (`nablaengine._shared` and `benchmarks.bench.adapters.base`), generalized heightfield `drop_shapes()`

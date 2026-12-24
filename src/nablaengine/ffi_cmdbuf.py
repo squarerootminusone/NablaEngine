@@ -43,7 +43,7 @@ def enabled(bam=None, *, act=False):
         return v == "1"
     if has_act:
         return False
-    from nablaengine.forest_engine import anchor
+    from nablaengine.forest_engine.features import anchor
     return not anchor.enabled()
 
 

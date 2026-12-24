@@ -338,7 +338,6 @@ def set_terrain(terrain, device=None, cell=1.0):
         raise _err("set_terrain needs a terrain build: init(terrain=TerrainConfig(...))", RuntimeError)
     packed = terrain.pack(cell)
     from nablaengine import jax_ffi
-    from nablaengine import compiler, sources
     jax_ffi._terrain_material_check(packed, _STATE["info"])
     packed["material"] = terrain.material_upload(_STATE["info"].get("terrain"))
     _STATE["terrain_sand"] = packed["sand"]
@@ -349,9 +348,9 @@ def set_terrain(terrain, device=None, cell=1.0):
             if tens[k].numel() == 0:
                 tens[k] = torch.zeros(1, dtype=tens[k].dtype, device=f"cuda:{dev}")
         ptrs = (ctypes.c_void_p * 9)(*[tens[k].data_ptr() for k in order])
+        torch.cuda.synchronize(dev)  # wait for in-flight kernels before overwriting g_ter and dropping old buffers
         for f in _STATE["fns"]["set_terrain"]:
             _rc(f(dev, ctypes.cast(ptrs, ctypes.c_void_p)), "the terrain upload")
-        torch.cuda.synchronize(dev)
     _TERRAIN[dev] = tens
 
 
@@ -1061,8 +1060,9 @@ def _con_width(substeps):
 def _last_con(x, substeps=SUBSTEPS):
     import torch
     con = _LAST_CON.get(_device_index(x.device))
-    if con is None or con.shape[0] != x.shape[0]:
-        con = torch.empty((x.shape[0], _con_width(substeps)), dtype=torch.float32, device=x.device)
+    w = _con_width(substeps)
+    if con is None or con.shape != (x.shape[0], w):
+        con = torch.zeros((x.shape[0], w), dtype=torch.float32, device=x.device)
     return con
 
 

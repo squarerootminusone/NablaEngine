@@ -218,7 +218,7 @@ def _init(model_dir=None, model=None, foot_pairs=None, terrain=None, com_body=No
         lib.dk_launch_info.argtypes = [ctypes.c_int, ctypes.c_void_p]
         lib.dk_last_slots.argtypes = [ctypes.c_void_p]
         from nablaengine import ffi_cmdbuf
-        cmdbuf = ffi_cmdbuf.enabled(bam)
+        cmdbuf = ffi_cmdbuf.enabled(bam, act=E.forest and _muscle_build(m))
         if cmdbuf:  # the per-device upload now, outside any graph capture (ffi_cmdbuf)
             lib.dk_prepare.argtypes = [ctypes.c_int]
             lib.dk_cmdbuf_work_bytes.argtypes = [ctypes.c_longlong]
@@ -308,6 +308,7 @@ def set_terrain(terrain, devices=None, cell=1.0):
     packed["material"] = terrain.material_upload(_STATE["info"].get("terrain"))
     _STATE["terrain_sand"] = packed["sand"]
     order = ("boxes", "hf_head", "hf_int", "hf_data", "grid", "cell_start", "cell_items", "elem_cell", "material")
+    jax.effects_barrier()  # ensure in-flight kernels finish reading the previous terrain before overwriting g_ter
     for d in devices or [d for d in jax.local_devices() if d.platform == "gpu"]:
         arrs = []
         for k in order:

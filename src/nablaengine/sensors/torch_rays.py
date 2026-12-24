@@ -98,6 +98,17 @@ class SceneRays:
             self._cone_val = (cx, float(np.sqrt(max(0.0, 1 - cx * cx))))
         return self._cone_val
 
+    def _off_max(self, off):
+        if off.shape[0] == 0:
+            return 0.0
+        key = (off.data_ptr(), tuple(off.shape), off._version)
+        ref = getattr(self, "_off_ref", None)
+        if getattr(self, "_off_key", None) != key or ref is None or ref() is not off:
+            self._off_key = key
+            self._off_ref = weakref.ref(off)
+            self._off_val = float(off.norm(dim=1).max())
+        return self._off_val
+
     def cast(self, pos, rot, off, dirs, max_distance=10.0, xpos=None, xquat=None, objects=None, normals=False,
              grad="none", min_cos=raygrad.MIN_COS, impl="fused"):
         if grad == "first_order":
@@ -137,7 +148,7 @@ class SceneRays:
         cone = self._cone(dirs)
         rc = self.lib.dk_scene_rays(st, ctypes.byref(s), B, N, pos.data_ptr(), rot.data_ptr(), off.data_ptr(),
                                     dirs.data_ptr(), float(max_distance), cone[0], cone[1],
-                                    float(off.norm(dim=1).max()) if N else 0.0, dist.data_ptr(),
+                                    self._off_max(off), dist.data_ptr(),
                                     gid.data_ptr(), nrm.data_ptr() if normals else None)
         if rc:
             raise RuntimeError(f"dk_scene_rays failed ({rc})")

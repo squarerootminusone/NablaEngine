@@ -87,8 +87,8 @@
     {"prefix": "parity/",     "sub": "parity_other"}
   ],
   "scopes": [
-    {"v": "all",    "label": "All Code",  "prefixes": []},
     {"v": "src",    "label": "src/ only", "prefixes": ["src/"]},
+    {"v": "all",    "label": "All Code",  "prefixes": []},
     {"v": "parity", "label": "parity/",   "prefixes": ["parity/"]}
   ],
   "time_ranges": [

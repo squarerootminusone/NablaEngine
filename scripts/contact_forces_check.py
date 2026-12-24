@@ -39,6 +39,8 @@ import numpy as np
 
 REPO = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO / "src"))
+sys.path.insert(0, str(REPO / "scripts"))
+import _check_util as _cu
 
 BUILDS = {
     "default": {},
@@ -364,12 +366,7 @@ def errs(eng, ref, floor):
                                                                           floor)
 
 
-def stats(x):
-    x = np.asarray(x, np.float64)
-    if x.size == 0:
-        return None
-    return dict(n=int(x.size), median=float(np.median(x)), p90=float(np.quantile(x, 0.9)),
-                p99=float(np.quantile(x, 0.99)), max=float(x.max()))
+stats = _cu.stats
 
 
 def ref_compare(z, scene, params, nmax, stepped):

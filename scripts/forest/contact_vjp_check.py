@@ -12,6 +12,7 @@ REPO = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO / "src"))
 sys.path.insert(0, str(REPO / "scripts"))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import _check_util as _cu
 SUB = 4
 
 
@@ -23,12 +24,7 @@ def dump(res, out):
     print(s[:4000])
 
 
-def stats(x):
-    x = np.asarray(x, np.float64)
-    if x.size == 0:
-        return None
-    return dict(n=int(x.size), median=float(np.median(x)), p90=float(np.quantile(x, 0.9)),
-                p99=float(np.quantile(x, 0.99)), max=float(x.max()))
+stats = _cu.stats
 
 
 def g1_init(grad=True, mode="substeps"):

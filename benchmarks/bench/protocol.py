@@ -264,30 +264,33 @@ class Sampler:
     BASE = ("timestamp", "clocks.sm", "clocks.mem", "power.draw", "temperature.gpu", "utilization.gpu", "memory.used")
     _prefix = None
 
-    def __init__(self, path, interval_ms):
-        self.path, self.ms, self.proc, self.fh = Path(path), interval_ms, None, None
+    def __init__(self, path=None, interval_ms=100, gpu=None):
+        self.path = Path(path) if path is not None else None
+        self.ms, self.gpu, self.proc, self.fh = interval_ms, gpu, None, None
 
     @classmethod
-    def reason_prefix(cls):
+    def reason_prefix(cls, gpu=None):
         """clocks_event_reasons (drivers >= 535) or the older clocks_throttle_reasons; None without nvidia-smi."""
         if cls._prefix is None:
             cls._prefix = ""
+            g = gpu if gpu is not None else prov.visible_gpu()
             for pre in ("clocks_event_reasons", "clocks_throttle_reasons"):
                 q = ["nvidia-smi", f"--query-gpu={pre}.active", "--format=csv,noheader"]
-                g = prov.visible_gpu()
                 if prov._run([*q, "-i", g] if g else q) is not None:
                     cls._prefix = pre
                     break
         return cls._prefix or None
 
     def fields(self):
-        pre = self.reason_prefix()
+        pre = self.reason_prefix(self.gpu)
         return list(self.BASE) + ([f"{pre}.active"] + [f"{pre}.{k}" for k in THROTTLE_FIELDS] if pre else [])
 
-    def start(self):
-        if not self.ms or shutil.which("nvidia-smi") is None or self.reason_prefix() is None:
+    def start(self, path=None):
+        if path is not None:
+            self.path = Path(path)
+        if not self.ms or self.path is None or shutil.which("nvidia-smi") is None:
             return self
-        g = prov.visible_gpu()
+        g = self.gpu if self.gpu is not None else prov.visible_gpu()
         cmd = ["nvidia-smi", f"--query-gpu={','.join(self.fields())}", "--format=csv,noheader,nounits",
                "-lms", str(int(self.ms))] + (["-i", g] if g else ["-i", "0"])
         self.fh = open(self.path, "w")

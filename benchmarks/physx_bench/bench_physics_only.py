@@ -39,12 +39,8 @@ def parse():
 
 def pct(xs, q):
     """Linear-interpolated percentile (q in [0, 100])."""
-    s = sorted(xs)
-    if not s:
-        return None
-    k = (len(s) - 1) * q / 100.0
-    lo, hi = math.floor(k), math.ceil(k)
-    return s[lo] + (s[hi] - s[lo]) * (k - lo)
+    import numpy as np
+    return float(np.percentile(xs, q)) if xs else None
 
 
 def smi(query: str) -> str:

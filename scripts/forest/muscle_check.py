@@ -25,7 +25,6 @@ a uniform draw in [-0.1, 1.1] (outside the clamp ranges too). One engine library
 
 Exit status 1 when a median exceeds its bound (fwd: qvel vs MuJoCo C 1e-4, act' 1e-5; fd: 1e-3).
 """
-import argparse
 import json
 import os
 import subprocess
@@ -37,7 +36,9 @@ import mujoco
 import numpy as np
 
 REPO = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(REPO / "scripts"))
 sys.path.insert(0, str(REPO / "scripts" / "eq"))
+import _check_util as _cu
 import connect_check as cc
 import connect_grad as cg
 
@@ -339,48 +340,20 @@ def cmd_fd(a, cv):
 
 
 def main():
-    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("cmd", choices=("fwd", "fd"))
-    ap.add_argument("--scene", default="spatial", choices=sorted(SCENES))
-    ap.add_argument("--all", action="store_true", help="every scene, one subprocess each")
-    ap.add_argument("--states", type=int, default=64)
-    ap.add_argument("--substeps", type=int, nargs="+", default=[1, 4])
-    ap.add_argument("--seed", type=int, default=0)
-    ap.add_argument("--act-noise", action="store_true", help="activations drawn in [-0.1, 1.1] (not the rollout's)")
-    ap.add_argument("--mjw-python", default="", help="a Python with mujoco_warp (3.17) for the fwd reference")
-    ap.add_argument("--out", default="")
-    a = ap.parse_args()
-    if a.all:
-        res, ok = {}, True
-        for sc in SCENES:
-            argv = [sys.executable, __file__, a.cmd, "--scene", sc, "--states", str(a.states), "--seed", str(a.seed),
-                    "--substeps", *map(str, a.substeps)] + (["--mjw-python", a.mjw_python] if a.mjw_python else []) \
-                + (["--act-noise"] if a.act_noise else [])
-            r = subprocess.run(argv, capture_output=True, text=True)
-            try:
-                res[sc] = json.loads(r.stdout)
-            except json.JSONDecodeError:
-                res[sc] = dict(error=(r.stdout + r.stderr)[-3000:], **{"pass": False})
-            ok &= bool(res[sc].get("pass"))
-            print(sc, json.dumps(res[sc].get("result", res[sc]))[:600], file=sys.stderr, flush=True)
-        rep = dict(command=a.cmd, act_noise=a.act_noise, scenes=res)
-    else:
+    def run_one(a):
         cv = load_scene(a.scene)
         res, ok = dict(fwd=cmd_fwd, fd=cmd_fd)[a.cmd](a, cv)
-        rep = dict(command=a.cmd, scene=a.scene, states=a.states, seed=a.seed, act_noise=a.act_noise, result=res,
-                   notes=cv.notes)
-    from nablaengine import provenance
-    rep["provenance"] = provenance.provenance()
-    rep["pass"] = bool(ok)
-    txt = json.dumps(rep, indent=1, default=str)
-    print(txt)
-    if a.out:
-        o = Path(a.out)
-        if o.exists():
-            sys.exit(f"{o} exists (not overwritten)")
-        o.parent.mkdir(parents=True, exist_ok=True)
-        o.write_text(txt)
-    return 0 if ok else 1
+        return dict(command=a.cmd, scene=a.scene, states=a.states, seed=a.seed, act_noise=a.act_noise, result=res,
+                    notes=cv.notes), ok
+
+    return _cu.run_forest_cli(
+        __file__, __doc__, SCENES, "spatial", ("fwd", "fd"), run_one,
+        scene_choices=sorted(SCENES), preview_len=600,
+        extra_args=lambda ap: ap.add_argument("--act-noise", action="store_true",
+                                              help="activations drawn in [-0.1, 1.1] (not the rollout's)"),
+        extra_argv=lambda a: ["--act-noise"] if a.act_noise else [],
+        extra_rep=lambda a: dict(act_noise=a.act_noise),
+    )
 
 
 if __name__ == "__main__":

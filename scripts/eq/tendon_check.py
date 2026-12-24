@@ -11,7 +11,9 @@ from pathlib import Path
 import mujoco
 import numpy as np
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import _check_util as _cu
 import connect_check as cc
 
 ROWS_KERNEL = r"""
@@ -49,61 +51,16 @@ __global__ void k_rows(int nw, const float* qpos, const float* qvel, float* out,
     o[0] = n;
   }
 }
-int main(int argc, char** argv) {
-  const char* dir = argv[1];
-  const int nw = atoi(argv[2]), nout = atoi(argv[3]), ncst = atoi(argv[4]);
-  char path[1024];
-  auto rd = [&](const char* nm, size_t n) {
-    std::vector<float> v(n);
-    snprintf(path, sizeof path, "%s/%s", dir, nm);
-    FILE* f = fopen(path, "rb");
-    if (!f || fread(v.data(), 4, n, f) != n) { printf("read %s\n", nm); exit(1); }
-    fclose(f);
-    return v;
-  };
-  std::vector<float> cf = rd("consts.bin", ncst);
-  const float* p = cf.data();
-LOAD_CONSTS
-  std::vector<float> hq = rd("qpos.bin", (size_t)nw * NQ), hv = rd("qvel.bin", (size_t)nw * NV);
-  float *dq, *dv, *dout;
-  cudaMalloc(&dq, hq.size() * 4); cudaMalloc(&dv, hv.size() * 4); cudaMalloc(&dout, (size_t)nw * nout * 4);
-  cudaMemcpy(dq, hq.data(), hq.size() * 4, cudaMemcpyHostToDevice);
-  cudaMemcpy(dv, hv.data(), hv.size() * 4, cudaMemcpyHostToDevice);
-  cudaFuncSetAttribute(k_rows, cudaFuncAttributeMaxDynamicSharedMemorySize, (int)sizeof(Sim));
-  k_rows<<<nw, 32, sizeof(Sim)>>>(nw, dq, dv, dout, nout);
-  cudaError_t e = cudaDeviceSynchronize();
-  std::vector<float> ho((size_t)nw * nout);
-  cudaMemcpy(ho.data(), dout, ho.size() * 4, cudaMemcpyDeviceToHost);
-  snprintf(path, sizeof path, "%s/out.bin", dir);
-  FILE* f = fopen(path, "wb");
-  fwrite(ho.data(), 4, ho.size(), f);
-  fclose(f);
-  printf("%s\n", cudaGetErrorString(e));
-  return e == cudaSuccess ? 0 : 1;
-}
 """
 
 
 def engine_rows(m, q, v, work):
     """The engine's tendon rows per state: [(kind, index, side, pos, D, aref)] (kind 8: tendon equality index; 7: the
     limited tendon's index and side +1 lower / -1 upper)."""
-    from nablaengine import cuda
-    from nablaengine.forest_engine import adjoint, host
     from nablaengine.forest_engine.features import tendon
     nmax = tendon.nrows_max(m)
-    consts, lays, sizes = adjoint.engine_constants(m, [])
-    work = Path(work)
-    (work / "rows.cu").write_text(adjoint.cuda_source(m) + ROWS_KERNEL.replace("LOAD_CONSTS", host.loader(lays, sizes)))
-    consts.astype(np.float32).tofile(work / "consts.bin")
-    cuda.compile_cuda(str(work / "rows.cu"), str(work / "rows"), extra=["-w"])
     nout = 1 + 6 * max(nmax, 1)
-    np.asarray(q, np.float32).tofile(work / "qpos.bin")
-    np.asarray(v, np.float32).tofile(work / "qvel.bin")
-    r = subprocess.run([str(work / "rows"), str(work), str(len(q)), str(nout), str(len(consts))], capture_output=True,
-                       text=True)
-    if r.returncode:
-        raise RuntimeError(r.stdout + r.stderr)
-    o = np.fromfile(work / "out.bin", np.float32).reshape(len(q), nout)
+    o = _cu.run_sim_kernel(m, ROWS_KERNEL, q, v, nout, work)
     return [[tuple(o[w, 1 + 6 * k:7 + 6 * k]) for k in range(int(o[w, 0]))] for w in range(len(q))]
 
 

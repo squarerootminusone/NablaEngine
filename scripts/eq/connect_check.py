@@ -12,6 +12,9 @@ from pathlib import Path
 import mujoco
 import numpy as np
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import _check_util as _cu
+
 
 def load(path, tendon_to_joint=None, no_fluid=False, uniform_limits=False, drop_spatial=False, condim6_to=None):
     from nablaengine.envs import convert
@@ -189,10 +192,7 @@ def rel(x, ref):
 
 
 def stats(x):
-    x = np.asarray(x, np.float64).ravel()
-    if not len(x):
-        return None
-    return dict(median=float(np.median(x)), p90=float(np.quantile(x, 0.9)), max=float(x.max()), n=int(len(x)))
+    return _cu.stats(x, p99=False)
 
 
 def engine_init(m):
@@ -247,62 +247,17 @@ __global__ void k_rows(int nw, const float* qpos, const float* qvel, float* out,
   }
   if (lane == 0) { o[0] = s.nefc; o[1] = s.nefc_dof; }
 }
-int main(int argc, char** argv) {
-  const char* dir = argv[1];
-  const int nw = atoi(argv[2]), nout = atoi(argv[3]), ncst = atoi(argv[4]);
-  char path[1024];
-  auto rd = [&](const char* nm, size_t n) {
-    std::vector<float> v(n);
-    snprintf(path, sizeof path, "%s/%s", dir, nm);
-    FILE* f = fopen(path, "rb");
-    if (!f || fread(v.data(), 4, n, f) != n) { printf("read %s\n", nm); exit(1); }
-    fclose(f);
-    return v;
-  };
-  std::vector<float> cf = rd("consts.bin", ncst);
-  const float* p = cf.data();
-LOAD_CONSTS
-  std::vector<float> hq = rd("qpos.bin", (size_t)nw * NQ), hv = rd("qvel.bin", (size_t)nw * NV);
-  float *dq, *dv, *dout;
-  cudaMalloc(&dq, hq.size() * 4); cudaMalloc(&dv, hv.size() * 4); cudaMalloc(&dout, (size_t)nw * nout * 4);
-  cudaMemcpy(dq, hq.data(), hq.size() * 4, cudaMemcpyHostToDevice);
-  cudaMemcpy(dv, hv.data(), hv.size() * 4, cudaMemcpyHostToDevice);
-  cudaFuncSetAttribute(k_rows, cudaFuncAttributeMaxDynamicSharedMemorySize, (int)sizeof(Sim));
-  k_rows<<<nw, 32, sizeof(Sim)>>>(nw, dq, dv, dout, nout);
-  cudaError_t e = cudaDeviceSynchronize();
-  std::vector<float> ho((size_t)nw * nout);
-  cudaMemcpy(ho.data(), dout, ho.size() * 4, cudaMemcpyDeviceToHost);
-  snprintf(path, sizeof path, "%s/out.bin", dir);
-  FILE* f = fopen(path, "wb");
-  fwrite(ho.data(), 4, ho.size(), f);
-  fclose(f);
-  printf("%s\n", cudaGetErrorString(e));
-  return e == cudaSuccess ? 0 : 1;
-}
 """
 
 
 def engine_rows(m, q, v, work):
     """The engine's connect rows at the states: (B, nconnect, 3, [D, aref, J (KEQC), pos, vel, jdv]), support lists."""
-    from nablaengine import cuda
-    from nablaengine.forest_engine import adjoint, host
     from nablaengine.forest_engine.features import equality
     cs = equality.connects(m)
     kc = max(len(c["dofs"]) for c in cs)
-    consts, lays, sizes = adjoint.engine_constants(m, [])
-    work = Path(work)
-    (work / "rows.cu").write_text(adjoint.cuda_source(m) + ROWS_KERNEL.replace("LOAD_CONSTS", host.loader(lays, sizes)))
-    consts.astype(np.float32).tofile(work / "consts.bin")
-    cuda.compile_cuda(str(work / "rows.cu"), str(work / "rows"), extra=["-w"])
     per = 3 * (2 + kc + 3)
     nout = 2 + per * len(cs)
-    np.asarray(q, np.float32).tofile(work / "qpos.bin")
-    np.asarray(v, np.float32).tofile(work / "qvel.bin")
-    r = subprocess.run([str(work / "rows"), str(work), str(len(q)), str(nout), str(len(consts))], capture_output=True,
-                       text=True)
-    if r.returncode:
-        raise RuntimeError(r.stdout + r.stderr)
-    o = np.fromfile(work / "out.bin", np.float32).reshape(len(q), nout)
+    o = _cu.run_sim_kernel(m, ROWS_KERNEL, q, v, nout, work)
     return o[:, 2:].reshape(len(q), len(cs), 3, 2 + kc + 3), [c["dofs"] for c in cs], kc
 
 

@@ -40,12 +40,6 @@ def geom_world_pose(xpos, xquat, body, pos, rot, geom_offset=None):
     return p, R
 
 
-def _cross(a, b):
-    import jax.numpy as jnp
-    return jnp.stack([a[..., 1] * b[..., 2] - a[..., 2] * b[..., 1], a[..., 2] * b[..., 0] - a[..., 0] * b[..., 2],
-                      a[..., 0] * b[..., 1] - a[..., 1] * b[..., 0]], -1)
-
-
 def up_vector(gravity):
     """Unit up vectors (B, 3) = -g / |g| of gravity vectors (B, 3) (+z where g = 0)."""
     import jax.numpy as jnp
@@ -526,7 +520,7 @@ class ObjectGeometry:
                 hs = jnp.broadcast_to(jnp.asarray(half_sizes, f32).reshape(B, -1, 3), (B, self.kb, 3))
             cv = cvel[:, self.body]
             w = cv[..., :3]
-            v = cv[..., 3:] + _cross(w, p - subtree_com[:, self.root])
+            v = cv[..., 3:] + jnp.cross(w, p - subtree_com[:, self.root])
             pos.append(p), rot.append(R), half.append(hs), vel.append(v), ang.append(w)
             valid.append(jnp.ones((B, self.kb), bool))
         if self.ks:

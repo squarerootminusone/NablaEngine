@@ -19,11 +19,7 @@ NOINL = ("-DDK_INL_MATVEC=__noinline__",)
 QZ180 = np.array([0.0, 0.0, 0.0, 1.0])   # 180 degrees about z (w x y z)
 
 
-def _qmul(a, b):
-    w1, x1, y1, z1 = np.moveaxis(a, -1, 0)
-    w2, x2, y2, z2 = np.moveaxis(b, -1, 0)
-    return np.stack([w1 * w2 - x1 * x2 - y1 * y2 - z1 * z2, w1 * x2 + x1 * w2 + y1 * z2 - z1 * y2,
-                     w1 * y2 - x1 * z2 + y1 * w2 + z1 * x2, w1 * z2 + x1 * y2 - y1 * x2 + z1 * w2], -1)
+from nablaengine._shared import quat_mul as _qmul
 
 
 def _clip(obj, B, T):

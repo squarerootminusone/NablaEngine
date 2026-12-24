@@ -95,6 +95,15 @@ def shapes(m, B):
     return dict(qpos_n=(B, m.nq), xpos=(B, nb, 3), xquat=(B, nb, 4), cvel=(B, nb, 6), subtree_com=(B, nb, 3))
 
 
+def quat_mul(a, b):
+    """Hamilton product of (..., 4) (w, x, y, z) quaternions (NumPy)."""
+    a, b = np.asarray(a), np.asarray(b)
+    w1, x1, y1, z1 = np.moveaxis(a, -1, 0)
+    w2, x2, y2, z2 = np.moveaxis(b, -1, 0)
+    return np.stack([w1 * w2 - x1 * x2 - y1 * y2 - z1 * z2, w1 * x2 + x1 * w2 + y1 * z2 - z1 * y2,
+                     w1 * y2 - x1 * z2 + y1 * w2 + z1 * x2, w1 * z2 + x1 * y2 - y1 * x2 + z1 * w2], -1)
+
+
 def quat_matrix(xp, q, axis=-1):
     """Rotation matrices of unit quaternions q (w, x, y, z); axis=-1 -> (..., 3, 3), axis=0 -> (3, 3, ...).
     Works with numpy, jax.numpy, torch, or envs.ops."""

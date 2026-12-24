@@ -15,6 +15,7 @@ sys.path.insert(0, str(ROOT / "scripts"))
 
 from nablaengine import provenance
 from nablaengine.actuators import Bam, bam
+import _check_util as _cu
 import bam_check
 
 GATES = {"g1": dict(one_med=1e-3, one_p90=1e-2, roll_med=1e-2, f32_med=2e-2),
@@ -106,10 +107,7 @@ class Engine:
 
 
 def stats(x):
-    x = np.asarray(x, float)
-    if x.size == 0:
-        return dict(n=0)
-    return dict(n=int(x.size), median=float(np.median(x)), p90=float(np.percentile(x, 90)), max=float(x.max()))
+    return _cu.stats(x, p99=False, empty={"n": 0})
 
 
 def compare(G, FD, keep, gnames, sel=None):

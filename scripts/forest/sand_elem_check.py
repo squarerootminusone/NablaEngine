@@ -50,7 +50,9 @@ import numpy as np
 
 REPO = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO / "src"))
+sys.path.insert(0, str(REPO / "scripts"))
 sys.path.insert(0, str(REPO / "scripts" / "forest"))
+import _check_util as _cu
 import foot_offset_check as F
 
 SUB = 4
@@ -67,10 +69,7 @@ def out_json(res, path):
 
 
 def stats(x):
-    x = np.asarray(x, np.float64)
-    if not x.size:
-        return None
-    return dict(n=int(x.size), median=float(np.median(x)), p90=float(np.quantile(x, 0.9)), max=float(x.max()))
+    return _cu.stats(x, p99=False)
 
 
 def grid_scene(xs_l, xs_r, rows_l, rows_r, tops=None):

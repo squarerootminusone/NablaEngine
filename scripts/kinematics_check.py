@@ -13,6 +13,8 @@ from pathlib import Path
 import numpy as np
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "scripts"))
+import _check_util as _cu
 SECTIONS = ("f64", "mjx", "vjp", "step", "batch", "timing")
 CORPORA = []
 OUTS = ("qpos_n", "xpos", "xquat", "cvel", "subtree_com")
@@ -36,10 +38,7 @@ def rel_rows(a, b):
 
 
 def stats(e):
-    e = np.asarray(e, np.float64).ravel()
-    if not e.size:
-        return dict(n=0)
-    return dict(n=int(e.size), median=float(np.median(e)), p99=float(np.quantile(e, 0.99)), max=float(e.max()))
+    return _cu.stats(e, p90=False, empty={"n": 0})
 
 
 def states(corpus):

@@ -26,7 +26,6 @@ velocities and controls). One engine library per process: one scene per run (--s
 
 Exit status 1 when a median exceeds its bound (kin: J vs MuJoCo C 1e-5 m; fwd: engine vs MuJoCo C 1e-4; fd: 1e-3).
 """
-import argparse
 import json
 import os
 import subprocess
@@ -38,7 +37,9 @@ import mujoco
 import numpy as np
 
 REPO = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(REPO / "scripts"))
 sys.path.insert(0, str(REPO / "scripts" / "eq"))
+import _check_util as _cu
 import connect_check as cc
 import connect_grad as cg
 
@@ -180,63 +181,18 @@ __global__ void k_kin(int nw, const float* qpos, const float* qvel, float* out) 
     out[(size_t)w * (NTEN + NTEN * KTEN) + i] = i < NTEN ? TS_L(i) : k < c_tnd[t] ? TS_J(t)[k] : 0.f;
   }
 }
-int main(int argc, char** argv) {
-  const char* dir = argv[1];
-  const int nw = atoi(argv[2]), nout = atoi(argv[3]), ncst = atoi(argv[4]);
-  char path[1024];
-  auto rd = [&](const char* nm, size_t n) {
-    std::vector<float> v(n);
-    snprintf(path, sizeof path, "%s/%s", dir, nm);
-    FILE* f = fopen(path, "rb");
-    if (!f || fread(v.data(), 4, n, f) != n) { printf("read %s\n", nm); exit(1); }
-    fclose(f);
-    return v;
-  };
-  std::vector<float> cf = rd("consts.bin", ncst);
-  const float* p = cf.data();
-LOAD_CONSTS
-  std::vector<float> hq = rd("qpos.bin", (size_t)nw * NQ), hv = rd("qvel.bin", (size_t)nw * NV);
-  float *dq, *dv, *dout;
-  cudaMalloc(&dq, hq.size() * 4); cudaMalloc(&dv, hv.size() * 4); cudaMalloc(&dout, (size_t)nw * nout * 4);
-  cudaMemcpy(dq, hq.data(), hq.size() * 4, cudaMemcpyHostToDevice);
-  cudaMemcpy(dv, hv.data(), hv.size() * 4, cudaMemcpyHostToDevice);
-  cudaFuncSetAttribute(k_kin, cudaFuncAttributeMaxDynamicSharedMemorySize, (int)sizeof(Sim));
-  k_kin<<<nw, 32, sizeof(Sim)>>>(nw, dq, dv, dout);
-  cudaError_t e = cudaDeviceSynchronize();
-  std::vector<float> ho((size_t)nw * nout);
-  cudaMemcpy(ho.data(), dout, ho.size() * 4, cudaMemcpyDeviceToHost);
-  snprintf(path, sizeof path, "%s/out.bin", dir);
-  FILE* f = fopen(path, "wb");
-  fwrite(ho.data(), 4, ho.size(), f);
-  fclose(f);
-  printf("%s\n", cudaGetErrorString(e));
-  return e == cudaSuccess ? 0 : 1;
-}
 """
 
 
 def engine_kin(m, q, v, work):
     """The engine's (L (B, ntendon), J (B, ntendon, nv)) at the states (the used tendons; others NaN)."""
-    from nablaengine import cuda
-    from nablaengine.forest_engine import adjoint, host
     from nablaengine.forest_engine.features import tendon
     ts = tendon.used(m)
     sup = [[d for d, _ in tendon.support_list(m, t)] for t in ts]
     kt = max(len(s) for s in sup)
-    consts, lays, sizes = adjoint.engine_constants(m, [])
-    work = Path(work)
-    (work / "kin.cu").write_text(adjoint.cuda_source(m) + KIN_KERNEL.replace("LOAD_CONSTS", host.loader(lays, sizes)))
-    consts.astype(np.float32).tofile(work / "consts.bin")
-    cuda.compile_cuda(str(work / "kin.cu"), str(work / "kin"), extra=["-w"])
     nt = len(ts)
     nout = nt + nt * kt
-    np.asarray(q, np.float32).tofile(work / "qpos.bin")
-    np.asarray(v, np.float32).tofile(work / "qvel.bin")
-    r = subprocess.run([str(work / "kin"), str(work), str(len(q)), str(nout), str(len(consts))], capture_output=True,
-                       text=True)
-    if r.returncode:
-        raise RuntimeError(r.stdout + r.stderr)
-    o = np.fromfile(work / "out.bin", np.float32).reshape(len(q), nout)
+    o = _cu.run_sim_kernel(m, KIN_KERNEL, q, v, nout, work, kernel_name="k_kin", bin_name="kin", pass_nout=False)
     L = np.full((len(q), m.ntendon), np.nan)
     J = np.full((len(q), m.ntendon, m.nv), np.nan)
     for k, t in enumerate(ts):
@@ -397,45 +353,14 @@ def cmd_fd(a, cv):
 
 
 def main():
-    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("cmd", choices=("kin", "fwd", "fd"))
-    ap.add_argument("--scene", default="site", choices=sorted(SCENES))
-    ap.add_argument("--all", action="store_true", help="every scene, one subprocess each")
-    ap.add_argument("--states", type=int, default=64)
-    ap.add_argument("--substeps", type=int, nargs="+", default=[1, 4])
-    ap.add_argument("--seed", type=int, default=0)
-    ap.add_argument("--mjw-python", default="", help="a Python with mujoco_warp (3.17) for the kin / fwd reference")
-    ap.add_argument("--out", default="")
-    a = ap.parse_args()
-    if a.all:
-        res, ok = {}, True
-        for sc in SCENES:
-            argv = [sys.executable, __file__, a.cmd, "--scene", sc, "--states", str(a.states), "--seed", str(a.seed),
-                    "--substeps", *map(str, a.substeps)] + (["--mjw-python", a.mjw_python] if a.mjw_python else [])
-            r = subprocess.run(argv, capture_output=True, text=True)
-            try:
-                res[sc] = json.loads(r.stdout)
-            except json.JSONDecodeError:
-                res[sc] = dict(error=(r.stdout + r.stderr)[-3000:], **{"pass": False})
-            ok &= bool(res[sc].get("pass"))
-            print(sc, json.dumps(res[sc].get("result", res[sc]))[:600], file=sys.stderr, flush=True)
-        rep = dict(command=a.cmd, scenes=res)
-    else:
+    def run_one(a):
         cv = load_scene(a.scene)
         res, ok = dict(kin=cmd_kin, fwd=cmd_fwd, fd=cmd_fd)[a.cmd](a, cv)
-        rep = dict(command=a.cmd, scene=a.scene, states=a.states, seed=a.seed, result=res, notes=cv.notes)
-    from nablaengine import provenance
-    rep["provenance"] = provenance.provenance()
-    rep["pass"] = bool(ok)
-    txt = json.dumps(rep, indent=1, default=str)
-    print(txt)
-    if a.out:
-        o = Path(a.out)
-        if o.exists():
-            sys.exit(f"{o} exists (not overwritten)")
-        o.parent.mkdir(parents=True, exist_ok=True)
-        o.write_text(txt)
-    return 0 if ok else 1
+        return dict(command=a.cmd, scene=a.scene, states=a.states, seed=a.seed, result=res, notes=cv.notes), ok
+
+    return _cu.run_forest_cli(__file__, __doc__, SCENES, "site", ("kin", "fwd", "fd"), run_one,
+                              scene_choices=sorted(SCENES), preview_len=600,
+                              mjw_help="a Python with mujoco_warp (3.17) for the kin / fwd reference")
 
 
 if __name__ == "__main__":

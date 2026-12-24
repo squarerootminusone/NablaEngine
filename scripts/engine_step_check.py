@@ -12,6 +12,9 @@ from pathlib import Path
 import mujoco
 import numpy as np
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import _check_util as _cu
+
 from nablaengine import checks, cuda, engines, fixtures, provenance, workdir
 from nablaengine.cuda import compile_cuda
 from nablaengine.g1_engine import source, step, tape
@@ -190,10 +193,7 @@ def ulp_dist(a, b):
 
 
 def stats(e):
-    e = np.asarray(e, np.float64)
-    if not e.size:
-        return dict(n=0)
-    return dict(n=int(e.size), median=float(np.median(e)), p99=float(np.quantile(e, 0.99)), max=float(e.max()))
+    return _cu.stats(e, p90=False, empty={"n": 0})
 
 
 def engine_frame(n, axis=None):

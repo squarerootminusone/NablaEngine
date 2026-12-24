@@ -38,7 +38,7 @@ CHEAP_BUDGET = 64
 
 
 def popc(x):
-    return bin(x).count("1")
+    return int(x).bit_count()
 
 
 def bits(x):

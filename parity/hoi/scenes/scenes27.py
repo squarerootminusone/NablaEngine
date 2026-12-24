@@ -72,14 +72,25 @@ def add_hfield(xml, h, lo, hi, centre=(0.0, 0.0), size=None, only=None, base="fl
     return xml.replace("</contact>", "".join(pairs) + "</contact>", 1), shapes
 
 
-def drop(name, n_sph, n_cap, spread=0.3, lo=0.01, hi=0.04, sig=(0.1, 0.3), B=16, T=100, seed=27, what=""):
+def drop_shapes(name, counts, spread=0.3, lo=0.01, hi=0.04, sig=(0.1, 0.3), B=16, T=100, seed=27, what="", *,
+                stage=27, mc=255, z_rad=True):
     r = np.random.default_rng(seed)
     bodies, k = [], 0
-    for kind, cnt in (("sphere", n_sph), ("capsule", n_cap)):
+    for kind, cnt in counts:
         for _ in range(cnt):
             sz = r.uniform(0.015, 0.03)
-            g = (f'<geom name="s{k}" type="sphere" size="{sz:.4f}"' if kind == "sphere" else
-                 f'<geom name="s{k}" type="capsule" size="{sz:.4f} {r.uniform(0.02, 0.04):.4f}"')
+            if kind == "box":
+                hs = r.uniform(0.015, 0.035, 3)
+                g = f'<geom name="s{k}" type="box" size="{hs[0]:.4f} {hs[1]:.4f} {hs[2]:.4f}"'
+            elif kind == "sphere":
+                g = f'<geom name="s{k}" type="sphere" size="{sz:.4f}"'
+            elif kind == "capsule":
+                g = f'<geom name="s{k}" type="capsule" size="{sz:.4f} {r.uniform(0.02, 0.04):.4f}"'
+            elif kind == "cylinder":
+                g = f'<geom name="s{k}" type="cylinder" size="{sz:.4f} {r.uniform(0.015, 0.04):.4f}"'
+            else:
+                a = r.uniform(0.015, 0.035, 3)
+                g = f'<geom name="s{k}" type="ellipsoid" size="{a[0]:.4f} {a[1]:.4f} {a[2]:.4f}"'
             bodies.append(f'<body name="obj{k}"><freejoint name="obj{k}"/>{g} density="800" friction="0.8 0.01 0.0001" '
                           'rgba="0.2 0.5 0.85 1"/></body>')
             k += 1
@@ -95,7 +106,8 @@ def drop(name, n_sph, n_cap, spread=0.3, lo=0.01, hi=0.04, sig=(0.1, 0.3), B=16,
         for j in range(k):
             a = m.jnt_qposadr[m.joint(f"obj{j}").id]
             for _ in range(500):
-                c = np.array((r.uniform(-spread, spread), r.uniform(-spread, spread), hi + r.uniform(0.05, 0.25)))
+                c = np.array((r.uniform(-spread, spread), r.uniform(-spread, spread),
+                              (hi + rad[j] + r.uniform(0.03, 0.2)) if z_rad else (hi + r.uniform(0.05, 0.25))))
                 if all(np.linalg.norm(c - c2) > rad[j] + r2 + 0.005 for c2, r2 in put):
                     break
             else:
@@ -104,10 +116,15 @@ def drop(name, n_sph, n_cap, spread=0.3, lo=0.01, hi=0.04, sig=(0.1, 0.3), B=16,
             q[b, a:a + 3] = c
             v = r.normal(size=4)
             q[b, a + 3:a + 7] = v / np.linalg.norm(v)
-    meta = dict(hfield=dict(geom="hf", geoms=shapes, mode="native"), max_contacts=255, notes=notes,
+    meta = dict(hfield=dict(geom="hf", geoms=shapes, mode="native"), max_contacts=mc, notes=notes,
                 terrain=dict(heightfield=f"{N} x {N}, {2 * SIZE:g} x {2 * SIZE:g} m, {100 * lo:g} to {100 * hi:g} cm"))
-    return Scene(name, 27, what, xml, viz(xml), q.astype(np.float32), np.zeros((B, m.nv), np.float32),
+    return Scene(name, stage, what, xml, viz(xml), q.astype(np.float32), np.zeros((B, m.nv), np.float32),
                  np.zeros((T, B, 0), np.float32), 10, obj_bodies=tuple(f"obj{j}" for j in range(k)), meta=meta)
+
+
+def drop(name, n_sph, n_cap, spread=0.3, lo=0.01, hi=0.04, sig=(0.1, 0.3), B=16, T=100, seed=27, what=""):
+    return drop_shapes(name, (("sphere", n_sph), ("capsule", n_cap)), spread=spread, lo=lo, hi=hi, sig=sig, B=B, T=T,
+                       seed=seed, what=what, stage=27, z_rad=False)
 
 
 # (nb 16 at first: the robot touched a bump in at most 94 of 2,400 states per shape, landing mostly on flat floor)

@@ -11,6 +11,9 @@ from pathlib import Path
 import mujoco
 import numpy as np
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import _check_util as _cu
+
 J = mujoco.mjtJoint
 
 
@@ -197,11 +200,7 @@ def ncon_c(m, q):
 
 
 def stats(x):
-    x = np.asarray(x, np.float64).ravel()
-    if not x.size:
-        return None
-    return dict(median=float(np.median(x)), p90=float(np.percentile(x, 90)), p99=float(np.percentile(x, 99)),
-                max=float(x.max()))
+    return _cu.stats(x, include_n=False)
 
 
 def engine_init(m):

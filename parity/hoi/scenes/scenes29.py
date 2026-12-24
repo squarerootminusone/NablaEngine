@@ -11,55 +11,12 @@ control steps of 10 substeps:
 (The G1's clip objects are convex meshes, not boxes, and the G1 has no box geoms: mesh against a native heightfield
 is not in 0013.)
 """
-import mujoco
-import numpy as np
-
-from . import Scene
-from .scenes3 import convert, viz
-from .scenes27 import N, SIZE, add_hfield, heights
+from .scenes27 import drop_shapes
 
 
 def drop(name, n_box, n_sph, n_cap, spread=0.3, lo=0.01, hi=0.04, sig=(0.1, 0.3), B=16, T=100, seed=29, what=""):
-    r = np.random.default_rng(seed)
-    bodies, k = [], 0
-    for kind, cnt in (("box", n_box), ("sphere", n_sph), ("capsule", n_cap)):
-        for _ in range(cnt):
-            sz = r.uniform(0.015, 0.03)
-            if kind == "box":
-                hs = r.uniform(0.015, 0.035, 3)
-                g = f'<geom name="s{k}" type="box" size="{hs[0]:.4f} {hs[1]:.4f} {hs[2]:.4f}"'
-            elif kind == "sphere":
-                g = f'<geom name="s{k}" type="sphere" size="{sz:.4f}"'
-            else:
-                g = f'<geom name="s{k}" type="capsule" size="{sz:.4f} {r.uniform(0.02, 0.04):.4f}"'
-            bodies.append(f'<body name="obj{k}"><freejoint name="obj{k}"/>{g} density="800" friction="0.8 0.01 0.0001" '
-                          'rgba="0.2 0.5 0.85 1"/></body>')
-            k += 1
-    xml = ('<mujoco><option timestep="0.002"/><worldbody><light pos="0 0 3"/>'
-           '<geom name="floor" type="plane" size="5 5 0.1" rgba="0.8 0.8 0.8 1"/>' + "".join(bodies) + '</worldbody></mujoco>')
-    xml, notes = convert(xml)
-    xml, shapes = add_hfield(xml, heights(seed, lo, hi, sig), lo, hi)
-    m = mujoco.MjModel.from_xml_string(xml)
-    q = np.tile(m.qpos0, (B, 1))
-    rad = [float(m.geom_rbound[m.geom(f"s{j}").id]) for j in range(k)]
-    for b in range(B):
-        put = []   # (centre, bounding radius) placed so far: the shapes start 5 mm apart
-        for j in range(k):
-            a = m.jnt_qposadr[m.joint(f"obj{j}").id]
-            for _ in range(500):
-                c = np.array((r.uniform(-spread, spread), r.uniform(-spread, spread), hi + rad[j] + r.uniform(0.03, 0.2)))
-                if all(np.linalg.norm(c - c2) > rad[j] + r2 + 0.005 for c2, r2 in put):
-                    break
-            else:
-                raise RuntimeError(f"{name}: no room for shape {j}")
-            put.append((c, rad[j]))
-            q[b, a:a + 3] = c
-            v = r.normal(size=4)
-            q[b, a + 3:a + 7] = v / np.linalg.norm(v)
-    meta = dict(hfield=dict(geom="hf", geoms=shapes, mode="native"), max_contacts=255, notes=notes,
-                terrain=dict(heightfield=f"{N} x {N}, {2 * SIZE:g} x {2 * SIZE:g} m, {100 * lo:g} to {100 * hi:g} cm"))
-    return Scene(name, 29, what, xml, viz(xml), q.astype(np.float32), np.zeros((B, m.nv), np.float32),
-                 np.zeros((T, B, 0), np.float32), 10, obj_bodies=tuple(f"obj{j}" for j in range(k)), meta=meta)
+    return drop_shapes(name, (("box", n_box), ("sphere", n_sph), ("capsule", n_cap)), spread=spread, lo=lo, hi=hi,
+                       sig=sig, B=B, T=T, seed=seed, what=what, stage=29)
 
 
 def stage29():

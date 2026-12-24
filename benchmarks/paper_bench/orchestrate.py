@@ -18,6 +18,8 @@ sys.path.insert(0, str(HERE))
 import common as C
 
 REPO = C.REPO
+sys.path.insert(0, str(REPO))
+from benchmarks.bench import protocol as bench_protocol
 ENV_DOC = ("PAPER_BENCH_PREFIX", "PAPER_BENCH_QUICK", "PAPER_BENCH_PARTS", "PAPER_BENCH_CORPORA", "PAPER_BENCH_SWEEP",
            "PAPER_BENCH_BUDGET_MIN", "PAPER_BENCH_TIMEOUT_SCALE", "PAPER_BENCH_SKIP_SETUP")
 
@@ -26,73 +28,34 @@ def now():
     return datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
-class Sampler:
-    """nvidia-smi --query-gpu ... -lms 100 in the background for one part."""
-    BASE = ["timestamp", "clocks.sm", "clocks.mem", "power.draw", "temperature.gpu", "utilization.gpu", "memory.used"]
-    REASONS = ("active", "hw_slowdown", "hw_thermal_slowdown", "hw_power_brake_slowdown", "sw_thermal_slowdown",
-               "sw_power_cap")
+_RAW_REASON = {v: k for k, v in bench_protocol.THROTTLE_FIELDS.items()}
+
+
+class Sampler(bench_protocol.Sampler):
+    """bench.protocol.Sampler with paper_bench.json's summary schema."""
 
     def __init__(self, idx):
-        self.idx, self.proc, self.fields = idx, None, list(self.BASE)
-        for pfx in ("clocks_event_reasons", "clocks_throttle_reasons"):
-            f = [f"{pfx}.{r}" for r in self.REASONS]
-            try:
-                r = subprocess.run(["nvidia-smi", "-i", idx, "--query-gpu=" + ",".join(f), "--format=csv,noheader"],
-                                   stdout=subprocess.PIPE, stderr=subprocess.PIPE, universal_newlines=True, timeout=20)
-            except (OSError, subprocess.SubprocessError):
-                return
-            if r.returncode == 0 and "Field" not in r.stdout and "not a valid" not in r.stdout:
-                self.fields += f
-                return
-
-    def start(self, path):
-        self.path = Path(path)
-        try:
-            self.fh = open(self.path, "w")
-            self.proc = subprocess.Popen(["nvidia-smi", "-i", self.idx, "--query-gpu=" + ",".join(self.fields),
-                                          "--format=csv,noheader,nounits", "-lms", "100"], stdout=self.fh,
-                                         stderr=subprocess.DEVNULL)
-        except OSError:
-            self.proc = None
+        super().__init__(path=None, interval_ms=100, gpu=idx)
 
     def stop(self):
-        if not self.proc:
-            return None
-        self.proc.terminate()
-        try:
-            self.proc.wait(5)
-        except subprocess.TimeoutExpired:
-            self.proc.kill()
-        self.fh.close()
-        return self.summary()
+        had = self.proc is not None
+        super().stop()
+        return self.summary() if had else None
 
     def summary(self):
-        rows = []
-        for line in self.path.read_text().splitlines():
-            p = [x.strip() for x in line.split(",")]
-            if len(p) != len(self.fields):
-                continue
-            rows.append(dict(zip(self.fields, p)))
+        rows = self.samples()
         if not rows:
             return None
-
-        def num(r, k):
-            try:
-                return float(r[k])
-            except (KeyError, ValueError):
-                return None
-        busy = [r for r in rows if (num(r, "utilization.gpu") or 0) > 0] or rows
-        sm = sorted(x for x in (num(r, "clocks.sm") for r in busy) if x is not None)
-        pw = [x for x in (num(r, "power.draw") for r in rows) if x is not None]
-        tc = [x for x in (num(r, "temperature.gpu") for r in rows) if x is not None]
-        mem = [x for x in (num(r, "memory.used") for r in rows) if x is not None]
+        busy = [r for r in rows if (r["util"] or 0) > 0] or rows
+        sm = sorted(r["sm"] for r in busy if r["sm"] is not None)
+        pw = [r["power"] for r in rows if r["power"] is not None]
+        tc = [r["temp"] for r in rows if r["temp"] is not None]
+        mem = [r["mem_used"] for r in rows if r["mem_used"] is not None]
         flags = {}
-        for f in self.fields:
-            if f.endswith(("hw_slowdown", "hw_thermal_slowdown", "hw_power_brake_slowdown", "sw_thermal_slowdown",
-                           "sw_power_cap")):
-                n = sum(1 for r in rows if r.get(f, "").lower() == "active")
-                if n:
-                    flags[f.split(".", 1)[1]] = n
+        for r in rows:
+            for code in r["reasons"]:
+                k = _RAW_REASON.get(code, code)
+                flags[k] = flags.get(k, 0) + 1
         flagged = {k: v for k, v in flags.items() if k.startswith("hw_")}
         return dict(samples=len(rows), busy_samples=len(busy), sm_mhz_median=sm[len(sm) // 2] if sm else None,
                     sm_mhz_min=sm[0] if sm else None, sm_mhz_max=sm[-1] if sm else None,

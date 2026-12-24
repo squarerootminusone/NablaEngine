@@ -18,9 +18,6 @@ One engine library per process: one scene per run (--scene), or --all (subproces
 
 Exit status 1 when a median exceeds its bound (fwd: engine vs MuJoCo C 1e-5; fd: 1e-4).
 """
-import argparse
-import json
-import subprocess
 import sys
 from pathlib import Path
 
@@ -28,7 +25,9 @@ import mujoco
 import numpy as np
 
 REPO = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(REPO / "scripts"))
 sys.path.insert(0, str(REPO / "scripts" / "eq"))
+import _check_util as _cu
 import connect_check as cc
 import connect_grad as cg
 
@@ -167,50 +166,15 @@ def cmd_fd(a, m):
 
 
 def main():
-    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("cmd", choices=("fwd", "fd", "xml"))
-    ap.add_argument("--scene", default="spin", choices=SCENES)
-    ap.add_argument("--all", action="store_true", help="every scene, one subprocess each")
-    ap.add_argument("--states", type=int, default=0, help="default: fwd 64, fd 16")
-    ap.add_argument("--substeps", type=int, nargs="+", default=[1, 4])
-    ap.add_argument("--seed", type=int, default=0)
-    ap.add_argument("--mjw-python", default="", help="a Python with mujoco_warp (3.17) for the fwd reference")
-    ap.add_argument("--out", default="")
-    a = ap.parse_args()
-    a.states = a.states or (64 if a.cmd == "fwd" else 16)
-    if a.cmd == "xml":
-        print(SCENES[a.scene])
-        return 0
-    if a.all:
-        res, ok = {}, True
-        for sc in SCENES:
-            argv = [sys.executable, __file__, a.cmd, "--scene", sc, "--states", str(a.states), "--seed", str(a.seed),
-                    "--substeps", *map(str, a.substeps)] + (["--mjw-python", a.mjw_python] if a.mjw_python else [])
-            r = subprocess.run(argv, capture_output=True, text=True)
-            try:
-                res[sc] = json.loads(r.stdout)
-            except json.JSONDecodeError:
-                res[sc] = dict(error=(r.stdout + r.stderr)[-3000:], **{"pass": False})
-            ok &= bool(res[sc].get("pass"))
-            print(sc, json.dumps(res[sc].get("result", res[sc]))[:900], file=sys.stderr, flush=True)
-        rep = dict(command=a.cmd, scenes=res)
-    else:
+    def run_one(a):
         from nablaengine.envs import convert
         m = convert.to_engine(SCENES[a.scene]).model
         res, ok = dict(fwd=cmd_fwd, fd=cmd_fd)[a.cmd](a, m)
-        rep = dict(command=a.cmd, scene=a.scene, states=a.states, seed=a.seed, result=res)
-    from nablaengine import provenance
-    rep["provenance"] = provenance.provenance()
-    rep["pass"] = bool(ok)
-    txt = json.dumps(rep, indent=1, default=str)
-    print(txt)
-    if a.out:
-        o = Path(a.out)
-        if o.exists():
-            sys.exit(f"{o} exists (not overwritten)")
-        o.parent.mkdir(parents=True, exist_ok=True)
-        o.write_text(txt)
-    return 0 if ok else 1
+        return dict(command=a.cmd, scene=a.scene, states=a.states, seed=a.seed, result=res), ok
+
+    return _cu.run_forest_cli(__file__, __doc__, SCENES, "spin", ("fwd", "fd", "xml"), run_one,
+                              xml_fn=SCENES.__getitem__, states_default=0, states_help="default: fwd 64, fd 16",
+                              states_resolve=lambda a: a.states or (64 if a.cmd == "fwd" else 16))
 
 
 if __name__ == "__main__":

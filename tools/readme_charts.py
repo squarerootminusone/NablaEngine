@@ -1,12 +1,11 @@
-"""The README's two charts, each as NAME-light.svg and NAME-dark.svg in docs/assets/readme (the README picks one with
-<picture>): play2perfect (training curves, and under them the training throughput) and speed (gradient speed against
-other simulators). No card: they sit on the page's own background. Green is our engine, clay is what it is compared with;
-the stronger shade is more GPUs or more worlds.
+"""The README speed chart, as speed-light.svg and speed-dark.svg in docs/assets/readme (the README picks one with
+<picture>): gradient speed against other simulators. No card: it sits on the page's own background. Green is our
+engine, clay is what it is compared with; the stronger shade is more worlds.
 
   python tools/readme_charts.py
 
-Data: docs/assets/readme/training_curves.json, parity/bench_diffsim/results/clariden_gh200.json. The font, Hanken Grotesk
-(SIL Open Font License), is fetched once from Google Fonts and a subset of it goes into each SVG. Needs fonttools.
+Data: parity/bench_diffsim/results/clariden_gh200.json. The font, Hanken Grotesk (SIL Open Font License), is fetched
+once from Google Fonts and a subset of it goes into each SVG. Needs fonttools.
 """
 import base64
 import io
@@ -20,7 +19,6 @@ from fontTools.ttLib import TTFont
 
 ROOT = Path(__file__).resolve().parent.parent
 OUT = ROOT / "docs/assets/readme"
-CURVES = json.load(open(OUT / "training_curves.json"))
 BENCH = json.load(open(ROOT / "parity/bench_diffsim/results/clariden_gh200.json"))["runs"]
 W = 880
 FONT_URL = ("https://raw.githubusercontent.com/google/fonts/f7994199ffbeca6b96a96d252c381ff08938dc1b/ofl/hankengrotesk/"
@@ -91,73 +89,6 @@ class Svg:
             f'font-family="H,-apple-system,Segoe UI,Helvetica,Arial,sans-serif">{font_css(chars)}{body}</svg>\n')
 
 
-def crossing(pts, level):
-    """The first time a curve reaches a level, linear between evaluations."""
-    x0, y0 = 0.0, 0.0
-    for x1, y1 in pts:
-        if y1 >= level:
-            return x0 + (level - y0) / (y1 - y0) * (x1 - x0)
-        x0, y0 = x1, y1
-    return None
-
-
-def time_axis(s, sx, ticks, y0, y1):
-    for t in ticks:
-        s.line(sx(t), y1, sx(t), y1 + 5, "soft")
-        s.text(sx(t), y1 + 20, f"{t} min" if t == ticks[-1] else str(t), 12.5, "soft", "middle")
-
-
-def play2perfect(theme):
-    s, d = Svg(theme), CURVES
-    ref = d["play2perfect_7_days"]["goals_per_episode"]
-    s.head("Learning P2P tool play", "Stage 1, GH200")
-    x0, x1, y0, y1 = 30, 640, 72, 322
-    sx, sy = lambda t: x0 + t / 60 * (x1 - x0), lambda g: y1 - g / 33 * (y1 - y0)
-    for g in (0, 10, 20, 30):
-        s.line(x0, sy(g), x1, sy(g), "soft" if g == 0 else "grid")
-        s.text(x0 - 8, sy(g) + 4, str(g), 12.5, "soft", "end")
-    s.text(x0, sy(30) - 7, "goals per episode", 12.5, "soft")
-    time_axis(s, sx, (0, 10, 20, 30, 40, 50, 60), y0, y1)
-    s.line(x0, sy(ref), x1, sy(ref), "clay", 1.6, "7 5")
-    for key, col, gpus in (("m31_1gpu", "green2", "1 GPU"), ("m31_4gpu", "green", "4 GPUs")):
-        pts = [[0, 0]] + d[key]
-        s.curve([(sx(t), sy(g)) for t, g in pts], col, 2.6 if gpus == "4 GPUs" else 2.2)
-    for key, col in (("m31_1gpu", "green2"), ("m31_4gpu", "green")):
-        t = crossing(d[key], ref)
-        if t:
-            s.dot(sx(t), sy(ref), col)
-            s.text(sx(t) + 6, sy(ref) + (19 if key == "m31_4gpu" else 22), f"{t:.0f} min", 13.5, weight=700)
-    lx = x1 + 14
-    (t4, g4), (t1, g1) = d["m31_4gpu"][-1], d["m31_1gpu"][-1]
-    s.text(lx, sy(g4) - 4, "Our NablaEngine, 4 GPUs", 14, weight=700)
-    s.text(lx, sy(g4) + 13, f"{g4:.1f} goals after {t4 / 60:.1f} h", 13, "soft")
-    s.dot(sx(t4), sy(g4), "green")
-    s.dot(sx(t1), sy(g1), "green2")
-    s.text(lx, sy(g1) - 10, "Our NablaEngine, 1 GPU", 14, weight=700)
-    s.text(lx, sy(g1) + 7, f"{g1:.1f} goals after {t1 / 60:.1f} h", 13, "soft")
-    s.text(lx, sy(ref) + 22, f"Play2Perfect after 7 days: {ref:.1f}", 14, weight=700)
-    s.text(lx, sy(ref) + 39, "released policy, trained on one", 13, "soft")
-    s.text(lx, sy(ref) + 55, "A6000 (about 4 days on a GH200)", 13, "soft")
-    s.line(x0, sy(0), x1, sy(0), "clay", 2.2)
-    s.text(lx, sy(0) - 14, "Play2Perfect in the same 1 h: 0", 14, weight=700)
-    s.text(lx, sy(0) + 2, "PPO from scratch, 1 GPU", 13, "soft")
-
-    y = y1 + 66
-    s.text(0, y, f'Training throughput<tspan dx="10" font-size="13.5" font-weight="400" fill="{s.c["soft"]}">samples per '
-                 f'second, full 32-step updates with 1,024 worlds per GPU</tspan>', 16, weight=700)
-    v4, v1 = d["samples_per_s"]["4gpu"], d["samples_per_s"]["1gpu"]
-    bx, k = 60, 520 / 1e6
-    s.line(bx, y + 14, bx, y + 74, "soft")
-    for i, (name, v, col, note) in enumerate((
-            ("4 GPUs", v4, "green", f"{v4 / v1:.2f} times one GPU"), ("1 GPU", v1, "green2", ""))):
-        by = y + 20 + i * 28
-        s.text(bx - 10, by + 14, name, 13.5, anchor="end")
-        s.bar(bx, by, v * k, 18, col, f"{name}: {v:,.0f} samples per second")
-        s.text(bx + v * k + 9, by + 14, f"{v / 1e3:.0f}k" + (f'<tspan dx="8" font-weight="400" fill="{s.c["soft"]}">'
-               f'{note}</tspan>' if note else ""), 14, weight=700)
-    s.save("play2perfect", theme, int(y + 86))
-
-
 def speed(theme):
     def run(sim, n, **kw):
         hit = [r["steps_per_s"] for r in BENCH if r["sim"] == sim and r["mode"] == "grad" and r["worlds"] == n
@@ -194,8 +125,4 @@ def speed(theme):
 
 
 for th in THEMES:
-    play2perfect(th)
     speed(th)
-d = CURVES
-for lv in (d["play2perfect_7_days"]["goals_per_episode"], 20.0):
-    print(f"{lv} goals reached at", {k: round(crossing(d[k], lv) or -1, 1) for k in ("m31_1gpu", "m31_4gpu")})

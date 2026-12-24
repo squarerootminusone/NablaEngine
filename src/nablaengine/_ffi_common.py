@@ -7,6 +7,45 @@ import mujoco
 import numpy as np
 
 
+TERRAIN_ORDER = ("boxes", "hf_head", "hf_int", "hf_data", "grid", "cell_start", "cell_items", "elem_cell", "material")
+
+
+def terrain_material_check(packed, info):
+    """Validate that Terrain.material / sand fields match the build's TerrainConfig flags."""
+    mat = packed["material"]
+    if mat.size and (mat[:, 7] != 0).any() and not (info.get("terrain") or {}).get("terrain_material"):
+        raise ValueError("Terrain.material sets element materials: the build needs TerrainConfig(terrain_material=True) "
+                         "(the forest engine)")
+    sd = packed.get("sand")
+    if sd is not None and sd.size and (sd[:, 0] != 0).any() and not (info.get("terrain") or {}).get("terrain_sand"):
+        raise ValueError("Terrain.material sets sand fields (k > 0): the build needs TerrainConfig(terrain_sand=True) "
+                         "(the forest engine, with the foot_offset parameter)")
+
+
+def con_width(info, substeps):
+    """Contact output width per world for info and substeps."""
+    cf, mc, cw = info.get("contact_forces"), int(info["maxcon"]), int(info.get("con_words", 8))
+    if not cf:
+        return mc * cw
+    nf = len(cf["feet"])
+    return (int(substeps) if cf["mode"] == "substeps" else 1) * mc * cw + (int(substeps) * nf * 6 + nf if nf else 0)
+
+
+def validate_surrogate(cone_mu, impulse_clip, err_fn, *, inf_as_zero=False):
+    """Validate (cone_mu, impulse_clip) for jax_ffi and torch_ffi."""
+    mu = float(np.float32(cone_mu or 0.0))
+    if not (math.isfinite(mu) and mu >= 0.0):
+        raise err_fn(f"cone_mu must be finite and >= 0, got {cone_mu}")
+    if impulse_clip is None:
+        return (mu, 0.0) if inf_as_zero else (None if mu == 0.0 else (mu, np.inf))
+    clip = float(np.float32(impulse_clip))
+    if not clip > 0.0:
+        raise err_fn(f"impulse_clip must be > 0 (None: off), got {impulse_clip}")
+    if inf_as_zero:
+        return mu, (0.0 if clip == math.inf else clip)
+    return None if (mu == 0.0 and clip == np.inf) else (mu, clip)
+
+
 def decode_contact_table(con, info, substeps, terrain_sand, to_int32):
     """Decode raw contact output (B, width) into a dict of named arrays/tensors."""
     from nablaengine.engine_common import contact_forces as _cf

@@ -29,5 +29,8 @@ Once local verification passes (plus GPU parity on Clariden/Lyra whenever genera
 - **CUDA `.cuh` headers are co-located beside their owning `.py` modules** (no central `cuda_src/` folder). Load them via `from nablaengine import _cuh; _cu = _cuh.here(__file__)`.
 - **Prefer `#if FEAT_*` blocks in `.cuh` files** over anchor-based `_patch.sub` / `.replace()` string patching.
 - **Externalized binary assets** (`assets.sha256`, ~51 MB) live in the private HuggingFace dataset `squarerootminusone/NablaEngine-assets` and resolve lazily via `nablaengine._assets` (`$DK_ASSETS_DIR` → `$SCRATCH/nablaengine-assets` → `~/.cache/nablaengine/assets` → HF). Keep tiny XMLs/MJBs/STLs needed by `source_matrix.py` in Git so offline CI stays green.
-- **Keep `g1_engine/` working** (`DK_ENGINE=tree` is used by NablaPO / ∇Mimic). Keep cluster-specific Slurm/uenv scripts out of this repo.
-- **Do NOT commit one-off diagnostic, probe, or throwaway experiment scripts** into `tools/`, `scripts/`, or `parity/` (e.g., temporary contact/grasp/MPC/zoom probes). Run ad-hoc investigations from `/tmp` or a local scratch directory, and fold durable checks into `scripts/` (`verify.sh` / `*_check.py`) or `parity/hoi/{validate,gradcheck,contacts_check}.py`.
+- **Keep `g1_engine/` working** (`DK_ENGINE=tree` is used by NablaPO / ∇Mimic). Keep cluster-specific Slurm/uenv scripts and one-off sweep manifests out of this repo.
+- **Do NOT commit clutter or generated artifacts**:
+  - No one-off diagnostic, probe, or throwaway experiment scripts in `tools/`, `scripts/`, or `parity/` (run ad-hoc investigations from `/tmp` or local scratch, and fold durable checks into `scripts/` or `parity/hoi/{validate,gradcheck,contacts_check}.py`).
+  - No raw benchmark/eval dumps, job logs (`*.out`, `*.jsonl`), or unreferenced binary `.npz` dumps.
+  - No generated `docs/codebase_timeline.html` or duplicated `tools/build_codebase_timeline.py`: configure milestones in `docs/timeline.json`; GitHub Actions pulls the shared builder from `squarerootminusone/squarerootminusone.github.io` and publishes to `gh-pages`.

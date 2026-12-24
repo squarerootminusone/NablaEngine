@@ -1,7 +1,7 @@
-# Rebuild docs/codebase_timeline.html on every push to main and serve it on GitHub Pages
-# (https://paulm.ist/NablaEngine/codebase_timeline.html). Preserves the rest of gh-pages
-# (index.html, badges/, vid/) as a single orphan commit with --force-with-lease, matching
-# publish_status.sh so status clips never pile up in git history.
+# Rebuild codebase_timeline.html on every push to main and serve it on GitHub Pages
+# (https://paulm.ist/NablaEngine/codebase_timeline.html). Uses the shared builder from
+# squarerootminusone.github.io and preserves the rest of gh-pages (index.html, badges/, vid/)
+# as a single orphan commit with --force-with-lease.
 name: Codebase timeline
 
 on:
@@ -10,7 +10,7 @@ on:
     paths:
       - "src/**"
       - "parity/**"
-      - "tools/build_codebase_timeline.py"
+      - "docs/timeline.json"
       - ".github/workflows/codebase-timeline.yml"
   workflow_dispatch:
 
@@ -34,7 +34,9 @@ jobs:
         with:
           python-version: "3.12"
       - name: Build codebase timeline
-        run: python tools/build_codebase_timeline.py --out /tmp/codebase_timeline.html
+        run: |
+          curl -fsSL https://raw.githubusercontent.com/squarerootminusone/squarerootminusone.github.io/main/tools/build_codebase_timeline.py -o /tmp/build_codebase_timeline.py
+          python /tmp/build_codebase_timeline.py --repo . --config docs/timeline.json --out /tmp/codebase_timeline.html
       - name: Publish to gh-pages
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

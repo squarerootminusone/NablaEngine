@@ -1,7 +1,5 @@
-# Rebuild codebase_timeline.html on every push to main and serve it on GitHub Pages
-# (https://paulm.ist/NablaEngine/codebase_timeline.html). Uses the shared builder from
-# squarerootminusone.github.io and preserves the rest of gh-pages (index.html, badges/, vid/)
-# as a single orphan commit with --force-with-lease.
+# Rebuild codebase_timeline.html at the repo root on pushes to main using the shared builder
+# from squarerootminusone.github.io.
 name: Codebase timeline
 
 on:
@@ -18,50 +16,33 @@ permissions:
   contents: write
 
 concurrency:
-  group: gh-pages-publish
+  group: codebase-timeline
   cancel-in-progress: false
 
 jobs:
-  publish:
+  build:
+    if: "!contains(github.event.head_commit.message, '[skip ci]')"
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
           fetch-tags: true
-          persist-credentials: false
       - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
-      - name: Build codebase timeline
+      - name: Build codebase_timeline.html
         run: |
           curl -fsSL https://raw.githubusercontent.com/squarerootminusone/squarerootminusone.github.io/main/tools/build_codebase_timeline.py -o /tmp/build_codebase_timeline.py
-          python /tmp/build_codebase_timeline.py --repo . --config docs/timeline.json --out /tmp/codebase_timeline.html
-      - name: Publish to gh-pages
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          SHA: ${{ github.sha }}
+          python /tmp/build_codebase_timeline.py --repo . --config docs/timeline.json --out codebase_timeline.html
+      - name: Commit updated codebase_timeline.html
         run: |
-          set -euo pipefail
-          URL="https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
-          T=$(mktemp -d)
-          trap 'rm -rf "$T"' EXIT
-          git -C "$T" init -q
-          OLD=""
-          if git -C "$T" fetch -q --depth=1 "$URL" gh-pages 2>/dev/null; then
-            OLD=$(git -C "$T" rev-parse FETCH_HEAD)
-            git -C "$T" checkout -q FETCH_HEAD
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          if git diff --quiet codebase_timeline.html; then
+            echo "codebase_timeline.html unchanged"
+            exit 0
           fi
-          cp /tmp/codebase_timeline.html "$T/codebase_timeline.html"
-          touch "$T/.nojekyll"
-          git -C "$T" checkout -q --orphan publish
-          git -C "$T" add -A
-          git -C "$T" -c user.name="github-actions[bot]" \
-            -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
-            commit -qm "codebase timeline at main ${SHA:0:7}"
-          if [ -n "$OLD" ]; then
-            git -C "$T" push -q --force-with-lease="refs/heads/gh-pages:$OLD" "$URL" publish:refs/heads/gh-pages
-          else
-            git -C "$T" push -q "$URL" publish:refs/heads/gh-pages
-          fi
-          echo "Published https://paulm.ist/NablaEngine/codebase_timeline.html (${SHA:0:7})"
+          git add codebase_timeline.html
+          git commit -m "Update codebase_timeline.html (${GITHUB_SHA:0:7}) [skip ci]"
+          git push origin HEAD:main

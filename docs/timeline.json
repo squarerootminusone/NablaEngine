@@ -21,6 +21,7 @@
   "exclude_re": "^parity/hoi/scenes[\\w]*\\.py$",
   "exclude_exact": [
     "parity/report/tracker.json",
+    "codebase_timeline.html",
     "docs/codebase_timeline.html"
   ],
   "module_roots": ["src/", "parity/", ""],

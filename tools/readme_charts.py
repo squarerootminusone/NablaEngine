@@ -112,34 +112,34 @@ def play2perfect(theme):
     ref = d["play2perfect_7_days"]["goals_per_episode"]
     s.head("Learning P2P tool play", "Stage 1, GH200")
     x0, x1, y0, y1 = 30, 640, 72, 322
-    sx, sy = lambda t: x0 + t / 120 * (x1 - x0), lambda g: y1 - g / 33 * (y1 - y0)
+    sx, sy = lambda t: x0 + t / 60 * (x1 - x0), lambda g: y1 - g / 33 * (y1 - y0)
     for g in (0, 10, 20, 30):
         s.line(x0, sy(g), x1, sy(g), "soft" if g == 0 else "grid")
         s.text(x0 - 8, sy(g) + 4, str(g), 12.5, "soft", "end")
     s.text(x0, sy(30) - 7, "goals per episode", 12.5, "soft")
-    time_axis(s, sx, (0, 20, 40, 60, 80, 100, 120), y0, y1)
+    time_axis(s, sx, (0, 10, 20, 30, 40, 50, 60), y0, y1)
     s.line(x0, sy(ref), x1, sy(ref), "clay", 1.6, "7 5")
-    for key, col, gpus in (("m30_1gpu", "green2", "1 GPU"), ("m30_4gpu", "green", "4 GPUs")):
+    for key, col, gpus in (("m31_1gpu", "green2", "1 GPU"), ("m31_4gpu", "green", "4 GPUs")):
         pts = [[0, 0]] + d[key]
         s.curve([(sx(t), sy(g)) for t, g in pts], col, 2.6 if gpus == "4 GPUs" else 2.2)
-    for key, col in (("m30_1gpu", "green2"), ("m30_4gpu", "green")):
+    for key, col in (("m31_1gpu", "green2"), ("m31_4gpu", "green")):
         t = crossing(d[key], ref)
         if t:
             s.dot(sx(t), sy(ref), col)
-            s.text(sx(t) + 6, sy(ref) + (19 if key == "m30_4gpu" else 32), f"{t:.0f} min", 13.5, weight=700)
+            s.text(sx(t) + 6, sy(ref) + (19 if key == "m31_4gpu" else 22), f"{t:.0f} min", 13.5, weight=700)
     lx = x1 + 14
-    (t4, g4), (t1, g1) = d["m30_4gpu"][-1], d["m30_1gpu"][-1]
+    (t4, g4), (t1, g1) = d["m31_4gpu"][-1], d["m31_1gpu"][-1]
     s.text(lx, sy(g4) - 4, "Our NablaEngine, 4 GPUs", 14, weight=700)
     s.text(lx, sy(g4) + 13, f"{g4:.1f} goals after {t4 / 60:.1f} h", 13, "soft")
     s.dot(sx(t4), sy(g4), "green")
     s.dot(sx(t1), sy(g1), "green2")
-    s.text(sx(t1) + 10, sy(g1) - 25, "Our NablaEngine, 1 GPU", 14, weight=700)
-    s.text(sx(t1) + 10, sy(g1) - 9, f"{g1:.1f} goals after {t1 / 60:.1f} h", 13, "soft")
-    s.text(lx, sy(ref) - 4, f"Play2Perfect after 7 days: {ref:.1f}", 14, weight=700)
-    s.text(lx, sy(ref) + 13, "released policy, trained on one", 13, "soft")
-    s.text(lx, sy(ref) + 29, "A6000 (about 4 days on a GH200)", 13, "soft")
+    s.text(lx, sy(g1) - 10, "Our NablaEngine, 1 GPU", 14, weight=700)
+    s.text(lx, sy(g1) + 7, f"{g1:.1f} goals after {t1 / 60:.1f} h", 13, "soft")
+    s.text(lx, sy(ref) + 22, f"Play2Perfect after 7 days: {ref:.1f}", 14, weight=700)
+    s.text(lx, sy(ref) + 39, "released policy, trained on one", 13, "soft")
+    s.text(lx, sy(ref) + 55, "A6000 (about 4 days on a GH200)", 13, "soft")
     s.line(x0, sy(0), x1, sy(0), "clay", 2.2)
-    s.text(lx, sy(0) - 14, "Play2Perfect in the same 2 h: 0", 14, weight=700)
+    s.text(lx, sy(0) - 14, "Play2Perfect in the same 1 h: 0", 14, weight=700)
     s.text(lx, sy(0) + 2, "PPO from scratch, 1 GPU", 13, "soft")
 
     y = y1 + 66
@@ -198,4 +198,4 @@ for th in THEMES:
     speed(th)
 d = CURVES
 for lv in (d["play2perfect_7_days"]["goals_per_episode"], 20.0):
-    print(f"{lv} goals reached at", {k: round(crossing(d[k], lv) or -1, 1) for k in ("m30_1gpu", "m30_4gpu")})
+    print(f"{lv} goals reached at", {k: round(crossing(d[k], lv) or -1, 1) for k in ("m31_1gpu", "m31_4gpu")})

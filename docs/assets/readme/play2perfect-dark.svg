@@ -12,41 +12,41 @@
 <line x1="30.0" y1="322.0" x2="30.0" y2="327.0" stroke="#a19c92" stroke-width="1.0"/>
 <text x="30.0" y="342.0" font-size="12.5" fill="#a19c92" text-anchor="middle">0</text>
 <line x1="131.7" y1="322.0" x2="131.7" y2="327.0" stroke="#a19c92" stroke-width="1.0"/>
-<text x="131.7" y="342.0" font-size="12.5" fill="#a19c92" text-anchor="middle">20</text>
+<text x="131.7" y="342.0" font-size="12.5" fill="#a19c92" text-anchor="middle">10</text>
 <line x1="233.3" y1="322.0" x2="233.3" y2="327.0" stroke="#a19c92" stroke-width="1.0"/>
-<text x="233.3" y="342.0" font-size="12.5" fill="#a19c92" text-anchor="middle">40</text>
+<text x="233.3" y="342.0" font-size="12.5" fill="#a19c92" text-anchor="middle">20</text>
 <line x1="335.0" y1="322.0" x2="335.0" y2="327.0" stroke="#a19c92" stroke-width="1.0"/>
-<text x="335.0" y="342.0" font-size="12.5" fill="#a19c92" text-anchor="middle">60</text>
+<text x="335.0" y="342.0" font-size="12.5" fill="#a19c92" text-anchor="middle">30</text>
 <line x1="436.7" y1="322.0" x2="436.7" y2="327.0" stroke="#a19c92" stroke-width="1.0"/>
-<text x="436.7" y="342.0" font-size="12.5" fill="#a19c92" text-anchor="middle">80</text>
+<text x="436.7" y="342.0" font-size="12.5" fill="#a19c92" text-anchor="middle">40</text>
 <line x1="538.3" y1="322.0" x2="538.3" y2="327.0" stroke="#a19c92" stroke-width="1.0"/>
-<text x="538.3" y="342.0" font-size="12.5" fill="#a19c92" text-anchor="middle">100</text>
+<text x="538.3" y="342.0" font-size="12.5" fill="#a19c92" text-anchor="middle">50</text>
 <line x1="640.0" y1="322.0" x2="640.0" y2="327.0" stroke="#a19c92" stroke-width="1.0"/>
-<text x="640.0" y="342.0" font-size="12.5" fill="#a19c92" text-anchor="middle">120 min</text>
+<text x="640.0" y="342.0" font-size="12.5" fill="#a19c92" text-anchor="middle">60 min</text>
 <line x1="30.0" y1="164.4" x2="640.0" y2="164.4" stroke="#d9743a" stroke-width="1.6" stroke-dasharray="7 5"/>
-<polyline fill="none" stroke="#2b7f66" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round" points="30.0,322.0 35.4,321.9 40.7,321.7 45.9,320.9 51.2,317.8 56.4,310.1 61.6,306.6 66.8,295.6 71.9,283.1 77.1,275.6 82.4,266.7 87.5,262.8 92.7,257.7 98.0,243.9 103.1,237.0 108.3,234.7 113.5,233.6 118.7,224.8 123.9,217.5 129.0,218.0 134.2,201.5 139.4,204.6 144.5,214.7 149.7,203.3 154.8,208.4 160.0,206.3 165.1,194.0 170.2,195.9 175.4,191.4 180.6,193.4 185.7,188.6 190.8,188.7 196.0,187.4 201.2,187.9 206.3,187.1 211.5,186.1 216.7,189.9 221.9,185.0 227.1,184.3 232.3,182.1 237.6,182.7 242.8,184.1 248.0,188.4 253.3,189.4 258.5,170.8 263.7,178.1 269.0,179.1 274.2,180.5 279.4,180.0 284.7,173.4 289.9,171.7 295.1,167.8 300.3,167.1 305.6,168.0 310.8,164.2 316.0,161.3 321.3,161.8 326.6,165.6 331.8,158.4 335.0,166.2 337.2,170.3 342.5,171.5 347.7,155.1 353.0,151.7 358.2,156.8 363.5,161.4 368.8,159.3 374.0,165.3 379.3,162.3 384.6,157.2 389.8,156.2 395.1,162.9 400.4,158.7 405.6,165.2 410.7,171.8 415.9,169.8 421.1,170.0 426.3,174.2 431.5,177.8 436.7,175.9 442.0,164.7 447.1,168.3 452.4,162.5 457.0,157.5"/>
-<polyline fill="none" stroke="#45c49b" stroke-width="2.6" stroke-linejoin="round" stroke-linecap="round" points="30.0,322.0 37.5,321.8 44.1,318.5 50.6,294.6 57.2,250.5 63.8,214.9 70.3,190.3 76.9,173.9 83.4,163.8 90.0,163.5 96.5,159.7 103.0,156.2 109.6,152.5 116.0,145.1 122.6,144.7 129.1,145.8 135.6,154.0 142.0,141.5 148.4,149.8 154.8,140.0 161.2,149.2 167.7,138.7 174.3,137.8 180.7,136.1 187.2,127.9 193.7,138.9 200.2,137.9 206.6,134.0 213.2,136.5 219.6,129.3 226.1,123.8 232.5,128.3 239.0,128.0 245.5,122.8 251.9,126.3 258.3,125.6 264.9,122.8 271.3,125.0 277.8,123.1 284.3,127.3 290.8,113.1 297.3,114.3 303.8,115.0 310.2,118.3 316.8,109.0 323.3,111.7 330.0,131.4 335.1,123.1 337.1,122.2 343.6,119.5 350.0,105.0 356.4,104.1 362.8,104.2 369.3,105.0 375.7,111.2 382.1,123.1 388.6,123.0 395.1,110.7 401.5,97.0 408.0,101.7 414.5,106.0 420.9,105.6 427.4,96.7 433.8,101.8 440.2,93.9 446.7,103.1 453.1,111.8 459.5,97.8 466.0,94.8 472.5,96.8 479.0,91.9 485.4,104.8 491.9,92.3 498.4,100.7 504.9,95.3 511.4,107.3 517.8,94.2 524.3,90.1 530.7,92.2 537.2,98.7 543.6,83.2 550.0,92.0 556.4,96.2 562.8,98.3 569.2,88.7 575.5,93.4 579.1,97.8"/>
-<circle cx="310.5" cy="164.4" r="4.5" fill="#2b7f66" stroke="#0d1117" stroke-width="2"/>
-<text x="316.5" y="196.4" font-size="13.5" fill="#e9e6df" text-anchor="start" font-weight="700">55 min</text>
-<circle cx="83.0" cy="164.4" r="4.5" fill="#45c49b" stroke="#0d1117" stroke-width="2"/>
-<text x="89.0" y="183.4" font-size="13.5" fill="#e9e6df" text-anchor="start" font-weight="700">10 min</text>
-<text x="654.0" y="93.8" font-size="14" fill="#e9e6df" text-anchor="start" font-weight="700">Our NablaEngine, 4 GPUs</text>
-<text x="654.0" y="110.8" font-size="13" fill="#a19c92" text-anchor="start">29.6 goals after 1.8 h</text>
-<circle cx="579.1" cy="97.8" r="4.5" fill="#45c49b" stroke="#0d1117" stroke-width="2"/>
-<circle cx="457.0" cy="157.5" r="4.5" fill="#2b7f66" stroke="#0d1117" stroke-width="2"/>
-<text x="467.0" y="132.5" font-size="14" fill="#e9e6df" text-anchor="start" font-weight="700">Our NablaEngine, 1 GPU</text>
-<text x="467.0" y="148.5" font-size="13" fill="#a19c92" text-anchor="start">21.7 goals after 1.4 h</text>
-<text x="654.0" y="160.4" font-size="14" fill="#e9e6df" text-anchor="start" font-weight="700">Play2Perfect after 7 days: 20.8</text>
-<text x="654.0" y="177.4" font-size="13" fill="#a19c92" text-anchor="start">released policy, trained on one</text>
-<text x="654.0" y="193.4" font-size="13" fill="#a19c92" text-anchor="start">A6000 (about 4 days on a GH200)</text>
+<polyline fill="none" stroke="#2b7f66" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round" points="30.0,322.0 40.4,321.9 50.2,321.6 60.2,320.9 70.0,318.7 79.7,309.1 89.5,303.9 99.2,291.8 109.0,287.4 118.8,275.9 128.6,271.5 138.5,254.1 148.3,259.3 158.2,249.1 168.2,241.2 178.1,235.6 188.0,231.1 198.0,223.2 207.9,222.2 217.9,213.7 227.8,202.3 237.8,208.7 247.8,201.7 257.7,196.9 267.8,201.8 277.8,202.9 287.7,191.2 297.7,190.9 307.7,190.5 317.6,185.1 327.6,176.3 337.5,184.7 347.5,178.5 357.5,178.7 367.4,180.6 377.4,184.2 387.4,180.1 397.3,175.8 407.3,171.2 417.2,179.2 427.2,183.4 437.2,176.4 447.1,179.0 457.1,174.2 467.1,170.0 477.0,163.1 486.9,172.4 496.9,169.3 506.8,169.0 516.8,170.8 526.7,169.4 536.7,158.7 546.8,167.2 556.7,155.3 566.7,154.7 576.8,158.4 586.7,153.8 596.7,153.9 606.8,148.6 616.7,155.0 626.8,152.7 636.7,154.4 640.0,148.1"/>
+<polyline fill="none" stroke="#45c49b" stroke-width="2.6" stroke-linejoin="round" stroke-linecap="round" points="30.0,322.0 44.0,321.9 56.2,319.3 68.4,291.3 80.9,247.0 93.4,230.6 106.0,209.7 118.7,184.0 131.2,179.9 143.8,165.9 156.4,176.5 169.1,159.6 181.7,167.5 194.2,158.6 206.8,156.5 219.0,149.5 231.3,144.8 243.6,146.8 255.9,149.2 268.2,156.3 280.5,140.2 292.9,142.0 305.2,131.8 317.6,140.0 329.9,135.7 342.3,130.3 354.5,134.7 366.9,122.8 379.1,126.5 391.4,126.8 403.6,127.5 415.9,117.0 428.1,122.9 440.7,131.2 453.2,126.4 465.8,125.4 478.3,124.2 490.7,119.3 503.0,111.2 515.2,116.3 527.7,119.6 540.1,108.7 552.5,109.7 564.9,111.7 577.4,102.6 589.8,106.8 602.5,113.5 614.9,114.6 627.4,97.5 639.9,104.0 640.1,100.3"/>
+<circle cx="475.1" cy="164.4" r="4.5" fill="#2b7f66" stroke="#0d1117" stroke-width="2"/>
+<text x="481.1" y="186.4" font-size="13.5" fill="#e9e6df" text-anchor="start" font-weight="700">44 min</text>
+<circle cx="165.4" cy="164.4" r="4.5" fill="#45c49b" stroke="#0d1117" stroke-width="2"/>
+<text x="171.4" y="183.4" font-size="13.5" fill="#e9e6df" text-anchor="start" font-weight="700">13 min</text>
+<text x="654.0" y="96.3" font-size="14" fill="#e9e6df" text-anchor="start" font-weight="700">Our NablaEngine, 4 GPUs</text>
+<text x="654.0" y="113.3" font-size="13" fill="#a19c92" text-anchor="start">29.3 goals after 1.0 h</text>
+<circle cx="640.1" cy="100.3" r="4.5" fill="#45c49b" stroke="#0d1117" stroke-width="2"/>
+<circle cx="640.0" cy="148.1" r="4.5" fill="#2b7f66" stroke="#0d1117" stroke-width="2"/>
+<text x="654.0" y="138.1" font-size="14" fill="#e9e6df" text-anchor="start" font-weight="700">Our NablaEngine, 1 GPU</text>
+<text x="654.0" y="155.1" font-size="13" fill="#a19c92" text-anchor="start">23.0 goals after 1.0 h</text>
+<text x="654.0" y="186.4" font-size="14" fill="#e9e6df" text-anchor="start" font-weight="700">Play2Perfect after 7 days: 20.8</text>
+<text x="654.0" y="203.4" font-size="13" fill="#a19c92" text-anchor="start">released policy, trained on one</text>
+<text x="654.0" y="219.4" font-size="13" fill="#a19c92" text-anchor="start">A6000 (about 4 days on a GH200)</text>
 <line x1="30.0" y1="322.0" x2="640.0" y2="322.0" stroke="#d9743a" stroke-width="2.2"/>
-<text x="654.0" y="308.0" font-size="14" fill="#e9e6df" text-anchor="start" font-weight="700">Play2Perfect in the same 2 h: 0</text>
+<text x="654.0" y="308.0" font-size="14" fill="#e9e6df" text-anchor="start" font-weight="700">Play2Perfect in the same 1 h: 0</text>
 <text x="654.0" y="324.0" font-size="13" fill="#a19c92" text-anchor="start">PPO from scratch, 1 GPU</text>
 <text x="0.0" y="388.0" font-size="16" fill="#e9e6df" text-anchor="start" font-weight="700">Training throughput<tspan dx="10" font-size="13.5" font-weight="400" fill="#a19c92">samples per second, full 32-step updates with 1,024 worlds per GPU</tspan></text>
 <line x1="60.0" y1="402.0" x2="60.0" y2="462.0" stroke="#a19c92" stroke-width="1.0"/>
 <text x="50.0" y="422.0" font-size="13.5" fill="#e9e6df" text-anchor="end">4 GPUs</text>
-<path d="M60.0 408.0h447.7a4.0 4.0 0 0 1 4.0 4.0v10.0a4.0 4.0 0 0 1 -4.0 4.0h-447.7z" fill="#45c49b"><title>4 GPUs: 868,600 samples per second</title></path>
-<text x="520.7" y="422.0" font-size="14" fill="#e9e6df" text-anchor="start" font-weight="700">869k<tspan dx="8" font-weight="400" fill="#a19c92">3.33 times one GPU</tspan></text>
+<path d="M60.0 408.0h461.3a4.0 4.0 0 0 1 4.0 4.0v10.0a4.0 4.0 0 0 1 -4.0 4.0h-461.3z" fill="#45c49b"><title>4 GPUs: 894,800 samples per second</title></path>
+<text x="534.3" y="422.0" font-size="14" fill="#e9e6df" text-anchor="start" font-weight="700">895k<tspan dx="8" font-weight="400" fill="#a19c92">3.20 times one GPU</tspan></text>
 <text x="50.0" y="450.0" font-size="13.5" fill="#e9e6df" text-anchor="end">1 GPU</text>
-<path d="M60.0 436.0h131.7a4.0 4.0 0 0 1 4.0 4.0v10.0a4.0 4.0 0 0 1 -4.0 4.0h-131.7z" fill="#2b7f66"><title>1 GPU: 260,900 samples per second</title></path>
-<text x="204.7" y="450.0" font-size="14" fill="#e9e6df" text-anchor="start" font-weight="700">261k</text></svg>
+<path d="M60.0 436.0h141.2a4.0 4.0 0 0 1 4.0 4.0v10.0a4.0 4.0 0 0 1 -4.0 4.0h-141.2z" fill="#2b7f66"><title>1 GPU: 279,200 samples per second</title></path>
+<text x="214.2" y="450.0" font-size="14" fill="#e9e6df" text-anchor="start" font-weight="700">279k</text></svg>

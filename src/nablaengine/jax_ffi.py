@@ -415,7 +415,7 @@ def _check(name, x, shape):
 
 
 def _forest_kin():
-    lib = init()
+    lib = _STATE["info"] or init()
     if lib["engine"] != "forest" or not lib["kinematics_error"]:
         return None
     from nablaengine import dyn_query
@@ -429,7 +429,7 @@ def _forest_kin():
 
 
 def _kin_lib():
-    lib = init()
+    lib = _STATE["info"] or init()
     if lib["kinematics_error"]:
         raise ValueError(f"nablaengine.jax_ffi: {lib['kinematics_error']}")
     return lib
@@ -539,7 +539,7 @@ def kinematics_forward(qpos, qvel, com):
     mjx.kinematics + com_pos + com_vel (g1_engine.kinematics)."""
     import jax
     dq = _forest_kin()
-    lib = init() if dq is not None else _kin_lib()
+    lib = (_STATE["info"] or init()) if dq is not None else _kin_lib()
     B = qpos.shape[0]
     for name, x, shape in (("qpos", qpos, (B, lib["nq"])), ("qvel", qvel, (B, lib["nv"])), ("com", com, (B, _com_words()))):
         _check(name, x, shape)
@@ -554,7 +554,7 @@ def kinematics_backward(qpos, qvel, com, g_qpos_n, g_xpos, g_xquat, g_cvel, g_su
     import jax
     import jax.numpy as jnp
     dq = _forest_kin()
-    lib = init() if dq is not None else _kin_lib()
+    lib = (_STATE["info"] or init()) if dq is not None else _kin_lib()
     B = qpos.shape[0]
     nq, nv = lib["nq"], lib["nv"]
     for name, x, shape in (("qpos", qpos, (B, nq)), ("qvel", qvel, (B, nv)), ("com", com, (B, _com_words()))):

@@ -45,6 +45,7 @@ knobs. There are two kinds of `DK_*` knobs:
 | `DK_OVERFLOW_WARN` | `0` | `1`: diagnostics readers warn on contact / row capacity overflow | no |
 | `DK_ALLOW_UNSUPPORTED` | unset | comma-separated capability codes (or `all`) turned into warnings; the result is no longer MuJoCo's physics | yes, for the models it lets through |
 | `DK_DEFER_BOX` | `0` | forest: `1` computes box-box and capsule-box pairs in the deferred collision kernel | yes (contact order) |
+| `DK_ENVS_CUDA_FK` | `0` | `nablaengine.envs` (JAX): `1` runs forward & backward kinematics via `jax_ffi.kinematics` (`dq_kinematics` / `dk_kin`) instead of the pure-JAX body loop | rounding |
 | `DK_ENVS_FK` | `auto` | PyTorch envs kinematics form: `batched`, `bodies`, `auto` | rounding |
 | `DK_CCD_NT` | `4` | tangents per pass in the native-CCD contact VJP: 1, 2, 3, 4, 6 or 12; larger is faster and uses more local memory | n > 1: rounding |
 | `DK_TREE_CHOL_EMIT` (experimental) | `straight` | form of the tree engine's `DK_TREE_CHOL` code: `straight`, or `recip` (reciprocal pivots) | `straight`: no; `recip`: rounding |

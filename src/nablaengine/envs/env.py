@@ -184,12 +184,86 @@ class Task:
             return None
         return q._version, v._version, q.requires_grad, v.requires_grad
 
+    def _cuda_fk_plan(self):
+        """Precomputed rigid body map (converted engine bodies -> original bodies) for $DK_ENVS_CUDA_FK=1, or False."""
+        p = getattr(self, "_cuda_fk_cache", None)
+        if p is not None:
+            return p
+        if (self.backend != "jax" or config.env.get("DK_ENVS_CUDA_FK", "0") != "1"
+                or "fixtures" in (self.info.get("com_layout") or {})):
+            self._cuda_fk_cache = False
+            return False
+        m, m0, bmap = self.model, self.original, self.conversion.body_map
+        d, d0 = mujoco.MjData(m), mujoco.MjData(m0)
+        d.qpos[:] = m.qpos0
+        d0.qpos[:] = m0.qpos0
+        mujoco.mj_kinematics(m, d)
+        mujoco.mj_kinematics(m0, d0)
+        idx = np.zeros(m0.nbody, np.int32)
+        rel_p = np.zeros((m0.nbody, 3), np.float64)
+        rel_r = np.zeros((m0.nbody, 3, 3), np.float64)
+        for b in range(m0.nbody):
+            a = b
+            while bmap[a] < 0:
+                if m0.body_jntnum[a] != 0:
+                    self._cuda_fk_cache = False
+                    return False
+                a = int(m0.body_parentid[a])
+            e = int(bmap[a])
+            idx[b] = e
+            Re, pe = d.xmat[e].reshape(3, 3), d.xpos[e]
+            Ro, po = d0.xmat[b].reshape(3, 3), d0.xpos[b]
+            rel_p[b] = Re.T @ (po - pe)
+            rel_r[b] = Re.T @ Ro
+        rng = np.random.default_rng(0)
+        qtest = m0.qpos0.copy()
+        for j in range(m0.njnt):
+            qa = int(m0.jnt_qposadr[j])
+            if int(m0.jnt_type[j]) == mujoco.mjtJoint.mjJNT_FREE:
+                qtest[qa:qa + 3] += rng.uniform(-0.1, 0.1, 3)
+                q = rng.normal(size=4)
+                qtest[qa + 3:qa + 7] = q / np.linalg.norm(q)
+            else:
+                qtest[qa] += rng.uniform(-0.2, 0.2)
+        d.qpos[:] = qtest
+        d0.qpos[:] = qtest
+        mujoco.mj_kinematics(m, d)
+        mujoco.mj_kinematics(m0, d0)
+        Re_all = d.xmat[idx].reshape(-1, 3, 3)
+        p_rec = d.xpos[idx] + np.einsum("nij,nj->ni", Re_all, rel_p)
+        R_rec = np.einsum("nij,njk->nik", Re_all, rel_r)
+        if float(np.max(np.abs(p_rec - d0.xpos))) > 1e-10 or float(np.max(np.abs(R_rec - d0.xmat.reshape(-1, 3, 3)))) > 1e-10:
+            self._cuda_fk_cache = False
+            return False
+        root_id = np.array([int(m.body_rootid[e]) for e in idx], np.int32)
+        has_p = bool(np.max(np.abs(rel_p)) > 1e-12)
+        has_r = bool(np.max(np.abs(rel_r - np.eye(3)[None])) > 1e-12)
+        self._cuda_fk_cache = (idx, rel_p.astype(np.float32), rel_r.astype(np.float32), root_id, has_p, has_r)
+        return self._cuda_fk_cache
+
+    def _compute_fk(self, qpos, qvel):
+        plan = self._cuda_fk_plan()
+        if plan and type(qpos).__name__ != "JVPTracer":
+            idx, rel_p, rel_r, root_id, has_p, has_r = plan
+            o = self.o
+            com = o.zeros((qpos.shape[0], self._com_words))
+            _, xpos_e, xquat_e, cvel_e, scom_e = self._ffi.kinematics(qpos, qvel, com)
+            xmat_e = kin._quat_mat(o, xquat_e)
+            xp = xpos_e[:, idx]
+            xm = xmat_e[:, idx]
+            if has_p:
+                xp = xp + o.sum(xm * o.const(rel_p)[None, :, None, :], -1)
+            if has_r:
+                xm = o.sum(xm[:, :, :, :, None] * o.const(rel_r)[None, :, None, :, :], -2)
+            return kin.Frames(self.kin, o, xp, xm, None, None, _vel_src=(cvel_e, scom_e, idx, root_id))
+        return self.kin.fk(self.o, qpos, qvel)
+
     def _attach(self, state, like=None):
         if not _REUSE_FRAMES:
             return state
         c = None if like is None else like.__dict__.get("_frames")
         if c is None or c[0] is not self or like.qpos is not state.qpos or like.qvel is not state.qvel:
-            c = (self, self._key(state), self.kin.fk(self.o, state.qpos, state.qvel))
+            c = (self, self._key(state), self._compute_fk(state.qpos, state.qvel))
         state.__dict__["_frames"] = c
         return state
 
@@ -205,7 +279,7 @@ class Task:
             if self.backend == "torch" and F.xpos.requires_grad and not self.o.torch.is_grad_enabled():
                 F = kin.Frames(F.kin, F.o, F.xpos.detach(), F.xmat.detach(), F.w.detach(), F.v0.detach())
             return F
-        return self.kin.fk(self.o, state.qpos, state.qvel)
+        return self._compute_fk(state.qpos, state.qvel)
 
     def obs_dict(self, state):
         return self.spec.obs(self, state, self.frames(state))

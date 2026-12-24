@@ -316,6 +316,14 @@ class Frames:
     xmat: object
     w: object
     v0: object
+    _vel_src: object = None
+
+    def _resolve_vel(self):
+        if self.w is None and self._vel_src is not None:
+            cvel_e, scom_e, idx, root_id = self._vel_src
+            w = cvel_e[:, idx, :3]
+            v0 = cvel_e[:, idx, 3:] - self.o.cross(w, scom_e[:, root_id])
+            self.w, self.v0 = w, v0
 
     @cached_property
     def xipos(self):
@@ -343,10 +351,12 @@ class Frames:
 
     def point_vel(self, b, p):
         """Velocity (B, 3) of the point p (B, 3) moving with body b."""
+        self._resolve_vel()
         return self.v0[:, b] + self.o.cross(self.w[:, b], p)
 
     @cached_property
     def _comvel(self):
+        self._resolve_vel()
         return self.v0 + self.o.cross(self.w, self.xipos)
 
     def _subtree_mean(self, x, b):

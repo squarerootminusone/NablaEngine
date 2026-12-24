@@ -16,8 +16,10 @@ category | index; -1 none) and the world normal. Ray-box and ray-triangle tests 
 (ray_box, _ray_triangle; github.com/google-deepmind/mujoco_warp, Apache License 2.0) for the terrain and objects; the
 robot's triangles use the two-sided Moller-Trumbore test (MuJoCo's mju_rayMesh also tests every face from both sides)."""
 import hashlib
+import json
 import os
 import subprocess
+from pathlib import Path
 from nablaengine import config
 
 ID_BOX, ID_HFIELD, ID_FLOOR, ID_OBJECT, ID_ROBOT = 0 << 24, 1 << 24, 2 << 24, 3 << 24, 4 << 24
@@ -37,11 +39,44 @@ def cache_dir():
     return compiler.cache_dir()
 
 
+_NVCC_VER_CACHE = {}
+
+
+def _nvcc_version(nvcc):
+    ver = _NVCC_VER_CACHE.get(nvcc)
+    if ver is None:
+        ver = subprocess.run([nvcc, "--version"], check=True, stdout=subprocess.PIPE,
+                             universal_newlines=True).stdout
+        _NVCC_VER_CACHE[nvcc] = ver
+    return ver
+
+
+def _include_headers_digest(flags):
+    """Digest XLA FFI and OptiX headers under any -I flags so ABI upgrades invalidate cached artifacts."""
+    h = hashlib.sha256()
+    for flag in flags:
+        if not flag.startswith("-I"):
+            continue
+        inc = Path(flag[2:])
+        files = [inc / "xla" / "ffi" / "api" / f for f in ("api.h", "ffi.h", "c_api.h")]
+        if inc.is_dir():
+            files.extend(sorted(inc.glob("optix*.h")))
+        for p in files:
+            if p.is_file():
+                h.update(str(p.relative_to(inc)).encode())
+                h.update(b"\0")
+                h.update(p.read_bytes())
+                h.update(b"\0")
+    return h.hexdigest()
+
+
 def build_cuda_artifact(text, flags, name, extra_key="", suffix=".so"):
     """Compile CUDA source text with nvcc into a cached artifact (atomic temp files per PID)."""
     from nablaengine import cuda
     nvcc = cuda.nvcc()
-    key = hashlib.sha256((text + " ".join(flags) + nvcc + extra_key).encode()).hexdigest()[:20]
+    payload = json.dumps(dict(text=text, flags=list(flags), nvcc=nvcc, nvcc_version=_nvcc_version(nvcc),
+                              headers=_include_headers_digest(flags), extra=extra_key), sort_keys=True)
+    key = hashlib.sha256(payload.encode()).hexdigest()[:20]
     out = cache_dir() / f"{name}_{key}{suffix}"
     if not out.exists():
         pid = os.getpid()
@@ -53,6 +88,7 @@ def build_cuda_artifact(text, flags, name, extra_key="", suffix=".so"):
             os.replace(tmp, out)
         finally:
             src.unlink(missing_ok=True)
+            tmp.unlink(missing_ok=True)
     return out
 
 

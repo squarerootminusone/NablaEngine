@@ -260,11 +260,10 @@ def _read(p):
 
 
 def quat_mul(a, b):
-    import numpy as np
-    w1, x1, y1, z1 = np.moveaxis(a, -1, 0)
-    w2, x2, y2, z2 = np.moveaxis(b, -1, 0)
-    return np.stack([w1 * w2 - x1 * x2 - y1 * y2 - z1 * z2, w1 * x2 + x1 * w2 + y1 * z2 - z1 * y2,
-                     w1 * y2 - x1 * z2 + y1 * w2 + z1 * x2, w1 * z2 + x1 * y2 - y1 * x2 + z1 * w2], -1)
+    if str(C.REPO) not in sys.path:
+        sys.path.insert(0, str(C.REPO))
+    from benchmarks.bench.adapters.base import quat_mul as _quat_mul
+    return _quat_mul(a, b)
 
 
 def directions(qpos, dtype):

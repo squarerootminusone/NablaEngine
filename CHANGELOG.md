@@ -27,6 +27,9 @@ New:
   smooth sphere or hollow cylinder with whole-body shape modes in the contact rows and a force law per contact.
   m27: the hollow cylinder's ring modes (`dent_modes` `[2, b]`), so a squeeze flattens it and widens it across.
 - m26: a fixed contact order (contacts sorted by pair), so collision code can change without changing a bit.
+- `DK_ENVS_CUDA_FK=1` (opt-in, default `0`): runs `jax_ffi.kinematics` CUDA forward kinematics inside `Task.frames`
+  instead of pure-JAX body-tree walks (faster compile and step on B200; default off since GH200 backward scatter is
+  slightly slower).
 
 Bigger models:
 - m12: more than 256 collision shapes (terrain scenes up to 254).
@@ -43,6 +46,11 @@ Fixes:
 - m31: heightfield gradients with sorted contacts (the contacts' terrain elements were not sorted along); the cylinder
   job pool on models beyond 64 dofs (GPU crash) and with no-slip, per-world gains or sole thickness (did not build);
   per-joint limit `solref` / `solimp` (did not build since m30).
+- Sensor build cache (`sensors/raycore.py`): cache key now hashes `nvcc --version` plus XLA FFI and OptiX header
+  contents under `-I` (preventing stale `.so`/`.ptx` reuse across CUDA, JAX, or OptiX upgrades) and cleans up
+  temporary build outputs on failure.
+- `parity/hoi/ph_assets.py`: `quat_of(R)` now uses Shepperd's method instead of `copysign` on skew entries, fixing
+  wrong quaternion signs for 180° rotations about oblique axes.
 
 Faster, with bitwise the same results:
 - m10: cylinder and box contact gradients use the whole warp (backward 2.2x faster with cylinders, 1.5x with a cube).
@@ -71,6 +79,10 @@ Tooling:
 - `nablaengine.config` and a documented list of every switch (`docs/configuration.md`); CI generates the engine's
   code for every model, option and switch and diffs it against the base branch.
 - Cluster scripts take paths from `$SCRATCH` and `$USER`; recorded results write them as `$SCRATCH` and `$HOME`.
+- Python check & benchmark cleanup: shared CLI / stats / CUDA probe harness (`scripts/_check_util.py`), unified NumPy
+  `quat_mul` (`nablaengine._shared` and `benchmarks.bench.adapters.base`), generalized heightfield `drop_shapes()`
+  (`scenes27`/`29`/`31`), shared `nvidia-smi` `Sampler` (`benchmarks/bench/protocol.py`), and stdlib/NumPy swaps
+  (`int.bit_count()`, `jnp.cross`, `np.percentile`).
 
 ## 1.0.5
 

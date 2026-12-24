@@ -22,7 +22,7 @@ PYTHONHASHSEED=0 .venv/bin/python scripts/source_matrix.py run --src src --jobs 
 #   .venv/bin/python scripts/source_matrix.py compare-pp /tmp/pp_base.json /tmp/pp_head.json
 ```
 
-Once local verification passes (plus GPU parity on Clariden/Lyra whenever generated CUDA semantics change), merge directly to `main` and let GitHub CI confirm asynchronously rather than blocking between iterations.
+Once local verification passes (plus GPU parity on Clariden/Lyra whenever generated CUDA semantics change), update `CHANGELOG.md` (under `## Unreleased`) for any notable feature, bug fix, perf change, or tooling refactor, then merge directly to `main` and let GitHub CI confirm asynchronously rather than blocking between iterations.
 
 ## Code Layout Conventions
 

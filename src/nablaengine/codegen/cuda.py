@@ -23,7 +23,7 @@ REG_CAPS = {"sm_90": ("DK_SM90_REG_CAPS", SM90_CAPS, False),
             "sm_90a": ("DK_SM90_REG_CAPS", SM90_CAPS, False),
             "sm_120": ("DK_SM120_PRE_CAP", ("SPLIT_PRE_MINB=16",), True),
             "sm_103": ("DK_SM103_REG_CAPS", SM90_CAPS, False)}
-SM90_TUNED = ("DK_PDL=1",)  # measured on GH200 only, so on there: the dependent launches (step_core.cuh DK_LAUNCH)
+SM90_TUNED = ("DK_PDL=1",)  # measured on GH200 only, so on there: the dependent launches (step_defs.cuh DK_LAUNCH)
 FOREST_ADJ_CAPS = {"sm_103": ("DK_SM103_REG_CAPS", ("ADJ_MAXNREG=128",))}
 FOREST_POST_VAR = "DK_FOREST_POST_CAP"
 FOREST_ADJ_VAR = "DK_SM103_FOREST_ADJ_CAP"

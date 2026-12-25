@@ -1,5 +1,5 @@
 """Unified general convex CCD for meshes, box-box, cylinders, and ellipsoids (MuJoCo Warp 3.17 native CCD: GJK, EPA,
-multicontact over RF/D1/DN/double), backed by convex_ccd.cuh and the shared templated GJK/EPA core in ccd_core.cuh."""
+multicontact over RF/D1/DN/double), backed by convex_ccd.cuh and the shared templated GJK/EPA core (box_box_ccd.TPL)."""
 import re
 
 import mujoco
@@ -52,7 +52,7 @@ NT_HEAD = """#ifndef CY_NT
 #endif
 """
 
-ADJ_FN = _cu.section("convex_ccd.cuh", "adj")
+ADJ_FN = _cu.section("convex_ccd_adj.cuh", "adj")
 
 
 def device():
@@ -61,7 +61,8 @@ def device():
     from nablaengine.contact.ccd.dual import DUAL_DEVICE, RF_DEVICE, dn_device
     return (DUAL_DEVICE + "#ifndef DK_RF_DEVICE\n#define DK_RF_DEVICE\n" + RF_DEVICE + "#endif\n"
             + NT_HEAD.replace("@NT@", str(ccd_nt())) + "#if CY_NT > 1\n#define DN_K CY_NT\n" + dn_device() + "#endif\n"
-            + box_box_ccd.TPL + _cu.section("convex_ccd.cuh", "dev"))
+            + box_box_ccd.TPL + _cu.load("convex_ccd_defs.cuh") + _cu.load("convex_ccd.cuh")
+            + _cu.section("convex_ccd_adj.cuh", "pairs"))
 
 
 def apply_rec(src):

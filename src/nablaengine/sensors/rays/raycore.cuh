@@ -95,15 +95,7 @@ __device__ __forceinline__ void qmul(const float* a, const float* b, float* o) {
 
 // ray_hfield with a DDA over the heightfield's cells: the base box, the top box, the triangles of the cells the ray
 // crosses inside the top box (in ray order, stopping after the first cell with a hit within it), the side walls
-#ifndef HF_NOINLINE
-#define HF_NOINLINE 0
-#endif
-#if HF_NOINLINE
-__device__ __noinline__
-#else
-__device__
-#endif
-float tr_hfield(const Scene& S, int j, const float* pnt, const float* vec, float* nrm) {
+__device__ float tr_hfield(const Scene& S, int j, const float* pnt, const float* vec, float* nrm) {
   const float* hh = S.hfh + 16 * j;
   const int* hi = S.hfi + 4 * j;
   const float *pos = hh, *R = hh + 3, *size = hh + 12, *hd = S.hfd + hi[2];

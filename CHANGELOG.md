@@ -36,6 +36,13 @@ Bigger models:
 - m16, m17: up to 511 contacts and 4,095 constraint rows per world.
 - m19: up to 16 child bodies per body.
 
+Code layout (the compiled code is unchanged):
+- The six largest `.cuh` files are split by topic: `step_core` (`engine/forward/{step_defs,collide,rows,hessian,substep_pre,substep_post}`),
+  `adjoint_core` (`engine/backward/adj_{tree,solves,contacts,substep}`), `ccd_core` (`contact/ccd/{ccd_geom,gjk,epa,box_box_ccd}`),
+  `convex_ccd` (`convex_ccd{,_defs,_adj}`), `terrain_device` (`terrain_{device,native,rays}`), `noslip` (`noslip_{fwd,adj,ell}`).
+- Removed: the slower side of A / B switches nothing set (`DK_UNIFORM`, `DK_JTF_GATHER`, `DK_JV_VEC`, `DK_HESS_DOFPAR`,
+  `DK_GRAD_COST`, `HF_DEEP_CCD`, ...) and the tree engine's terrain contact sort, which every build replaced.
+
 Fixes:
 - `jax_ffi.VARIANTS` overrides (`codegen/sources/__init__.py`, `codegen/sources/units.py`): forward attribute
   assignments on `codegen.sources` into `shims` and read `_shims.VARIANTS` dynamically in `units.py`, fixing a heap
@@ -128,6 +135,7 @@ Faster, with bitwise the same results:
   `DK_CONTACT_ROLL=1` must unset it.
 
 Tooling:
+- `source_matrix.py` finds `docs/configuration.md` again (since the scripts moved it tried every switch at `1` only).
 - `examples/hand_grasp.py`: a hand on an arm closed on a tool, with the gradient checked against finite differences.
 - `parity/`: a ladder of scenes from one object on a table to two hands and the G1 among furniture, run against
   MuJoCo C in float64 (one step, free run, gradients against finite differences), and the status board

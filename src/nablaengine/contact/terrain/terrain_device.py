@@ -2,11 +2,13 @@
 from nablaengine.codegen.text import cuh as _cuh
 _cu = _cuh.here(__file__)
 
-TERRAIN_DEVICE = _cu.load("terrain_device.cuh").replace("@@RAY_PRIMS@@\n", _cu.load("ray_prims.cuh"), 1)
+TERRAIN_DEVICE = (_cu.section("terrain_device.cuh", "geometry") + _cu.load("terrain_native.cuh")
+                  + _cu.load("terrain_rays.cuh").replace("@@RAY_PRIMS@@\n", _cu.load("ray_prims.cuh"), 1)
+                  + _cu.section("terrain_device.cuh", "collide"))
 
 
 def _hf_ccd_text():
-    """Heightfield prism CCD backed by the shared ccd_tpl template (ccd_core.cuh): HfcCfg, unified
+    """Heightfield prism CCD backed by the shared ccd_tpl template (box_box_ccd.TPL): HfcCfg, unified
     hfc_prism_run for hfc_box / hfc_mesh / hfc_deep, and hfc_deep for sphere/capsule deep contacts."""
     from nablaengine.contact.ccd import box_box_ccd as ccd
     hfc = r"""#ifndef HFC_DEFINED

@@ -1,3 +1,5 @@
 """Compatibility re-export of nablaengine.envs.tasks.dmc."""
-from nablaengine.envs.tasks.dmc import *  # noqa: F401, F403
-from nablaengine.envs.tasks.dmc import _pair_bodies  # noqa: F401
+from nablaengine.envs.tasks import dmc as _impl
+
+globals().update({k: v for k, v in vars(_impl).items() if not k.startswith("__")})
+del _impl

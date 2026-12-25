@@ -33,7 +33,7 @@ jobs:
           python-version: "3.12"
       - name: Build codebase_timeline.html
         run: |
-          curl -fsSL https://raw.githubusercontent.com/squarerootminusone/squarerootminusone.github.io/main/tools/build_codebase_timeline.py -o /tmp/build_codebase_timeline.py
+          curl -fsSL --retry 3 --retry-delay 2 https://raw.githubusercontent.com/squarerootminusone/squarerootminusone.github.io/main/tools/build_codebase_timeline.py -o /tmp/build_codebase_timeline.py
           python /tmp/build_codebase_timeline.py --repo . --config docs/timeline.json --out codebase_timeline.html
       - name: Commit updated codebase_timeline.html
         run: |

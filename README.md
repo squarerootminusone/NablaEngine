@@ -25,7 +25,7 @@ change on `main` is checked against MuJoCo C first. Results per scene, speed and
 
 <p align="center"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/speed-dark.svg"><img src="docs/assets/readme/speed-light.svg" alt="Physics steps per second with gradients on one GH200, at 1,024 and 4,096 worlds: our NablaEngine m30 1.70 M and 2.59 M; the original NablaEngine 1.0.5 0.99 M at 1,024; MuJoCo Warp with pull request 1535 342k and 753k; MuJoCo C with finite differences on 288 CPU cores 61k and 73k; Genesis 9k and 31k; MJX 14k and 18k; DiffMJX 8k, and over 7 minutes per call at 4,096" width="880"></picture></p>
 
-Benchmarked on [Play2Perfect](https://arxiv.org/abs/2606.26428) with a 6.67 ms physics step (float32 on one GH200 each; MuJoCo C in float64 on 288 CPU cores). On [∇Mimic](https://github.com/sailab-ai/NablaMimic) it matches the performance of the original NablaEngine 1.0.5 ([`parity/bench_mimic`](parity/bench_mimic/README.md)).
+Benchmarked on [Play2Perfect](https://arxiv.org/abs/2606.26428) with a 6.67 ms physics step (float32 on one GH200 each; MuJoCo C in float64 on 288 CPU cores). On [∇Mimic](https://github.com/sailab-ai/NablaMimic) it matches the performance of the original NablaEngine 1.0.5 ([`benchmarks/mimic`](benchmarks/mimic/README.md)).
 
 Gradient error on the same scene, against central differences of MuJoCo C in float64:
 
@@ -38,7 +38,7 @@ Gradient error on the same scene, against central differences of MuJoCo C in flo
 
 Over 16 steps in float32, on the 12 of 16 worlds where finite differences are well defined. The default keeps the damping
 of servos at their force limit, as MuJoCo Warp's adjoint does; the chart's gradient bars use the exact mode, which is as
-fast. Methods: [`parity/bench_diffsim`](parity/bench_diffsim/README.md).
+fast. Methods: [`benchmarks/diffsim`](benchmarks/diffsim/README.md).
 
 ## What this fork adds to NablaEngine 1.0.5
 
@@ -113,11 +113,11 @@ import jax, jax.numpy as jnp, numpy as np
 from nablaengine import jax_ffi
 from nablaengine.envs.convert import to_engine
 
-m = to_engine(open("parity/bench_diffsim/p2p_sharpa_iiwa.xml").read()).model   # any MJCF
+m = to_engine(open("benchmarks/diffsim/p2p_sharpa_iiwa.xml").read()).model   # any MJCF
 jax_ffi.VARIANTS = (jax_ffi.FWD_VARIANT, (1, 0))         # also build the exact gradient
 info = jax_ffi.init(model=m, foot_pairs=[])              # compiles the scene's kernels on first use
 
-z, B = np.load("parity/bench_diffsim/states.npz"), 256   # 128 grasps
+z, B = np.load("benchmarks/diffsim/states.npz"), 256   # 128 grasps
 qpos, qvel, ctrl = (jnp.asarray(z[k][np.arange(B) % 128], jnp.float32) for k in ("qpos", "qvel", "ctrl"))
 warm, friction, com = jnp.zeros((B, jax_ffi.warm_words())), jnp.ones(B), jnp.zeros((B, info["com_words"]))
 

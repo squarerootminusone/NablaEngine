@@ -9,19 +9,19 @@
 # left out. Default: the forest engine ($DK_ENGINE unset, auto or forest; --engine tree or DK_ENGINE=tree: the tree engine).
 #
 # --quick (a few minutes on one GPU):
-#   env              scripts/env_check.py (versions, nvcc, the fixture model, a test kernel, JAX's devices)
+#   env              scripts/api/env_check.py (versions, nvcc, the fixture model, a test kernel, JAX's devices)
 #   step_mf_s0       one control step of 256 worlds of mf_s0, the truth file's sampled states first, against the
 #                    MuJoCo Warp reference (native mujoco-warp 3.17.0) and the MuJoCo C float64 truth, and the
-#                    outputs' digests (scripts/engine_step_check.py --select truth --gate)
+#                    outputs' digests (scripts/engine/engine_step_check.py --select truth --gate)
 #   gradient_G0      the G0 group of mf_s0: the JAX interface's VJPs against the finite-difference truth
-#                    (scripts/gradient_check.py --groups G0)
+#                    (scripts/contact/gradients/gradient_check.py --groups G0)
 #   ffi_bitwise      the JAX interface bitwise against the check binaries for the interface default (clamp_kv 0,
 #                    normal 3) at 50 iterations, and its forward bitwise against this tree's engine_step_check.py
 #                    (scripts/jax_ffi_check.py --sections bitwise)
 #   robots_apollo    the Apptronik Apollo of fixtures/robots (34 bodies, box-box feet): its forward against the
 #                    MuJoCo Warp reference and its gradients on 64 states against float64 MuJoCo C
 #                    (scripts/robots/regress.py --robots apollo --grad 64)
-#   capability       the model checks (scripts/capability_check.py, CPU)
+#   capability       the model checks (scripts/api/capability_check.py, CPU)
 # Without --quick (about 25 minutes on one V100, 15 with the libraries of the other robots built): env; per corpus
 # mf_s0 and mf_s1 the control step on all 4096 states with the forward-tape checks, on the truth's states, and the
 # contact sets of one substep; every gradient group of both corpora; every section of scripts/jax_ffi_check.py and
@@ -63,27 +63,27 @@ check() {  # name command...: run it, log to OUTDIR/name.log, print PASS / FAIL
   fi
 }
 
-check env "$PY" scripts/env_check.py
+check env "$PY" scripts/api/env_check.py
 if [ "$QUICK" = 1 ]; then
-  check step_mf_s0 "$PY" scripts/engine_step_check.py --engine forest --corpus mf_s0 --substeps 4 --nworld 256 \
+  check step_mf_s0 "$PY" scripts/engine/engine_step_check.py --engine forest --corpus mf_s0 --substeps 4 --nworld 256 \
     --check 256 --select truth --reps 0 --gate --out "$O/step_mf_s0.json"
-  check gradient_G0 "$PY" scripts/gradient_check.py --engine forest --corpora mf_s0 --groups G0 \
+  check gradient_G0 "$PY" scripts/contact/gradients/gradient_check.py --engine forest --corpora mf_s0 --groups G0 \
     --out "$O/gradient_G0.json"
   check robots_apollo "$PY" scripts/robots/regress.py --robots apollo --grad 64 --python "$PY" \
     --out "$O/robots_apollo.json"
 else
   for c in mf_s0 mf_s1; do
-    check "step_$c" "$PY" scripts/engine_step_check.py --engine forest --corpus "$c" --substeps 4 --check 4096 \
+    check "step_$c" "$PY" scripts/engine/engine_step_check.py --engine forest --corpus "$c" --substeps 4 --check 4096 \
       --reps 0 --gate --out "$O/step_$c.json"
-    check "step_truth_$c" "$PY" scripts/engine_step_check.py --engine forest --corpus "$c" --substeps 4 \
+    check "step_truth_$c" "$PY" scripts/engine/engine_step_check.py --engine forest --corpus "$c" --substeps 4 \
       --nworld 256 --check 256 --select truth --reps 0 --gate --out "$O/step_truth_$c.json"
-    check "contacts_$c" "$PY" scripts/engine_step_check.py --engine forest --corpus "$c" --substeps 1 --check 4096 \
+    check "contacts_$c" "$PY" scripts/engine/engine_step_check.py --engine forest --corpus "$c" --substeps 1 --check 4096 \
       --reps 0 --gate --out "$O/contacts_$c.json"
   done
-  check gradient "$PY" scripts/gradient_check.py --engine forest --corpora mf_s0,mf_s1 --out "$O/gradient.json"
+  check gradient "$PY" scripts/contact/gradients/gradient_check.py --engine forest --corpora mf_s0,mf_s1 --out "$O/gradient.json"
   check robots "$PY" scripts/robots/regress.py --grad 64 --python "$PY" --out "$O/robots.json"
 fi
-check capability env JAX_PLATFORMS=cpu "$PY" scripts/capability_check.py --out "$O/capability.json"
+check capability env JAX_PLATFORMS=cpu "$PY" scripts/api/capability_check.py --out "$O/capability.json"
 
 if [ ${#FAILED[@]} -eq 0 ]; then
   echo "verify: PASS"

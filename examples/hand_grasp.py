@@ -11,7 +11,7 @@ from nablaengine import jax_ffi
 from nablaengine.envs.convert import to_engine
 
 WORLDS, STEPS, EPS = 256, 16, 1e-4
-SCENE = Path(__file__).resolve().parents[1] / "parity" / "bench_diffsim"
+SCENE = Path(__file__).resolve().parents[1] / "benchmarks" / "diffsim"
 
 m = to_engine((SCENE / "p2p_sharpa_iiwa.xml").read_text()).model    # any MJCF: here 36 dofs, 30 servos, one tool
 jax_ffi.VARIANTS = (jax_ffi.FWD_VARIANT, (1, 0))                    # also build the exact gradient (see step below)

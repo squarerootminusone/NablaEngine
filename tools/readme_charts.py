@@ -4,7 +4,7 @@ engine, clay is what it is compared with; the stronger shade is more worlds.
 
   python tools/readme_charts.py
 
-Data: parity/bench_diffsim/results/clariden_gh200.json. The font, Hanken Grotesk (SIL Open Font License), is fetched
+Data: benchmarks/diffsim/results/clariden_gh200.json. The font, Hanken Grotesk (SIL Open Font License), is fetched
 once from Google Fonts and a subset of it goes into each SVG. Needs fonttools.
 """
 import base64
@@ -19,7 +19,7 @@ from fontTools.ttLib import TTFont
 
 ROOT = Path(__file__).resolve().parent.parent
 OUT = ROOT / "docs/assets/readme"
-BENCH = json.load(open(ROOT / "parity/bench_diffsim/results/clariden_gh200.json"))["runs"]
+BENCH = json.load(open(ROOT / "benchmarks/diffsim/results/clariden_gh200.json"))["runs"]
 W = 880
 FONT_URL = ("https://raw.githubusercontent.com/google/fonts/f7994199ffbeca6b96a96d252c381ff08938dc1b/ofl/hankengrotesk/"
             "HankenGrotesk%5Bwght%5D.ttf")

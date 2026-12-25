@@ -81,6 +81,17 @@ Tooling:
 - Structural refactor (bitwise identical generated CUDA): split large modules into packages — `envs/convert/`,
   `sources/` (with `ffi_shims.cuh`), `dist_query/` & `dyn_query/` (with co-located `shims.cuh` and separate build,
   JAX, and PyTorch APIs), and `model/capability/` (declarative rule tables for tree and forest checks).
+- Major architecture cleanup & domain reorganization (0 diffs across 3,056 `source_matrix.py --quick` forest cases):
+  - Removed legacy `g1_engine` (tree engine) and collapsed all 262 `// @if FOREST` switches across core `.cuh` files
+    (`engines.py` kept as a forest-only compat shim), plus removed the PyTorch mirror (`torch_ffi`, `_torch_build`,
+    `*_torch_api`, `torch_rays`), BAM servo model (`actuators/bam*`, `bam_hooks*`), `contact_grad` (`contact_vjp`),
+    `identity.py`, and `_optional.py`; moved `warp_physics.py` and `adjoint_groups.py` under `benchmarks/` (keeping
+    `testing/reference/jax64.py`).
+  - Reorganized `src/nablaengine/` by physics domain (`components/`, `contact/`, `solver/`, `engine/`, `queries/`,
+    `sensors/`, `envs/`, `model/`, `codegen/`, `data/`, `testing/`) with `README.md` markers for extended/standalone
+    modules (`spatial`, `muscle`, `equality`, `foot_offset`, `queries/distance`, extended `sensors/`).
+  - Mirrored `scripts/` 1-to-1 with `src/`, grouped `parity/hoi/scenes/` into `{primitives,hands,terrain,clutter,datasets}/`,
+    and moved `parity/bench_{diffsim,mimic}` → `benchmarks/{diffsim,mimic}`.
 - Cluster scripts take paths from `$SCRATCH` and `$USER`; recorded results write them as `$SCRATCH` and `$HOME`.
 - Python check & benchmark cleanup: shared CLI / stats / CUDA probe harness (`scripts/_check_util.py`), unified NumPy
   `quat_mul` (`nablaengine._shared` and `benchmarks.bench.adapters.base`), generalized heightfield `drop_shapes()`

@@ -183,7 +183,7 @@ CHANGES = [
 # Open upgrade directions: (direction, metric key, metric label, status, next step). Metrics come from tracker.json.
 OPEN = [
     ("G1 gradient against upstream 1.0.5", "0.92×", "this fork's forward + backward on ∇Mimic's G1 against upstream "
-     "1.0.5 (1.35 vs 1.47 M steps/s at 8,192 worlds, 1.19 vs 1.31 at 2,048; Clariden GH200, parity/bench_mimic); the "
+     "1.0.5 (1.35 vs 1.47 M steps/s at 8,192 worlds, 1.19 vs 1.31 at 2,048; Clariden GH200, benchmarks/mimic); the "
      "forward is equal (2.55 vs 2.54 M), training updates 2-3% slower, tracking the same", "open",
      "find which merge since 1.0.5 slows the G1's backward (time each tag m0..m29 on bench_g1.py)"),
     ("Per-world armature on big models", "4", "models over 32 bodies whose per-world armature build fails", "open",
@@ -305,11 +305,11 @@ AUDIT = Path(__file__).with_name("p2p_audit.html")
 
 
 
-DIFFSIM = ROOT / "parity" / "bench_diffsim" / "results" / "clariden_gh200.json"
+DIFFSIM = ROOT / "benchmarks" / "diffsim" / "results" / "clariden_gh200.json"
 
 
 def diffsim(w):
-    """Performance tab: NablaEngine against other differentiable simulators on one scene (parity/bench_diffsim)."""
+    """Performance tab: NablaEngine against other differentiable simulators on one scene (benchmarks/diffsim)."""
     if not DIFFSIM.exists():
         return
     R = json.loads(DIFFSIM.read_text())
@@ -335,7 +335,7 @@ def diffsim(w):
     w('<p class="meta">steps per second · 1,024 worlds · float32 on one GH200 per simulator, MuJoCo C in float64 on '
       'the node\'s CPUs (Clariden) · '
       "Play2Perfect's Sharpa hand and KUKA arm on a tool, 6.67 ms steps, 16-step rollouts · "
-      '<code>parity/bench_diffsim</code></p>')
+      '<code>benchmarks/diffsim</code></p>')
     w('<div class="tkey"><span><i style="background:var(--accent)"></i>forward</span>'
       '<span><i style="background:var(--eng)"></i>forward + backward (gradient through all 16 steps)</span></div>'
       '<div class="tchart">')
@@ -374,7 +374,7 @@ def diffsim(w):
           'clamp_kv=0, is MuJoCo Warp\'s surrogate: it keeps the −kv term of a servo whose force sits at its limit, '
           f'which the Sharpa\'s servos often do, so it departs by about 10% here ({part("nablaengine", "")[1:]}) at the '
           'same speed (1.38 M against 1.39 M steps/s with gradients at 1,024 worlds, one node, job 4253635) '
-          '(<code>parity/bench_diffsim/gradcheck.py</code>).</p>')
+          '(<code>benchmarks/diffsim/gradcheck.py</code>).</p>')
     gp = DIFFSIM.parent / "gradcheck_4254686.json"
     if gp.exists():
         P = json.loads(gp.read_text())["sims"]
@@ -417,11 +417,11 @@ def diffsim(w):
     w("</tbody></table></div></details></section>")
 
 
-MIMIC = ROOT / "parity" / "bench_mimic" / "results" / "clariden_gh200.json"
+MIMIC = ROOT / "benchmarks" / "mimic" / "results" / "clariden_gh200.json"
 
 
 def mimic(w):
-    """Performance tab: ∇Mimic (∇PO 0.1.1) trained on upstream NablaEngine 1.0.5 and on this fork (parity/bench_mimic)."""
+    """Performance tab: ∇Mimic (∇PO 0.1.1) trained on upstream NablaEngine 1.0.5 and on this fork (benchmarks/mimic)."""
     if not MIMIC.exists():
         return
     R = json.loads(MIMIC.read_text())
@@ -431,7 +431,7 @@ def mimic(w):
       'fork</h2>')
     w(f'<p class="meta">∇PO 0.1.1 with its own LAFAN1 and BONES-SEED configs, seed 0 · one GH200 per run (Clariden) · '
       f'{esc(R["budget"])} of training · evaluation in MuJoCo Warp, the same for both · '
-      '<code>parity/bench_mimic</code></p>')
+      '<code>benchmarks/mimic</code></p>')
     w('<div class="scroll"><table><thead><tr><th>Motions</th><th>Engine</th><th>Seconds per update</th><th>Updates</th>'
       '<th>Return at end</th><th>Failed clips</th><th>Target return reached</th></tr></thead><tbody>')
     for k in ("up_lafan1", "fork_lafan1", "up_bones", "fork_bones"):

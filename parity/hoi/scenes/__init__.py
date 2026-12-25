@@ -235,19 +235,82 @@ _OPTIONAL_STAGES = (
 _REQUIRED_STAGES = (*range(39, 47), 90)  # 90: engine capacity tests (not a tracker step)
 
 
-def registry():
+_STAGE_GROUP = {
+    'scenes2': 'primitives',
+    'scenes18': 'primitives',
+    'scenes21p': 'primitives',
+    'scenes39': 'primitives',
+    'scenes42': 'primitives',
+    'scenes44': 'primitives',
+    'scenes90': 'primitives',
+    'scenes3': 'hands',
+    'scenes7': 'hands',
+    'scenes14': 'hands',
+    'scenes15': 'hands',
+    'scenes19': 'hands',
+    'scenes20': 'hands',
+    'scenes22': 'hands',
+    'scenes23': 'hands',
+    'scenes25': 'hands',
+    'scenes6': 'terrain',
+    'scenes9': 'terrain',
+    'scenes10': 'terrain',
+    'scenes27': 'terrain',
+    'scenes28': 'terrain',
+    'scenes29': 'terrain',
+    'scenes30': 'terrain',
+    'scenes31': 'terrain',
+    'scenes32': 'terrain',
+    'scenes33': 'terrain',
+    'scenes34': 'terrain',
+    'scenes35': 'terrain',
+    'scenes36': 'terrain',
+    'scenes37': 'terrain',
+    'scenes38': 'terrain',
+    'scenes46': 'terrain',
+    'scenes8': 'clutter',
+    'scenes11': 'clutter',
+    'scenes12': 'clutter',
+    'scenes13': 'clutter',
+    'scenes17': 'clutter',
+    'scenes21': 'clutter',
+    'scenes24': 'clutter',
+    'scenes26': 'clutter',
+    'scenes40': 'clutter',
+    'scenes41': 'clutter',
+    'scenes4': 'datasets',
+    'scenes5': 'datasets',
+    'scenes43': 'datasets',
+    'scenes45': 'datasets',
+}
+
+
+def _import_scene(name):
     import importlib
+    grp = _STAGE_GROUP.get(name)
+    if grp is None:
+        raise ImportError(name)
+    return importlib.import_module(f'.{grp}.{name}', __name__)
+
+
+def __getattr__(name):
+    if name in _STAGE_GROUP:
+        return _import_scene(name)
+    raise AttributeError(f'module {__name__!r} has no attribute {name!r}')
+
+
+def registry():
     R = dict(stage1())
     for n in _OPTIONAL_STAGES:
         try:
-            mod = importlib.import_module(f".scenes{n}", __name__)
+            mod = _import_scene(f"scenes{n}")
         except ImportError:
             continue
         R.update(getattr(mod, f"stage{n}")())
         if n == 15:
             R.update(mod.stage16())
     for n in _REQUIRED_STAGES:
-        mod = importlib.import_module(f".scenes{n}", __name__)
+        mod = _import_scene(f"scenes{n}")
         R.update(getattr(mod, f"stage{n}")())
     return R
 

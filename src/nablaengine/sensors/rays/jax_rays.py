@@ -8,8 +8,8 @@ import numpy as np
 
 from nablaengine.sensors.rays import raycore
 from nablaengine.sensors.gradients import raygrad
-from nablaengine.sensors.rays._rays_common import (ROBOT_FIELDS, TERRAIN_FIELDS, VJP_PARAM_NAMES, _Scene, cell_tops, cone,
-                                              mbody_array, populate_scene, world_shift)  # noqa: F401
+from nablaengine.sensors.rays._rays_common import (VJP_PARAM_NAMES, _Scene, cone,
+                                              mbody_array, populate_scene, world_shift)
 
 _STATE = {}
 

@@ -1,7 +1,6 @@
 """Parts `mjx`, `mjx_triton`: native MJX 3.17 (mujoco-mjx, impl='jax') per control step, its forward-mode
 Jacobian, and the reverse-mode error text."""
 import argparse
-import json
 import os
 import sys
 import time

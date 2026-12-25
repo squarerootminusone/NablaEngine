@@ -7,7 +7,6 @@ OptiX's headers are NVIDIA's (proprietary / BSD-3 per file, the NVIDIA SDK licen
 repository. $OPTIX_ROOT names an OptiX SDK (or NVIDIA/optix-dev) checkout whose include/ has optix.h (8.0 or later; the
 driver must support its ABI). An optional backend: chosen by backend="optix" (or "auto" with $OPTIX_ROOT set);
 the default is the software kernels, and without $OPTIX_ROOT nothing here is built."""
-import ctypes
 from pathlib import Path
 
 import numpy as np

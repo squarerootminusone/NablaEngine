@@ -5,8 +5,7 @@ import numpy as np
 from nablaengine.codegen.text import cuh as _cuh
 _cu = _cuh.here(__file__)
 from nablaengine.engine.assembly.plumbing import (
-    ADJ_PROF_DESIGN as PROF_DESIGN, ADJ_PROF_PARTITION as PROF_PARTITION, ADJ_PROF_PHASES as PROF_PHASES,
-    ADJ_REPLAY_MISMATCH, ADJ_ROWS_SKIPPED, DEBUG_FIELDS, NO_ROW,
+    ADJ_REPLAY_MISMATCH,
     adj_header as _adj_header, build_adj_device as _build_adj_device,
     debug_layout as _debug_layout, decode_debug as _decode_debug,
 )

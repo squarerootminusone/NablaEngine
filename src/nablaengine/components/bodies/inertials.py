@@ -3,7 +3,6 @@ body_inertial and sole_thickness, PhysicsParams(invweight0="per_world")) in the 
 them is unchanged (every function here returns its text as is)."""
 import numpy as np
 from nablaengine.codegen.text import patch as _patch
-from nablaengine import config
 from nablaengine.codegen.text import cuh as _cuh
 _cu = _cuh.here(__file__)
 
@@ -124,8 +123,6 @@ def check(m, params, foot_pairs, com_body, terrain=None, surrogate=False):
             raise ValueError("PhysicsParams invweight0='per_world_mass': not with dof_armature (use 'per_world')")
         iw_mass_targets(m, params, com_body)
     if iw_active(params):
-        from nablaengine.components.equality import equality
-        from nablaengine.components.tendons import fixed as tendon
         from nablaengine.model import invweight
         if m.nbody > 64:
             raise ValueError("PhysicsParams invweight0='per_world': at most 64 bodies (its subtree sets are 64-bit "

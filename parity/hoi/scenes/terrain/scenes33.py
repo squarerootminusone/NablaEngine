@@ -8,7 +8,6 @@
 """
 import mujoco
 
-from ..clutter.scenes21 import C, LOOSE
 from .scenes27 import g1_hf
 from .scenes28 import hands_hf
 from .scenes32 import BOULDER, LOG, _free

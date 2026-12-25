@@ -6,7 +6,7 @@ import zlib
 
 import numpy as np
 
-from .. import CONTROL_DT, CORE, GHOST_SCALE, HEAD, SHELL, SOLID, Scene, _rand_quat
+from .. import CONTROL_DT, CORE, GHOST_SCALE, HEAD, SHELL, SOLID, Scene
 
 R_NAIL, PITCH, THICK, MASS = 0.01, 0.024, 0.01, 2.0
 

@@ -525,7 +525,6 @@ def soft_joint(m):
     """DK_SOFT_JOINT=1 and a hinge / slide joint with user words (k3, eta) not both 0."""
     if (config.env.get("DK_SOFT_JOINT") or "").strip() != "1":
         return False
-    import numpy as np
     if m.nuser_jnt < 2:
         raise ValueError("DK_SOFT_JOINT=1: the model has no joint user words (<size nuser_jnt=\"2\"/>, user=\"k3 eta\")")
     k3, eta = soft_joint_constants(m)
@@ -645,7 +644,6 @@ def apply(src, m, part="engine", damped=False):
     hooks += ellipsoid.hooks(m, part, _ccd_fwd())
     if part in ("engine", "forward"):
         hooks += convex_mj_hooks(m, part)
-    from nablaengine.contact.ccd import ccd
     src = _patch.apply(src, hooks)
     if part == "engine" and (any(ccd_pairs(m)) or cylinder.ccd_pairs(m) or ellipsoid.ccd_pairs(m)):
         from nablaengine.contact.ccd import cylccd

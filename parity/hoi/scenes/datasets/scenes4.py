@@ -19,7 +19,6 @@ Two ways to hold the robot, both open loop:
 The robot's own parts do not collide with each other here (hands against object, robot against floor, object against
 floor do), unless self_collide is set.
 """
-import copy
 import json
 import os
 import xml.etree.ElementTree as ET

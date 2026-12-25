@@ -148,8 +148,9 @@ def device_text(src):
     dev = g1.TERRAIN_DEVICE
     a = dev.index("// permutation of a per-contact array: contact c (lanes c, c - 32) moves to rk[c / 32]")
     b = dev.index("// the terrain's contacts of the robot geoms (virtual pairs NPAIR .. NPAIR + NTG - 1)")
+    from nablaengine.contact.terrain.capbox_dual import capbox_segs_source
     dev = dev[:a] + SORT_DEVICE + dev[b:]
-    return g1.capbox_segs_source(src) + "\n" + dev.lstrip("\n") + "\n"
+    return capbox_segs_source(src) + "\n" + dev.lstrip("\n") + "\n"
 
 
 OBJ_VEL_SLOT = _cu.section("terrain_forest.cuh", "obj_vel")

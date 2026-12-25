@@ -92,8 +92,8 @@ __global__ void k_substep(int nw, const float* qpos, const float* qvel, const fl
 #define SPLIT_ROW_SHIFT 1  // the bucket width: 2 rows (bucket 0, the first, also takes the worlds above the range)
 #endif
 #define SPLIT_MAXSUB 32  // substeps per call with DK_SPLIT_ORDER (the bucket counters)
-// the counters zeroed at the start of a call: SPLIT_NBUCKET per substep, then the two pair queues' per substep
-#define SPLIT_NCNT (SPLIT_MAXSUB * (SPLIT_NBUCKET + 2))
+// the counters zeroed at the start of a call: SPLIT_NBUCKET per substep, then the CVQ_N pair queues' per substep
+#define SPLIT_NCNT (SPLIT_MAXSUB * (SPLIT_NBUCKET + CVQ_N))
 #define SPLIT_MINB_DEFAULT 12
 #ifndef SPLIT_PRE_MINB
 #define SPLIT_PRE_MINB SPLIT_MINB_DEFAULT
@@ -119,23 +119,34 @@ __global__ void k_substep(int nw, const float* qpos, const float* qvel, const fl
 #endif
 
 #if HAS_DEFER
-// The split forward with deferred pairs (CV_DEFER, default 1; box-box, capsule-box, mesh pairs: step.has_defer): per
-// substep k_pre_a (kinematics, collision; those pairs queued past their OBB test), k_ccd (one thread per queued pair:
-// box_pair, convex_pair or plane_mesh, its contacts appended to the world's Hand), k_pre (substep_pre PHASE 2: the
-// contacts in canonical order, step.sort_contacts), k_post. A warp of k_ccd takes 32 pairs of different worlds instead
-// of a world's few on as many lanes of its warp.
+// The split forward with deferred pairs (CV_DEFER, default 1; box-box, capsule-box, mesh, convex cylinder pairs:
+// step.defer_queues): per substep k_pre_a (kinematics, collision; those pairs queued past their OBB test), k_ccd (one
+// thread per queued pair: box_pair, convex_pair or plane_mesh, its contacts appended to the world's Hand), k_pre
+// (substep_pre PHASE 2: the contacts in canonical order, step.sort_contacts), k_post. A warp of k_ccd takes 32 pairs of
+// different worlds instead of a world's few on as many lanes of its warp, and all from one queue: each collision
+// routine has its own, so that a warp doesn't run them one after the other (P2P on GH200, 4,096 worlds: k_ccd 51 ->
+// 33 us).
 #ifndef CV_DEFER
 #define CV_DEFER 1
 #endif
 #ifndef CVQ_PER_WORLD
-#define CVQ_PER_WORLD 64  // the queue's capacity per world (beyond: the pairs dropped, unsupported bit 4)
+#define CVQ_PER_WORLD 64  // a queue's capacity per world (beyond: the pairs dropped, unsupported bit 4)
 #endif
+// a new entry's index in queue q >= J, counters n. The address is a constant offset in each branch, not n + q: the
+// compiler adds once per warp only for an address that is the same in the whole warp (else k_pre_a +26 us per launch at
+// 4,096 worlds)
+template <int J = 0>
+__device__ __forceinline__ int cvq_next(int* n, int q) {
+  if constexpr (J + 1 < CVQ_N)
+    if (q != J) return cvq_next<J + 1>(n, q);
+  return atomicAdd(n + J, 1);
+}
 __device__ __forceinline__ bool cv_defer(SimP& s, int pair) {
 #if !CV_DEFER
   if (!s.cvq) return false;
 #endif
-  const int i = atomicAdd(s.cvn, 1);
-  if (i < s.cvcap) s.cvq[i] = make_int2(s.world, pair);
+  const int q = CVQ_OF(c_gtype[PG1(pair)], c_gtype[PG2(pair)]), i = cvq_next(s.cvn, q);
+  if (i < s.cvcap) s.cvq[(size_t)q * s.cvcap + i] = make_int2(s.world, pair);
   else atomicOr(&s.unsupported, 4);
   return true;
 }
@@ -347,12 +358,29 @@ __global__ void SPLIT_PRE_BOUNDS k_pre_a(int nw, const float* qpos, const float*
   }
 }
 
-// k_ccd: one thread per queued pair: its contacts appended to the world's
+#ifndef CCD_WARPS
+#define CCD_WARPS 4  // k_ccd's warps per SM while they get fewer than 32 pairs each: one per scheduler
+#endif
+// k_ccd: one thread per queued pair: its contacts appended to the world's. A warp takes as long as its slowest pair, so
+// it gets L pairs instead of 32 while that makes at most CCD_WARPS warps per SM (GH200, 1,024 worlds: boxstack 143 ->
+// 121 us, S3 200 -> 187; with 8 warps per SM 146 and 174)
 __global__ void k_ccd(const int2* cvq, const int* cvn, int cap, Hand* work, const float* fric) {
   DK_RELEASE_NEXT();  // (k_pre: its smooth part needs nothing from here)
-  const int i = blockIdx.x * blockDim.x + threadIdx.x;
-  if (i >= min(*cvn, cap)) return;
-  const int w = cvq[i].x, pair = cvq[i].y;
+  int sms, total = 0, i = blockIdx.x * blockDim.x + threadIdx.x, q = 0;
+  asm("mov.u32 %0, %%nsmid;" : "=r"(sms));
+  for (int j = 0; j < CVQ_N; j++) total += min(cvn[j], cap);
+  const int warps = min(CCD_WARPS * sms, (int)(gridDim.x * blockDim.x / 32)) - CVQ_N;  // (- the queues' partial ones)
+  const int per = (total + warps - 1) / warps, L = per > 16 ? 32 : per < 2 ? 1 : 1 << (32 - __clz(per - 1));
+  if ((i & 31) >= L) return;
+  i = (i >> 5) * L + (i & 31);
+  for (; q < CVQ_N - 1; q++) {  // the queues one after the other, each from a warp of its own
+    const int n = (min(cvn[q], cap) + L - 1) & -L;
+    if (i < n) break;
+    i -= n;
+  }
+  if (i >= min(cvn[q], cap)) return;
+  const int2 job = cvq[(size_t)q * cap + i];
+  const int w = job.x, pair = job.y;
   Hand& g = work[w];
   const int g1 = PG1(pair), g2 = PG2(pair), t1 = c_gtype[g1], t2 = c_gtype[g2];
   CSink o;
@@ -442,8 +470,9 @@ static inline size_t dk_order_bytes(int nw) {
 }
 static inline size_t dk_work_bytes(int nw) {
 #if CV_DEFER
-  return (size_t)nw * sizeof(Hand) + dk_order_bytes(nw) + 16 + (size_t)nw * CVQ_PER_WORLD * sizeof(int2);  // (counter,
-  // queue)
+  static_assert(CVQ_N <= 4, "the counters take 16 bytes");
+  return (size_t)nw * sizeof(Hand) + dk_order_bytes(nw) + 16 + (size_t)CVQ_N * nw * CVQ_PER_WORLD * sizeof(int2);
+  // (counters, queues)
 #else
   return (size_t)nw * sizeof(Hand) + dk_order_bytes(nw);
 #endif
@@ -469,22 +498,18 @@ static inline void dk_smem_optin(size_t pre, size_t post) {
     cudaFuncSetAttribute(k_post, cudaFuncAttributeMaxDynamicSharedMemorySize, (int)post);
   }
 }
-#if DK_PDL && CV_DEFER
-// k_pre joins k_ccd on an SM only when both ask for the same split of its memory into shared memory and L1: k_pre's, for
-// a full SM of worlds. A gain while the worlds need at most half of the SMs' block slots (P2P on GH200: 1,024 worlds -5%
-// of the forward's time), a loss beyond (2,048: +4%, k_ccd and k_pre miss the L1): there the driver's choice
-static inline void dk_same_split(int nw, size_t pre) {
+// DK_LAUNCH's split for k_pre_a, k_ccd and k_pre: k_pre joins k_ccd on an SM only when both ask for the same one. The
+// shared memory of a full SM of worlds, while the worlds need at most half of the SMs' block slots (P2P on GH200: 1,024
+// worlds -5% of the forward's time); beyond, -1: the driver's choice (2,048 worlds: +4% with the split, L1 misses)
+static inline int dk_pre_split(int nw, size_t pre) {
   int dev = 0, sms = 0, mem = 1;
   cudaGetDevice(&dev);
   cudaDeviceGetAttribute(&sms, cudaDevAttrMultiProcessorCount, dev);
   cudaDeviceGetAttribute(&mem, cudaDevAttrMaxSharedMemoryPerMultiprocessor, dev);
+  if (2 * nw > SPLIT_PRE_MINB * sms) return -1;
   const long long pct = (100ll * SPLIT_PRE_MINB * (long long)pre + mem - 1) / mem;
-  const int v = 2 * nw <= SPLIT_PRE_MINB * sms ? (int)(pct < 100 ? pct : 100) : (int)cudaSharedmemCarveoutDefault;
-  cudaFuncSetAttribute(k_pre_a, cudaFuncAttributePreferredSharedMemoryCarveout, v);
-  cudaFuncSetAttribute(k_ccd, cudaFuncAttributePreferredSharedMemoryCarveout, v);
-  cudaFuncSetAttribute(k_pre, cudaFuncAttributePreferredSharedMemoryCarveout, v);
+  return pct < 100 ? (int)pct : 100;
 }
-#endif
 // one control step (k_substep's arguments) on stream st; work: dk_work_bytes(nw) bytes (16-byte aligned); smem_pre /
 // smem_post: the kernels' dynamic shared memory (at least sizeof(SimP) / sizeof(SimN); more caps the worlds per SM,
 // and above 48 KB needs the cudaFuncAttributeMaxDynamicSharedMemorySize opt-in)
@@ -494,9 +519,7 @@ static inline cudaError_t dk_forward_split(cudaStream_t st, int nw, const float*
                                            int* info, float* ocon, float* tape, void* work,
                                            size_t smem_pre = sizeof(SimP), size_t smem_post = sizeof(SimN)) {
   dk_smem_optin(smem_pre, smem_post);  // (NablaMimic 0023)
-#if DK_PDL && CV_DEFER
-  dk_same_split(nw, smem_pre);
-#endif
+  [[maybe_unused]] const int split = DK_PDL && CV_DEFER ? dk_pre_split(nw, smem_pre) : -1;
   Hand* hand = reinterpret_cast<Hand*>(work);
 #if DK_SPLIT_ORDER
   if (nsub > SPLIT_MAXSUB) return cudaErrorInvalidValue;
@@ -519,20 +542,21 @@ static inline cudaError_t dk_forward_split(cudaStream_t st, int nw, const float*
 #if CV_DEFER
     if (dk_split_only != 2) {
 #if DK_SPLIT_ORDER
-      cvn = reinterpret_cast<int*>(hand + nw) + SPLIT_MAXSUB * SPLIT_NBUCKET + 2 * k;  // (zeroed above)
+      cvn = reinterpret_cast<int*>(hand + nw) + SPLIT_MAXSUB * SPLIT_NBUCKET + CVQ_N * k;  // (zeroed above)
 #else
-      cudaMemsetAsync(cvn, 0, sizeof(int), st);
+      cudaMemsetAsync(cvn, 0, CVQ_N * sizeof(int), st);
 #endif
-      k_pre_a<<<nw, 32, smem_pre, st>>>(nw, k ? oqpos : qpos, k ? oqvel : qvel, ctrl, fric, com, k, nsub, hand, cvq,
-                                        cvn, tape);
+      DK_LAUNCH(false, split, k_pre_a, nw, 32, smem_pre, st, nw, k ? oqpos : qpos, k ? oqvel : qvel, ctrl, fric, com,
+                k, nsub, hand, cvq, cvn, tape);
 #ifndef CV_NO_CCD  // (timing experiments)
-      k_ccd<<<(cvcap + 63) / 64, 64, 0, st>>>(cvq, cvn, cvcap, hand, fric);
+      // (2 warps per queue in a block: as many blocks as with one queue; empty ones cost 0.7 us per 1,000)
+      DK_LAUNCH(false, split, k_ccd, (cvcap + 63) / 64, 64 * CVQ_N, 0, st, cvq, cvn, cvcap, hand, fric);
 #endif
     }
 #endif
     if (dk_split_only != 2)
-      DK_LAUNCH(CV_DEFER, k_pre, nw, PRE_THREADS, smem_pre, st, nw, k ? oqpos : qpos, k ? oqvel : qvel, ctrl, fric, com,
-                k, nsub, hand, ocon, tape);
+      DK_LAUNCH(CV_DEFER, split, k_pre, nw, PRE_THREADS, smem_pre, st, nw, k ? oqpos : qpos, k ? oqvel : qvel, ctrl,
+                fric, com, k, nsub, hand, ocon, tape);
     if (dk_split_only != 1)
       k_post<<<nw, 32, smem_post, st>>>(nw, k ? oqpos : qpos, k ? oqvel : qvel, k ? owarm : warm, iterations, k, nsub,
                                         hand, oqpos, oqvel, owarm, info, tape, ocon);

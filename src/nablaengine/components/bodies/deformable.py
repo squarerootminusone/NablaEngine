@@ -490,8 +490,8 @@ _CCD_DIST_MARGIN = ("    g.con_dist[c] = RSUB(o.dist[j], PMARGIN(pair));  // (fo
                     "d - includemargin)\n")
 _CCD_DIST_MARGIN_NEW = ("    g.con_dist[c] = DENT_PAIR(pair) ? o.dist[j] : RSUB(o.dist[j], PMARGIN(pair));  "
                         "// (forest_engine.margin_convex, dent)\n")
-_CCD_CALL = ", 64, 0, st>>>(cvq, cvn, cvcap, hand, fric);"
-_CCD_CALL_NEW = ", 64, 0, st>>>(cvq, cvn, cvcap, hand, fric, k ? oqpos : qpos);"
+_CCD_CALL = ", 0, st, cvq, cvn, cvcap, hand, fric);"
+_CCD_CALL_NEW = ", 0, st, cvq, cvn, cvcap, hand, fric, k ? oqpos : qpos);"
 
 
 def _re_once(src, rx, add, what):

@@ -202,7 +202,7 @@ def apply(src, m, terrain=None, surrogate=False, noslip=False):
 LAUNCH = "  k_adjoint<<<nw, 32, g_adj_smem[dev], st>>>(nw, nsub, "
 LAUNCH_PRE = _cu.section("adj_geom_pool.cuh", "launch_pre")
 # k_adjoint's steps before the contacts (tape loads, solves, the first tree pass) run while the pools do
-LAUNCH_EARLY = "  DK_LAUNCH(AGP_ON, k_adjoint, nw, 32, g_adj_smem[dev], st, nw, nsub, "
+LAUNCH_EARLY = "  DK_LAUNCH(AGP_ON, -1, k_adjoint, nw, 32, g_adj_smem[dev], st, nw, nsub, "
 
 UNIT_DECL = ('extern "C" __attribute__((weak)) void* dk_agp_buf(int dev, long long* bytes);  '
              '// (forest_engine.adj_geom_pool: the FFI unit\'s)\n'

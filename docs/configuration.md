@@ -159,7 +159,7 @@ curve; `"bam"` changes the step signature (state `act`) and every result. For ve
 | `DK_INL_GRAD`, `DK_INL_MATVEC`, `DK_INL_COLLIDE`, `DK_INL_ROWSJV`, `DK_INL_COST` | see source | helper inlining | can (FMA contraction) |
 | `DKC` | `__device__` | memory space of the model arrays | performance experiment |
 | `BOX_BOX_CCD` | `1` | box-box contacts: native CCD (1) or separating-axis primitive (0) | yes |
-| `CV_DEFER`, `CVQ_PER_WORLD`, `DEFER_BOX` | model dependent, `64`, `$DK_DEFER_BOX` | forest deferred-pair collision kernel and its queue | no (`DEFER_BOX`: yes) |
+| `CV_DEFER`, `CVQ_PER_WORLD`, `CCD_WARPS`, `DEFER_BOX` | model dependent, `64`, `4`, `$DK_DEFER_BOX` | forest deferred-pair collision kernel, the capacity of its queues (one per collision routine), its warps per SM while they aren't full | no (`DEFER_BOX`: yes) |
 | `CV_EXHAUSTIVE`, `CV_NO_CCD` | `1`, undefined | mesh support by exhaustive search; timing: skip CCD | can; `CV_NO_CCD`: yes |
 | `TERRAIN_SORT` | `1` (terrain builds) | sort terrain contacts by (pair, element, slot) | yes (contact order) |
 | `DK_PROFILE`, `DK_TAPE_VERIFY`, `KIN_WPB` | undefined, undefined, `4` | phase timers; debug Hessian check; kinematics worlds per block | timing / debug / no |

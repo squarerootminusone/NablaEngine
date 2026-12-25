@@ -313,15 +313,27 @@ def defer_boxes():
     return config.env.get("DK_DEFER_BOX", "0") not in ("", "0")
 
 
-def has_defer(m):
-    """Whether the model has pairs the split forward computes in k_ccd (host.py): mesh pairs, with defer_boxes()
-    box-box and capsule-box pairs, the convex cylinder pairs (forest_engine.defer_cyl)."""
-    for p in range(m.npair):
-        t = sorted((GEOM_TYPE[int(m.geom_type[m.pair_geom1[p]])], GEOM_TYPE[int(m.geom_type[m.pair_geom2[p]])]))
-        if convex.MESH in t or (defer_boxes() and t in ([3, 3], [2, 3])):
-            return True
+def defer_queues(m):
+    """The collision routines the model's deferred pairs need in the split forward's k_ccd (host.py), as C conditions on
+    a pair's geom types: mesh, convex cylinder (forest_engine.defer_cyl), with defer_boxes() box-box and capsule-box.
+    Each has a queue of its own; empty: no deferred pairs."""
     from nablaengine.contact.passes import defer_cyl
-    return bool(defer_cyl.active(m))
+    types = {tuple(sorted((GEOM_TYPE[int(m.geom_type[a])], GEOM_TYPE[int(m.geom_type[b])])))
+             for a, b in zip(m.pair_geom1, m.pair_geom2)}
+    has = ((any(convex.MESH in t for t in types), f"(t2) == {convex.MESH}"),
+           (defer_cyl.active(m), defer_cyl.COND),
+           (defer_boxes() and (3, 3) in types, "(t1) == 3 && (t2) == 3"),
+           (defer_boxes() and (2, 3) in types, "(t1) == 2 && (t2) == 3"))
+    return [cond for on, cond in has if on]
+
+
+def defer_header(m):
+    """#defines of the deferred pairs: HAS_DEFER, the number of queues CVQ_N, a pair's queue CVQ_OF(t1, t2)."""
+    q = defer_queues(m)
+    of = "".join(f"({c}) ? {i} : " for i, c in enumerate(q[:-1])) + str(max(len(q) - 1, 0))
+    return (f"#define HAS_DEFER {int(bool(q))}  // pairs for the split forward's k_ccd (step.defer_queues)\n"
+            f"#define CVQ_N {len(q)}  // their queues, one per collision routine\n"
+            f"#define CVQ_OF(t1, t2) ({of})\n")
 
 
 def floor_geom(m):
@@ -439,8 +451,7 @@ __device__ const unsigned c_hcol[{len(hcol or [0])}] = {{{", ".join(map(str, hco
 {_groups_header(m)}{_fixtures_header(m)}#define HAS_BOX {int(any(m.geom_type[g] == mujoco.mjtGeom.mjGEOM_BOX for g in collision_geoms(m)))}  // compile box code
 #define BOX_BOX_CCD {0 if m.opt.disableflags & mujoco.mjtDisableBit.mjDSBL_NATIVECCD else 1}  // the model's box-box: native CCD (MuJoCo Warp's default) or the separating-axis primitive
 #define FLOOR_G {floor_geom(m)}  // the geom table index of the only plane (-1: none or several)
-{convex.header(m, collision_geoms(m))}#define HAS_DEFER {int(has_defer(m))}  // pairs for the split forward's k_ccd (step.has_defer)
-#define DEFER_BOX {int(defer_boxes())}  // box-box and capsule-box pairs among them ($DK_DEFER_BOX)
+{convex.header(m, collision_geoms(m))}{defer_header(m)}#define DEFER_BOX {int(defer_boxes())}  // box-box and capsule-box pairs among them ($DK_DEFER_BOX)
 #define NEFC {nefc(max_contacts or maxcon(m), m, max_rows)}
 #define EFC_BITS (NEFC > 255 ? 10 : 8)
 #define CON_WORDS 12  // the forward's contact table per contact: pair, dist, pos 3, normal 3, force 3 (world), normal force

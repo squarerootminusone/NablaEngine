@@ -313,7 +313,7 @@ __global__ void __launch_bounds__(32) k_agp_prep(int nw, int nsub, const float* 
     k_agp_bb<<<agp_grid, 64, 0, st>>>(agp_ns, com);
 #endif
 #if AGP_CB_ON
-    DK_LAUNCH(AGP_BB_ON, k_agp_cb, agp_grid, 64, 0, st, agp_ns, com);
+    DK_LAUNCH(AGP_BB_ON, -1, k_agp_cb, agp_grid, 64, 0, st, agp_ns, com);
 #endif
   }
 #endif

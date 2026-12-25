@@ -43,11 +43,12 @@ __device__ __forceinline__ int uniform_int(int x, int bits) {
 #endif
 }
 
-// Dependent launches (sm_90 and later; cuda.SM90_TUNED sets DK_PDL where they were measured). DK_LAUNCH(early, kern,
-// grid, block, smem, st, args ...): with `early`, kern may start once every block of the stream's previous kernel has
-// called DK_RELEASE_NEXT() or ended, and must call DK_WAIT_PREV() before it reads that kernel's results. DK_PDL 0:
-// normal launches, the two calls empty
-#if !defined(DK_PDL) || __CUDACC_VER_MAJOR__ * 100 + __CUDACC_VER_MINOR__ < 1204  // (used with nvcc 12.9)
+// Dependent launches (sm_90 and later; cuda.SM90_TUNED sets DK_PDL where they were measured).
+// DK_LAUNCH(early, split, kern, grid, block, smem, st, args ...): with `early`, kern may start once every block of the
+// stream's previous kernel has called DK_RELEASE_NEXT() or ended, and must call DK_WAIT_PREV() before it reads that
+// kernel's results. split >= 0: the percentage of an SM's memory to use as shared memory in this launch (a graph node
+// keeps its own). DK_PDL 0: normal launches, the two calls empty
+#if !defined(DK_PDL) || __CUDACC_VER_MAJOR__ * 100 + __CUDACC_VER_MINOR__ < 1205  // (the split's attribute; used: 12.9)
 #undef DK_PDL
 #define DK_PDL 0
 #endif
@@ -55,21 +56,29 @@ __device__ __forceinline__ int uniform_int(int x, int bits) {
 #define DK_RELEASE_NEXT() cudaTriggerProgrammaticLaunchCompletion()
 #define DK_WAIT_PREV() cudaGridDependencySynchronize()
 template <class... P, class... Args>
-static inline cudaError_t dk_launch(bool early, void (*kern)(P...), int grid, int block, size_t smem, cudaStream_t st,
-                                    Args... args) {
-  cudaLaunchAttribute at = {};
-  at.id = cudaLaunchAttributeProgrammaticStreamSerialization;
-  at.val.programmaticStreamSerializationAllowed = 1;
+static inline cudaError_t dk_launch(bool early, int split, void (*kern)(P...), int grid, int block, size_t smem,
+                                    cudaStream_t st, Args... args) {
+  cudaLaunchAttribute at[2] = {};
+  int n = 0;
+  if (early) {
+    at[n].id = cudaLaunchAttributeProgrammaticStreamSerialization;
+    at[n++].val.programmaticStreamSerializationAllowed = 1;
+  }
+  if (split >= 0) {
+    at[n].id = cudaLaunchAttributePreferredSharedMemoryCarveout;
+    at[n++].val.sharedMemCarveout = split;
+  }
   cudaLaunchConfig_t c = {};
   c.gridDim = dim3(grid); c.blockDim = dim3(block); c.dynamicSmemBytes = smem; c.stream = st;
-  c.attrs = &at; c.numAttrs = early ? 1 : 0;
+  c.attrs = at; c.numAttrs = n;
   return cudaLaunchKernelEx(&c, kern, static_cast<P>(args)...);
 }
-#define DK_LAUNCH(early, kern, grid, block, smem, st, ...) dk_launch(early, kern, grid, block, smem, st, __VA_ARGS__)
+#define DK_LAUNCH(early, split, kern, grid, block, smem, st, ...) \
+  dk_launch(early, split, kern, grid, block, smem, st, __VA_ARGS__)
 #else
 #define DK_RELEASE_NEXT()
 #define DK_WAIT_PREV()
-#define DK_LAUNCH(early, kern, grid, block, smem, st, ...) kern<<<grid, block, smem, st>>>(__VA_ARGS__)
+#define DK_LAUNCH(early, split, kern, grid, block, smem, st, ...) kern<<<grid, block, smem, st>>>(__VA_ARGS__)
 #endif
 
 // phase boundary: a __syncwarp() in every build (the code relies on it), plus per-phase cycle counters of one world

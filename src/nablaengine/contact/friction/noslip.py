@@ -213,12 +213,12 @@ def defines(m, max_contacts=None):
 
 
 
-FWD_DEVICE = _cu.section("noslip.cuh", "fwd")
-ELL_FWD_DEVICE = _cu.section("noslip.cuh", "ell_fwd")
-ELL_ADJ_DEVICE = _cu.section("noslip.cuh", "ell_adj")
-ELL_PSI_DEVICE = _cu.section("noslip.cuh", "ell_psi")
-ADJ_DEVICE = _cu.section("noslip.cuh", "adj")
-PSI_DEVICE = _cu.section("noslip.cuh", "psi")
+FWD_DEVICE = _cu.load("noslip_fwd.cuh")
+ELL_FWD_DEVICE = _cu.section("noslip_ell.cuh", "fwd")
+ELL_ADJ_DEVICE = _cu.section("noslip_ell.cuh", "adj")
+ELL_PSI_DEVICE = _cu.section("noslip_ell.cuh", "psi")
+ADJ_DEVICE = _cu.section("noslip_adj.cuh", "adj")
+PSI_DEVICE = _cu.section("noslip_adj.cuh", "psi")
 
 
 def _fwd_text(m):
@@ -317,7 +317,7 @@ ELL_PSI_NEW3 = ("  if (s.ns_pass)  // (forest_engine.noslip, elliptic: the two p
                 " cot, cot + 4);\n")
 
 # the elliptic psi / kappa / g block of adj_noslip's second contact loop (replaces the pyramidal one)
-ELL_PHI_BLOCK = _cu.section("noslip.cuh", "ell_phi")
+ELL_PHI_BLOCK = _cu.section("noslip_ell.cuh", "phi")
 
 FLOSS_DIRS = r"""    for (int i = 0, rf = 0; i < NV && NFLOSS > 0; i++) {  // (frictionloss rows: free ones are directions e_i)
       if (!(c_floss[i] > 0.f)) continue;

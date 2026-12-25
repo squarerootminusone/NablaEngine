@@ -111,24 +111,24 @@ def adj_header(lay, nw, hinge_dof0_line, pw):
 
 
 def build_adj_device(cu):
-    """Assemble ADJ_DEVICE from adjoint_core.cuh and shared device fragments."""
+    """Assemble ADJ_DEVICE from engine/backward/adj_*.cuh and shared device fragments."""
     mid_b = (cu.load("components/bodies/free_gyro.cuh")
-             + cu.section("engine/backward/adjoint_core.cuh", "mid_b_forest"))
+             + cu.load("engine/backward/adj_solves.cuh"))
     return (
-        cu.section("engine/backward/adjoint_core.cuh", "head")
+        cu.section("engine/backward/adj_tree.cuh", "head")
         + _structs.adj_struct()
         + "\n"
         + _linalg.adj_tri_device()
         + "\n"
         + _rb.ADJ_MATH_DEVICE
-        + cu.section("engine/backward/adjoint_core.cuh", "pre_body_vjp")
+        + cu.section("engine/backward/adj_tree.cuh", "twist")
         + _rb.body_local_vjp_device()
-        + cu.section("engine/backward/adjoint_core.cuh", "mid_a")
+        + cu.section("engine/backward/adj_tree.cuh", "sweeps")
         + mid_b
         + _rb.adj_limits_device()
-        + cu.section("engine/backward/adjoint_core.cuh", "contacts")
+        + cu.load("engine/backward/adj_contacts.cuh")
         + _rb.adj_debug_device()
-        + cu.section("engine/backward/adjoint_core.cuh", "substep")
+        + cu.section("engine/backward/adj_substep.cuh", "substep")
     )
 
 
@@ -208,29 +208,32 @@ def extra_constants(m, *, allow_wide=False):
 
 
 def build_step_device(cu, *, obb_device="", convex_device=""):
-    """Assemble STEP_DEVICE from step_core.cuh and shared device fragments."""
+    """Assemble STEP_DEVICE from engine/forward/*.cuh and shared device fragments."""
     src = (
-        cu.section("engine/forward/step_core.cuh", "dev_head")
+        cu.section("engine/forward/step_defs.cuh", "head")
         + _structs.sim_struct()
-        + cu.section("engine/forward/step_core.cuh", "dev_collide")
+        + cu.section("engine/forward/step_defs.cuh", "switches")
+        + cu.load("engine/forward/collide.cuh")
         + _rb.STEP_IMPEDANCE_DEVICE
-        + cu.section("engine/forward/step_core.cuh", "dev_pre_conjv")
+        + cu.section("engine/forward/rows.cuh", "invweight")
         + _rb.con_jv_device()
-        + cu.section("engine/forward/step_core.cuh", "dev_pre_roweval")
+        + cu.section("engine/forward/rows.cuh", "row_jv")
         + _rb.ROW_EVAL_DEVICE
-        + cu.section("engine/forward/step_core.cuh", "dev_hess")
+        + cu.section("engine/forward/rows.cuh", "row_jtf")
         + _rb.newton_common_device()
-        + cu.section("engine/forward/step_core.cuh", "dev_tail")
+        + cu.section("engine/forward/rows.cuh", "cost")
     )
     src = src.replace("@@OBB_DEVICE@@", obb_device).replace("@@CONVEX_DEVICE@@", convex_device)
     return src.replace("@@PRIM_COLLIDE_DEVICE@@", _prim_collide_device())
 
 
 def build_step_kernel(cu):
-    """Assemble STEP_KERNEL from step_core.cuh, newton_ls.cuh, and split_structs."""
+    """Assemble STEP_KERNEL from engine/forward/*.cuh, newton_ls.cuh, and split_structs."""
     return (
-        cu.section("engine/forward/step_core.cuh", "kern_pre")
+        cu.load("engine/forward/hessian.cuh")
+        + cu.load("engine/forward/substep_pre.cuh")
+        + cu.section("engine/forward/substep_post.cuh", "newton")
         + cu.load("solver/newton/newton_ls.cuh")
-        + cu.section("engine/forward/step_core.cuh", "kern_post")
+        + cu.section("engine/forward/substep_post.cuh", "finish")
         + _structs.split_structs()
     )

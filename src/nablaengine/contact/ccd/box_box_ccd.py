@@ -1,5 +1,6 @@
 """MuJoCo Warp's general convex collision for box-box pairs (native CCD: GJK, EPA and multicontact by polygon
-clipping), backed by the shared templated GJK/EPA/geometry core in ccd_core.cuh (mujoco_warp/_src/collision_gjk.py
+clipping), backed by the shared templated GJK/EPA/geometry core in ccd_geom.cuh, gjk.cuh and epa.cuh
+(mujoco_warp/_src/collision_gjk.py
 and collision_convex.py, Copyright 2025 The Newton Developers, Apache License 2.0)."""
 
 from nablaengine.codegen.text import cuh as _cuh
@@ -15,7 +16,8 @@ def header(m):
             f"#define CCD_TOLERANCE {float(m.opt.ccd_tolerance):.9g}f\n#define NPOLYMAX 4\n#define NMESHDEG 3\n")
 
 
-TPL = _cu.section("ccd_core.cuh", "tpl")
-BOXBOX = _cu.section("ccd_core.cuh", "boxbox")
+TPL = (_cu.section("ccd_geom.cuh", "support") + _cu.load("gjk.cuh") + _cu.load("epa.cuh")
+       + _cu.section("ccd_geom.cuh", "faces"))
+BOXBOX = _cu.load("box_box_ccd.cuh")
 DEVICE = TPL + BOXBOX
 ADJ_DEVICE = _cu.load("box_box_ccd_adj.cuh")

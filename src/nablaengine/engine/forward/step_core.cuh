@@ -1863,6 +1863,6 @@ __device__ __forceinline__ void substep(S& s, const float* ctrl, int iterations,
 #ifdef CON512
 #define SPLIT_NEFC 512
 #else
-#define SPLIT_NEFC (MAXCON > 64 ? NEFC : MAXCON == 64 ? (NEFC < 256 ? NEFC : 256) : NEFC < 128 ? NEFC : 128)  // and rows
+#define SPLIT_NEFC (MAXCON > 64 ? NEFC : MAXCON == 64 ? (NEFC < 384 ? NEFC : 384) : NEFC < 128 ? NEFC : 128)  // and rows
 #endif
 #endif

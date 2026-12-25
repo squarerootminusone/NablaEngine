@@ -47,7 +47,7 @@ def adj_tri_device():
     """Adjoint packed-triangular solver (LANE_BOUND, rcp_step, div_fast, tri_solve_packed, tri_mul_llt)."""
     wide_guard = (
         "#ifndef DK_ADJ_TRI_BLOCKED_WIDE\n"
-        "#define DK_ADJ_TRI_BLOCKED_WIDE 0\n"
+        "#define DK_ADJ_TRI_BLOCKED_WIDE (NV >= 36 && NV <= 48)\n"
         "#endif\n"
         "#if DK_ADJ_TRI_BLOCKED || DK_ADJ_TRI_BLOCKED_WIDE\n"
         "#if DK_ADJ_TRI_BLOCKED_WIDE && NV >= 36\n"

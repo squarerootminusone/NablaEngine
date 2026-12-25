@@ -290,18 +290,26 @@ __device__ __forceinline__ void post_world_on(S& s, const Hand& g, int w, int la
 }
 
 // the post half: on SimN in shared memory (smem) when the world's contacts and rows fit, else on Hand::big
+// (Hand::big is compiled out when SimN already covers full capacity MAXCON / NEFC, avoiding a second instantiation of
+// substep_post in k_post that bloats I-cache and register spills).
 __device__ __forceinline__ void post_world(unsigned char* smem, Hand& g, int w, int lane, const float* qpos,
                                            const float* qvel, const float* warm, int iterations, int k, int nsub,
                                            float* oqpos, float* oqvel, float* owarm, int* info, float* tape,
                                            float* ocon) {
 #ifndef DK_SPLIT_ALL_BIG  // (debug: every world on the full-capacity state in global memory)
+#if SPLIT_NCON < MAXCON || SPLIT_NEFC < NEFC
   if (min(g.ncon, MAXCON) <= SPLIT_NCON && g.nefc <= SPLIT_NEFC)
+#endif
     post_world_on(*reinterpret_cast<SimN*>(smem), g, w, lane, qpos, qvel, warm, iterations, k, nsub, oqpos, oqvel,
                   owarm, info, tape, ocon, g.con_force);
+#if SPLIT_NCON < MAXCON || SPLIT_NEFC < NEFC
   else
 #endif
+#endif
+#if defined(DK_SPLIT_ALL_BIG) || SPLIT_NCON < MAXCON || SPLIT_NEFC < NEFC
     post_world_on(g.big, g, w, lane, qpos, qvel, warm, iterations, k, nsub, oqpos, oqvel, owarm, info, tape, ocon,
                   g.con_force);
+#endif
 }
 
 // @section post_order

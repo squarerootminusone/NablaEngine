@@ -54,9 +54,21 @@ Fixes:
 - Post-reorganization crash fixes: updated stale `_assets` imports in `setup.py` and `tools/fetch_assets.py`; fixed
   `queries/dynamics/device.py` per-world gravity builds (deleted `world_forces.ROOT_GRAV` -> `FEAT_WORLD_FORCES`);
   restored `sensors/rays/optix/optix_rays.py:mesh_ranges` for OptiX robot scenes; fixed `testing/checks.py`
-  `with_adj_bounds` import; and removed dangling `del equality, tendon` in `components/bodies/inertials.py`.
+  `with_adj_bounds` import; fixed `codegen/ffi_common.py` stale `sources._tree_chol_info` call (`tree_chol=None`);
+  and removed dangling `del equality, tendon` in `components/bodies/inertials.py`.
 
 Faster, with bitwise the same results:
+- GH200 (`sm_90`) Tier 1 bitwise CUDA optimizations (verified 100% `uint32` bitwise identical forward + backward on
+  `p2p_tools` `NV=36, MAXCON=64, NEFC=320`):
+  - Compile out `Hand::big` fallback in `post_world` (`engine/forward/engine_host.cuh`) when `SimN` covers full
+    capacity (`SPLIT_NCON >= MAXCON && SPLIT_NEFC >= NEFC`) and raise `SPLIT_NEFC` cap for `MAXCON == 64` from 256 to
+    384 (`step_core.cuh`), cutting `k_post` I-cache stalls (`17.7% -> 13.7%`) and local spills (`424 -> 264 B` stack;
+    `-8.3%` @ 1k, `-12.3%` @ 2k, `-12.0%` @ 4k fwd).
+  - Drop `-DDK_FOREST_HESS_UNROLL=0` holdback on `sm_90`/`sm_90a` (`codegen/cuda.py`; `-2.7%` to `-3.6%` fwd).
+  - Enable `DK_ADJ_TRI_BLOCKED_WIDE` by default for `36 <= NV <= 48` (`solver/linalg/linalg.py`; `-4.8%` @ 1k,
+    `-6.9%` @ 2k, `-8.7%` @ 4k bwd).
+  - Combined on GH200: **`-8.1%` (1k), `-10.7%` (2k), `-11.8%` (4k)** engine fwd+bwd, and **`+4.75%` (`+13.1k/s`,
+    `-5.38 ms/upd`, `276.4k -> 289.6k/s`)** end-to-end SuperPlay `p2p_tools_readme.toml` training throughput at 1,024w.
 - m10: cylinder and box contact gradients use the whole warp (backward 2.2x faster with cylinders, 1.5x with a cube).
 - m13, m15, m18, m22: speed switches for Play2Perfect training (`DK_FFI_CMDBUF`, `DK_IW_HOIST`, `DK_CY_POOL`,
   `DK_CCD_NT`, `DK_DEFER_CYL`, `DK_CONTACT_ROLL=1`): 458 -> 308 ms per update at 1,024 worlds, then a faster forward

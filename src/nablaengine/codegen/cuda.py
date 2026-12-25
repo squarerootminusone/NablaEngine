@@ -302,7 +302,6 @@ def unit_defines(unit=None, target=None, options=(), nvcc_path=None):
 def forest_hold_defines(target=None, text="", options=()):
     """The -D options of a forest-engine unit (its text) on a build target of FOREST_HOLD_TARGETS (sm_90 / sm_90a),
     decided by the target (not __CUDA_ARCH__: sm_120's and sm_103's units from compute_90 PTX see 900 too):
-    ['-DDK_FOREST_HESS_UNROLL=0'] for a text with the forest hessian()'s unrolled contact-mask loops (DK_HESS_UNROLLED);
     ['-DDK_FOREST_SM90_SMALL=1'] (the earlier chol_solve_small for NV <= 32 instead of chol_solve_reg) for a
     text with CHOL_SMALL's choice. A caller's own option of the same macro wins. [] on every other target."""
     target = target or arch()
@@ -310,8 +309,6 @@ def forest_hold_defines(target=None, text="", options=()):
         return []
     out = []
     own = defined_macros(options)
-    if "DK_HESS_UNROLLED" in text and "DK_FOREST_HESS_UNROLL" not in own:
-        out.append("-DDK_FOREST_HESS_UNROLL=0")
     if "DK_FOREST_SM90_SMALL" in text and "DK_FOREST_SM90_SMALL" not in own and "CHOL_SMALL" not in own:
         out.append("-DDK_FOREST_SM90_SMALL=1")
     return out

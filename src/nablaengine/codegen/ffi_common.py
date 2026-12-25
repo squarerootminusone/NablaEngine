@@ -173,7 +173,7 @@ def prepare_build(where, arch, model_dir=None, model=None, foot_pairs=None, terr
         obj_vel_words=terrain.velocity_words() if terrain is not None else 0,
         obj_mat_words=terrain.material_words() if terrain is not None else 0,
         motor_limits=mkey, actuator=akey, **sources._act_info(m),
-        tree_chol=sources._tree_chol_info(E, m),
+        tree_chol=None,
         con_words=sources.con_words(m, contact_forces), contact_forces=sources.contact_info(m, cspec),
         contact_surrogate=bool(contact_surrogate),
         noslip_pairs=list(nsp) if nsp is not None else None,

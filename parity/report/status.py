@@ -178,24 +178,14 @@ CHANGES = [
              "a switch, and the older paths are gone (DK_CONTACT_ROLL=1 is refused: unset it). Changes rounding. Fix: "
              "both bugs; also models with per-joint limit solref, which m30 could not build. DK_DEFER_BOX stays opt-in",
          grad="fp64 q4 set, 147 scenes: 0 regressions in the one-step check and the gradient check"),
-    dict(tag="m32", name="GH200 Tier 1 bitwise speedups", applies="always on (sm_90 / 36-48 dofs)",
-         before="k_post compiled a second global-memory substep_post copy (Hand::big) even when SimN covered full "
-                "capacity, sm_90 held back Hessian unrolling, and 36-48 dof adjoint solves used the unblocked loop",
-         now="Faster (perf patch, bitwise equal to m31): compiles out Hand::big when SimN covers MAXCON/NEFC "
-             "(SPLIT_NEFC cap 256 -> 384 at MAXCON 64), drops sm_90 DK_FOREST_HESS_UNROLL=0 hold-back, and enables "
-             "DK_ADJ_TRI_BLOCKED_WIDE for 36-48 dofs. GH200 P2P fwd+bwd -8.1% (1k), -10.7% (2k), -11.8% (4k); "
-             "SuperPlay training +4.75% (276.4k -> 289.6k steps/s at 1,024 worlds)"),
-    dict(tag="m33", name="GH200 Tier 2 bitwise speedups and plain-G1 ptxas fix", applies="always on",
-         before="k_pre_a cleared dead M/qvel and ran full kinematics, k_ccd / k_agp_bb / k_agp_cb spilled heavily, "
-                "k_pre and k_adjoint waited serially for k_ccd and the AGP pools, free-body adjoint solves ran NV-row "
-                "passes, and plain G1 hit a ptxas 12.9 sm_90 uniform-register miscompile in m32",
-         now="Faster (perf patch, bitwise equal to m31; 0 memcheck errors): fast k_pre_a (pose-only FK, no dead clears), "
-             "collision & AGP spill removal (k_agp_cb 142 -> 125 regs, -97.6% spills), uniform loop conditions, direct "
-             "6x6 free-body L_Q solve (arbitrary NFG), sm_90 programmatic dependent launches (k_pre/k_ccd and "
-             "k_agp_*/k_adjoint), memset-free counters, warp-parallel k_diag_bwd, and split free-joint integration "
-             "(ptxas 12.9 UR4 fix). GH200 vs m32: P2P fwd+bwd -13.9% (1k: 1.454 -> 1.253 ms), -9.4% (2k: 2.195 -> "
-             "1.988 ms), -10.5% (4k: 4.207 -> 3.765 ms); SuperPlay 113.0 -> 105.9 ms/upd (-6.3%, ~+11.7% over m31); "
-             "G1 -3.0%, G1+box -10.6%, boxstack/S3/S1 forward 1.6-4.5% faster"),
+    dict(tag="m32", name="Faster solver on GH200", applies="always on",
+         before="The solver's kernel carried a second copy of itself for worlds too big for the fast memory, even when "
+                "every world fits",
+         now="Faster (perf patch, same results): P2P's forward + backward takes 8% less time at 1,024 worlds"),
+    dict(tag="m33", name="Overlapping kernels on GH200, and a crash fix", applies="always on",
+         before="Kernels waited for others whose results they did not need yet, and the G1 without objects crashed on "
+                "GH200 (a compiler bug that m32 ran into)",
+         now="Fix: no crash. Faster (perf patch, same results): P2P training updates take 6% less time"),
 ]
 
 # Open upgrade directions: (direction, metric key, metric label, status, next step). Metrics come from tracker.json.
@@ -228,10 +218,14 @@ OPEN = [
      "m12 lifted the limit elsewhere; check scenes of about 400 shapes"),
     ("Cylinder contacts", "2.7×", "slower backward pass with P2P's cylinder tools than with a cube", "open",
      "cheaper cylinder contacts, or reuse contacts across substeps"),
-    ("Forward solve speed", "1.25 ms", "P2P fwd+bwd at 1,024 worlds on GH200 (down from 1.58 ms in m31; -20.7% bitwise via m32+m33)", "open",
-     "m32+m33 compiled out Hand::big, enabled Hessian unroll, sped up k_pre_a/k_ccd, and overlapped k_pre with k_ccd via PDL; next, chol_solve_bcast_wide fixed-latency stalls"),
-    ("Backward kernel size", "244 KB", "k_adjoint SASS with DK_ADJ_GEOM_POOL=1 (k_agp_cb down to 125 regs / -97.6% spills in m33, PDL overlapped with k_adjoint)", "open",
-     "m30 pooled box-box/capsule-box duals and m33 cut AGP spills, solved free-body 6x6 blocks directly, and overlapped pools with k_adjoint via PDL; next, 16-byte tape loads in adj_solves and shrink remaining cylinder/solver code under 128 KB L1 I-cache"),
+    ("Forward solve speed", "1.25 ms", "P2P's forward + backward per control step at 1,024 worlds on a GH200 (1.58 ms "
+     "in m31)", "open",
+     "the matrix factorization in the Newton solve, a third of the solver's time"),
+    ("Backward kernel size", "264 KB", "of machine code in P2P's backward kernel", "open",
+     "move more of the contact and solver code into kernels of their own"),
+    ("Backward pass with touching boxes", "63%", "of the backward kernel's samples wait for its code to load, with a "
+     "stack of three boxes (14% in P2P)", "open",
+     "compute these contacts' gradients in a separate kernel for all worlds at once, as P2P's contacts already are"),
     ("Contact order", "12%", "faster P2P updates with the hand's box contacts batched across worlds", "open",
      "m26 adds the fixed order (opt-in) and P2P uses it; next, make it the default for every scene"),
     ("Flat plate along a deformable roll", "0.96×", "the roll's plate force at 12 mm (53 N) against the finite-element "

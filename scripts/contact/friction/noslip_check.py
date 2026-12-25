@@ -648,36 +648,6 @@ def cmd_params(a):
         Path(a.out).write_text(json.dumps(res, indent=1))
 
 
-def cmd_parity(a):
-    """torch_ffi against jax_ffi on the same GPU (the venv with both): forward with tape and backward, bitwise."""
-    import torch
-    from nablaengine import torch_ffi
-    m, st = scene(a.scene, a.noslip, a)
-    J, info = engine(m)
-    torch_ffi.init(model=m, foot_pairs=[], **({"noslip_pairs": PAIRS["spec"]} if PAIRS["spec"] is not None else {}))
-    B = len(st["qpos"])
-    rng = np.random.default_rng(a.seed + 7)
-    yq, yv = rng.standard_normal((B, m.nq)), rng.standard_normal((B, m.nv))
-    ins = [np.ascontiguousarray(st[k], np.float32) for k in ("qpos", "qvel", "warm", "ctrl")]
-    fr, com = np.ones(B, np.float32), np.zeros((B, info["com_words"]), np.float32)
-    it = int(m.opt.iterations)
-    rj = J.forward(*[f32(x) for x in ins], f32(fr), f32(com), iterations=it, substeps=a.substeps, tape=True)
-    gj = J.backward(rj[-1], f32(fr), f32(com), f32(yq), f32(yv), substeps=a.substeps)
-    dev = torch.device("cuda")
-    tt = lambda x: torch.as_tensor(np.ascontiguousarray(x, np.float32), device=dev)
-    rt = torch_ffi.forward(*[tt(x) for x in ins], tt(fr), tt(com), iterations=it, substeps=a.substeps, tape=True)
-    gt = torch_ffi.backward(rt[-1], tt(fr), tt(com), tt(yq), tt(yv), substeps=a.substeps)
-    same = lambda x, y: bool(np.array_equal(np.asarray(x).view(np.uint8), y.cpu().numpy().view(np.uint8)))
-    res = dict(section="parity", scene=a.scene, noslip_iterations=int(m.opt.noslip_iterations), nworld=B,
-               substeps=a.substeps, forward=[same(x, y) for x, y in zip(rj, rt)],
-               backward=[same(x, y) for x, y in zip(gj, gt)], provenance=provenance())
-    res["pass"] = all(res["forward"]) and all(res["backward"])
-    print(json.dumps({k: v for k, v in res.items() if k != "provenance"}))
-    if a.out:
-        Path(a.out).write_text(json.dumps(res, indent=1))
-    sys.exit(0 if res["pass"] else 1)
-
-
 def cmd_combine(a):
     """The parts' JSON files (--parts: files or globs) into one results file (--out), without the per-row data."""
     import glob
@@ -733,7 +703,7 @@ def main():
     PAIRS["ref_iters"] = a.ref_iters
     if a.out and Path(a.out).exists() and "docs/results" in str(Path(a.out).resolve()):
         sys.exit(f"--out {a.out}: exists (committed results are not overwritten)")
-    dict(fwd=cmd_fwd, hold=cmd_hold, grad=cmd_grad, time=cmd_time, parity=cmd_parity, combine=cmd_combine, params=cmd_params)[a.section](a)
+    dict(fwd=cmd_fwd, hold=cmd_hold, grad=cmd_grad, time=cmd_time, combine=cmd_combine, params=cmd_params)[a.section](a)
 
 
 def active_set(m, d0):

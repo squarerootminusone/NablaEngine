@@ -461,14 +461,8 @@ def _world_model(m, fields, F, sr, si, k):
     return m
 
 
-def _torch_info(m, P):
-    from nablaengine import torch_ffi
-    return torch_ffi.init(model=m, foot_pairs=foot_pairs(), **({"params": P} if P else {}))
-
-
 def cmd_params(a):
-    if a.api == "jax":
-        from nablaengine import jax_ffi
+    from nablaengine import jax_ffi
     from nablaengine.params import PhysicsParams
     fields = tuple(a.fields)
     m = model(a.imp, 1.0, pinned=a.pinned)
@@ -483,7 +477,7 @@ def cmd_params(a):
     yq, yv = rng.standard_normal((B, m.nq)), rng.standard_normal((B, m.nv))
     if a.mode == "params":
         P = PhysicsParams(fields)
-        info = engine_init(m, P) if a.api == "jax" else _torch_info(m, P)
+        info = engine_init(m, P)
         vals = P.defaults(m, foot_pairs())
         if "dof_frictionloss" in fields:
             fl = np.tile(vals["dof_frictionloss"], (B, 1))
@@ -499,24 +493,13 @@ def cmd_params(a):
         lay = {f: list(v) for f, v in P.layout(m.nv).items()}
     else:
         m = _world_model(m, fields, F, sr, si, a.world)
-        info = engine_init(m) if a.api == "jax" else _torch_info(m, None)
+        info = engine_init(m)
         com = np.zeros((B, info["com_words"]), np.float32)
         lay = {}
-    if a.api == "torch":
-        import torch
-        from nablaengine import torch_ffi
-        t = lambda x: torch.as_tensor(np.ascontiguousarray(x, np.float32)).cuda()
-        tf = t(np.full(B, float(m.pair_friction[foot_pairs()[0], 0])))
-        rt = torch_ffi.forward(t(Q), t(V), t(np.zeros((B, m.nv))), t(U), tf, t(com), iterations=ITER,
-                               substeps=a.substeps, tape=True)
-        gt = torch_ffi.backward(rt[4], tf, t(com), t(yq), t(yv), substeps=a.substeps, clamp_kv=1, normal=0)
-        r = [x.cpu().numpy() for x in rt[:4]]
-        g = [x.cpu().numpy() for x in gt]
-    else:
-        fr = j32(np.full(B, float(m.pair_friction[foot_pairs()[0], 0])))
-        r = jax_ffi.forward(j32(Q), j32(V), j32(np.zeros((B, m.nv))), j32(U), fr, j32(com), iterations=ITER,
-                            substeps=a.substeps, tape=True)
-        g = jax_ffi.backward(r[4], fr, j32(com), j32(yq), j32(yv), substeps=a.substeps, clamp_kv=1, normal=0)
+    fr = j32(np.full(B, float(m.pair_friction[foot_pairs()[0], 0])))
+    r = jax_ffi.forward(j32(Q), j32(V), j32(np.zeros((B, m.nv))), j32(U), fr, j32(com), iterations=ITER,
+                        substeps=a.substeps, tape=True)
+    g = jax_ffi.backward(r[4], fr, j32(com), j32(yq), j32(yv), substeps=a.substeps, clamp_kv=1, normal=0)
     out = dict(F=F, sr=sr, si=si, q1=np.asarray(r[0]), v1=np.asarray(r[1]), info=np.asarray(r[3]),
                g_qpos=np.asarray(g[0]), g_qvel=np.asarray(g[1]), g_ctrl=np.asarray(g[2]), g_info=np.asarray(g[3]),
                fields=np.array(json.dumps(fields)), layout=np.array(json.dumps(lay)))
@@ -686,7 +669,7 @@ def main():
     ap.add_argument("--pinned", action="store_true")
     ap.add_argument("--corpus", action="store_true", help="fd: the free G1's mf_s0 states (floor contacts)")
     ap.add_argument("--fields", nargs="+", default=["dof_frictionloss"])
-    ap.add_argument("--api", default="jax", choices=("jax", "torch"))
+    ap.add_argument("--api", default="jax", choices=("jax",))
     ap.add_argument("--all-rows", action="store_true", help="pcompare: every world and g_params (e.g. JAX vs torch)")
     ap.add_argument("--plain", nargs="*", default=[])
     ap.add_argument("--terrain", action="store_true")

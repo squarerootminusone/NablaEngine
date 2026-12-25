@@ -167,43 +167,47 @@ def cmd_ref(a):
 
 
 def engine(a, m, fp, com_body, plain=False, flds=FIELDS):
-    from nablaengine import torch_ffi
+    from nablaengine import jax_ffi
     from nablaengine.params import PhysicsParams
     P = PhysicsParams(flds)
     kw = dict(model=m, foot_pairs=fp, com_body=com_body)
-    torch_ffi.init(**kw) if plain else torch_ffi.init(**kw, params=P)
+    jax_ffi.init(**kw) if plain else jax_ffi.init(**kw, params=P)
     return P
 
 
 def inputs(a, r, m, fp, P, plain, defaults, com_body=None):
-    import torch
-    t = lambda x: torch.from_numpy(np.ascontiguousarray(x, np.float32)).cuda()
+    import jax.numpy as jnp
+    j = lambda x: jnp.asarray(np.ascontiguousarray(x, np.float32))
     B = len(r["qpos"])
     com = np.asarray(r["com"], np.float32)
     if not plain:
         vals = P.defaults(m, fp, com_body) if defaults else {f: r[f] for f in P.fields}
         com = np.concatenate([com, np.broadcast_to(P.pack(m.nv, **vals), (B, P.width(m.nv)))], 1)
-    return t, t(com)
+    return j, j(com)
 
 
 def cmd_check(a):
+    import jax
+    import jax.numpy as jnp
+    from nablaengine import jax_ffi
     r = np.load(a.ref)
     c4 = ref_condim4(r)
     m, fp, com_body, sub, _ = load(a.model, c4)
     P = engine(a, m, fp, com_body, a.plain, fields(c4))
-    from nablaengine import torch_ffi
-    t, com = inputs(a, r, m, fp, P, a.plain, a.defaults, com_body)
-    q1, v1, _, info = torch_ffi.forward(t(r["qpos"]), t(r["qvel"]), t(r["qacc_warmstart"]), t(r["ctrl"]),
-                                        t(r["friction"]), com, iterations=int(r["iterations"]), substeps=sub)
-    q1, v1, info = q1.cpu().numpy(), v1.cpu().numpy(), info.cpu().numpy()
+    j, com = inputs(a, r, m, fp, P, a.plain, a.defaults, com_body)
+    q1, v1, _, info = jax_ffi.forward(j(r["qpos"]), j(r["qvel"]), j(r["qacc_warmstart"]), j(r["ctrl"]),
+                                      j(r["friction"]), com, iterations=int(r["iterations"]), substeps=sub)
+    q1, v1, info = np.asarray(q1), np.asarray(v1), np.asarray(info)
     if a.dump:
         rng = np.random.default_rng(2)
-        xs = [t(r["qpos"]).requires_grad_(), t(r["qvel"]).requires_grad_(), t(r["ctrl"]).requires_grad_()]
-        qs, vs, _ = torch_ffi.step(xs[0], xs[1], t(r["qacc_warmstart"]), xs[2], t(r["friction"]), com,
-                                   iterations=int(r["iterations"]), substeps=sub)
-        ((t(rng.standard_normal(qs.shape)) * qs).sum() + (t(rng.standard_normal(vs.shape)) * vs).sum()).backward()
-        np.savez(a.dump, q1=q1, v1=v1, info=info, **{f"g_{n}": x.grad.cpu().numpy()
-                                                      for n, x in zip(("qpos", "qvel", "ctrl"), xs)})
+        yq, yv = j(rng.standard_normal(q1.shape)), j(rng.standard_normal(v1.shape))
+        gq, gv, gu = jax.grad(lambda q, v, u: (
+            (yq * jax_ffi.step(q, v, j(r["qacc_warmstart"]), u, j(r["friction"]), com,
+                               iterations=int(r["iterations"]), substeps=sub)[0]).sum()
+            + (yv * jax_ffi.step(q, v, j(r["qacc_warmstart"]), u, j(r["friction"]), com,
+                                 iterations=int(r["iterations"]), substeps=sub)[1]).sum()),
+            argnums=(0, 1, 2))(j(r["qpos"]), j(r["qvel"]), j(r["ctrl"]))
+        np.savez(a.dump, q1=q1, v1=v1, info=info, g_qpos=np.asarray(gq), g_qvel=np.asarray(gv), g_ctrl=np.asarray(gu))
     res = dict(nworld=len(q1), plain=a.plain, defaults=a.defaults, flags=int((info[:, 3] != 0).sum()))
     if not (a.plain or a.defaults):
         ev = np.linalg.norm(v1 - r["out_qvel"], axis=1) / np.maximum(np.linalg.norm(r["out_qvel"], axis=1), 1e-6)
@@ -214,8 +218,9 @@ def cmd_check(a):
 
 
 def cmd_time(a):
-    import torch
-    from nablaengine import torch_ffi
+    import time
+    import jax
+    from nablaengine import jax_ffi
     r = dict(np.load(a.ref))
     c4 = float(r["condim4"]) if "condim4" in r else None
     m, fp, com_body, sub, _ = load(a.model, c4)
@@ -223,30 +228,23 @@ def cmd_time(a):
     for k in ("qpos", "qvel", "qacc_warmstart", "ctrl", "friction", "com", *fields(c4)):
         r[k] = np.asarray(r[k])[idx]
     P = engine(a, m, fp, com_body, a.plain, fields(c4))
-    t, com = inputs(a, r, m, fp, P, a.plain, False, com_body)
-    qpos, qvel, warm, ctrl, fr = t(r["qpos"]), t(r["qvel"]), t(r["qacc_warmstart"]), t(r["ctrl"]), t(r["friction"])
-    u = ctrl.clone().requires_grad_()
+    j, com = inputs(a, r, m, fp, P, a.plain, False, com_body)
+    qpos, qvel, warm, ctrl, fr = j(r["qpos"]), j(r["qvel"]), j(r["qacc_warmstart"]), j(r["ctrl"]), j(r["friction"])
     it = int(r["iterations"])
 
-    def fwd():
-        torch_ffi.forward(qpos, qvel, warm, ctrl, fr, com, iterations=it, substeps=sub)
+    fwd = jax.jit(lambda q, v, w, u: jax_ffi.forward(q, v, w, u, fr, com, iterations=it, substeps=sub)[0])
+    both = jax.jit(jax.grad(lambda u: sum(x.sum() for x in jax_ffi.step(
+        qpos, qvel, warm, u, fr, com, iterations=it, substeps=sub)[:2])))
 
-    def both():
-        q1, v1, _ = torch_ffi.step(qpos, qvel, warm, u, fr, com, iterations=it, substeps=sub)
-        (q1.sum() + v1.sum()).backward()
-
-    res = dict(plain=a.plain, nworld=a.nworld, iterations=it, substeps=sub, gpu=torch.cuda.get_device_name())
-    for key, f in (("forward_ms", fwd), ("forward_backward_ms", both)):
+    res = dict(plain=a.plain, nworld=a.nworld, iterations=it, substeps=sub, gpu=str(jax.devices()[0]))
+    for key, f in (("forward_ms", lambda: fwd(qpos, qvel, warm, ctrl)), ("forward_backward_ms", lambda: both(ctrl))):
         for _ in range(3):
-            f()
+            jax.block_until_ready(f())
         ts = []
         for _ in range(a.reps):
-            e0, e1 = torch.cuda.Event(enable_timing=True), torch.cuda.Event(enable_timing=True)
-            e0.record()
-            f()
-            e1.record()
-            torch.cuda.synchronize()
-            ts.append(e0.elapsed_time(e1))
+            t0 = time.perf_counter()
+            jax.block_until_ready(f())
+            ts.append((time.perf_counter() - t0) * 1e3)
         res[key] = round(float(np.median(ts)), 3)
     print(json.dumps(res))
 
@@ -261,21 +259,22 @@ def cmd_compare(a):
 
 def cmd_grad64(a):
     import mujoco
-    import torch
-    from nablaengine import torch_ffi
+    from nablaengine import jax_ffi
     r = np.load(a.ref)
     c4 = ref_condim4(r)
     m, fp, com_body, sub, _ = load(a.model, c4)
     P = engine(a, m, fp, com_body, False, fields(c4))
     B = min(a.nworld, len(r["qpos"]))
     rs = {k: r[k][:B] for k in r.files if r[k].ndim and len(r[k]) == len(r["qpos"])}
-    t, com = inputs(a, rs, m, fp, P, False, False)
+    j, com = inputs(a, rs, m, fp, P, False, False)
     rng = np.random.default_rng(1)
-    xs = [t(rs["qpos"]).requires_grad_(), t(rs["qvel"]).requires_grad_(), t(rs["ctrl"]).requires_grad_()]
     yq, yv = rng.standard_normal((B, m.nq)), rng.standard_normal((B, m.nv))
-    q1, v1, _ = torch_ffi.step(xs[0], xs[1], t(rs["qacc_warmstart"]), xs[2], t(rs["friction"]), com,
-                               iterations=a.iterations, substeps=sub)
-    ((t(yq) * q1).sum() + (t(yv) * v1).sum()).backward()
+    fr = j(rs["friction"])
+    fw = jax_ffi.forward(j(rs["qpos"]), j(rs["qvel"]), j(rs["qacc_warmstart"]), j(rs["ctrl"]), fr, com,
+                         iterations=a.iterations, substeps=sub, tape=True)
+    v1n = np.asarray(fw[1], np.float64)
+    bw = jax_ffi.backward(fw[4], fr, com, j(yq), j(yv), substeps=sub)
+    grads = [np.asarray(bw[k], np.float64) for k in range(3)]
     m.opt.iterations, m.opt.tolerance, m.opt.ls_tolerance = a.iterations, 1e-12, 1e-12
     d = mujoco.MjData(m)
 
@@ -289,7 +288,6 @@ def cmd_grad64(a):
         return d.qpos.copy(), d.qvel.copy()
 
     f64 = lambda k, i: np.asarray(rs[k][i], np.float64)
-    v1n = v1.detach().cpu().numpy().astype(np.float64)
     fv = []
     for i in range(B):
         _, vc = run(i, *(f64(k, i) for k in ("qpos", "qvel", "ctrl", "qacc_warmstart")))
@@ -298,7 +296,7 @@ def cmd_grad64(a):
     res = dict(nworld=B, iterations=a.iterations, forward_agree_share=float(agree.mean()),
                forward_qvel_rel_median=float(np.median(fv)))
     for k, name in enumerate(("qpos", "qvel", "ctrl")):
-        an = xs[k].grad.cpu().numpy().astype(np.float64)
+        an = grads[k]
         rel = []
         for i in range(B):
             u = rng.standard_normal(an.shape[1])
@@ -324,24 +322,23 @@ def cmd_pgrad64(a):
     dofs; foot_solref, foot_solimp; friction), with a random output cotangent; on the worlds whose forward agrees with
     MuJoCo C. Relative errors also split by whether the world has a foot contact (stance)."""
     import mujoco
-    import torch
-    from nablaengine import torch_ffi
+    from nablaengine import jax_ffi
     r = np.load(a.ref)
     c4 = ref_condim4(r)
     m, fp, com_body, sub, _ = load(a.model, c4)
     P = engine(a, m, fp, com_body, False, fields(c4))
     B = min(a.nworld, len(r["qpos"]))
     rs = {k: r[k][:B] for k in r.files if r[k].ndim and len(r[k]) == len(r["qpos"])}
-    t, com = inputs(a, rs, m, fp, P, False, False)
-    com = com.clone().requires_grad_()
-    fr_t = t(rs["friction"]).requires_grad_()
+    j, com = inputs(a, rs, m, fp, P, False, False)
+    fr_j = j(rs["friction"])
     rng = np.random.default_rng(3)
     yq, yv = rng.standard_normal((B, m.nq)), rng.standard_normal((B, m.nv))
-    q1, v1, _ = torch_ffi.step(t(rs["qpos"]), t(rs["qvel"]), t(rs["qacc_warmstart"]), t(rs["ctrl"]), fr_t,
-                               com, iterations=a.iterations, substeps=sub)
-    ((t(yq) * q1).sum() + (t(yv) * v1).sum()).backward()
-    gp = com.grad.cpu().numpy().astype(np.float64)[:, 3:]
-    gfr = fr_t.grad.cpu().numpy().astype(np.float64)
+    fw = jax_ffi.forward(j(rs["qpos"]), j(rs["qvel"]), j(rs["qacc_warmstart"]), j(rs["ctrl"]), fr_j,
+                         com, iterations=a.iterations, substeps=sub, tape=True)
+    v1n = np.asarray(fw[1], np.float64)
+    bw = jax_ffi.backward(fw[4], fr_j, com, j(yq), j(yv), substeps=sub)
+    gp = np.asarray(bw[4], np.float64)
+    gfr = np.asarray(bw[5], np.float64)
     lay = P.layout(m.nv)
     m.opt.iterations, m.opt.tolerance, m.opt.ls_tolerance = a.iterations, 1e-12, 1e-12
     d = mujoco.MjData(m)
@@ -356,7 +353,6 @@ def cmd_pgrad64(a):
         restore(m, keep)
         return d.qpos.copy(), d.qvel.copy()
 
-    v1n = v1.detach().cpu().numpy().astype(np.float64)
     agree = np.array([np.linalg.norm(v1n[i] - run(i, rs)[1]) / max(np.linalg.norm(run(i, rs)[1]), 1e-6) < 1e-4
                       for i in range(B)])
     res = dict(nworld=B, iterations=a.iterations, forward_agree_share=float(agree.mean()))

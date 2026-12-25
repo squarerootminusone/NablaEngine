@@ -122,6 +122,10 @@ Tooling:
     primitives (`tr_div`/`tr_quad`/`tr_box`/`tr_tri`) into `contact/terrain/ray_prims.cuh`; fixed stale `g1_engine` /
     `_optional` imports across `scripts/` and `benchmarks/bench/adapters/dk.py`; replaced star-import compat shims to
     keep CI `pyflakes` clean.
+  - Updated documentation (`README.md`, `docs/engines.md`, `docs/api.md`, `docs/actuators.md`, `docs/install.md`,
+    `docs/robots.md`, `docs/sensors.md`, `docs/terrain.md`, `docs/verification.md`; removed `docs/api_torch.md`) for the
+    single unified JAX engine, and removed remaining dead `torch_ffi` / `torch_rays` paths across 18 check scripts under
+    `scripts/`.
 - Cluster scripts take paths from `$SCRATCH` and `$USER`; recorded results write them as `$SCRATCH` and `$HOME`.
 - Python check & benchmark cleanup: shared CLI / stats / CUDA probe harness (`scripts/_check_util.py`), unified NumPy
   `quat_mul` (`nablaengine._shared` and `benchmarks.bench.adapters.base`), generalized heightfield `drop_shapes()`

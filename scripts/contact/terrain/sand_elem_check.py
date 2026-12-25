@@ -166,10 +166,7 @@ def engine(build, foot_normal=False, contact_grad=False, api="jax", floor_k=None
         kw["contact_grad"] = True
     if max_rows:
         kw["max_rows"] = int(max_rows)
-    if api == "torch":
-        from nablaengine import torch_ffi as ffi
-    else:
-        from nablaengine import jax_ffi as ffi
+    from nablaengine import jax_ffi as ffi
     info = ffi.init(**kw)
     assert info["engine"] == "forest"
     return m, fp, P, info, ffi

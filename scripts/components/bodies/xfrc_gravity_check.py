@@ -214,10 +214,7 @@ def com_rows(P, m, z, mode, info):
 
 
 def engine(a, m, z):
-    if getattr(a, "api", "jax") == "torch":
-        from nablaengine import torch_ffi as ffi
-    else:
-        from nablaengine import jax_ffi as ffi
+    from nablaengine import jax_ffi as ffi
     B = len(z["qpos"])
     if a.mode == "plain":
         info = ffi.init(model=m, foot_pairs=[])
@@ -225,19 +222,6 @@ def engine(a, m, z):
     P = params_for(a.fields)
     info = ffi.init(model=m, foot_pairs=[], params=P)
     return info, com_rows(P, m, z, a.mode, info), P
-
-
-def torch_step(z, com, yq, yv):
-    """(forward outputs, backward outputs) as numpy through torch_ffi (the library init() loaded)."""
-    import torch
-    from nablaengine import torch_ffi
-    t = lambda x: torch.as_tensor(np.ascontiguousarray(x, np.float32)).cuda()
-    B = len(z["qpos"])
-    fr = t(np.ones(B))
-    r = torch_ffi.forward(t(z["qpos"]), t(z["qvel"]), t(z["qacc_warmstart"]), t(z["ctrl"]), fr, t(com),
-                          iterations=ITER, substeps=SUB, tape=True, contacts=True)
-    g = torch_ffi.backward(r[5], fr, t(com), t(yq), t(yv), substeps=SUB, clamp_kv=1, normal=0)
-    return [x.cpu().numpy() for x in r[:6]], [x.cpu().numpy() for x in g]
 
 
 def cmd_run(a):
@@ -251,17 +235,14 @@ def cmd_run(a):
         yv[:] = 0.0
     elif a.cot == "qvel":
         yq[:] = 0.0
-    if a.api == "torch":
-        (q1, v1, w1, inf, con, tape), g = torch_step(z, com, yq, yv)
-    else:
-        import jax.numpy as jnp
-        from nablaengine import jax_ffi
-        j = lambda x: jnp.asarray(np.ascontiguousarray(x, np.float32))
-        fr = j(np.ones(B))
-        r = jax_ffi.forward(j(z["qpos"]), j(z["qvel"]), j(z["qacc_warmstart"]), j(z["ctrl"]), fr, j(com),
-                            iterations=ITER, substeps=SUB, tape=True, contacts=True)
-        q1, v1, w1, inf, con, tape = (np.asarray(x) for x in r[:6])
-        g = jax_ffi.backward(j(tape), fr, j(com), j(yq), j(yv), substeps=SUB, clamp_kv=1, normal=0)
+    import jax.numpy as jnp
+    from nablaengine import jax_ffi
+    j = lambda x: jnp.asarray(np.ascontiguousarray(x, np.float32))
+    fr = j(np.ones(B))
+    r = jax_ffi.forward(j(z["qpos"]), j(z["qvel"]), j(z["qacc_warmstart"]), j(z["ctrl"]), fr, j(com),
+                        iterations=ITER, substeps=SUB, tape=True, contacts=True)
+    q1, v1, w1, inf, con, tape = (np.asarray(x) for x in r[:6])
+    g = jax_ffi.backward(j(tape), fr, j(com), j(yq), j(yv), substeps=SUB, clamp_kv=1, normal=0)
     out = dict(q1=q1, v1=v1, w1=w1, info=inf, con=con, yq=yq, yv=yv, g_qpos=np.asarray(g[0]),
                g_qvel=np.asarray(g[1]), g_ctrl=np.asarray(g[2]), g_info=np.asarray(g[3]), com=com)
     if len(g) > 4:
@@ -658,7 +639,7 @@ def main():
                    "under large applied torques)")
     p.add_argument("--gravcomp", action="store_true", help="ref / run / grad64: gravcomp 0.5 on the box and the "
                    "left arm (gravity's compensation of the world's gravity)")
-    p.add_argument("--api", choices=("jax", "torch"), default="jax", help="run: the interface")
+    p.add_argument("--api", choices=("jax",), default="jax", help="run: the interface")
     p.add_argument("--cot", choices=("both", "qpos", "qvel"), default="both", help="run: the output cotangents")
     p.add_argument("--contact-free", action="store_true", help="grad64: only the worlds without constraint rows")
     p.add_argument("--seconds", type=float, default=1.0)

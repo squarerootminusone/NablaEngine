@@ -48,21 +48,15 @@ class Engine:
     """The engine on one model (None: the G1 fixture) through the PyTorch interface or the JAX one (--api): one control
     step's forward and VJP on numpy inputs (the two interfaces are bitwise the same)."""
 
-    def __init__(self, api, m=None, foot_pairs=None, com_body=None):
+    def __init__(self, api="jax", m=None, foot_pairs=None, com_body=None):
         kw = {} if m is None else dict(model=m, foot_pairs=foot_pairs, com_body=com_body)
-        if api == "jax":
-            from nablaengine import jax_ffi as ffi
-        else:
-            from nablaengine import torch_ffi as ffi
+        from nablaengine import jax_ffi as ffi
         ffi.init(**kw)
-        self.api, self.ffi = api, ffi
+        self.api, self.ffi = "jax", ffi
 
     def _in(self, x):
-        if self.api == "jax":
-            import jax.numpy as jnp
-            return jnp.asarray(np.ascontiguousarray(x, np.float32))
-        import torch
-        return torch.from_numpy(np.ascontiguousarray(x, np.float32)).cuda()
+        import jax.numpy as jnp
+        return jnp.asarray(np.ascontiguousarray(x, np.float32))
 
     def forward(self, x, iterations, substeps):
         """(qpos', qvel', info) of the states x (qpos, qvel, qacc_warmstart, ctrl, friction, com)."""
@@ -187,49 +181,49 @@ def cmd_check(a):
 
 def cmd_grad(a):
     """The engine's VJP against its own float32 central differences, per world along a random direction of qpos (not
-    the root quaternion), qvel and ctrl with a random output cotangent (as scripts/terrain_check.py grad); --g1: the
-    G1 fixture on its corpus (the differences' noise level)."""
-    import torch
+    the root quaternion), qvel and ctrl with a random output cotangent; --g1: the G1 fixture on its corpus."""
+    import jax.numpy as jnp
     from nablaengine.data import fixtures
-    from nablaengine import torch_ffi
+    from nablaengine import jax_ffi
     if a.g1:
         z = fixtures.load_corpus("mf_s0")
         r = {k: z[k][:a.nworld] for k in ("qpos", "qvel", "ctrl", "qacc_warmstart", "friction", "com")}
         sub = 4
-        torch_ffi.init()
+        jax_ffi.init()
     else:
         m, meta = load(a.model)
         r = dict(np.load(a.ref))
         sub = meta["substeps_per_control_step"]
-        torch_ffi.init(model=m, foot_pairs=meta["foot_pairs"], com_body=meta["com_body"])
+        jax_ffi.init(model=m, foot_pairs=meta["foot_pairs"], com_body=meta["com_body"])
     B = min(a.nworld, len(r["qpos"]))
-    t = lambda k: torch.from_numpy(np.ascontiguousarray(r[k][:B], np.float32)).cuda()
-    qpos, qvel, ctrl, warm, fr, com = t("qpos"), t("qvel"), t("ctrl"), t("qacc_warmstart"), t("friction"), t("com")
-    gen = torch.Generator(device="cuda").manual_seed(0)
-    yq = torch.randn(B, qpos.shape[1], device="cuda", generator=gen)
-    yv = torch.randn(B, qvel.shape[1], device="cuda", generator=gen)
+    j = lambda k: jnp.asarray(np.ascontiguousarray(r[k][:B], np.float32))
+    qpos, qvel, ctrl, warm, fr, com = j("qpos"), j("qvel"), j("ctrl"), j("qacc_warmstart"), j("friction"), j("com")
+    rng = np.random.default_rng(0)
+    yq = rng.standard_normal((B, qpos.shape[1])).astype(np.float32)
+    yv = rng.standard_normal((B, qvel.shape[1])).astype(np.float32)
 
     def out(q, v, u):
-        q1, v1, _, info = torch_ffi.forward(q, v, warm, u, fr, com, iterations=a.iterations, substeps=sub)
-        return (yq * q1).sum(1).double() + (yv * v1).sum(1).double(), info[:, 1]
+        q1, v1, _, info = jax_ffi.forward(q, v, warm, u, fr, com, iterations=a.iterations, substeps=sub)
+        return (yq * np.asarray(q1)).sum(1, dtype=np.float64) + (yv * np.asarray(v1)).sum(1, dtype=np.float64), np.asarray(info[:, 1])
 
-    xs = [qpos.clone().requires_grad_(), qvel.clone().requires_grad_(), ctrl.clone().requires_grad_()]
-    q1, v1, _ = torch_ffi.step(xs[0], xs[1], warm, xs[2], fr, com, iterations=a.iterations, substeps=sub)
-    ((yq * q1).sum() + (yv * v1).sum()).backward()
+    fw = jax_ffi.forward(qpos, qvel, warm, ctrl, fr, com, iterations=a.iterations, substeps=sub, tape=True)
+    bw = jax_ffi.backward(fw[4], fr, com, jnp.asarray(yq), jnp.asarray(yv), substeps=sub)
+    grads = [np.asarray(bw[k], np.float64) for k in range(3)]
     res = dict(nworld=B, model="g1" if a.g1 else a.model)
-    for k, (name, x, eps) in enumerate((("qpos", qpos, a.eps_q), ("qvel", qvel, a.eps_v), ("ctrl", ctrl, a.eps_u))):
-        d = torch.randn(x.shape, device="cuda", generator=gen)
+    for k, (name, x, eps) in enumerate((("qpos", np.asarray(qpos), a.eps_q), ("qvel", np.asarray(qvel), a.eps_v),
+                                        ("ctrl", np.asarray(ctrl), a.eps_u))):
+        d = rng.standard_normal(x.shape).astype(np.float32)
         if name == "qpos":
             d[:, 3:7] = 0.0
-        d /= d.norm(dim=1, keepdim=True)
+        d /= np.linalg.norm(d, axis=1, keepdims=True)
         ap, am = [qpos, qvel, ctrl], [qpos, qvel, ctrl]
-        ap[k], am[k] = x + eps * d, x - eps * d
+        ap[k], am[k] = jnp.asarray(x + eps * d), jnp.asarray(x - eps * d)
         lp, np_ = out(*ap)
         lm, nm = out(*am)
-        fd = ((lp - lm) / (2 * eps)).cpu().numpy()
-        an = (xs[k].grad * d).sum(1).double().cpu().numpy()
+        fd = (lp - lm) / (2 * eps)
+        an = (grads[k] * d).sum(1)
         rel = np.abs(fd - an) / np.maximum(np.maximum(np.abs(fd), np.abs(an)), 1e-12)
-        same = (np_ == nm).cpu().numpy()
+        same = np_ == nm
         res[name] = dict(rel_median=float(np.median(rel[same])), rel_p90=float(np.quantile(rel[same], 0.9)),
                          same_contacts=float(same.mean()), nonfinite=int((~np.isfinite(an)).sum()))
     print(json.dumps(res, indent=1))
@@ -364,46 +358,41 @@ def cmd_adjdebug(a):
 
 def cmd_time(a):
     """Time per control step at --nworld worlds (the reference's states tiled; --g1: the G1 fixture's corpus): the
-    forward and the forward with the backward, CUDA events, median of --reps."""
-    import torch
+    forward and the forward with the backward, median of --reps."""
+    import time
+    import jax
+    import jax.numpy as jnp
     from nablaengine.data import fixtures
-    from nablaengine import torch_ffi
+    from nablaengine import jax_ffi
     if a.g1:
         z = fixtures.load_corpus("mf_s0")
         r = {k: z[k] for k in ("qpos", "qvel", "ctrl", "qacc_warmstart", "friction", "com")}
         sub = 4
-        torch_ffi.init()
+        jax_ffi.init()
         name = "g1"
     else:
         m, meta = load(a.model)
         r = dict(np.load(a.ref))
         sub = meta["substeps_per_control_step"]
-        torch_ffi.init(model=m, foot_pairs=meta["foot_pairs"], com_body=meta["com_body"])
+        jax_ffi.init(model=m, foot_pairs=meta["foot_pairs"], com_body=meta["com_body"])
         name = meta["robot"]
     idx = np.arange(a.nworld) % len(r["qpos"])
-    t = lambda k: torch.from_numpy(np.ascontiguousarray(r[k][idx], np.float32)).cuda()
-    qpos, qvel, ctrl, warm, fr, com = t("qpos"), t("qvel"), t("ctrl"), t("qacc_warmstart"), t("friction"), t("com")
-    u = ctrl.clone().requires_grad_()
+    j = lambda k: jnp.asarray(np.ascontiguousarray(r[k][idx], np.float32))
+    qpos, qvel, ctrl, warm, fr, com = j("qpos"), j("qvel"), j("ctrl"), j("qacc_warmstart"), j("friction"), j("com")
 
-    def fwd():
-        torch_ffi.forward(qpos, qvel, warm, ctrl, fr, com, iterations=a.iterations, substeps=sub)
+    fwd = jax.jit(lambda q, v, w, u: jax_ffi.forward(q, v, w, u, fr, com, iterations=a.iterations, substeps=sub)[0])
+    both = jax.jit(jax.grad(lambda u: sum(x.sum() for x in jax_ffi.step(
+        qpos, qvel, warm, u, fr, com, iterations=a.iterations, substeps=sub)[:2])))
 
-    def both():
-        q1, v1, _ = torch_ffi.step(qpos, qvel, warm, u, fr, com, iterations=a.iterations, substeps=sub)
-        (q1.sum() + v1.sum()).backward()
-
-    res = dict(robot=name, nworld=a.nworld, substeps=sub, iterations=a.iterations, gpu=torch.cuda.get_device_name())
-    for key, f in (("forward_ms", fwd), ("forward_backward_ms", both)):
+    res = dict(robot=name, nworld=a.nworld, substeps=sub, iterations=a.iterations, gpu=str(jax.devices()[0]))
+    for key, f in (("forward_ms", lambda: fwd(qpos, qvel, warm, ctrl)), ("forward_backward_ms", lambda: both(ctrl))):
         for _ in range(3):
-            f()
+            jax.block_until_ready(f())
         ts = []
         for _ in range(a.reps):
-            e0, e1 = torch.cuda.Event(enable_timing=True), torch.cuda.Event(enable_timing=True)
-            e0.record()
-            f()
-            e1.record()
-            torch.cuda.synchronize()
-            ts.append(e0.elapsed_time(e1))
+            t0 = time.perf_counter()
+            jax.block_until_ready(f())
+            ts.append((time.perf_counter() - t0) * 1e3)
         res[key] = round(float(np.median(ts)), 3)
     print(json.dumps(res))
 
@@ -429,7 +418,7 @@ def main():
     p.add_argument("--nworld", type=int, default=4096)
     p.add_argument("--iterations", type=int, default=10)
     p = sub.add_parser("check")
-    p.add_argument("--api", choices=("torch", "jax"), default="torch", help="the engine interface")
+    p.add_argument("--api", choices=("jax",), default="jax", help="the engine interface")
     p.add_argument("--model", required=True)
     p.add_argument("--ref", required=True)
     p.add_argument("--dump", default=None)
@@ -443,7 +432,7 @@ def main():
     p.add_argument("--eps-v", type=float, default=1e-3)
     p.add_argument("--eps-u", type=float, default=1e-3)
     p = sub.add_parser("grad64")
-    p.add_argument("--api", choices=("torch", "jax"), default="torch", help="the engine interface")
+    p.add_argument("--api", choices=("jax",), default="jax", help="the engine interface")
     p.add_argument("--model", default=None)
     p.add_argument("--ref", default=None)
     p.add_argument("--g1", action="store_true")

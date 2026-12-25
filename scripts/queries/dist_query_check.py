@@ -258,7 +258,6 @@ def main():
     ap.add_argument("--dmax", type=float, default=0.3)
     ap.add_argument("--eps", type=float, default=1e-3)
     ap.add_argument("--seed", type=int, default=0)
-    ap.add_argument("--torch", action="store_true")
     ap.add_argument("--out", default=None)
     a = ap.parse_args()
     if a.model not in ("scene", "g1", "terrain"):
@@ -337,22 +336,6 @@ def main():
         v_ok &= float(np.median(rel)) < 1e-2 and float(np.quantile(rel, 0.9)) < 5e-2
     res["vjp"]["pass"] = bool(v_ok)
     ok &= v_ok
-    if a.torch:
-        import torch
-        dist_query.torch_init(m, pairs, max_distance=a.dmax, device=0, **kw)
-        if ter is not None:
-            from nablaengine import torch_ffi
-            torch_ffi.set_terrain(ter, 0)
-        tq = torch.tensor(qpos.astype(np.float32), device="cuda:0", requires_grad=True)
-        tc = torch.tensor(com, device="cuda:0")
-        to = dist_query.torch_query(tq, tc, faces=True, **({"elements": True} if ter is not None else {}))
-        ((to[0] * torch.tensor(gd, device="cuda:0")).sum() + (to[1] * torch.tensor(gp, device="cuda:0")).sum()).backward()
-        same = all(np.array_equal(np.asarray(x), y.detach().cpu().numpy()) for x, y in zip(out, to))
-        _, vjp = jax.vjp(lambda q: dist_query.query(q, j(com))[:2], j(qpos))
-        gj = np.asarray(vjp((j(gd), j(gp)))[0])
-        same_g = bool(np.array_equal(gj, tq.grad.cpu().numpy()))
-        res["torch"] = dict(outputs_bitwise=bool(same), grad_bitwise=same_g)
-        ok &= same and same_g
     res["pass"] = bool(ok)
     print(json.dumps(res, indent=1))
     if a.out:

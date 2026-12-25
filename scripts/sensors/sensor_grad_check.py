@@ -228,10 +228,8 @@ def main():
         sys.exit(f"{a.out} exists (--force to overwrite)")
     import jax
     import jax.numpy as jnp
-    import torch
-    from nablaengine.sensors import g1, robot_mesh
+    from nablaengine.sensors import g1
     from nablaengine.sensors.rays import jax_rays
-    from nablaengine.sensors.torch_rays import SceneRays
 
     rng = np.random.default_rng(a.seed)
     if a.cache:
@@ -351,32 +349,9 @@ def main():
     maxd = 10.0
     dj, gj, nj = jax_rays.cast(p, R, off, dirs, primals[0], primals[1], primals[2], maxd, cs, grad="first_order")
     dj0, gj0, _ = jax_rays.cast(p, R, off, dirs, primals[0], primals[1], primals[2], maxd, cs)
-    u = rng.normal(0, 1, dj.shape).astype(np.float32)
-    gjax = jax.grad(lambda *x: jnp.sum(jax_rays.cast(*x[:4], *x[4:], maxd, cs, grad="first_order")[0] * u),
-                    argnums=(0, 1, 4, 5, 6))(p, R, off, dirs, *primals)
-    rob = robot_mesh.load(a.g1_mjcf, m, cache=a.cache)
-    dev = torch.device("cuda")
-    scene = SceneRays(dev, terrain=ter, floor_z=0.0, robot=rob, nbody=m.nbody)
-    T = lambda x: torch.as_tensor(np.asarray(x), device=dev).requires_grad_(True)
-    tin = [T(p), T(R), torch.as_tensor(np.asarray(off), device=dev), torch.as_tensor(np.asarray(dirs), device=dev),
-           T(primals[0]), T(primals[1]), T(primals[2])]
-    dt, gt, nt = scene.cast(tin[0], tin[1], tin[2], tin[3], maxd, tin[4], tin[5], tin[6], normals=True,
-                            grad="first_order")
-    dt0, gt0 = scene.cast(*[x.detach() for x in tin[:4]], maxd, *[x.detach() for x in tin[4:]])
-    (dt * torch.as_tensor(u, device=dev)).sum().backward()
-    gtor = [tin[i].grad.cpu().numpy() for i in (0, 1, 4, 5, 6)]
-    par = dict(dist_bitwise_jax_vs_torch=bool(np.array_equal(np.asarray(dj), dt.detach().cpu().numpy())),
-               id_equal=bool(np.array_equal(np.asarray(gj), gt.cpu().numpy())),
-               normal_bitwise=bool(np.array_equal(np.asarray(nj), nt.cpu().numpy())),
-               jax_none_vs_first_order_bitwise=bool(np.array_equal(np.asarray(dj0), np.asarray(dj))),
-               torch_none_vs_first_order_bitwise=bool(np.array_equal(dt0.cpu().numpy(), dt.detach().cpu().numpy())),
-               grad_rel_maxdiff={})
-    for nm_, x, y in zip(("pos", "rot", "xpos", "xquat", "objects"), gjax, gtor):
-        x = np.asarray(x, np.float64)
-        par["grad_rel_maxdiff"][nm_] = float(np.abs(x - y).max() / max(np.abs(x).max(), 1e-30))
+    par = dict(jax_none_vs_first_order_bitwise=bool(np.array_equal(np.asarray(dj0), np.asarray(dj))))
     out["parity"] = par
-    ok = ok and par["dist_bitwise_jax_vs_torch"] and par["jax_none_vs_first_order_bitwise"] and \
-        par["torch_none_vs_first_order_bitwise"] and max(par["grad_rel_maxdiff"].values()) < 1e-5
+    ok = ok and par["jax_none_vs_first_order_bitwise"]
 
     Bt = a.time_worlds
     idx = np.arange(Bt) % B
@@ -411,28 +386,6 @@ def main():
         tim[name] = dict(forward_none_ms=bench(fwd0, *P), forward_first_order_ms=bench(fwd, *P),
                          forward_backward_ms=bench(both, *P, U), backward_only_ms=bench(bwd, vjp, U))
     out["timing_jax"] = tim
-
-    tt = [torch.as_tensor(np.asarray(x)[idx], device=dev) for x in (p, R)] + tin[2:4] + \
-        [torch.as_tensor(np.asarray(x)[idx], device=dev) for x in primals]
-    Ut = torch.as_tensor(rng.normal(0, 1, (Bt, tt[2].shape[0])).astype(np.float32), device=dev)
-
-    def tbench(fn, n=20):
-        fn()
-        fn()
-        torch.cuda.synchronize()
-        t = time.perf_counter()
-        for _ in range(n):
-            fn()
-        torch.cuda.synchronize()
-        return round((time.perf_counter() - t) / n * 1e3, 3)
-
-    def tfb():
-        x = [v.detach().requires_grad_(i not in (2, 3)) for i, v in enumerate(tt)]
-        d_ = scene.cast(x[0], x[1], x[2], x[3], maxd, x[4], x[5], x[6], grad="first_order")[0]
-        torch.autograd.grad((d_ * Ut).sum(), [x[i] for i in (0, 1, 4, 5, 6)])
-    out["timing_torch_cast_depth"] = dict(
-        nworld=Bt, forward_none_ms=tbench(lambda: scene.cast(tt[0], tt[1], tt[2], tt[3], maxd, *tt[4:])),
-        forward_backward_ms=tbench(tfb))
     out["ok"] = bool(ok)
     Path(a.out).parent.mkdir(parents=True, exist_ok=True)
     Path(a.out).write_text(json.dumps(out, indent=1) + "\n")

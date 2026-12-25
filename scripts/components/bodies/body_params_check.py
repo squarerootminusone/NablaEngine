@@ -667,28 +667,27 @@ def _summary(x):
 
 
 def cmd_pgrad(a):
+    import jax.numpy as jnp
     import mujoco
-    import torch
-    from nablaengine import torch_ffi
+    from nablaengine import jax_ffi
     z = np.load(a.corpus)
     m0 = base_model()
     P = params(m0, a.iw, a.osize, a.osize_variant, a.basic)
-    info = torch_ffi.init(model=m0, foot_pairs=[], com_body="box", params=P)
+    info = jax_ffi.init(model=m0, foot_pairs=[], com_body="box", params=P)
     B = min(a.nworld, len(z["qpos"]))
     sel = np.nonzero(np.isin(z["variant"], (0, 1, 2)))[0][:B] if a.basic else np.arange(B)
     B = len(sel)
     zz = {k: z[k][sel] for k in ("qpos", "qvel", "qacc_warmstart", "ctrl", "variant")}
     com = com_rows(P, m0, zz, info)
-    dev = "cuda"
-    t = lambda x: torch.as_tensor(np.ascontiguousarray(x, np.float32), device=dev)
-    comt = t(com).requires_grad_()
+    j = lambda x: jnp.asarray(np.ascontiguousarray(x, np.float32))
     rng = np.random.default_rng(3)
     yq, yv = rng.standard_normal((B, m0.nq)), rng.standard_normal((B, m0.nv))
-    q1, v1, _ = torch_ffi.step(t(zz["qpos"]), t(zz["qvel"]), t(zz["qacc_warmstart"]), t(zz["ctrl"]),
-                               t(np.ones(B)), comt, iterations=ITER, substeps=SUB, clamp_kv=1)
-    ((t(yq) * q1).sum() + (t(yv) * v1).sum()).backward()
-    cw0 = com.shape[1] - P.width(m0.nv)
-    gp = comt.grad.cpu().numpy().astype(np.float64)[:, cw0:]
+    fr = j(np.ones(B))
+    r = jax_ffi.forward(j(zz["qpos"]), j(zz["qvel"]), j(zz["qacc_warmstart"]), j(zz["ctrl"]),
+                        fr, j(com), iterations=ITER, substeps=SUB, tape=True)
+    v1n = np.asarray(r[1], np.float64)
+    g = jax_ffi.backward(r[4], fr, j(com), j(yq), j(yv), substeps=SUB, clamp_kv=1)
+    gp = np.asarray(g[4], np.float64)
     lay = P.layout(m0.nv)
     models = {v: variant_model(m0, v, setconst=a.setconst_fd) for v in sorted(set(int(x) for x in zz['variant']))}
     for m in models.values():
@@ -723,7 +722,6 @@ def cmd_pgrad(a):
         for _ in range(SUB):
             mujoco.mj_step(m, d)
         return d.qpos.copy(), d.qvel.copy()
-    v1n = v1.detach().cpu().numpy().astype(np.float64)
     res = dict(nworld=B, iw=a.iw, setconst_fd=a.setconst_fd)
     vals = [variant_values(m0, int(v)) for v in zz["variant"]]
     fv = np.array([np.linalg.norm(v1n[i] - run(i, None, None)[1]) / max(np.linalg.norm(run(i, None, None)[1]), 1e-6)
@@ -765,30 +763,6 @@ def cmd_pgrad(a):
     print(json.dumps(res, indent=1))
     if a.out:
         Path(a.out).write_text(json.dumps(res, indent=1))
-
-
-def cmd_parity(a):
-    import torch
-    from nablaengine import torch_ffi
-    z = np.load(a.corpus)
-    x = np.load(a.dump)
-    m0 = base_model()
-    P = params(m0, a.iw, a.osize, a.osize_variant)
-    torch_ffi.init(model=m0, foot_pairs=[], com_body="box", params=P)
-    t = lambda v: torch.as_tensor(np.ascontiguousarray(v, np.float32), device="cuda")
-    B = len(z["qpos"])
-    xs = [t(z["qpos"]).requires_grad_(), t(z["qvel"]).requires_grad_(), t(z["ctrl"]).requires_grad_(),
-          t(x["com"]).requires_grad_()]
-    q1, v1, w1 = torch_ffi.step(xs[0], xs[1], t(z["qacc_warmstart"]), xs[2], t(np.ones(B)), xs[3], iterations=ITER,
-                                substeps=SUB, clamp_kv=1)
-    ((t(x["yq"]) * q1).sum() + (t(x["yv"]) * v1).sum()).backward()
-    cw0 = x["com"].shape[1] - P.width(m0.nv)
-    pairs = dict(q1=(q1, x["q1"]), v1=(v1, x["v1"]), w1=(w1, x["w1"]), g_qpos=(xs[0].grad, x["g_qpos"]),
-                 g_qvel=(xs[1].grad, x["g_qvel"]), g_ctrl=(xs[2].grad, x["g_ctrl"]),
-                 g_params=(xs[3].grad[:, cw0:], x["g_params"]))
-    res = {k: bool(np.array_equal(u.detach().cpu().numpy().view(np.uint32), np.asarray(v, np.float32).view(np.uint32)))
-           for k, (u, v) in pairs.items()}
-    print(json.dumps(res, indent=1))
 
 
 def cmd_time(a):
@@ -890,12 +864,6 @@ def main():
     p.add_argument("--osize", type=float, default=None)
     p.add_argument("--osize-variant", type=int, default=None)
     p.add_argument("--out", default=None)
-    p = sp.add_parser("parity")
-    p.add_argument("--corpus", required=True)
-    p.add_argument("--dump", required=True)
-    p.add_argument("--iw", choices=("model", "per_world", "per_world_mass"), default="per_world")
-    p.add_argument("--osize", type=float, default=None)
-    p.add_argument("--osize-variant", type=int, default=None)
     a = ap.parse_args()
     BOX2 = a.box2
     globals()["cmd_" + a.cmd](a)

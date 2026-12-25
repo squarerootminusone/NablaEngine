@@ -278,11 +278,8 @@ def j32(x):
 
 
 def engine(S, mode, api="jax"):
+    from nablaengine import jax_ffi as ffi
     from nablaengine.params import PhysicsParams
-    if api == "torch":
-        from nablaengine import torch_ffi as ffi
-    else:
-        from nablaengine import jax_ffi as ffi
     m = S["eng"]
     P = PhysicsParams(FIELDS, nu=m.nu) if mode != "plain" else None
     kw = {"params": P} if P else {}
@@ -312,19 +309,13 @@ def cmd_run(a):
     m = S["eng"]
     B = min(a.nworld, len(r["qpos"]))
     sub, it = int(r["substeps"]), int(r["iterations"]) if a.iterations is None else a.iterations
-    P, info = engine(S, a.mode, a.api)
+    P, info = engine(S, a.mode)
     com, cw0 = com_rows(S, P, info, r["kp"][:B], r["kv"][:B], a.mode)
     fr = fric(S, B)
-    if a.api == "torch":
-        import torch
-        from nablaengine import torch_ffi as ffi
-        cv = lambda v: torch.as_tensor(np.ascontiguousarray(v, np.float32)).cuda()
-    else:
-        from nablaengine import jax_ffi as ffi
-        cv = j32
+    from nablaengine import jax_ffi as ffi
+    cv, host = j32, np.asarray
     x = [cv(r[k][:B]) for k in ("qpos", "qvel", "warm", "ctrl")]
     o = ffi.forward(*x, cv(fr), cv(com), iterations=it, substeps=sub, tape=True)
-    host = (lambda v: v.cpu().numpy()) if a.api == "torch" else np.asarray
     rng = np.random.default_rng(11)
     yq, yv = rng.standard_normal((B, m.nq)), rng.standard_normal((B, m.nv))
     out = dict(q1=host(o[0]), v1=host(o[1]), info=host(o[3]), yq=yq, yv=yv, cw0=cw0, mode=a.mode,
@@ -626,7 +617,7 @@ def main():
     p.add_argument("--iterations", type=int, default=None)
     p.add_argument("--clamp-kv", type=int, nargs="+", default=(0, 1, 2))
     p.add_argument("--normal", type=int, default=0)
-    p.add_argument("--api", choices=("jax", "torch"), default="jax")
+    p.add_argument("--api", choices=("jax",), default="jax")
     p = sp.add_parser("fwd")
     p.add_argument("--ref", required=True)
     p.add_argument("--dump", required=True)

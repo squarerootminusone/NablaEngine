@@ -2,8 +2,7 @@
 
 A terrain build ([terrain.md](terrain.md)) can add kinematic objects per world, and `nablaengine.sensors` renders the
 G1's sensors on the same scene: depth and segmentation, an RGB camera, the Livox MID-360 LiDAR, a height scan and an
-IMU, with optional gradients with respect to the poses. The examples use JAX; the PyTorch interface has the same
-pieces (`torch_ffi`, `nablaengine.sensors.torch_rays`).
+IMU, with optional gradients with respect to the poses (`jax_ffi`, `nablaengine.sensors.rays.jax_rays`).
 
 ## Per-world objects
 

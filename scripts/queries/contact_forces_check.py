@@ -151,25 +151,15 @@ def cmd_run(a):
     else:
         q, v, w, u, fric, com, pv, extra = inputs(a.scene, a.nworld, a.params, m, fp)
     B = len(q)
-    if a.api == "jax":
-        import jax
-        import jax.numpy as jnp
-        from nablaengine import jax_ffi as api
-        info = api.init(**kw)
-        if cfg is not None:
-            api.set_terrain(T.Terrain.from_model(mujoco.MjModel.from_binary_path(str(TERRAIN_SCENE))))
-        conv = jnp.asarray
-        back = np.asarray
-        sync = lambda x: jax.block_until_ready(x)
-    else:
-        import torch
-        from nablaengine import torch_ffi as api
-        info = api.init(**kw)
-        if cfg is not None:
-            api.set_terrain(T.Terrain.from_model(mujoco.MjModel.from_binary_path(str(TERRAIN_SCENE))))
-        conv = lambda x: torch.from_numpy(np.ascontiguousarray(x)).cuda()
-        back = lambda x: x.cpu().numpy()
-        sync = lambda x: torch.cuda.synchronize()
+    import jax
+    import jax.numpy as jnp
+    from nablaengine import jax_ffi as api
+    info = api.init(**kw)
+    if cfg is not None:
+        api.set_terrain(T.Terrain.from_model(mujoco.MjModel.from_binary_path(str(TERRAIN_SCENE))))
+    conv = jnp.asarray
+    back = np.asarray
+    sync = lambda x: jax.block_until_ready(x)
     has_con = bool(info.get("contact_forces"))
     S = a.substeps
     X = [conv(x) for x in (q, v, w, u, fric, com)]
@@ -643,19 +633,15 @@ def cmd_all(a):
     for scene in scenes:
         for params in ((False, True) if scene == "mf_s0" and a.engine == "tree" else (False,)):
             for b in BUILDS:
-                for api in ("jax", "torch"):
-                    if api == "torch" and (b not in ("default", "full") or scene == "mf_s1"):
-                        continue
+                for api in ("jax",):
                     name = f"{b}_{api}_{scene}" + ("_params" if params else "")
                     runs.append((name, ["run", *eng, "--build", b, "--api", api, "--scene", scene,
                                         "--nworld", str(a.nworld), "--out", str(d / f"{name}.npz")]
                                  + (["--params"] if params else []) + (["--chain"] if b == "full" else [])))
-    torch_py = os.environ.get("DK_TORCH_PYTHON", py)
     for name, args in runs:
         if (d / f"{name}.npz").exists():
             continue
-        exe = torch_py if "_torch_" in name else py
-        subprocess.run([exe, me, *args], check=True)
+        subprocess.run([py, me, *args], check=True)
     if not a.no_time:
         for b in BUILDS:
             p = d / f"time_{b}.json"
@@ -672,7 +658,7 @@ def main():
     r = sp.add_parser("run")
     r.add_argument("--build", choices=BUILDS, required=True)
     r.add_argument("--engine", choices=("tree", "forest"), default="tree")
-    r.add_argument("--api", choices=("jax", "torch"), default="jax")
+    r.add_argument("--api", choices=("jax",), default="jax")
     r.add_argument("--scene", default="mf_s0")
     r.add_argument("--mode", default="analytic")
     r.add_argument("--params", action="store_true")

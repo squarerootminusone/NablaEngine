@@ -15,8 +15,8 @@ REPO = Path(__file__).resolve().parents[2]
 TOL, TOL_VJP = 1e-6, 1e-3
 TOL_KIN_PARAMS = 2e-6
 CASES = ("g1", "g1_params", "g1_hands", "multitree", "slide_tendon", "g1_gravity", "multitree_gravity",
-         "slide_tendon_gravity", "multitree_inertial", "torch", "kin_tree", "kin_g1_forest", "kin_g1_box", "kin_multitree", "kin_slide_tendon",
-         "terrain_g1", "terrain_g1_box", "torch_kin_g1_box")
+         "slide_tendon_gravity", "multitree_inertial", "kin_tree", "kin_g1_forest", "kin_g1_box", "kin_multitree", "kin_slide_tendon",
+         "terrain_g1", "terrain_g1_box")
 SEEDS = {"g1": 0, "g1_params": 1, "g1_hands": 2, "multitree": 3, "slide_tendon": 4, "g1_gravity": 5,
          "multitree_gravity": 6, "slide_tendon_gravity": 7, "multitree_inertial": 8}
 XFRC_BODIES = ("torso_link", "left_ankle_roll_link")
@@ -639,116 +639,6 @@ def run_terrain(name, B):
     return out
 
 
-def run_torch(save):
-    import torch
-    from nablaengine.queries import dynamics as dq
-    m, fp, com_body, _ = load_case("torch")
-    z = np.load(save)
-    info = dq.torch_init(0, model=m, foot_pairs=fp, com_body=com_body)
-    dev = torch.device("cuda", 0)
-    t = lambda x: torch.as_tensor(x, device=dev)
-    M, bias = dq.torch_dynamics(t(z["q"]), t(z["v"]), t(z["com"]))
-    jp, jr = dq.torch_jacobian(t(z["q"]), t(z["bodies"]), t(z["pts"]))
-    nw = int(z["nw"])
-    q = t(z["q"][:nw]).requires_grad_(True)
-    p = t(z["pts"][:nw]).requires_grad_(True)
-    a, b = dq.torch_jacobian(q, t(z["bodies"][:nw]), p)
-    ((a * t(z["Gp"])).sum() + (b * t(z["Gr"])).sum()).backward()
-    ko = dq.torch_kinematics(t(z["q"]), t(z["v"]), t(z["com"]))
-    kq = t(z["q"][:nw]).requires_grad_(True)
-    kv = t(z["v"][:nw]).requires_grad_(True)
-    sum((x * t(z[f"G{i}"])).sum() for i, x in enumerate(dq.torch_kinematics(kq, kv, t(z["com"][:nw])))).backward()
-    d = lambda x, y: float(np.abs(x.detach().cpu().numpy().astype(np.float64) - y).max())
-    out = dict(case="torch", built=info["built"], torch=torch.__version__,
-               max_abs_vs_jax=dict(M=d(M, z["M"]), bias=d(bias, z["bias"]), jacp=d(jp, z["jp"]), jacr=d(jr, z["jr"]),
-                                   g_qpos=d(q.grad, z["gq"]), g_points=d(p.grad, z["gp"]),
-                                   **{f"kin_{k}": d(x, z[f"k{i}"]) for i, (k, x) in enumerate(zip(KIN_OUT, ko))},
-                                   kin_g_qpos=d(kq.grad, z["kgq"]), kin_g_qvel=d(kv.grad, z["kgv"])))
-    out["pass"] = bool(max(out["max_abs_vs_jax"].values()) == 0.0)
-    return out
-
-
-def run_torch_kin(B, nvjp):
-    """torch_kin_g1_box: torch_ffi on the G1 + box (two trees: the library's kinematics kernels do not cover it).
-    torch_ffi.kinematics through dyn_query against MuJoCo, its VJP against FD and deterministic, step(kinematics=True)
-    bitwise step + kinematics (outputs and gradients), backward(kinematics=) equal to autograd's; the library kernel
-    entries raise ValueError (the custom op nablaengine::kinematics, and kinematics() of a library loaded without its
-    model, as from a prebuilt artifact)."""
-    import torch
-    from nablaengine import torch_ffi as tf
-    m, fp, _ = kin_model("kin_g1_box")
-    rng = np.random.default_rng(14)
-    info = tf.init(model=m, foot_pairs=fp)
-    dev = torch.device("cuda")
-    T = lambda x: torch.as_tensor(np.ascontiguousarray(x), device=dev)
-    q, v = random_states(m, B, rng)
-    com = np.zeros((B, info["com_words"]), np.float32)
-    out = dict(case="torch_kin_g1_box", engine=info["engine"], B=B, library_kinematics=info["kinematics_error"] is None)
-    res = [x.cpu().numpy() for x in tf.kinematics(T(q), T(v), T(com))]
-    ref = mj_kin(m, q.astype(np.float64), v.astype(np.float64))
-    out["vs_mujoco"] = {k: err(x, r) for k, x, r in zip(KIN_OUT, res, ref)}
-    ok = info["kinematics_error"] is not None and max(e["rel"] for e in out["vs_mujoco"].values()) <= TOL
-    nw = min(nvjp, B)
-    G = [rng.normal(size=x[:nw].shape).astype(np.float32) for x in res]
-
-    def vjp():
-        a, b = T(q[:nw]).requires_grad_(True), T(v[:nw]).requires_grad_(True)
-        sum((x * T(g)).sum() for x, g in zip(tf.kinematics(a, b, T(com[:nw])), G)).backward()
-        return a.grad.cpu().numpy().astype(np.float64), b.grad.cpu().numpy().astype(np.float64)
-    gq, gv = vjp()
-    gq2, gv2 = vjp()
-    rq, rv = [], []
-    for w in range(nw):
-        fq, fv = fd_kin(m, q[w], v[w], [g[w].astype(np.float64) for g in G])
-        rq.append(np.linalg.norm(gq[w] - fq) / max(np.linalg.norm(fq), 1e-30))
-        rv.append(np.linalg.norm(gv[w] - fv) / max(np.linalg.norm(fv), 1e-30))
-    out["vjp"] = dict(worlds=nw, qpos_rel=float(max(rq)), qvel_rel=float(max(rv)), fd_h=1e-6,
-                      deterministic=bool(np.array_equal(gq, gq2) and np.array_equal(gv, gv2)))
-    ok &= max(rq + rv) <= TOL_VJP and out["vjp"]["deterministic"]
-    n = min(16, B)
-    w0, u0 = torch.zeros(n, m.nv, device=dev), torch.zeros(n, m.nu, device=dev)
-    fr, cm = torch.ones(n, device=dev), T(com[:n])
-    Gk = [T(rng.normal(size=x[:n].shape).astype(np.float32)) for x in res]
-
-    def run(kin):
-        a, b = T(q[:n]).requires_grad_(True), T(v[:n]).requires_grad_(True)
-        u = u0.clone().requires_grad_(True)
-        o = tf.step(a, b, w0, u, fr, cm, iterations=5, substeps=2, kinematics=kin)
-        ko = o[3:] if kin else tf.kinematics(o[0], o[1], cm)
-        (o[0].sum() + sum((x * g).sum() for x, g in zip(ko, Gk))).backward()
-        return [x.detach() for x in tuple(o[:3]) + tuple(ko)], [a.grad, b.grad, u.grad]
-    fa, ga = run(True)
-    fb, gb = run(False)
-    fo = tf.forward(T(q[:n]), T(v[:n]), w0, u0, fr, cm, iterations=5, substeps=2, tape=True, kinematics=True)
-    bw = tf.backward(fo[4], fr, cm, torch.ones(n, m.nq, device=dev), torch.zeros(n, m.nv, device=dev), substeps=2,
-                     kinematics=(fo[0], fo[1]) + tuple(Gk))
-    out["step_kinematics"] = dict(
-        worlds=n, forward_bitwise=bool(all(torch.equal(x, y) for x, y in zip(fa, fb))),
-        grad_bitwise=bool(all(torch.equal(x, y) for x, y in zip(ga, gb))),
-        forward_entry_bitwise=bool(all(torch.equal(x, y) for x, y in zip(fo[-5:], fa[3:]))),
-        backward_entry_bitwise=bool(all(torch.equal(bw[i], ga[i]) for i in range(3))))
-    ok &= all(out["step_kinematics"][k] for k in ("forward_bitwise", "grad_bitwise", "forward_entry_bitwise",
-                                                    "backward_entry_bitwise"))
-    raised = {}
-    try:
-        tf._IMPL["kinematics"](T(q[:2]), T(v[:2]), T(com[:2]))
-        raised["library_kinematics"] = False
-    except ValueError as e:
-        raised["library_kinematics"] = info["kinematics_error"] in str(e)
-    tf._STATE.pop("dq", None)
-    m_saved, tf._STATE["m"] = tf._STATE["m"], None
-    try:
-        tf.kinematics(T(q[:2]), T(v[:2]), T(com[:2]))
-        raised["no_model"] = False
-    except ValueError:
-        raised["no_model"] = True
-    tf._STATE["m"] = m_saved
-    out["raises"] = raised
-    ok &= all(raised.values())
-    out["pass"] = bool(ok)
-    return out
-
-
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--out", default=None)
@@ -757,9 +647,6 @@ def main():
     ap.add_argument("--P", type=int, default=4)
     ap.add_argument("--vjp-worlds", type=int, default=16)
     ap.add_argument("--timing-B", type=int, default=4096)
-    ap.add_argument("--torch-python", default=os.environ.get("DK_TORCH_PY")
-                    or (str(Path(os.environ["DK_ENV"]) / "venv_torch" / "bin" / "python") if os.environ.get("DK_ENV")
-                        else sys.executable))
     ap.add_argument("--worker", default=None)
     ap.add_argument("--worker-out", default=None)
     ap.add_argument("--save", default=None)
@@ -767,8 +654,7 @@ def main():
                     "there and its outputs must be bitwise this tree's")
     a = ap.parse_args()
     if a.worker:
-        res = (run_torch(a.save) if a.worker == "torch" else run_torch_kin(a.B, a.vjp_worlds)
-               if a.worker == "torch_kin_g1_box" else run_kin(a.worker, a.B, a.vjp_worlds, a.save)
+        res = (run_kin(a.worker, a.B, a.vjp_worlds, a.save)
                if a.worker.startswith("kin_") else run_terrain(a.worker, a.B) if a.worker in TERRAIN_CASES
                else INTERNAL.run(a.worker, a.B) if a.worker in INTERNAL_CASES
                else run_case(a.worker, a.B, a.P, a.vjp_worlds, a.timing_B if a.worker == "g1" else 0, a.save))
@@ -788,10 +674,6 @@ def main():
             results.append(res)
             ok = False
             continue
-        py = a.torch_python if c in ("torch", "torch_kin_g1_box") else sys.executable
-        if c == "torch" and not save.exists():
-            results.append(dict(case=c, skipped="needs the g1 case's outputs (run g1 first)"))
-            continue
         o = tmp / f"{c}.json"
         env = dict(os.environ)
         if c == "kin_tree_ref":
@@ -800,9 +682,9 @@ def main():
             env.pop("DK_ENGINE", None)
         if c in ("kin_g1_forest", "terrain_g1"):
             env["DK_ENGINE"] = "forest"
-        cmd = [py, __file__, "--worker", "kin_tree" if c == "kin_tree_ref" else c, "--worker-out", str(o), "--B",
+        cmd = [sys.executable, __file__, "--worker", "kin_tree" if c == "kin_tree_ref" else c, "--worker-out", str(o), "--B",
                str(a.B), "--P", str(a.P), "--vjp-worlds", str(a.vjp_worlds), "--timing-B", str(a.timing_B)]
-        if c in ("g1", "torch"):
+        if c == "g1":
             cmd += ["--save", str(save)]
         if c.startswith("kin_tree") or c == "kin_g1_forest":
             cmd += ["--save", str(tmp / ("kin_tree_ref.npz" if c == "kin_tree_ref" else "kin_tree.npz"))]

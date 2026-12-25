@@ -236,42 +236,36 @@ def cmd_selffd(a):
 
 
 def cmd_time(a):
-    """Time per control step (PyTorch, CUDA events, median of --reps after warm-up) of the forward and of the forward
+    """Time per control step (JAX, median of --reps after warm-up) of the forward and of the forward
     with the backward at --nworld worlds of the build with --max-contacts / --max-rows: REF's states tiled, or without
     --ref the G1 corpus mf_s0 (its friction and COM offsets)."""
-    import torch
-    from nablaengine import torch_ffi
+    import time
+    import jax
+    import jax.numpy as jnp
+    from nablaengine import jax_ffi
     m, fp, com_body, sub, z = load(a.model)
     if a.ref:
         z = dict(np.load(a.ref))
         sub = int(z["substeps"])
-    torch_ffi.init(model=m, foot_pairs=fp, com_body=com_body, max_contacts=a.max_contacts, max_rows=a.max_rows)
-    info = torch_ffi.init()
+    info = jax_ffi.init(model=m, foot_pairs=fp, com_body=com_body, max_contacts=a.max_contacts, max_rows=a.max_rows)
     idx = np.arange(a.nworld) % len(z["qpos"])
-    t = lambda k: torch.from_numpy(np.ascontiguousarray(np.asarray(z[k])[idx], np.float32)).cuda()
-    qpos, qvel, warm, ctrl, fr, com = t("qpos"), t("qvel"), t("qacc_warmstart"), t("ctrl"), t("friction"), t("com")
-    u = ctrl.clone().requires_grad_()
+    j = lambda k: jnp.asarray(np.ascontiguousarray(np.asarray(z[k])[idx], np.float32))
+    qpos, qvel, warm, ctrl, fr, com = j("qpos"), j("qvel"), j("qacc_warmstart"), j("ctrl"), j("friction"), j("com")
 
-    def fwd():
-        torch_ffi.forward(qpos, qvel, warm, ctrl, fr, com, iterations=a.iterations, substeps=sub)
-
-    def both():
-        q1, v1, _ = torch_ffi.step(qpos, qvel, warm, u, fr, com, iterations=a.iterations, substeps=sub)
-        (q1.sum() + v1.sum()).backward()
+    fwd = jax.jit(lambda q, v, w, u: jax_ffi.forward(q, v, w, u, fr, com, iterations=a.iterations, substeps=sub)[0])
+    both = jax.jit(jax.grad(lambda u: sum(x.sum() for x in jax_ffi.step(
+        qpos, qvel, warm, u, fr, com, iterations=a.iterations, substeps=sub)[:2])))
 
     res = dict(maxcon=info["maxcon"], nefc=info["nefc"], nworld=a.nworld, iterations=a.iterations,
-               states=a.ref or "mf_s0", gpu=torch.cuda.get_device_name())
-    for key, f in (("forward_ms", fwd), ("forward_backward_ms", both)):
+               states=a.ref or "mf_s0", gpu=str(jax.devices()[0]))
+    for key, f in (("forward_ms", lambda: fwd(qpos, qvel, warm, ctrl)), ("forward_backward_ms", lambda: both(ctrl))):
         for _ in range(3):
-            f()
+            jax.block_until_ready(f())
         ts = []
         for _ in range(a.reps):
-            e0, e1 = torch.cuda.Event(enable_timing=True), torch.cuda.Event(enable_timing=True)
-            e0.record()
-            f()
-            e1.record()
-            torch.cuda.synchronize()
-            ts.append(e0.elapsed_time(e1))
+            t0 = time.perf_counter()
+            jax.block_until_ready(f())
+            ts.append((time.perf_counter() - t0) * 1e3)
         res[key] = round(float(np.median(ts)), 3)
     print(json.dumps(res))
 

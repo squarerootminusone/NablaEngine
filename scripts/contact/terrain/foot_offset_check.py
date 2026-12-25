@@ -293,49 +293,6 @@ def cmd_run(a):
     print(json.dumps(res, indent=1))
 
 
-def cmd_parity(a):
-    """(torch) run's dump through torch_ffi with the same build options, the same inputs and cotangents."""
-    import torch
-    from nablaengine import torch_ffi
-    from nablaengine.params import PhysicsParams
-    r = dict(np.load(a.ref))
-    m, fp, _ = load()
-    B = len(r["qpos"])
-    P = None if a.mode == "plain" else PhysicsParams(("foot_offset",))
-    kw = dict(model=m, foot_pairs=fp, com_body="torso_link")
-    if P is not None:
-        kw["params"] = P
-    if a.foot_normal:
-        kw["foot_normal"] = True
-    if a.contact_grad:
-        kw["contact_grad"] = True
-    torch_ffi.init(**kw)
-    offs = r["offsets"] if a.mode == "field" else np.zeros((B, 4), np.float32)
-    t = lambda x: torch.from_numpy(np.ascontiguousarray(x, np.float32)).cuda()
-    com = t(com_of(m, P, offs, B)).requires_grad_()
-    xs = [t(r["qpos"]).requires_grad_(), t(r["qvel"]).requires_grad_(), t(r["ctrl"]).requires_grad_()]
-    it = int(r["iterations"])
-    o = torch_ffi.step(xs[0], xs[1], t(r["qacc_warmstart"]), xs[2], t(r["friction"]), com, iterations=it,
-                       substeps=SUB, clamp_kv=a.clamp_kv, normal=a.normal, contacts=a.foot_normal)
-    rng = np.random.default_rng(2)
-    yq, yv = t(rng.standard_normal(tuple(o[0].shape))), t(rng.standard_normal(tuple(o[1].shape)))
-    L = (yq * o[0]).sum() + (yv * o[1]).sum()
-    if a.foot_normal:
-        fnr = torch_ffi.contact_table(o[3], SUB)["foot_normal"]
-        yf = t(rng.standard_normal(tuple(fnr.shape)))
-        if a.contact_grad:
-            L = L + (yf * fnr).sum()
-    L.backward()
-    dump = dict(q1=o[0].detach().cpu().numpy(), v1=o[1].detach().cpu().numpy(),
-                **{f"g_{n}": x.grad.cpu().numpy() for n, x in zip(("qpos", "qvel", "ctrl"), xs)},
-                g_com_param=com.grad.cpu().numpy()[:, 3:])
-    if a.foot_normal:
-        dump["foot_normal"] = fnr.detach().cpu().numpy()
-        dump["con"] = o[3].detach().cpu().numpy()
-    np.savez(a.dump, **dump)
-    print(json.dumps(dict(dump=a.dump, nworld=B)))
-
-
 def cmd_compare(a):
     x, y = np.load(a.a), np.load(a.b)
     keys = [k for k in x.files if k in y.files and k not in a.skip]
@@ -666,7 +623,7 @@ def main():
     p.add_argument("--iterations", type=int)
     p.add_argument("--reps", type=int, default=30)
     a = ap.parse_args()
-    {"ref": cmd_ref, "run": cmd_run, "parity": cmd_parity, "compare": cmd_compare, "fd": cmd_fd, "stand": cmd_stand, "force": cmd_force,
+    {"ref": cmd_ref, "run": cmd_run, "compare": cmd_compare, "fd": cmd_fd, "stand": cmd_stand, "force": cmd_force,
      "time": cmd_time}[a.cmd](a)
 
 

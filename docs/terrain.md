@@ -11,26 +11,22 @@ replaced at any time without recompiling, and can be large (thousands of boxes, 
 
 ```python
 import mujoco
-from nablaengine import terrain as T, torch_ffi
+from nablaengine import jax_ffi, terrain as T
 
 scene = mujoco.MjModel.from_xml_path("scene_with_terrain.xml")  # box / hfield geoms on the world body
 ter = T.Terrain.from_model(scene)            # or Terrain.load("terrain.npz"); Terrain.save() writes one
 cfg = T.TerrainConfig(geoms="feet")          # which robot geoms collide with it (compile time)
 
-torch_ffi.init(terrain=cfg)                  # the G1; or init(model=m, foot_pairs=..., terrain=cfg)
-torch_ffi.set_terrain(ter)                   # upload; call again to replace the terrain
-qpos1, qvel1, warm1 = torch_ffi.step(qpos, qvel, warm, ctrl, friction, com)   # as without terrain
+jax_ffi.init(terrain=cfg)                    # the G1; or init(model=m, foot_pairs=..., terrain=cfg)
+jax_ffi.set_terrain(ter)                     # upload; call again to replace the terrain
+qpos1, qvel1, warm1 = jax_ffi.step(qpos, qvel, warm, ctrl, friction, com)   # as without terrain
 ```
-
-`jax_ffi` has the same entries (`init(terrain=cfg)`, `set_terrain`, `raycast`, `grid_pattern`); both interfaces give
-bitwise the same steps and gradients.
 
 `Terrain.from_model(m)` reads the box and hfield geoms of the world body and of bodies welded to it, in world
 coordinates. `Terrain.add_to_spec(spec)` writes a terrain into an `MjSpec`, e.g. to build a MuJoCo reference scene.
 
-Both engines build terrain. On the forest engine a G1-class model is routed there by default or with
-`engines.prefer_forest(m)`; it can also have fixtures and its own sphere-box / capsule-box
-pairs ([engines.md](engines.md)). Materials, sand and moving object slots are forest-only.
+Terrain builds also support fixtures, the model's own sphere-box / capsule-box pairs, element materials, sand, and
+moving object slots ([engines.md](engines.md)).
 
 ## Options (`TerrainConfig`)
 
@@ -113,10 +109,10 @@ jax_ffi.set_terrain(ter)                                    # no recompilation
 
 With randomized foot friction, an `"override"` patch of 0.2 is slippery in every world, while `"max"` with 0.2 changes
 nothing. Materials get no gradient. Without `terrain_material` a mode other than `"none"` is refused by
-`set_terrain`. The G1 engine refuses `terrain_material`. Measured: qvel against MuJoCo Warp (override as geom
+`set_terrain`. Measured: qvel against MuJoCo Warp (override as geom
 priority), median relative error 1.1e-6 in all three modes.
 
-## Sand elements (forest engine, experimental)
+## Sand elements (experimental)
 
 Sand next to hard ground on one terrain: each element gets a sand fraction k that scales the per-world foot offset
 (`foot_offset`, experimental, [api.md](api.md) "Foot offsets") on the foot contacts with that element.
@@ -126,7 +122,7 @@ from nablaengine.params import PhysicsParams
 
 P = PhysicsParams(("foot_offset",))
 cfg = T.TerrainConfig(geoms="feet", terrain_sand=True)            # needs the foot_offset parameter
-info = jax_ffi.init(model=m, foot_pairs=fp, params=P, terrain=cfg, foot_normal=True, contact_grad=True)
+info = jax_ffi.init(model=m, foot_pairs=fp, params=P, terrain=cfg, foot_normal=True)
 n = len(ter.boxes) + len(ter.hf_head)
 mat = np.stack([T.terrain_material(1.0, "none")] * n)               # 8-word rows: hard ground (k = 0)
 mat = np.concatenate([mat, np.zeros((n, T.TER_SAND_WORDS), np.float32)], 1)   # (n, 12)
@@ -144,15 +140,13 @@ tab["foot_sand_params"]     # (B, 2, 2, 3): per foot, heel / toe: (s_max, F_y, r
 The 12-word row (`terrain.TER_MAT_SAND_WORDS`) is the 8 material words, then k (0 hard, 1 full sand), s_max, the yield
 force F_y and the sinkage rate. The engine uses only k: a foot contact on element e takes the distance d + k_e s(x).
 s_max, F_y and rate are stored for your sinkage model and returned per foot in `foot_sand_params` (no gradient).
-`foot_normal_split` is differentiable with `contact_grad=True`.
 
-Limits: the limits of `foot_offset` and `contact_grad` (pyramidal cone, condim 1 and 3); rows with k > 0 in a build
-without `terrain_sand` are refused; the G1 engine refuses it. At a sand / hard boundary the support steps by k s (no
+Limits: the limits of `foot_offset` (pyramidal cone, condim 1 and 3); rows with k > 0 in a build
+without `terrain_sand` are refused. At a sand / hard boundary the support steps by k s (no
 blending). Measured: qvel against MuJoCo Warp (each foot contact with margin -k s), median relative error 9.7e-7.
 
 ## Checks
 
-- `scripts/terrain_check.py`: terrain builds against MuJoCo Warp (forward, rays) and float64 MuJoCo C (gradients).
-- `scripts/forest_terrain_check.py`: terrain builds on the forest engine against the G1 engine.
-- `scripts/forest/contact_vjp_check.py`: slot and terrain materials.
-- `scripts/forest/sand_elem_check.py`: sand elements.
+- `scripts/contact/terrain/terrain_check.py`: terrain builds against MuJoCo Warp (forward, rays) and float64 MuJoCo C (gradients).
+- `scripts/contact/terrain/sand_elem_check.py`: sand elements.
+- `scripts/contact/terrain/foot_offset_check.py`: per-world foot offsets.

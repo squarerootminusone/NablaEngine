@@ -171,7 +171,7 @@ A control step is labelled by what happens in any of its substeps:
 
 Subgroups: G4, G5 and G6 intersected with G0 (as the gradient gates use them), and G0 without G4.
 
-### Adjoint phases A0-A8 (`nablaengine.g1_engine.adjoint`)
+### Adjoint phases A0-A8 (`nablaengine.engine.backward.adjoint`)
 
 Per substep, in reverse order: A0 the tape record; A1 the integrator and implicitfast VJP; A2 the implicit-function
 solve lambda = H^-1 a bar; A3 root-to-leaf sweeps (poses and the recursive Newton-Euler channels, replayed bitwise as

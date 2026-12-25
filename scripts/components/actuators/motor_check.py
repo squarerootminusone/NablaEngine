@@ -276,32 +276,18 @@ def cmd_dump(a):
     kw = dict(model=m, foot_pairs=[int(p) for p in r["foot_pairs"]], com_body=str(r["com_body"]),
               motor_limits=None if a.motor == "none" else a.motor)
     out = {}
-    if a.backend == "jax":
-        import jax.numpy as jnp
-        from nablaengine import jax_ffi as F
-        F.init(**kw)
-        t = {k: jnp.asarray(v) for k, v in x.items()}
-        args = (t["qpos"], t["qvel"], t["qacc_warmstart"], t["ctrl"], t["friction"], t["com"])
-        q1, v1, w1, info, tp = F.forward(*args, iterations=it, substeps=S, tape=True)
-        out.update(q1=np.asarray(q1), v1=np.asarray(v1), w1=np.asarray(w1), info=np.asarray(info))
-        for kv in (0, 1, 2):
-            g = F.backward(tp, t["friction"], t["com"], jnp.asarray(gq), jnp.asarray(gv), substeps=S, clamp_kv=kv,
-                           **({"ctrl": t["ctrl"]} if kv == 2 else {}))
-            for name, v in zip(("gq", "gv", "gu"), g[:3]):
-                out[f"{name}_kv{kv}"] = np.asarray(v)
-    else:
-        import torch
-        from nablaengine import torch_ffi as F
-        F.init(**kw)
-        t = {k: torch.from_numpy(v).cuda() for k, v in x.items()}
-        args = (t["qpos"], t["qvel"], t["qacc_warmstart"], t["ctrl"], t["friction"], t["com"])
-        q1, v1, w1, info, tp = F.forward(*args, iterations=it, substeps=S, tape=True)
-        out.update(q1=q1.cpu().numpy(), v1=v1.cpu().numpy(), w1=w1.cpu().numpy(), info=info.cpu().numpy())
-        for kv in (0, 1, 2):
-            g = F.backward(tp, t["friction"], t["com"], torch.from_numpy(gq).cuda(), torch.from_numpy(gv).cuda(),
-                           substeps=S, clamp_kv=kv, **({"ctrl": t["ctrl"]} if kv == 2 else {}))
-            for name, v in zip(("gq", "gv", "gu"), g[:3]):
-                out[f"{name}_kv{kv}"] = v.cpu().numpy()
+    import jax.numpy as jnp
+    from nablaengine import jax_ffi as F
+    F.init(**kw)
+    t = {k: jnp.asarray(v) for k, v in x.items()}
+    args = (t["qpos"], t["qvel"], t["qacc_warmstart"], t["ctrl"], t["friction"], t["com"])
+    q1, v1, w1, info, tp = F.forward(*args, iterations=it, substeps=S, tape=True)
+    out.update(q1=np.asarray(q1), v1=np.asarray(v1), w1=np.asarray(w1), info=np.asarray(info))
+    for kv in (0, 1, 2):
+        g = F.backward(tp, t["friction"], t["com"], jnp.asarray(gq), jnp.asarray(gv), substeps=S, clamp_kv=kv,
+                       **({"ctrl": t["ctrl"]} if kv == 2 else {}))
+        for name, v in zip(("gq", "gv", "gu"), g[:3]):
+            out[f"{name}_kv{kv}"] = np.asarray(v)
     np.savez(a.out, **out)
     print(json.dumps(dict(out=a.out, backend=a.backend, motor=a.motor, nworld=B)))
 
@@ -348,7 +334,7 @@ def main():
     p = sub.add_parser("dump")
     p.add_argument("--ref", required=True)
     p.add_argument("--motor", default="unitree_g1")
-    p.add_argument("--backend", choices=("jax", "torch"), default="jax")
+    p.add_argument("--backend", choices=("jax",), default="jax")
     p.add_argument("--nworld", type=int, default=1024)
     p.add_argument("--out", required=True)
     p = sub.add_parser("compare")

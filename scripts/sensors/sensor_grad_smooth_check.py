@@ -141,11 +141,8 @@ def main():
         sys.exit(f"{a.out} exists (--force to overwrite)")
     import jax
     import jax.numpy as jnp
-    import torch
     from nablaengine.sensors import g1
     from nablaengine.sensors.rays import jax_rays
-    from nablaengine.sensors.torch_rays import SceneRays
-    from nablaengine.sensors import robot_mesh
 
     Path(a.cache).mkdir(parents=True, exist_ok=True)
     rng = np.random.default_rng(a.seed)
@@ -253,38 +250,6 @@ def main():
     res["fused_vs_xla_rel_maxdiff_xpos_xquat_objects"] = par
     ok = ok and max(max(v) for v in par.values()) < 1e-5
 
-    rob = robot_mesh.load(a.g1_mjcf, m, cache=a.cache)
-    dev = torch.device("cuda")
-    scene = SceneRays(dev, terrain=ter, floor_z=0.0, robot=rob, nbody=m.nbody)
-    sf = mk(grad=("smoothed", a.sigma), grad_impl="fused")
-    tp = {}
-    for q, name in (("depth", "depth"), ("height_scan", "height_scan")):
-        p, R, off, dirs, cs = sf._frame(name, P[0], P[1])
-        spec = raygrad.image_spec(cam if q == "depth" else hs, "depth" if q == "depth" else "height")
-        U = rng.normal(0, 1, np.asarray(out0[q]).shape).astype(np.float32)
-        Uj = jnp.asarray(U)
-        gj = jax.grad(lambda p_, R_, *x: jnp.sum(jax_rays.cast_image(
-            spec, (lambda d, gid, nrm, pos, rot: _jvalue(q, sf, d, gid, nrm, pos, rot, dirs)), a.sigma, p_, R_, off,
-            dirs, *x, max_distance=_maxd(q, sf, dirs), cone_cs=cs, robot=q == "depth")[0] * Uj),
-            argnums=(0, 1, 2, 3, 4))(p, R, *P)
-        tt = lambda x: torch.as_tensor(np.asarray(x), device=dev)
-        tin = [tt(p).requires_grad_(), tt(R).requires_grad_(), tt(off), tt(dirs), tt(P[0]).requires_grad_(),
-               tt(P[1]).requires_grad_(), tt(P[2]).requires_grad_()]
-        vfn = raygrad.depth_value(torch, cam, sf.housing, tin[3]) if q == "depth" else raygrad.height_value(torch, hs)
-        if q == "depth":
-            img, _ = scene.cast_image(spec, vfn, a.sigma, *tin[:4], _maxd(q, sf, dirs), *tin[4:])
-        else:
-            sc2 = SceneRays(dev, terrain=ter, floor_z=0.0, nbody=m.nbody)
-            img, _ = sc2.cast_image(spec, vfn, a.sigma, *tin[:4], hs.max_distance, *tin[4:])
-        (img * torch.as_tensor(U, device=dev)).sum().backward()
-        gt = [tin[i].grad.cpu().numpy() for i in (0, 1, 4, 5, 6)]
-        tp[q] = dict(image_bitwise_vs_jax=bool(np.array_equal(img.detach().cpu().numpy(), np.asarray(out0[q]))),
-                     grad_rel_maxdiff={nm: float(np.abs(np.asarray(x) - y).max() / max(np.abs(np.asarray(x)).max(),
-                                                                                       1e-30))
-                                       for nm, x, y in zip(("pos", "rot", "xpos", "xquat", "objects"), gj, gt)})
-    res["torch_vs_jax_smoothed"] = tp
-    ok = ok and all(v["image_bitwise_vs_jax"] and max(v["grad_rel_maxdiff"].values()) < 1e-5 for v in tp.values())
-
     Path("runs").mkdir(exist_ok=True)
     Path("runs/sensor_grad_smooth_check.partial.json").write_text(json.dumps(res, indent=1) + "\n")
 
@@ -319,29 +284,6 @@ def main():
                                   lambda *y: jnp.sum(s(*y)[q] * u), argnums=(0, 1, 2))(xp, xq, ob)), *Pt, U))
         tim[q] = row
     res["timing_jax"] = tim
-
-    p, R, off, dirs, cs = sf._frame("depth", Pt[0], Pt[1])
-    tt = lambda x: torch.as_tensor(np.asarray(x), device=dev)
-    base_in = [tt(p), tt(R), tt(off), tt(dirs), tt(Pt[0]), tt(Pt[1]), tt(Pt[2])]
-    Ut = torch.as_tensor(rng.normal(0, 1, (Bt, off.shape[0])).astype(np.float32), device=dev)
-
-    def tbench(fn, n=20):
-        fn()
-        fn()
-        torch.cuda.synchronize()
-        t = time.perf_counter()
-        for _ in range(n):
-            fn()
-        torch.cuda.synchronize()
-        return round((time.perf_counter() - t) / n * 1e3, 3)
-
-    def tfb(impl):
-        x = [v.detach().requires_grad_(i not in (2, 3)) for i, v in enumerate(base_in)]
-        d_ = scene.cast(x[0], x[1], x[2], x[3], 20.0, x[4], x[5], x[6], grad="first_order", impl=impl)[0]
-        torch.autograd.grad((d_ * Ut).sum(), [x[i] for i in (0, 1, 4, 5, 6)])
-    res["timing_torch_cast_depth"] = dict(
-        nworld=Bt, forward_ms=tbench(lambda: scene.cast(*base_in[:4], 20.0, *base_in[4:])),
-        forward_backward_fused_ms=tbench(lambda: tfb("fused")), forward_backward_xla_ms=tbench(lambda: tfb("xla")))
     res["ok"] = bool(ok)
     Path(a.out).parent.mkdir(parents=True, exist_ok=True)
     Path(a.out).write_text(json.dumps(res, indent=1) + "\n")

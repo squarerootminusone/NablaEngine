@@ -492,44 +492,10 @@ def cmd_selffd(a, m, rep):
                                           contacts_C=ncon)
 
 
-def cmd_torch(a, m, rep):
-    import jax
-    import jax.numpy as jnp
-    import torch
-    from nablaengine import engines, jax_ffi, torch_ffi
-    engines.prefer_forest(m)
-    info = jax_ffi.init(model=m, foot_pairs=[])
-    torch_ffi.init(model=m, foot_pairs=[])
-    q, v, u = cc.corpus(m, a.states, a.seed, t_min=a.t_min)
-    B, it, S = len(q), int(m.opt.iterations), 4
-    cw = int(info.get("com_words", 3))
-    rng = np.random.default_rng(a.seed + 3)
-    gq, gv = rng.normal(size=(B, m.nq)).astype(np.float32), rng.normal(size=(B, m.nv)).astype(np.float32)
-    jargs = (jnp.asarray(q), jnp.asarray(v), jnp.zeros((B, m.nv), jnp.float32), jnp.asarray(u),
-             jnp.ones((B,), jnp.float32), jnp.zeros((B, cw), jnp.float32))
-
-    def f(qq, vv, uu):
-        o = jax_ffi.step(qq, vv, jargs[2], uu, jargs[4], jargs[5], substeps=S, iterations=it)
-        return o[0], o[1], o[2]
-
-    (jq, jv, jw), pull = jax.vjp(f, jargs[0], jargs[1], jargs[3])
-    jg = pull((jnp.asarray(gq), jnp.asarray(gv), jnp.zeros_like(jw)))
-    dev = torch.device("cuda")
-    t = [torch.tensor(np.asarray(x), device=dev) for x in jargs]
-    for k in (0, 1, 3):
-        t[k].requires_grad_(True)
-    tq, tv, tw = torch_ffi.step(*t, substeps=S, iterations=it)[:3]
-    torch.autograd.backward([tq, tv], [torch.tensor(gq, device=dev), torch.tensor(gv, device=dev)])
-    same = lambda x, y: bool(np.array_equal(np.asarray(x), y.detach().cpu().numpy()))
-    rep["torch_vs_jax"] = dict(states=B, substeps=S, qpos=same(jq, tq), qvel=same(jv, tv), warm=same(jw, tw),
-                               g_qpos=same(jg[0], t[0].grad), g_qvel=same(jg[1], t[1].grad),
-                               g_ctrl=same(jg[2], t[3].grad))
-
-
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("scene")
-    ap.add_argument("mode", choices=("forward", "grad", "selffd", "torch", "forms", "tapeverify"))
+    ap.add_argument("mode", choices=("forward", "grad", "selffd", "forms", "tapeverify"))
     ap.add_argument("--states", type=int, default=None)
     ap.add_argument("--substeps", type=int, nargs="+", default=[1, 4])
     ap.add_argument("--mjw-python", default=None)
@@ -551,13 +517,13 @@ def main():
     ap.add_argument("--out", default=None)
     a = ap.parse_args()
     a.adjoint = {k: v for k, v in (("clamp_kv", a.clamp_kv), ("normal", a.normal)) if v is not None}
-    a.states = a.states or dict(forward=256, grad=16, selffd=16, torch=64, forms=256, tapeverify=256)[a.mode]
+    a.states = a.states or dict(forward=256, grad=16, selffd=16, forms=256, tapeverify=256)[a.mode]
     global MAX_CONTACTS
     MAX_CONTACTS = a.max_contacts
     m = load(a.scene)
     rep = dict(scene=a.scene, mode=a.mode, iterations=a.iterations or int(m.opt.iterations), nv=int(m.nv), nbody=int(m.nbody), npair=int(m.npair), states=a.states,
                mujoco=mujoco.__version__, seed=a.seed, adjoint=a.adjoint)
-    dict(forward=cmd_forward, grad=cmd_grad, selffd=cmd_selffd, torch=cmd_torch, forms=cmd_forms, tapeverify=cmd_tapeverify)[a.mode](a, m, rep)
+    dict(forward=cmd_forward, grad=cmd_grad, selffd=cmd_selffd, forms=cmd_forms, tapeverify=cmd_tapeverify)[a.mode](a, m, rep)
     txt = json.dumps(rep, indent=1)
     print(txt)
     if a.out:

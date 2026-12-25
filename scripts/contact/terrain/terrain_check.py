@@ -147,22 +147,12 @@ def cmd_check(a):
         meta = json.loads(Path(a.model).with_suffix(".json").read_text())
         kw = dict(model=mujoco.MjModel.from_xml_path(str(Path(a.model).with_suffix(".xml"))),
                   foot_pairs=meta["foot_pairs"], com_body=meta["com_body"])
-    if a.api == "jax":
-        from nablaengine import jax_ffi
-        engine = jax_ffi.init(terrain=cfg, **kw).get("engine")
-        jax_ffi.set_terrain(ter)
-        q1, v1, _, info_ = jax_ffi.forward(f("qpos"), f("qvel"), f("warm"), f("ctrl"), fr, com,
-                                           iterations=int(r["iterations"]), substeps=S)
-        q1, v1, info_ = np.asarray(q1), np.asarray(v1), np.asarray(info_)
-    else:
-        import torch
-        from nablaengine import torch_ffi
-        engine = torch_ffi.init(terrain=cfg, **kw).get("engine")
-        torch_ffi.set_terrain(ter)
-        t = lambda x: torch.from_numpy(x).cuda()
-        q1, v1, _, info_ = torch_ffi.forward(t(f("qpos")), t(f("qvel")), t(f("warm")), t(f("ctrl")), t(fr), t(com),
-                                             iterations=int(r["iterations"]), substeps=S)
-        q1, v1, info_ = q1.cpu().numpy(), v1.cpu().numpy(), info_.cpu().numpy()
+    from nablaengine import jax_ffi
+    engine = jax_ffi.init(terrain=cfg, **kw).get("engine")
+    jax_ffi.set_terrain(ter)
+    q1, v1, _, info_ = jax_ffi.forward(f("qpos"), f("qvel"), f("warm"), f("ctrl"), fr, com,
+                                       iterations=int(r["iterations"]), substeps=S)
+    q1, v1, info_ = np.asarray(q1), np.asarray(v1), np.asarray(info_)
     ev = np.linalg.norm(v1 - r["out_qvel"], axis=1) / np.maximum(np.linalg.norm(r["out_qvel"], axis=1), 1e-6)
     eq = np.abs(q1 - r["out_qpos"]).max(1)
     fin = np.isfinite(r["out_qvel"]).all(1) & np.isfinite(r["out_qpos"]).all(1)
@@ -202,52 +192,53 @@ def cmd_grad(a):
     """Gradients against central differences of the engine itself (float32), per world along a random direction of
     qpos (not the root quaternion), qvel and ctrl with a random output cotangent: rel = |fd - an| / max(|fd|, |an|).
     --flat: the flat build on the corpus states (the finite differences' own noise on the floor)."""
-    import torch
+    import jax.numpy as jnp
     from nablaengine.data import fixtures
-    from nablaengine import terrain as T, torch_ffi
+    from nablaengine import jax_ffi, terrain as T
     if a.flat:
         z = fixtures.load_corpus("mf_s0")
         B = a.nworld
         r = dict(qpos=z["qpos"][:B], qvel=z["qvel"][:B], ctrl=z["ctrl"][:B], warm=z["qacc_warmstart"][:B],
                  region=np.zeros(B, int), iterations=a.iterations)
-        torch_ffi.init()
+        jax_ffi.init()
     else:
         r = dict(np.load(a.ref))
         B = min(a.nworld, len(r["qpos"]))
-        torch_ffi.init(terrain=T.TerrainConfig(geoms=str(r["geoms"]), mode=a.mode))
-        torch_ffi.set_terrain(ref_terrain(a.ref))
-    t = lambda k: torch.from_numpy(np.ascontiguousarray(r[k][:B], np.float32)).cuda()
-    qpos, qvel, ctrl, warm = t("qpos"), t("qvel"), t("ctrl"), t("warm")
-    fr, com = torch.ones(B, device="cuda"), torch.zeros(B, 3, device="cuda")
+        jax_ffi.init(terrain=T.TerrainConfig(geoms=str(r["geoms"]), mode=a.mode))
+        jax_ffi.set_terrain(ref_terrain(a.ref))
+    j = lambda k: jnp.asarray(np.ascontiguousarray(r[k][:B], np.float32))
+    qpos, qvel, ctrl, warm = j("qpos"), j("qvel"), j("ctrl"), j("warm")
+    fr, com = jnp.ones(B, jnp.float32), jnp.zeros((B, 3), jnp.float32)
     it = int(r["iterations"])
-    gen = torch.Generator(device="cuda").manual_seed(0)
-    yq = torch.randn(B, qpos.shape[1], device="cuda", generator=gen)
-    yv = torch.randn(B, qvel.shape[1], device="cuda", generator=gen)
+    rng = np.random.default_rng(0)
+    yq = rng.standard_normal((B, qpos.shape[1])).astype(np.float32)
+    yv = rng.standard_normal((B, qvel.shape[1])).astype(np.float32)
 
     def out(q, v, u):
-        q1, v1, _, info = torch_ffi.forward(q, v, warm, u, fr, com, iterations=it)
-        return (yq * q1).sum(1).double() + (yv * v1).sum(1).double(), info[:, 1]
+        q1, v1, _, info = jax_ffi.forward(q, v, warm, u, fr, com, iterations=it)
+        return (yq * np.asarray(q1)).sum(1, dtype=np.float64) + (yv * np.asarray(v1)).sum(1, dtype=np.float64), np.asarray(info[:, 1])
 
-    xs = [qpos.clone().requires_grad_(), qvel.clone().requires_grad_(), ctrl.clone().requires_grad_()]
-    q1, v1, _ = torch_ffi.step(xs[0], xs[1], warm, xs[2], fr, com, iterations=it)
-    ((yq * q1).sum() + (yv * v1).sum()).backward()
+    fw = jax_ffi.forward(qpos, qvel, warm, ctrl, fr, com, iterations=it, tape=True)
+    bw = jax_ffi.backward(fw[4], fr, com, jnp.asarray(yq), jnp.asarray(yv))
+    grads = [np.asarray(bw[k], np.float64) for k in range(3)]
     res = dict(nworld=B, flat=bool(a.flat), geoms=None if a.flat else str(r["geoms"]))
     region = np.asarray(r["region"][:B])
-    for name, x, eps in (("qpos", qpos, a.eps_q), ("qvel", qvel, a.eps_v), ("ctrl", ctrl, a.eps_u)):
-        d = torch.randn(x.shape, device="cuda", generator=gen)
+    for name, x, eps in (("qpos", np.asarray(qpos), a.eps_q), ("qvel", np.asarray(qvel), a.eps_v),
+                         ("ctrl", np.asarray(ctrl), a.eps_u)):
+        d = rng.standard_normal(x.shape).astype(np.float32)
         if name == "qpos":
             d[:, 3:7] = 0.0
-        d /= d.norm(dim=1, keepdim=True)
+        d /= np.linalg.norm(d, axis=1, keepdims=True)
         args = [qpos, qvel, ctrl]
         k = ("qpos", "qvel", "ctrl").index(name)
         ap, am = list(args), list(args)
-        ap[k], am[k] = x + eps * d, x - eps * d
+        ap[k], am[k] = jnp.asarray(x + eps * d), jnp.asarray(x - eps * d)
         lp, np_ = out(*ap)
         lm, nm = out(*am)
-        fd = ((lp - lm) / (2 * eps)).cpu().numpy()
-        an = (xs[k].grad * d).sum(1).double().cpu().numpy()
+        fd = (lp - lm) / (2 * eps)
+        an = (grads[k] * d).sum(1)
         rel = np.abs(fd - an) / np.maximum(np.maximum(np.abs(fd), np.abs(an)), 1e-12)
-        same = (np_ == nm).cpu().numpy()
+        same = np_ == nm
         res[name] = dict(rel_median=float(np.median(rel[same])), rel_p90=float(np.quantile(rel[same], 0.9)),
                          same_contacts=float(same.mean()))
         if not a.flat:
@@ -262,24 +253,26 @@ def cmd_grad64(a):
     (mj_step on REF.mjb, tolerance 1e-12, the same iterations) along a random direction of qpos (not the root
     quaternion), qvel and ctrl per world with a random output cotangent, on the worlds whose forward agrees with
     MuJoCo C (qvel relative < 1e-4), per region; the fixture's G1 (its terrain build, --mode)."""
+    import jax.numpy as jnp
     import mujoco
-    import torch
-    from nablaengine import terrain as T, torch_ffi
+    from nablaengine import jax_ffi, terrain as T
     r = np.load(a.ref)
     m = mujoco.MjModel.from_binary_path(str(Path(a.ref).with_suffix(".mjb")))
     S = int(r["substeps"]) if "substeps" in r.files else 4
     rng = np.random.default_rng(1)
     idx = np.nonzero(np.isin(r["region"], a.regions))[0][:a.nworld]
     B = len(idx)
-    torch_ffi.init(terrain=T.TerrainConfig(geoms=str(r["geoms"]), mode=a.mode))
-    torch_ffi.set_terrain(ref_terrain(a.ref))
+    jax_ffi.init(terrain=T.TerrainConfig(geoms=str(r["geoms"]), mode=a.mode))
+    jax_ffi.set_terrain(ref_terrain(a.ref))
     f64 = lambda k: np.asarray(r[k][idx], np.float64)
-    t = lambda x: torch.from_numpy(np.ascontiguousarray(x, np.float32)).cuda()
-    xs = [t(f64("qpos")).requires_grad_(), t(f64("qvel")).requires_grad_(), t(f64("ctrl")).requires_grad_()]
+    j = lambda x: jnp.asarray(np.ascontiguousarray(x, np.float32))
     yq, yv = rng.standard_normal((B, m.nq)), rng.standard_normal((B, m.nv))
-    q1, v1, _ = torch_ffi.step(xs[0], xs[1], t(f64("warm")), xs[2], torch.ones(B, device="cuda"),
-                               torch.zeros(B, 3, device="cuda"), iterations=a.iterations, substeps=S)
-    ((t(yq) * q1).sum() + (t(yv) * v1).sum()).backward()
+    fr, com = jnp.ones(B, jnp.float32), jnp.zeros((B, 3), jnp.float32)
+    fw = jax_ffi.forward(j(f64("qpos")), j(f64("qvel")), j(f64("warm")), j(f64("ctrl")), fr, com,
+                         iterations=a.iterations, substeps=S, tape=True)
+    v1n = np.asarray(fw[1], np.float64)
+    bw = jax_ffi.backward(fw[4], fr, com, j(yq), j(yv), substeps=S)
+    grads = [np.asarray(bw[k], np.float64) for k in range(3)]
     m.opt.iterations, m.opt.tolerance, m.opt.ls_tolerance = a.iterations, 1e-12, 1e-12
     d = mujoco.MjData(m)
 
@@ -290,14 +283,13 @@ def cmd_grad64(a):
             mujoco.mj_step(m, d)
         return d.qpos.copy(), d.qvel.copy()
 
-    v1n = v1.detach().cpu().numpy().astype(np.float64)
     fv = np.array([np.linalg.norm(v1n[i] - run(*(f64(k)[i] for k in ("qpos", "qvel", "ctrl", "warm")))[1])
                    / max(np.linalg.norm(run(*(f64(k)[i] for k in ("qpos", "qvel", "ctrl", "warm")))[1]), 1e-6)
                    for i in range(B)])
     agree = fv < 1e-4
     res = dict(nworld=B, regions=a.regions, mode=a.mode, iterations=a.iterations, forward_agree_share=float(agree.mean()))
     for k, name in enumerate(("qpos", "qvel", "ctrl")):
-        an = xs[k].grad.cpu().numpy().astype(np.float64)
+        an = grads[k]
         rel = []
         for i in range(B):
             u = rng.standard_normal(an.shape[1])
@@ -340,68 +332,64 @@ def cmd_eval(a):
 def cmd_flathf(a):
     """The engine on the corpus states (one control step): --build flat (the floor plane) or a terrain build whose
     terrain is one flat heightfield at z = 0 (--mode analytic / native) without the floor; writes q1, v1, info."""
-    import torch
+    import jax.numpy as jnp
     from nablaengine.data import fixtures
-    from nablaengine import terrain as T, torch_ffi
+    from nablaengine import jax_ffi, terrain as T
     z = fixtures.load_corpus("mf_s0")
     B = a.nworld
     if a.build == "flat":
-        torch_ffi.init()
+        jax_ffi.init()
     else:
-        torch_ffi.init(terrain=T.TerrainConfig(geoms=a.geoms, mode=a.build, cap_points=a.cap_points))
+        jax_ffi.init(terrain=T.TerrainConfig(geoms=a.geoms, mode=a.build, cap_points=a.cap_points))
         n = 201
         ter = T.Terrain()
         ter.hf_head = np.concatenate([[0.0, 0.0, 0.0], np.eye(3).ravel(), [10.0, 10.0, 0.1, 0.1]])[None]
         ter.hf_int = np.array([[n, n, 0, 0]])
         ter.hf_data = np.zeros(n * n)
-        torch_ffi.set_terrain(ter)
-    t = lambda k: torch.from_numpy(np.ascontiguousarray(z[k][:B], np.float32)).cuda()
-    fr = torch.ones(B, device="cuda") if a.unit_friction else t("friction")
-    q1, v1, _, info = torch_ffi.forward(t("qpos"), t("qvel"), t("qacc_warmstart"), t("ctrl"), fr, t("com"),
-                                        iterations=a.iterations)
-    np.savez(a.out, q1=q1.cpu().numpy(), v1=v1.cpu().numpy(), info=info.cpu().numpy())
-    print(f"{a.build}: mean contacts {info[:, 1].float().mean().item():.2f}, flags {int((info[:, 3] != 0).sum())}")
+        jax_ffi.set_terrain(ter)
+    j = lambda k: jnp.asarray(np.ascontiguousarray(z[k][:B], np.float32))
+    fr = jnp.ones(B, jnp.float32) if a.unit_friction else j("friction")
+    q1, v1, _, info = jax_ffi.forward(j("qpos"), j("qvel"), j("qacc_warmstart"), j("ctrl"), fr, j("com"),
+                                      iterations=a.iterations)
+    q1, v1, info = np.asarray(q1), np.asarray(v1), np.asarray(info)
+    np.savez(a.out, q1=q1, v1=v1, info=info)
+    print(f"{a.build}: mean contacts {info[:, 1].mean():.2f}, flags {int((info[:, 3] != 0).sum())}")
 
 
 def cmd_time(a):
-    """Time per control step (CUDA events, median of --reps) of the forward and of the forward with the backward, at
+    """Time per control step (median of --reps) of the forward and of the forward with the backward, at
     --nworld worlds: the reference's states tiled; --mode flat (the floor build on the same states, no terrain),
     analytic or native."""
-    import torch
-    from nablaengine import terrain as T, torch_ffi
+    import time
+    import jax
+    import jax.numpy as jnp
+    from nablaengine import jax_ffi, terrain as T
     r = np.load(a.ref)
     if a.mode == "flat":
-        torch_ffi.init()
+        jax_ffi.init()
     else:
-        torch_ffi.init(terrain=T.TerrainConfig(geoms=str(r["geoms"]), mode=a.mode))
-        torch_ffi.set_terrain(ref_terrain(a.ref))
+        jax_ffi.init(terrain=T.TerrainConfig(geoms=str(r["geoms"]), mode=a.mode))
+        jax_ffi.set_terrain(ref_terrain(a.ref))
     B = a.nworld
     idx = np.arange(B) % len(r["qpos"])
-    t = lambda k: torch.from_numpy(np.ascontiguousarray(r[k][idx], np.float32)).cuda()
-    qpos, qvel, ctrl, warm = t("qpos"), t("qvel"), t("ctrl"), t("warm")
-    fr, com = torch.ones(B, device="cuda"), torch.zeros(B, 3, device="cuda")
+    j = lambda k: jnp.asarray(np.ascontiguousarray(r[k][idx], np.float32))
+    qpos, qvel, ctrl, warm = j("qpos"), j("qvel"), j("ctrl"), j("warm")
+    fr, com = jnp.ones(B, jnp.float32), jnp.zeros((B, 3), jnp.float32)
+    it = int(r["iterations"])
 
-    def fwd():
-        torch_ffi.forward(qpos, qvel, warm, ctrl, fr, com, iterations=int(r["iterations"]))
+    fwd = jax.jit(lambda q, v, w, u: jax_ffi.forward(q, v, w, u, fr, com, iterations=it)[0])
+    both = jax.jit(jax.grad(lambda u: sum(x.sum() for x in jax_ffi.step(
+        qpos, qvel, warm, u, fr, com, iterations=it)[:2])))
 
-    u = ctrl.clone().requires_grad_()
-
-    def both():
-        q1, v1, _ = torch_ffi.step(qpos, qvel, warm, u, fr, com, iterations=int(r["iterations"]))
-        (q1.sum() + v1.sum()).backward()
-
-    res = dict(mode=a.mode, nworld=B, gpu=torch.cuda.get_device_name())
-    for name, f in (("forward_ms", fwd), ("forward_backward_ms", both)):
+    res = dict(mode=a.mode, nworld=B, gpu=str(jax.devices()[0]))
+    for name, f in (("forward_ms", lambda: fwd(qpos, qvel, warm, ctrl)), ("forward_backward_ms", lambda: both(ctrl))):
         for _ in range(3):
-            f()
+            jax.block_until_ready(f())
         ts = []
         for _ in range(a.reps):
-            e0, e1 = torch.cuda.Event(enable_timing=True), torch.cuda.Event(enable_timing=True)
-            e0.record()
-            f()
-            e1.record()
-            torch.cuda.synchronize()
-            ts.append(e0.elapsed_time(e1))
+            t0 = time.perf_counter()
+            jax.block_until_ready(f())
+            ts.append((time.perf_counter() - t0) * 1e3)
         res[name] = round(float(np.median(ts)), 3)
     print(json.dumps(res))
 
@@ -482,18 +470,19 @@ def cmd_raysref(a):
 
 
 def cmd_rays(a):
-    """torch_ffi.raycast against raysref's MuJoCo Warp rays: distance differences and hit agreement per pattern."""
-    import torch
-    from nablaengine import terrain as T, torch_ffi
+    """jax_ffi.raycast against raysref's MuJoCo Warp rays: distance differences and hit agreement per pattern."""
+    import jax
+    import jax.numpy as jnp
+    from nablaengine import jax_ffi, terrain as T
     z = np.load(a.rays)
-    torch_ffi.init(terrain=T.TerrainConfig(geoms="feet", mode=a.mode))
-    torch_ffi.set_terrain(ref_terrain(a.ref))
-    pos, rot = torch.from_numpy(z["pos"]).cuda(), torch.from_numpy(z["rot"]).cuda()
+    jax_ffi.init(terrain=T.TerrainConfig(geoms="feet", mode=a.mode))
+    jax_ffi.set_terrain(ref_terrain(a.ref))
+    pos, rot = jnp.asarray(z["pos"]), jnp.asarray(z["rot"])
     res = {}
     for name, size, res_, direction, align in RAY_PATTERNS:
-        off, dirs = torch_ffi.grid_pattern(size, res_, direction, device="cuda")
-        o = torch_ffi.raycast(pos, rot, off, dirs, alignment=align)
-        dist, nrm = o["distances"].cpu().numpy(), o["normals_w"].cpu().numpy()
+        off, dirs = jax_ffi.grid_pattern(size, res_, direction)
+        o = jax.jit(lambda p, R: jax_ffi.raycast(p, R, off, dirs, alignment=align))(pos, rot)
+        dist, nrm = np.asarray(o["distances"]), np.asarray(o["normals_w"])
         rd, rn = z[f"{name}_dist"], z[f"{name}_normal"]
         both = (dist >= 0) & (rd >= 0)
         res[name] = dict(rays=int(dist.size), hit_agree=float(((dist >= 0) == (rd >= 0)).mean()),
@@ -508,8 +497,10 @@ def cmd_rays(a):
 
 def cmd_vjp(a):
     """One control step and its ctrl VJP (cotangent: fixed random weights on qpos', qvel') on REF's inputs with the
-    terrain, through --api torch or jax (the same kernels: the two outputs must be bitwise equal); writes --out."""
-    from nablaengine import terrain as T
+    terrain, through jax_ffi; writes --out."""
+    import jax
+    import jax.numpy as jnp
+    from nablaengine import jax_ffi, terrain as T
     r = np.load(a.ref)
     B = len(r["qpos"])
     rng = np.random.default_rng(0)
@@ -525,41 +516,22 @@ def cmd_vjp(a):
         meta = json.loads(Path(a.model).with_suffix(".json").read_text())
         kw = dict(model=mujoco.MjModel.from_xml_path(str(Path(a.model).with_suffix(".xml"))),
                   foot_pairs=meta["foot_pairs"], com_body=meta["com_body"])
-    if a.api == "torch":
-        import torch
-        from nablaengine import torch_ffi
-        torch_ffi.init(terrain=cfg, **kw)
-        torch_ffi.set_terrain(ref_terrain(a.ref))
-        t = lambda x: torch.from_numpy(x).cuda()
-        u = t(f("ctrl")).requires_grad_()
-        q1, v1, _ = torch_ffi.step(t(f("qpos")), t(f("qvel")), t(f("warm")), u, t(fr), t(com), iterations=it)
-        ((t(yq) * q1).sum() + (t(yv) * v1).sum()).backward()
-        out = dict(q1=q1.detach().cpu().numpy(), v1=v1.detach().cpu().numpy(), g=u.grad.cpu().numpy())
-        if a.rays:
-            z = np.load(a.rays)
-            off, dirs = torch_ffi.grid_pattern((1.6, 1.0), 0.1, (0.0, 0.0, -1.0), device="cuda")
-            o = torch_ffi.raycast(t(z["pos"]), t(z["rot"]), off, dirs, alignment="yaw")
-            out["ray_dist"], out["ray_normal"] = o["distances"].cpu().numpy(), o["normals_w"].cpu().numpy()
-    else:
-        import jax
-        import jax.numpy as jnp
-        from nablaengine import jax_ffi
-        jax_ffi.init(terrain=cfg, **kw)
-        jax_ffi.set_terrain(ref_terrain(a.ref))
+    jax_ffi.init(terrain=cfg, **kw)
+    jax_ffi.set_terrain(ref_terrain(a.ref))
 
-        def loss(u):
-            q1, v1, _ = jax_ffi.step(f("qpos"), f("qvel"), f("warm"), u, fr, com, iterations=it)
-            return jnp.sum(yq * q1) + jnp.sum(yv * v1), (q1, v1)
+    def loss(u):
+        q1, v1, _ = jax_ffi.step(f("qpos"), f("qvel"), f("warm"), u, fr, com, iterations=it)
+        return jnp.sum(yq * q1) + jnp.sum(yv * v1), (q1, v1)
 
-        (_, (q1, v1)), g = jax.jit(jax.value_and_grad(loss, has_aux=True))(jnp.asarray(f("ctrl")))
-        out = dict(q1=np.asarray(q1), v1=np.asarray(v1), g=np.asarray(g))
-        if a.rays:
-            z = np.load(a.rays)
-            off, dirs = jax_ffi.grid_pattern((1.6, 1.0), 0.1, (0.0, 0.0, -1.0))
-            o = jax.jit(lambda p, R: jax_ffi.raycast(p, R, off, dirs, alignment="yaw"))(z["pos"], z["rot"])
-            out["ray_dist"], out["ray_normal"] = np.asarray(o["distances"]), np.asarray(o["normals_w"])
+    (_, (q1, v1)), g = jax.jit(jax.value_and_grad(loss, has_aux=True))(jnp.asarray(f("ctrl")))
+    out = dict(q1=np.asarray(q1), v1=np.asarray(v1), g=np.asarray(g))
+    if a.rays:
+        z = np.load(a.rays)
+        off, dirs = jax_ffi.grid_pattern((1.6, 1.0), 0.1, (0.0, 0.0, -1.0))
+        o = jax.jit(lambda p, R: jax_ffi.raycast(p, R, off, dirs, alignment="yaw"))(z["pos"], z["rot"])
+        out["ray_dist"], out["ray_normal"] = np.asarray(o["distances"]), np.asarray(o["normals_w"])
     np.savez(a.out, **out)
-    print(f"vjp ({a.api}): {a.out}")
+    print(f"vjp (jax): {a.out}")
 
 
 def cmd_vjpcmp(a):
@@ -769,7 +741,7 @@ def main():
     p = sub.add_parser("check")
     p.add_argument("--ref", required=True)
     p.add_argument("--scene", default=None, help="the terrain from this scene's binary model (else REF's)")
-    p.add_argument("--api", default="torch", choices=("torch", "jax"))
+    p.add_argument("--api", default="jax", choices=("jax",))
     p.add_argument("--model", default=None, help="an exported robot (MODEL without extension; its reference made with "
                    "the matching scene) instead of the fixture's G1")
     p.add_argument("--maxcon", type=int, default=None)
@@ -817,7 +789,7 @@ def main():
     p = sub.add_parser("vjp")
     p.add_argument("--ref", required=True)
     p.add_argument("--model", default=None, help="an exported robot (MODEL without extension), as check --model")
-    p.add_argument("--api", default="torch")
+    p.add_argument("--api", default="jax")
     p.add_argument("--mode", default="analytic")
     p.add_argument("--rays", default=None)
     p.add_argument("--out", required=True)

@@ -1,17 +1,13 @@
 # API reference
 
-NablaEngine runs B worlds of a MuJoCo model on the GPU, one control step per call, with an analytic adjoint. It has a
-JAX interface (`nablaengine.jax_ffi`, XLA FFI custom calls with `jax.custom_vjp`) and a PyTorch interface
-(`nablaengine.torch_ffi`, `torch.autograd`) over the same CUDA library. This page uses the JAX names; the PyTorch
-functions have the same names, arguments and results (see "PyTorch" below).
+NablaEngine runs B worlds of a MuJoCo model on the GPU, one control step per call, with an analytic adjoint, via a JAX
+XLA FFI interface (`nablaengine.jax_ffi`, custom calls with `jax.custom_vjp`).
 
 ## Overview
 
-- **Two engines, one interface.** The code is generated from the model by one of two engines: the **forest engine**
-  (the default for every model: several kinematic trees, hinge or slide roots, motors, Euler; up to 64 dofs, or 128 as an experimental feature) and the
-  **G1 engine** (single free-tree legged robots, opt-in with `engines.prefer_tree(m)` or `DK_ENGINE=tree`). Callers use
-  the same functions and options with either; `info["engine"]` (`"g1"` or `"forest"`) says which one was built.
-  Details: `docs/engines.md`.
+- **Single unified engine.** CUDA code is generated directly from the MuJoCo model (single-tree legged robots as well as
+  multi-tree arms, hands, free objects, hinge/slide roots, motors, Euler, and up to 128 dofs). `info["engine"]` is
+  always `"forest"`. Details: `docs/engines.md`.
 - **Builds.** The library is generated for the model and compiled by nvcc on first use (about 15 s per GPU
   architecture), then loaded from a cache (`$DK_CACHE_DIR`, default `~/.cache/nablaengine`) keyed by the sources, the
   model, the options, the nvcc version and XLA's FFI headers.
@@ -22,7 +18,7 @@ functions have the same names, arguments and results (see "PyTorch" below).
 ```python
 info = jax_ffi.init(model_dir=None, model=None, foot_pairs=None, terrain=None, com_body=None, params=None,
                     max_contacts=None, max_rows=None, motor_limits=None, contact_forces=False, actuator=None,
-                    contact_surrogate=False, foot_wrench=None, contact_frame=False, contact_grad=False,
+                    contact_surrogate=False, foot_wrench=None, contact_frame=False,
                     noslip_pairs=None, foot_normal=False, capacity_diag=False)
 ```
 
@@ -168,18 +164,17 @@ MJX's `kinematics` + `com_pos` + `com_vel`, with VJP: `qpos_n` (B, nq) with norm
 `xpos` (B, nbody, 3), `xquat` (B, nbody, 4) (world body included), `cvel` (B, nbody, 6) twists [angular; linear],
 `subtree_com` (B, nbody, 3). `step(..., kinematics=True)` computes them for the output state inside the step;
 `kinematics()` is for other states and gives the same bits on a step's output. `kinematics_forward` /
-`kinematics_backward` are the versions without `custom_vjp`. On forest models the step library's kernels do not cover
-(several trees, slides, free bodies other than body 1) these calls go through `dyn_query.kinematics` automatically.
-`torch_ffi.kinematics` and `torch_ffi.step` / `forward` / `backward` with kinematics do the same; the library then has
-to be loaded with `torch_ffi.init(model=...)`, not from a prebuilt artifact alone. A call that would run the library's
-kinematics kernels on a model they do not cover raises `ValueError` naming `info["kinematics_error"]`.
+`kinematics_backward` are the versions without `custom_vjp`. On models the step library's kernels do not cover
+(several trees, slides, free bodies other than body 1) these calls go through `queries/dynamics` automatically.
+A call that would run the library's kinematics kernels on a model they do not cover raises `ValueError` naming
+`info["kinematics_error"]`.
 
 ## Contact forces
 
 ```python
-info = jax_ffi.init(contact_forces="substeps", foot_wrench=True, contact_frame=True)   # any subset; either engine
+info = jax_ffi.init(contact_forces="substeps", foot_wrench=True, contact_frame=True)
 q1, v1, w1, con = jax_ffi.step(qpos, qvel, warm, ctrl, friction, com, contacts=True)
-c = jax_ffi.contact_table(con)       # dict of arrays; torch_ffi.contact_table gives the same keys
+c = jax_ffi.contact_table(con)       # dict of arrays
 ```
 
 | `init` option | values | effect |
@@ -202,30 +197,8 @@ keys `valid`, `pair`, `dist`, `pos`, `normal`, `force`, `force_normal`; with `co
 pair ids to geoms. The tangents follow MuJoCo's frame convention (plane-capsule contacts use the capsule axis; use
 `contact_frame=True` to get it). The foot moment is about the foot body's origin.
 
-Limits: forward only on the G1 engine; condim-4 torsional moments in `foot_moment` are not validated. Measured
-against float64 MuJoCo C on G1 states: per-contact force median relative error 4.7e-6.
-
-### Gradients of the contact output (`contact_grad`, forest engine)
-
-```python
-info = jax_ffi.init(contact_forces="substeps", foot_wrench=True, contact_frame=True, contact_grad=True)
-def loss(qpos, qvel, ctrl):
-    q1, v1, w1, con = jax_ffi.step(qpos, qvel, warm, ctrl, friction, com, contacts=True)
-    c = jax_ffi.contact_table(con)
-    return jnp.sum(c["foot_force"][..., 2] ** 2) + jnp.sum(c["force_normal"])
-g = jax.grad(loss, (0, 1, 2))(qpos, qvel, ctrl)
-# lower level: backward(tape, friction, com, g_qpos, g_qvel, g_contacts=g_con)
-```
-
-Makes the contact output of `step` differentiable (PyTorch: `torch_ffi.init(contact_grad=True)`). Differentiated:
-`dist`, `pos`, `normal`, `force`, `force_normal`, `tangent1`, `foot_force`, `foot_moment` (and `foot_fnet_max` /
-`foot_fup_max`, derived from `foot_force`). Not differentiated: `pair`, `element`, `foot_fn_max`. The derivative is
-that of the active set at the state: the output jumps where the contact set or a row's zone changes. Without a contact
-cotangent results are bitwise those of the build without it.
-
-Limits: pyramidal cone, condim 1 and 3; not with `contact_surrogate` or BAM. Measured (G1, exact mode, float64
-MuJoCo C central differences): gradient of last-substep forces, median relative error 1.1e-4 (qpos), 2.6e-5 (qvel),
-1.3e-5 (ctrl).
+Limits: forward only; condim-4 torsional moments in `foot_moment` are not validated. Measured against float64 MuJoCo C
+on G1 states: per-contact force median relative error 4.7e-6.
 
 ## Diagnostics and capacities
 
@@ -258,7 +231,7 @@ makes the diagnostics readers warn when these are non-zero. Mask or reset flagge
 
 ```python
 info = jax_ffi.init(..., capacity_diag=True)              # forward()'s info becomes (B, 6)
-contacts_found, rows_needed = jax_ffi.capacity_counts(info)   # (B,) int32 each; torch_ffi.capacity_counts likewise
+contacts_found, rows_needed = jax_ffi.capacity_counts(info)   # (B,) int32 each
 ```
 
 Per world, the largest over the call's substeps of the contacts the collision found and the rows the assembly needed,
@@ -354,8 +327,8 @@ Notes per field:
   com = np.concatenate([com_offset, P.pack(m.nv, actuator_kp=kp, actuator_kv=d["actuator_kv"])], 1)
   ```
 
-  Every actuator must be a position servo on a hinge or slide (MJCF `<position>`, gear 1); other actuators, the BAM
-  servo model, torque-speed limits, noslip and the elliptic cone raise `ValueError`. Gradients are exact with
+  Every actuator must be a position servo on a hinge or slide (MJCF `<position>`, gear 1); other actuators,
+  torque-speed limits, noslip and the elliptic cone raise `ValueError`. Gradients are exact with
   `clamp_kv=1`; a clamped actuator's kp gets no gradient. With every world at the model's values `actuator_kv` alone
   is bitwise the build without `params`; with `actuator_kp` some models differ by rounding (G1: qvel 1.2e-7 relative
   median after one substep). Measured against float64 MuJoCo C (`scripts/forest/actuator_gains_check.py`, most worlds
@@ -385,7 +358,7 @@ The G1 engine raises `ValueError` for every forest-only field; route a G1-class 
 ```python
 P = PhysicsParams(("foot_offset",))   # feet ("left_ankle_roll_link", "right_ankle_roll_link"),
                                       # foot_line=(-0.064, 0.142) (heel, toe; m), foot_axis=(1, 0, 0)
-info = jax_ffi.init(model=m, foot_pairs=fp, params=P, foot_normal=True, contact_grad=True)
+info = jax_ffi.init(model=m, foot_pairs=fp, params=P, foot_normal=True)
 com = np.concatenate([com_offset, P.pack(m.nv, foot_offset=s)], 1)   # s (B, 4): heel, toe left; heel, toe right
 q1, v1, w1, con = jax_ffi.step(qpos, qvel, warm, ctrl, friction, com, contacts=True)
 fn = jax_ffi.contact_table(con)["foot_normal"]   # (B, 4) N: left heel, left toe, right heel, right toe
@@ -393,45 +366,39 @@ fn = jax_ffi.contact_table(con)["foot_normal"]   # (B, 4) N: left heel, left toe
 
 - `foot_offset` (>= 0, m): each foot contact uses distance d + s(x), with s linear from heel to toe along the foot.
   The support sinks by s; 0 is the model, bitwise. Gradients flow to the offsets and through the contact point.
-- `foot_normal=True` (needs `foot_offset`): splits each foot's normal force into heel and toe; differentiable with
-  `contact_grad=True`.
+- `foot_normal=True` (needs `foot_offset`): splits each foot's normal force into heel and toe.
 - Sand: `TerrainConfig(terrain_sand=True)` gives each terrain element a sand fraction, so the offset applies only on
   sand (`docs/terrain.md`).
 
-Limits: sphere or capsule feet; not with noslip or `contact_surrogate`; G1 engine refuses. Measured (G1, exact mode,
+Limits: sphere or capsule feet; not with noslip or `contact_surrogate`. Measured (G1, exact mode,
 float64 MuJoCo C central differences): offset gradient median relative error 3.0e-5.
 
 ## Actuator models (`actuator=`)
 
 ```python
-info = jax_ffi.init(..., actuator="unitree_g1")      # also torch_ffi.init / EnginePhysics
+info = jax_ffi.init(..., actuator="unitree_g1")      # also EnginePhysics
 info = jax_ffi.init(..., motor_limits="unitree_g1")  # permanent alias; passing both raises ValueError
 ```
 
-The model defines the actuators (MuJoCo semantics). `actuator=` adds a model on top (`nablaengine.actuators`):
+The model defines the actuators (MuJoCo semantics). `actuator=` adds a model on top (`nablaengine.motor`):
 
 - `None` (default): the model's actuators unchanged.
 - **Torque-speed limits**: a preset (`"unitree_g1"`, `"mjlab_g1_dc"`), a `motor.MotorLimits`, a `{joint regex:
-  MotorCurve}` dict, or `actuators.Actuators((joint_regex, actuators.TorqueSpeed(curve)), ...)`. Each force is limited
+  MotorCurve}` dict, or `motor.Actuators((joint_regex, motor.TorqueSpeed(curve)), ...)`. Each force is limited
   by |f| <= min(peak, max(0, c - k |qdot|)), with separate driving and braking curves; the model's force range still
   applies. Custom curves: `motor.MotorCurve.unitree(y1, y2, x1, x2)` or `motor.MotorCurve.dc(saturation_effort,
-  velocity_limit, effort_limit)`. Both engines. Measured (G1, forward against MuJoCo
+  velocity_limit, effort_limit)`. Measured (G1, forward against MuJoCo
   Warp): qvel median relative error 1.4e-6.
-- **BAM**: `"bam"` or `actuators.Bam(params="xl330/m6", kp_fw=200, vin_nom=7.4, vin_min=6.0,
-  max_current="firmware")`, the Dynamixel XL330 servo model for single-tree robots. `step` / `forward` then take and
-  return the state `act` (B, `info["act_words"]`), differentiable (`backward(..., act=, g_act=)`). See
-  `docs/actuators.md`.
 
 `info["actuator"]` names the option (`None` without one).
 
-**Muscles and activation dynamics** (forest engine; experimental): a model with MuJoCo muscles or activation states
+**Muscles and activation dynamics** (experimental): a model with MuJoCo muscles or activation states
 needs no option; `act` (MuJoCo's `d.act`, `info["act_words"]` = na) is then required in `forward` / `step` /
 `make_step` and `backward(..., act=, g_act=)`. See `docs/equality.md`.
 
 ## Unsupported models and capability codes
 
-`init`, `check_model`, `EnginePhysics` and `torch_ffi.build` run the capability checker of the model's engine
-(`nablaengine.model.capability`) before building. A model outside the scope raises `UnsupportedModel` (a subclass of
+`init`, `check_model`, and `EnginePhysics` run the capability checker (`nablaengine.model.capability`) before building. A model outside the scope raises `UnsupportedModel` (a subclass of
 `ValueError` and `AssertionError`) listing the failing codes and values; the engine never silently simulates other
 physics. `check_model(mjm, foot_pairs, torso_id)` raises `ValueError` when a model differs from the loaded library's.
 `DK_ALLOW_UNSUPPORTED` turns named codes into warnings for experiments (`docs/configuration.md`); such results are not
@@ -520,22 +487,6 @@ closest point on each geom, world frame), `normal (B, S, 3)` (geom 1 to geom 2),
 box face ids, `elements=True` the terrain element. On a terrain build `dist_query.TERRAIN` names the terrain as the
 second geom of a pair. Gradients flow from `dist` and `points` to `qpos`.
 
-Limits: forest engine only; plane, sphere, capsule, box, convex mesh, cylinder, ellipsoid (not two planes); up to 128
+Limits: plane, sphere, capsule, box, convex mesh, cylinder, ellipsoid (not two planes); up to 128
 pairs; not with an actuator model, and not with both a terrain and per-world parameters. Check:
-`scripts/forest/dist_query_check.py`.
-
-## PyTorch
-
-```python
-from nablaengine import torch_ffi
-info = torch_ffi.init(device=None, model=m, foot_pairs=fp)   # same build options as jax_ffi.init, plus artifact=
-q1, v1, w1 = torch_ffi.step(qpos, qvel, warm, ctrl, friction, com)   # torch.autograd through qpos, qvel, ctrl
-```
-
-Inputs are contiguous float32 CUDA tensors on one device; nothing is cast or copied implicitly (wrong dtypes, devices
-or shapes raise `TypeError`). `step`, `forward`, `backward`, `kinematics`, `scale_grad`, `contact_table`,
-`capacity_counts` and `read_diagnostics` mirror the JAX functions, and outputs and gradients are bitwise those of
-`jax_ffi` on the same GPU. Calls run on torch's current stream without host synchronization after the first upload,
-so they can be captured in a CUDA graph (call `init(device)` first), and are `torch.library` custom ops under
-`torch.compile`. Build an artifact ahead of time with `python -m nablaengine.torch_ffi build [--arch sm_XY ...]`;
-loading it needs only torch, NumPy and the NVIDIA driver (`DK_TORCH_ARTIFACT` selects one).
+`scripts/queries/dist_query_check.py`.

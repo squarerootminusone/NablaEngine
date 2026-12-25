@@ -160,7 +160,7 @@ def loss(ctrl):
 g = jax.jit(jax.grad(loss))(ctrl)      # through the analytic adjoint
 ```
 
-PyTorch: [`docs/api_torch.md`](docs/api_torch.md). Upstream's full README: [`docs/upstream-README.md`](docs/upstream-README.md).
+Upstream's full README: [`docs/upstream-README.md`](docs/upstream-README.md).
 
 ## Limitations
 
@@ -180,27 +180,30 @@ The [status board](https://paulm.ist/NablaEngine/) lists every open problem. Fou
 
 ```text
 NablaEngine/
-├── src/nablaengine/          the package
-│   ├── forest_engine/        code generator for general MuJoCo models (the default engine; .py + co-located .cuh)
-│   ├── g1_engine/            code generator for one free tree: the G1 and other legged robots
-│   ├── engine_common/        shared collision, kinematics, solver, terrain, and core CUDA headers (*.cuh)
-│   ├── jax_ffi.py            JAX interface (XLA FFI)
-│   ├── torch_ffi.py          PyTorch interface
-│   ├── sources.py            CUDA source generation
-│   ├── compiler.py           build and cache of the CUDA library
+├── src/nablaengine/          the package (JAX XLA FFI, domain-organized .py + co-located .cuh)
+│   ├── jax_ffi.py            JAX interface (XLA FFI) and EnginePhysics
 │   ├── config.py             every DK_* switch in one place
-│   ├── model/                what a MuJoCo model needs and which engine takes it
-│   ├── envs/                 DeepMind Control Suite and Brax tasks
-│   ├── sensors/              cameras, rays and height scan, with gradients
-│   └── actuators/            the BAM servo model
+│   ├── params.py             PhysicsParams per-world randomization spec
+│   ├── terrain.py            Terrain and TerrainConfig spec
+│   ├── engine/               forward step, backward adjoint, assembly, capacity (nb64/nb128/nv128), per_world
+│   ├── contact/              shapes, convex/box CCD, friction (elliptic/anchor/noslip), margin, terrain, gradients, passes
+│   ├── components/           bodies (kinematics, inertials, deformable, free_gyro, world_forces), joints, tendons, actuators, equality
+│   ├── solver/               Newton line-search solver and packed/blocked Cholesky linear algebra
+│   ├── queries/              contact_forces, dynamics, distance, object_geometry, capacity_diag
+│   ├── sensors/              cameras, rays (CUDA/OptiX) and height scan, with gradients
+│   ├── envs/                 DeepMind Control Suite and Brax tasks, MJCF conversion
+│   ├── model/                capability checks, model topology queries, invweight, gravcomp
+│   ├── codegen/              CUDA source assembly, nvcc compiler/cache, FFI shims and command buffers
+│   ├── data/                 fixtures, asset manifest, and path lookup
+│   └── testing/              check harness, provenance, float64 JAX reference
 ├── parity/                   checks against MuJoCo C in float64
 │   ├── hoi/                  the ladder of scenes
 │   ├── run_parity.sh         portable CUDA parity runner
 │   ├── results/              one summary per engine commit
 │   └── report/               the status board (status.py)
-├── scripts/                  setup_env.sh, verify.sh and the checks it runs
-├── benchmarks/               accuracy and speed benchmarks
-├── examples/                 hand_grasp.py, train_bptt.py
+├── scripts/                  setup_env.sh, verify.sh and domain-mirrored check scripts
+├── benchmarks/               accuracy, diffsim, mimic, and paper benchmarks
+├── examples/                 hand_grasp.py
 ├── fixtures/                 the G1 model and the other robots
 ├── docs/                     documentation
 ├── assets.sha256             pinned manifest for externalized binary corpora/fixtures
@@ -209,8 +212,8 @@ NablaEngine/
 
 ## Documentation
 
-- [`docs/api.md`](docs/api.md), [`docs/api_torch.md`](docs/api_torch.md): the JAX and PyTorch interfaces.
-- [`docs/engines.md`](docs/engines.md): the forest and G1 engines, what each supports.
+- [`docs/api.md`](docs/api.md): the JAX interface (`nablaengine.jax_ffi`), parameters, queries and diagnostics.
+- [`docs/engines.md`](docs/engines.md): the engine's supported model scope, features and limits.
 - [`docs/configuration.md`](docs/configuration.md): every environment variable and build switch.
 - [`docs/sensors.md`](docs/sensors.md): per-world objects and sensors.
 - [`docs/terrain.md`](docs/terrain.md), [`docs/equality.md`](docs/equality.md), [`docs/robots.md`](docs/robots.md),

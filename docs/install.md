@@ -5,11 +5,10 @@
 ```bash
 python3.12 -m venv .venv && . .venv/bin/activate
 pip install "nablaengine[jax,cuda]"         # JAX 0.12 with its CUDA 12 plugin
-pip install "nablaengine[torch]"            # or: the PyTorch interface (on a V100 torch from https://download.pytorch.org/whl/cu126)
 export NVCC=/path/to/cuda-12.x/bin/nvcc     # unless nvcc is on PATH; the pip wheel nvidia-cuda-nvcc-cu12 has only ptxas
 ```
 
-Extras: `jax` (the JAX interface), `cuda` (JAX on NVIDIA GPUs), `torch` (the PyTorch interface), `manip` and `checks`
+Extras: `jax` (the JAX interface), `cuda` (JAX on NVIDIA GPUs), `manip` and `checks`
 (as in `pyproject.toml`). The wheel includes the default fixtures: the G1 model (`fixtures/mjlab`: `g1_train.mjb`,
 `g1_meta.json`, its licence and README) and the corpus `mf_s0`, so the quick start of `README.md` runs as is. The
 fixtures are looked up in this order: `DK_FIXTURES` / `DK_BENCH_DATA`, then `fixtures/mjlab` / `benchmarks/data` of a
@@ -50,20 +49,6 @@ The package needs no build step: `PYTHONPATH=<checkout>/src`, a `.pth` file or `
 and the reference data are found in the checkout (`fixtures/mjlab`, `benchmarks/data`); a package installed from a
 wheel uses its packaged copy of the model and of `mf_s0` (above), `DK_FIXTURES=<checkout>/fixtures/mjlab` selects
 another directory, and `jax_ffi.init(model=<MjModel>, foot_pairs=<foot-floor pair indices>)` passes a model directly.
-
-## PyTorch only
-
-The PyTorch interface needs neither JAX nor MuJoCo Warp:
-
-```bash
-python3.12 -m venv .venv && . .venv/bin/activate
-pip install "numpy>=2.2" mujoco==3.17.0 torch      # on a V100: torch from https://download.pytorch.org/whl/cu126
-export NVCC=/path/to/cuda-12.x/bin/nvcc PYTHONPATH=$PWD/src
-python -m nablaengine.torch_ffi build               # the library for this GPU's architecture, into the cache
-```
-
-The build needs mujoco and nvcc; a process that only runs the interface needs PyTorch, NumPy and the NVIDIA driver,
-so the artifact can be built once and copied (`DK_TORCH_ARTIFACT`, `docs/api_torch.md`).
 
 ## Platform notes
 

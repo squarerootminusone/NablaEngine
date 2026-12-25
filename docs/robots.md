@@ -55,13 +55,15 @@ equivalent of the model (MuJoCo C and MuJoCo Warp ignore the field) and `OUT.jso
 only the full-collision N1 gets the field (its torso, waist, base and hand geoms; the feet-only N1 and Apollo have no
 pair on a touched geom).
 
-Then use the model in either interface:
+Then use the model with `jax_ffi`:
 
 ```python
+from nablaengine import jax_ffi
+
 m = mujoco.MjModel.from_xml_path("models/go2/go2_flat.xml")
 meta = json.load(open("models/go2/go2_flat.json"))
-torch_ffi.init(model=m, foot_pairs=meta["foot_pairs"], com_body=meta["com_body"])
-torch_ffi.step(qpos, qvel, warm, ctrl, friction, com, substeps=meta["substeps_per_control_step"])
+jax_ffi.init(model=m, foot_pairs=meta["foot_pairs"], com_body=meta["com_body"])
+jax_ffi.step(qpos, qvel, warm, ctrl, friction, com, substeps=meta["substeps_per_control_step"])
 ```
 
 A model outside the class raises `UnsupportedModel` with the failing checks before anything is built.

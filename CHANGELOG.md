@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased: this fork (squarerootminusone/NablaEngine), m0 to m33
+## Unreleased: this fork (squarerootminusone/NablaEngine), m0 to m34
 
 Changes on top of 1.0.5. Each merge on `main` has a tag (`m0`, `m1`, ...) and was checked against MuJoCo C in float64
 (`parity/`) before it was merged; the [status board](https://paulm.ist/NablaEngine/) lists each one's results.
@@ -37,6 +37,9 @@ Bigger models:
 - m19: up to 16 child bodies per body.
 
 Fixes:
+- m34: gradients of models with convex cylinder pairs crashed the GPU in m32 and m33 (invalid reads in `k_adjoint`): the
+  cylinder job pool's pre pass returned early only in builds with per-world inverse weights, the others ran on into the
+  adjoint and read outside the tape (`contact/passes/contact_coop.py`).
 - m33: split hinge/slide integration and `__noinline__ integrate_root` across `__syncwarp()` at the end of
   `substep_post` (`engine/forward/step_core.cuh`), working around a `ptxas 12.9` `sm_90` uniform-register miscompile
   triggered on plain G1 (`g1_train.mjb`) in `m32` where `integrate_root` clobbered `UR4` (`&s`) before sibling lanes
@@ -62,6 +65,17 @@ Fixes:
   and removed dangling `del equality, tendon` in `components/bodies/inertials.py`.
 
 Faster, with bitwise the same results:
+- m34: gradients of box-box contacts from native collision, of convex cylinder and of mesh contacts. The lanes of a warp
+  took their workspace slots (`CyWsSlot`) one after the other and ran on alone from there (1.0 to 1.7 of 32 lanes
+  active); now each starts at a slot of its own. GH200, 1,024 worlds, forward + backward against m33: boxstack
+  `7.00 -> 2.58 ms`, S1 `41.7 -> 16.5 ms`, S3 `9.29 -> 6.80 ms`, `margin_mesh.xml` `150 -> 71 ms`; against m31 (m32 and
+  m33 crash, see above) `cyl_ccd.xml` `9.4 -> 3.5 ms`, `cyl_mesh.xml` `46 -> 24 ms`, `margin_convex.xml` `61 -> 40 ms`.
+- m34: `k_ccd` gets a queue per collision routine (`step.defer_queues`), so that a warp doesn't run the box-box and the
+  capsule-box code one after the other, and fewer than 32 pairs per warp while that makes at most 4 warps per SM
+  (`CCD_WARPS`), since a warp takes as long as its slowest pair. The split of an SM's memory into shared memory and L1
+  goes with each launch (`DK_LAUNCH`) instead of being set on the kernel. GH200, forward + backward against m33: P2P
+  `-1.0%` (1,024 worlds), `-1.7%` (2,048), `-1.4%` (4,096), training `106.4 -> 105.8 ms/upd`; forward of boxstack
+  `-4.7%`, of S3 `-1.9%`.
 - m33: GH200 (`sm_90`) Tier 2 bitwise CUDA optimizations (100% `uint32` bitwise identical to `m31` on P2P and plain
   G1, 0 `compute-sanitizer` errors, zero new user knobs):
   - Fast `k_pre_a` Phase 1 (`engine/assembly/source.cuh`, `engine/forward/{step_core,engine_host}.cuh`,

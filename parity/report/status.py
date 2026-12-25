@@ -186,6 +186,11 @@ CHANGES = [
          before="Kernels waited for others whose results they did not need yet, and the G1 without objects crashed on "
                 "GH200 (a compiler bug that m32 ran into)",
          now="Fix: no crash. Faster (perf patch, same results): P2P training updates take 6% less time"),
+    dict(tag="m34", name="Faster gradients of box, cylinder and mesh contacts", applies="always on",
+         before="Threads working on these contacts got their workspace one after the other and then ran almost alone. In "
+                "m32 and m33, gradients of cylinder contacts crashed",
+         now="Fix: no crash. Faster (perf patch, same results): forward + backward is 2.7× faster with three stacked "
+             "boxes"),
 ]
 
 # Open upgrade directions: (direction, metric key, metric label, status, next step). Metrics come from tracker.json.
@@ -217,18 +222,15 @@ OPEN = [
     ("Scene size", "256", "collision shapes per scene that terrain builds allow", "open",
      "m12 lifted the limit elsewhere; check scenes of about 400 shapes"),
     ("Cylinder contacts", "2.7×", "slower backward pass with P2P's cylinder tools than with a cube", "open",
-     "cheaper cylinder contacts, or reuse contacts across substeps"),
+     "measure again: m34 made gradients of cylinder contacts much faster"),
     ("Forward solve speed", "1.25 ms", "P2P's forward + backward per control step at 1,024 worlds on a GH200 (1.58 ms "
      "in m31)", "open",
      "the matrix factorization in the Newton solve, a third of the solver's time"),
     ("Backward kernel size", "264 KB", "of machine code in P2P's backward kernel", "open",
      "move more of the contact and solver code into kernels of their own"),
-    ("Gradients of cylinder contacts", "crash", "on the GPU in m32 and m33, in scenes with convex cylinder contacts "
-     "(m31 is fine)", "open",
-     "the fix is tested (gradients as accurate as m31's) and waits to be merged"),
-    ("Backward pass with touching boxes", "63%", "of the backward kernel's samples wait for its code to load, with a "
-     "stack of three boxes (14% in P2P)", "open",
-     "merge the tested fix: 2.7× faster with the three boxes, same results"),
+    ("Backward pass in bigger scenes", "67%", "of the backward kernel's samples wait for its code to load, with 65 "
+     "joints and touching boxes", "open",
+     "m34 made these scenes up to 2.7× faster; next, split this kernel into smaller ones"),
     ("Contact order", "12%", "faster P2P updates with the hand's box contacts batched across worlds", "open",
      "m26 adds the fixed order (opt-in) and P2P uses it; next, make it the default for every scene"),
     ("Flat plate along a deformable roll", "0.96×", "the roll's plate force at 12 mm (53 N) against the finite-element "

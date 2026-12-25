@@ -34,6 +34,7 @@ import traceback
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
+REPO = HERE.parents[1]
 TARGETS_ALL = ("sm_70", "sm_86", "sm_90", "sm_120")
 TARGETS_CASE = ("sm_86", "sm_90")  # option and environment cases (base cases: every target)
 # knobs that never change generated source (paths, caches, run time, test fixtures)
@@ -87,9 +88,7 @@ VALUE_KNOBS = {"DK_FP32_DEFINES": [" ", "CV_EPA_C=1 SPLIT_NCON=32 SPLIT_NEFC=128
 def knob_values():
     """{DK_X: [values]} from docs/configuration.md: 1 plus short backquoted values in the knob's row."""
     vals = {}
-    doc = HERE.parent / "docs" / "configuration.md"
-    if not doc.exists():
-        return vals
+    doc = REPO / "docs" / "configuration.md"
     for line in doc.read_text().splitlines():
         if not line.startswith("| `DK_"):
             continue
@@ -744,7 +743,7 @@ def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sp = p.add_subparsers(dest="cmd", required=True)
     r = sp.add_parser("run")
-    r.add_argument("--src", default=str(HERE.parent / "src"))
+    r.add_argument("--src", default=str(REPO / "src"))
     r.add_argument("--out", required=True)
     r.add_argument("--shard", default="")
     r.add_argument("--quick", action="store_true")

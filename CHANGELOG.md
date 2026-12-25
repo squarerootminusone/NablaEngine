@@ -135,6 +135,7 @@ Faster, with bitwise the same results:
   `DK_CONTACT_ROLL=1` must unset it.
 
 Tooling:
+- `source_matrix.py` finds `docs/configuration.md` again (since the scripts moved it tried every switch at `1` only).
 - `examples/hand_grasp.py`: a hand on an arm closed on a tool, with the gradient checked against finite differences.
 - `parity/`: a ladder of scenes from one object on a table to two hands and the G1 among furniture, run against
   MuJoCo C in float64 (one step, free run, gradients against finite differences), and the status board

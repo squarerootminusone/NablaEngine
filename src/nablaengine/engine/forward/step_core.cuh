@@ -1833,9 +1833,12 @@ __device__ void substep_post(S& s, int iterations, int lane, int* niter_out, flo
   }
   for (int i = lane; i < NV; i += 32) s.qvel[i] += h * s.tmp[i];
   __syncwarp();
-  for (int b = 1 + lane; b < NB; b += 32)  // free joints: integrate_root; hinge / slide: q += h qdot
+  for (int b = 1 + lane; b < NB; b += 32)  // hinge / slide: q += h qdot
+    if (JT_OF(b) != JFREE) s.qpos[c_qadr[b]] += h * s.qvel[c_dadr[b]];
+  __syncwarp();  // then the free joints, not in the same branch: ptxas 12.9 left the address of s in a uniform register
+  // there (one per warp), the call overwrote it and the hinges' lanes read s.qvel from a wrong address (the plain G1)
+  for (int b = 1 + lane; b < NB; b += 32)
     if (JT_OF(b) == JFREE) integrate_root(s.qpos + c_qadr[b], s.qvel + c_dadr[b], h);
-    else s.qpos[c_qadr[b]] += h * s.qvel[c_dadr[b]];
   __syncwarp();
 // @slot anchor_post_update
   PROF(11);

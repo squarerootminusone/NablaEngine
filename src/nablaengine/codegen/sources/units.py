@@ -254,6 +254,7 @@ def _apply_unit_defines(ctx, target):
     for name in ctx.units:
         ctx.defines.setdefault(name, [])
         ctx.defines[name] += cuda.forest_hold_defines(target, ctx.units[name], ctx.defines[name])
+        ctx.defines[name] += cuda.tuned_defines(target, ctx.defines[name])
 
 
 def _ffi_macro_defs(ctx):
@@ -377,11 +378,11 @@ def _assemble_ffi_unit(ctx):
     if ctx.params or nov:
         gw = m.nu + (ctx.params.width(m.nv) + 1 if ctx.params else 0) + nov
         assert ffi.count("dims_are(*gu, {B, NU})") == 1
-        assert ffi.count("all_finite(gu + (size_t)w * NU, NU)") == 1
+        assert ffi.count("all_finite(gu + (size_t)w * NU, NU, lane)") == 1
         ffi = (
             ffi
             .replace("dims_are(*gu, {B, NU})", f"dims_are(*gu, {{B, {gw}}})")
-            .replace("all_finite(gu + (size_t)w * NU, NU)", f"all_finite(gu + (size_t)w * {gw}, {gw})")
+            .replace("all_finite(gu + (size_t)w * NU, NU, lane)", f"all_finite(gu + (size_t)w * {gw}, {gw}, lane)")
         )
 
     if (ctx.terrain_pair is not None and ctx.terrain.objects) or ctx.params or ctx.engine_mods.step.com_words(m) != 3:

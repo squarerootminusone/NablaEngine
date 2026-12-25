@@ -454,8 +454,8 @@ static ffi::Error bwd_impl(cudaStream_t st, ffi::Buffer<ffi::F32> tape, ffi::Buf
                gv->typed_data(), gu->typed_data(), info->typed_data(), ctrl ? ctrl->typed_data() : nullptr,
                clamp_soft);
   if (rc) return cuda_error((cudaError_t)rc, "k_adjoint launch");
-  k_diag_bwd<<<diag_grid(B), 256, 0, st>>>((int)B, gq->typed_data(), gv->typed_data(), gu->typed_data(), cq, cv,
-                                            info->typed_data());
+  k_diag_bwd<<<diag_grid((long long)B * 32), 256, 0, st>>>((int)B, gq->typed_data(), gv->typed_data(),
+                                                           gu->typed_data(), cq, cv, info->typed_data());
   return cuda_error(cudaGetLastError(), "k_diag_bwd launch");
 }
 

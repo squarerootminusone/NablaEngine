@@ -249,6 +249,7 @@ def split_structs():
         "#if HAS_DEFER\n"
         "  int2* cvq;  // k_pre_a: the queue of convex pairs (world, pair) for k_ccd, its counter and capacity; null: none\n"
         "  int *cvn, cvcap, world;\n"
+        "  const Hand* hand;  // k_pre: the world's record (load_contacts)\n"
         "#endif\n"
         "#ifdef DK_PROFILE\n"
         "  long long prof[NPROF], prof_t, prof_u;\n"

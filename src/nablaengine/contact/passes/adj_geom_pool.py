@@ -201,6 +201,8 @@ def apply(src, m, terrain=None, surrogate=False, noslip=False):
 # ---- FFI unit launch & buffer reservation (exact analogue of contact_coop.pool_unit / FFI_POOL) ------------------
 LAUNCH = "  k_adjoint<<<nw, 32, g_adj_smem[dev], st>>>(nw, nsub, "
 LAUNCH_PRE = _cu.section("adj_geom_pool.cuh", "launch_pre")
+# k_adjoint's steps before the contacts (tape loads, solves, the first tree pass) run while the pools do
+LAUNCH_EARLY = "  DK_LAUNCH(AGP_ON, k_adjoint, nw, 32, g_adj_smem[dev], st, nw, nsub, "
 
 UNIT_DECL = ('extern "C" __attribute__((weak)) void* dk_agp_buf(int dev, long long* bytes);  '
              '// (forest_engine.adj_geom_pool: the FFI unit\'s)\n'
@@ -213,7 +215,8 @@ def pool_unit(t):
     if t.count(LAUNCH) != 1:
         raise RuntimeError("adj_geom_pool.pool_unit: k_adjoint launch not found once")
     i = t.index(LAUNCH)
-    t = t[:i] + LAUNCH_PRE + t[i:]
+    launch = LAUNCH if "#define CY_POOL 1" in t else LAUNCH_EARLY  # (cy_pool: contact_coop launches k_adjoint itself)
+    t = t[:i] + LAUNCH_PRE + launch + t[i + len(LAUNCH):]
     k = t.index('extern "C" int ')
     pfx = t[k:].split("(", 1)[0].split()[-1].rsplit("_", 1)[0]
     exp = (f'extern "C" long long {pfx}_agp_bytes(int nw, int nsub) {{ return agp_bytes(nw, nsub); }}  '

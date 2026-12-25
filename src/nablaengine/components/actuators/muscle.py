@@ -313,10 +313,7 @@ _HOST_ITEMS = (
      "             obam);\n", 1),
     ("                                           int* info, float* ocon, float* tape, void* work,\n",
      "                                           int* info, float* ocon, float* tape, const float* bam, float* obam, void* work,\n", 1),
-    ("      k_pre<<<nw, PRE_THREADS, smem_pre, st>>>(nw, k ? oqpos : qpos, k ? oqvel : qvel, ctrl, fric, com, k, nsub, hand, ocon,\n"
-     "                                      tape);\n",
-     "      k_pre<<<nw, PRE_THREADS, smem_pre, st>>>(nw, k ? oqpos : qpos, k ? oqvel : qvel, ctrl, fric, com, k, nsub, hand, ocon,\n"
-     "                                      tape, bam);\n", 1),
+    ("                k, nsub, hand, ocon, tape);\n", "                k, nsub, hand, ocon, tape, bam);\n", 1),
     ("                                        hand, oqpos, oqvel, owarm, info, tape, ocon);\n",
      "                                        hand, oqpos, oqvel, owarm, info, tape, ocon, obam);\n", 1),
 )

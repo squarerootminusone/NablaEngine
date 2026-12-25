@@ -19,7 +19,7 @@ __device__ AgpPool g_agp;
 #endif
 // @section dev
 #if AGP_ON
-__global__ void k_agp_set(AgpPool p) { g_agp = p; }
+__global__ void k_agp_set(AgpPool p) { g_agp = p; p.cnt[0] = p.cnt[1] = p.cnt[2] = 0; }
 
 static inline long long agp_bytes(int nw, int nsub) {
   auto al = [](long long x) { return (x + 255) & ~(long long)255; };
@@ -110,6 +110,7 @@ __device__ __forceinline__ void agp_bb_run(AgpS& s, int tid) {
 }
 
 __global__ void __launch_bounds__(64) k_agp_bb(int nsub, const float* com) {
+  DK_RELEASE_NEXT();
   const int n = min(g_agp.cnt[0], g_agp.cap) * 12;
   for (int tid = blockIdx.x * 64 + threadIdx.x; tid < n; tid += gridDim.x * 64) {
     AgpS s;
@@ -183,6 +184,8 @@ __device__ __forceinline__ void agp_cb_run(AgpS& s, int tid) {
 }
 
 __global__ void __launch_bounds__(64) k_agp_cb(int nsub, const float* com) {
+  DK_RELEASE_NEXT();
+  if (blockIdx.x == 0) DK_WAIT_PREV();  // (runs beside k_agp_bb and ends after it: k_adjoint waits for both)
   const int n = min(g_agp.cnt[1], g_agp.cap) * 12;
   for (int tid = blockIdx.x * 64 + threadIdx.x; tid < n; tid += gridDim.x * 64) {
     AgpS s;
@@ -302,7 +305,6 @@ __global__ void __launch_bounds__(32) k_agp_prep(int nw, int nsub, const float* 
     }
     if (!agp_mem || agp_have < agp_need) return (int)cudaErrorMemoryAllocation;
     AgpPool agp = agp_carve(agp_mem, nw, agp_ns);
-    cudaMemsetAsync(agp.cnt, 0, 3 * sizeof(int), st);
     k_agp_set<<<1, 1, 0, st>>>(agp);
     k_agp_prep<<<nw * agp_ns, 32, sizeof(Adj), st>>>(nw, agp_ns, tape, com);
     const long long agp_blocks = ((long long)agp.cap * 12 + 63) / 64;
@@ -311,7 +313,7 @@ __global__ void __launch_bounds__(32) k_agp_prep(int nw, int nsub, const float* 
     k_agp_bb<<<agp_grid, 64, 0, st>>>(agp_ns, com);
 #endif
 #if AGP_CB_ON
-    k_agp_cb<<<agp_grid, 64, 0, st>>>(agp_ns, com);
+    DK_LAUNCH(AGP_BB_ON, k_agp_cb, agp_grid, 64, 0, st, agp_ns, com);
 #endif
   }
 #endif

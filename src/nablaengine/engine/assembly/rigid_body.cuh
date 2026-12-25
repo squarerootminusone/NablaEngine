@@ -58,8 +58,9 @@ __device__ __forceinline__ void body_ipos(int b, const float* com, float* out) {
   for (int k = 0; k < 3; k++) out[k] = c_ipos[3 * b + k] + (b == (int)c_misc[1] ? com[k] : 0.f);
 }
 // @section order_world
-// DK_SPLIT_ORDER's ordering memory (after the Hand records): counters cnt[SPLIT_MAXSUB][SPLIT_NBUCKET] (zero at the
-// call), then order[2][SPLIT_NBUCKET][nw]: substep k's worlds of bucket b (most rows first) at order[k & 1][b]
+// DK_SPLIT_ORDER's ordering memory (after the Hand records): counters cnt[SPLIT_MAXSUB][SPLIT_NBUCKET] and the pair
+// queues' (SPLIT_NCNT words, zero at the call), then order[2][SPLIT_NBUCKET][nw]: substep k's worlds of bucket b (most
+// rows first) at order[k & 1][b]
 #if DK_SPLIT_ORDER
 // block i's world in bucket order via warp prefix scan over SPLIT_NBUCKET counters
 __device__ __forceinline__ int dk_order_world(const int* cnt, const int* order, int nw, int i, int lane) {

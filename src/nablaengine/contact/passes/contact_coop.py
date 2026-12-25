@@ -180,7 +180,7 @@ ADJ_TOP = "  const int lane = threadIdx.x & 31, w = blockIdx.x;  // (& 31: see h
 ADJ_TOP_NEW = ("  const int cyp_k = (nsub >> 17) & 1 ? (int)(blockIdx.x % (nsub & 0xFFFF)) : -1;  // (cy_pool: the pre pass)\n"
                "  const int lane = threadIdx.x & 31, w = cyp_k >= 0 ? (int)(blockIdx.x / (nsub & 0xFFFF)) : (int)blockIdx.x;\n"
                "  if (w >= nw) return;\n")
-ADJ_LOOP = "  APROF(APROF_IO);\n  for (int k = nsub - 1; k >= 0; k--) {\n"
+ADJ_LOOP = "  APROF(APROF_IO);\n  for (int k = nsub - 1; UNIFORM(k >= 0); k--) {\n"
 ADJ_PRE = ("#if CY_POOL_ON\n"
            "  if (cyp_k >= 0) {  // (contact_coop cy_pool) the pre pass of record (w, cyp_k)\n"
            "    __syncwarp();\n"

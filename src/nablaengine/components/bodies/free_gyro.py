@@ -238,7 +238,10 @@ def apply(src, m):
     line = src[i:src.index("\n", i) + 1]
     if "s.L" not in line or "s.y" not in line:
         raise RuntimeError(f"free_gyro: adj_solves' solve line: {line!r}")
-    solves = "".join(line.replace("s.y", z) for z in ("s.y", "s.lam", "s.ny"))
+    if line == "  tri_solve_packed(s.L, s.y, lane);\n":  # the dense factor: the bodies' own 6 x 6 blocks
+        solves = "  fg_tri_cols(s.L, s.y, s.lam, s.ny, lane);\n"
+    else:
+        solves = "".join(line.replace("s.y", z) for z in ("s.y", "s.lam", "s.ny"))
     src = _patch.sub(src, ADJ_Y_ANCHOR, "  fg_adj_cols(s, s.y, s.lam, s.ny, lane);  // (forest_engine.free_gyro: a_adv bar -> u = Q0 y)\n" + solves
                 + "  __syncwarp();\n  fg_adj_u(s, s.y, s.lam, s.ny, lane);\n" + ADJ_Y_ANCHOR)
     return _patch.feature(src, "FREE_GYRO")

@@ -1198,6 +1198,7 @@ __device__ void adj_substep(Adj& s, const float* rec, int lane, float* dbg, cons
 #if DK_ADJ_STAGE >= 2
   adj_limits<false>(s, lane, nullptr);  // A5, A6: P_q, P_v of the limit rows' dofs (marks limits)
 #if DK_ADJ_CONTACTS
+  DK_WAIT_PREV();  // (the pooled contact passes, adj_geom_pool)
   adj_contacts<false>(s, lane, nullptr);  // A5, A6: the contacts' pose cotangents s.fb / s.tb, P_v of the support dofs
                                           // (marks contact_setup, then contact_rows and contact_reduce per batch)
 #endif
@@ -1298,7 +1299,7 @@ __global__ void k_adjoint(int nw, int nsub, const float* tape, const float* fric
   iw_load(tape + (size_t)w * nsub * REC_WORDS, lane, dk_biw, dk_diw);  /* (DK_IW_HOIST) */  // (body_params)
 #endif
   APROF(APROF_IO);
-  for (int k = nsub - 1; k >= 0; k--) {
+  for (int k = nsub - 1; UNIFORM(k >= 0); k--) {
     const size_t r = (size_t)w * nsub + k;
 #if OBJ_VEL
     obj_advance(k, c_misc[0], lane);  // (forest_engine.terrain, OBJ_VEL) the slots at the substep

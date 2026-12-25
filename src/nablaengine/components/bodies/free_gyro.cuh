@@ -16,6 +16,42 @@ __device__ __forceinline__ void fg_adj_cols(Adj& s, float* z0, float* z1, float*
   }
   __syncwarp();
 }
+// Q0^-1 of those columns with the dense factor L_Q: body f's columns are zero outside its 6 dofs and L_Q couples these to
+// no other dof (bodies(): a free joint alone in its tree), so lane 3 f + c solves column c of body f on the body's 6 x 6
+// block: tri_solve_packed's operations on the same values (bitwise), without its NV rows
+__device__ __noinline__ void fg_tri_cols(const float* L, float* z0, float* z1, float* z2, int lane) {
+  LANE_BOUND(lane);
+  __syncwarp();
+  if (lane < 30)
+    for (int f = lane / 3; f < NFG; f += 10) {
+      const int c = lane % 3, d0 = c_fg_dof[f];
+      float* z = (c == 0 ? z0 : c == 1 ? z1 : z2) + d0;
+      float x[6], l[21], r2[6];
+#pragma unroll
+      for (int i = 0; i < 6; i++) {
+        x[i] = z[i];
+        const float* Li = L + TRI(d0 + i, 0) + d0;
+#pragma unroll
+        for (int j = 0; j <= i; j++) l[TRI(i, j)] = Li[j];
+        r2[i] = rcp_step(l[TRI(i, i)]);
+      }
+#pragma unroll
+      for (int k = 0; k < 6; k++) {  // forward: L y = b
+        x[k] = div_fast(x[k], l[TRI(k, k)], r2[k]);
+#pragma unroll
+        for (int i = k + 1; i < 6; i++) x[i] = x[i] - l[TRI(i, k)] * x[k];
+      }
+#pragma unroll
+      for (int k = 5; k >= 0; k--) {  // backward: L' x = y
+        x[k] = div_fast(x[k], l[TRI(k, k)], r2[k]);
+#pragma unroll
+        for (int i = 0; i < k; i++) x[i] = x[i] - l[TRI(k, i)] * x[k];
+      }
+#pragma unroll
+      for (int i = 0; i < 6; i++) z[i] = x[i];
+    }
+  __syncwarp();
+}
 __device__ __forceinline__ void fg_adj_u(Adj& s, const float* z0, const float* z1, const float* z2, int lane) {
   for (int f = lane; f < NFG; f += 32) {
     const int d0 = c_fg_dof[f];

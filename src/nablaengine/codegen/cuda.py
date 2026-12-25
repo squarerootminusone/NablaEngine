@@ -23,6 +23,7 @@ REG_CAPS = {"sm_90": ("DK_SM90_REG_CAPS", SM90_CAPS, False),
             "sm_90a": ("DK_SM90_REG_CAPS", SM90_CAPS, False),
             "sm_120": ("DK_SM120_PRE_CAP", ("SPLIT_PRE_MINB=16",), True),
             "sm_103": ("DK_SM103_REG_CAPS", SM90_CAPS, False)}
+SM90_TUNED = ("DK_PDL=1",)  # measured on GH200 only, so on there: the dependent launches (step_core.cuh DK_LAUNCH)
 FOREST_ADJ_CAPS = {"sm_103": ("DK_SM103_REG_CAPS", ("ADJ_MAXNREG=128",))}
 FOREST_POST_VAR = "DK_FOREST_POST_CAP"
 FOREST_ADJ_VAR = "DK_SM103_FOREST_ADJ_CAP"
@@ -297,6 +298,15 @@ def unit_defines(unit=None, target=None, options=(), nvcc_path=None):
     if any(c.startswith("SPLIT_POST_MAXNREG=") for c in caps) and not _maxnreg_ok(nvcc_path or nvcc(), var):
         return []
     return reg_caps_defines(options, caps)
+
+
+def tuned_defines(target=None, options=()):
+    """SM90_TUNED as -D options of an engine unit on sm_90 / sm_90a, less the macros the caller's options or
+    $DK_NVCC_EXTRA already define; [] on every other target. Results are bitwise the same with and without."""
+    if (target or arch()) not in ("sm_90", "sm_90a"):
+        return []
+    have = defined_macros([*options, *config.env.get("DK_NVCC_EXTRA", "").split()])
+    return [f"-D{d}" for d in SM90_TUNED if d.split("=", 1)[0] not in have]
 
 
 def forest_hold_defines(target=None, text="", options=()):

@@ -43,6 +43,35 @@ __device__ __forceinline__ int uniform_int(int x, int bits) {
 #endif
 }
 
+// Dependent launches (sm_90 and later; cuda.SM90_TUNED sets DK_PDL where they were measured). DK_LAUNCH(early, kern,
+// grid, block, smem, st, args ...): with `early`, kern may start once every block of the stream's previous kernel has
+// called DK_RELEASE_NEXT() or ended, and must call DK_WAIT_PREV() before it reads that kernel's results. DK_PDL 0:
+// normal launches, the two calls empty
+#if !defined(DK_PDL) || __CUDACC_VER_MAJOR__ * 100 + __CUDACC_VER_MINOR__ < 1204  // (used with nvcc 12.9)
+#undef DK_PDL
+#define DK_PDL 0
+#endif
+#if DK_PDL
+#define DK_RELEASE_NEXT() cudaTriggerProgrammaticLaunchCompletion()
+#define DK_WAIT_PREV() cudaGridDependencySynchronize()
+template <class... P, class... Args>
+static inline cudaError_t dk_launch(bool early, void (*kern)(P...), int grid, int block, size_t smem, cudaStream_t st,
+                                    Args... args) {
+  cudaLaunchAttribute at = {};
+  at.id = cudaLaunchAttributeProgrammaticStreamSerialization;
+  at.val.programmaticStreamSerializationAllowed = 1;
+  cudaLaunchConfig_t c = {};
+  c.gridDim = dim3(grid); c.blockDim = dim3(block); c.dynamicSmemBytes = smem; c.stream = st;
+  c.attrs = &at; c.numAttrs = early ? 1 : 0;
+  return cudaLaunchKernelEx(&c, kern, static_cast<P>(args)...);
+}
+#define DK_LAUNCH(early, kern, grid, block, smem, st, ...) dk_launch(early, kern, grid, block, smem, st, __VA_ARGS__)
+#else
+#define DK_RELEASE_NEXT()
+#define DK_WAIT_PREV()
+#define DK_LAUNCH(early, kern, grid, block, smem, st, ...) kern<<<grid, block, smem, st>>>(__VA_ARGS__)
+#endif
+
 // phase boundary: a __syncwarp() in every build (the code relies on it), plus per-phase cycle counters of one world
 // (lane 0) with -DDK_PROFILE; phases: PROF_PHASES in step.py
 #ifdef DK_PROFILE
@@ -1079,6 +1108,33 @@ __device__ __forceinline__ void xfrc_apply(const float* pw, int b, const float* 
   for (int i = 0; i < 3; i++) { F[i] -= x[i]; N[i] -= x[3 + i] + u[i]; }
 }
 #endif
+#if HAS_DEFER
+// k_pre: the contacts of k_pre_a and k_ccd from the world's Hand, read only here, after the smooth part, so that the
+// smooth part can run while k_ccd still does (DK_LAUNCH)
+template <class S>
+__device__ __forceinline__ void load_contacts(S& s, int lane) {
+  DK_WAIT_PREV();
+  const auto& g = *s.hand;
+  const int n = min(g.ncon, MAXCON);
+  for (int c = lane; c < n; c += 32) {
+    s.con_pair[c] = g.con_pair[c]; s.con_slot[c] = g.con_slot[c]; s.con_dim[c] = g.con_dim[c];
+    s.con_mu[c] = g.con_mu[c];
+#if HAS_TERRAIN
+    s.con_elem[c] = g.con_elem[c];  // (forest_engine.terrain)
+#if TERRAIN_HF_NATIVE
+    s.con_aux[c] = g.con_aux[c];
+#endif
+#endif
+  }
+  if (lane == 0) {
+    s.ncon = g.ncon; s.min_nu_bits = g.min_nu_bits; s.unsupported |= g.unsupported;
+#if FEAT_CAPACITY_DIAG
+    s.cap_xrows = g.cap_xrows;
+#endif
+  }
+  __syncwarp();
+}
+#endif
 // @slot body_params_iw
 template <int PHASE = 0, class S>
 __device__ void substep_pre(S& s, const float* ctrl, int lane, float* rec) {
@@ -1098,7 +1154,7 @@ __device__ void substep_pre(S& s, const float* ctrl, int lane, float* rec) {
 #endif
     // as the world's acceleration: the trees with a hinge / slide root
     s.nefc = 0;  // s.unsupported accumulates over substeps; the caller clears it
-    if (PHASE != 2) {  // (PHASE 2: the caller loaded the collision's contacts)
+    if (PHASE != 2) {  // (PHASE 2: load_contacts sets them)
       s.ncon = 0;
 #if FEAT_CAPACITY_DIAG
       s.cap_xrows = 0;
@@ -1293,8 +1349,9 @@ __device__ void substep_pre(S& s, const float* ctrl, int lane, float* rec) {
 
   {
   // collision
-  if constexpr (PHASE == 2) {  // the contacts of k_pre_a and k_ccd (the caller loaded them), in canonical order
+  if constexpr (PHASE == 2) {  // the contacts of k_pre_a and k_ccd, in canonical order
     __syncwarp();
+    load_contacts(s, lane);
     sort_contacts(s, lane);
   } else {
   geom_poses(s, lane);
@@ -1704,13 +1761,13 @@ __device__ void substep_post(S& s, int iterations, int lane, int* niter_out, flo
   // the same with and without the tape
   int it = 0;
   bool conv = false, zchanged = rec && iterations <= 0, refact = zchanged, zsame = false;
-  while (it < iterations || refact) {
+  while (UNIFORM(it < iterations || refact)) {  // (every condition of this loop is the same on all lanes)
 #if FEAT_CHOL_BLK
 #ifndef NEWTON_REUSE_BLK  // (DK_FOREST_CHOL_BLK)
 #define NEWTON_REUSE_BLK 1
 #endif
 #if NEWTON_REUSE_BLK && !CHOL_COMPS
-    if (zsame && !refact) {  // no row changed its zone in the last step: H and its factor in s.L are the same
+    if (UNIFORM(zsame && !refact)) {  // no row changed its zone in the last step: H and its factor in s.L are the same
       for (int i = lane; i < NV; i += 32) s.p[i] = -s.grad[i];
       __syncwarp();
       chol_resolve_blk(s.L, s.p, lane);
@@ -1718,7 +1775,7 @@ __device__ void substep_post(S& s, int iterations, int lane, int* niter_out, flo
 #endif
 #else
 #if NEWTON_REUSE || NEWTON_REUSE_WIDE
-    if (zsame && !refact) {  // no row changed its zone in the last step: H and its factor in s.L are the same
+    if (UNIFORM(zsame && !refact)) {  // no row changed its zone in the last step: H and its factor in s.L are the same
       for (int i = lane; i < NV; i += 32) s.p[i] = -s.grad[i];
       __syncwarp();
       chol_resolve(s.L, s.p, lane, s.cbuf);
@@ -1733,7 +1790,7 @@ __device__ void substep_post(S& s, int iterations, int lane, int* niter_out, flo
       CHOL_H_SOLVE(s.L, s.L, s.p, lane, s.cbuf);
     }
     PROF(8);
-    if (refact) break;  // the tape's re-factorization: no step
+    if (UNIFORM(refact)) break;  // the tape's re-factorization: no step
     // exact line search along p on the piecewise-quadratic cost: 1-D Newton, stopping when the step stays on its piece
     rows_jv(s, s.p, s.efc_jv, lane);
     SUBPROF(24);
@@ -1766,7 +1823,7 @@ __device__ void substep_post(S& s, int iterations, int lane, int* niter_out, flo
     PROF(6);
     it++;
     conv = UNIFORM(improvement < tol || scale * gn < tol);
-    if (conv || it == iterations) {
+    if (UNIFORM(conv || it == iterations)) {
       if (rec) {  // tape: did the last step change a zone?
         zchanged = __any_sync(0xffffffffu, chg);
 #ifdef DK_TAPE_VERIFY
@@ -1776,7 +1833,7 @@ __device__ void substep_post(S& s, int iterations, int lane, int* niter_out, flo
         refact = zchanged;
 #endif
       }
-      if (!refact) break;
+      if (UNIFORM(!refact)) break;
     }
   }
   if (niter_out && lane == 0) *niter_out = it;

@@ -468,7 +468,7 @@ def _re_indent(src, rx, add, what, group=1):
 # geom_poses, so s.gx / s.gq held whatever its shared memory last held; the modes' Jacobian columns read them (the
 # forward's offsets ran in k_pre_a, the adjoint replays the poses): compute them there too (after qacc_smooth's
 # factor, as the collision does in the other phases)
-_PHASE2 = ("  if constexpr (PHASE == 2) {  // the contacts of k_pre_a and k_ccd (the caller loaded them), in canonical order\n"
+_PHASE2 = ("  if constexpr (PHASE == 2) {  // the contacts of k_pre_a and k_ccd, in canonical order\n"
            "    __syncwarp();\n")
 _PHASE2_NEW = _PHASE2 + ("    geom_poses(s, lane);  // (forest_engine.dent: the modes' Jacobian columns read the geom poses)\n"
                          "    __syncwarp();\n")

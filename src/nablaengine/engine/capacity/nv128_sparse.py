@@ -581,7 +581,8 @@ def perm_solve_loop(kpar, perm, name, div="div_fast(y_, d, rcp_step(d))", pfx=No
 
 
 H_REUSE = ("#if NEWTON_REUSE || NEWTON_REUSE_WIDE\n"
-           "    if (zsame && !refact) {  // no row changed its zone in the last step: H and its factor in s.L are the same\n"
+           "    if (UNIFORM(zsame && !refact)) {  // no row changed its zone in the last step: H and its factor in s.L are the "
+           "same\n"
            "      for (int i = lane; i < NV; i += 32) s.p[i] = -s.grad[i];\n      __syncwarp();\n"
            "      chol_resolve(s.L, s.p, lane, s.cbuf);\n    } else\n#endif\n")
 

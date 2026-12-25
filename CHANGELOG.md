@@ -92,6 +92,16 @@ Tooling:
     modules (`spatial`, `muscle`, `equality`, `foot_offset`, `queries/distance`, extended `sensors/`).
   - Mirrored `scripts/` 1-to-1 with `src/`, grouped `parity/hoi/scenes/` into `{primitives,hands,terrain,clutter,datasets}/`,
     and moved `parity/bench_{diffsim,mimic}` → `benchmarks/{diffsim,mimic}`.
+- Domain DAG decoupling (0 diffs across 2,653 `source_matrix.py --quick` cases):
+  - Extracted pure `MjModel` query helpers out of `engine/forward/step.py` and `engine/assembly/model_hooks.py` into
+    `model/topology.py`, moved `contact_row_line()` to `codegen/text/patch.py` and `capbox_segs_source()` to
+    `contact/terrain/capbox_dual.py`, cutting `contact -> engine` back-edges from 23 to 5 and `components -> engine`
+    from 10 to 1.
+  - Moved misplaced modules to match their callers: `codegen/shared.py` → `model/shared.py` (eliminating
+    `codegen <-> engine` and `codegen <-> components` cycles), `engine/assembly/dual.{py,cuh}` →
+    `contact/ccd/dual.{py,cuh}`, and `components/bodies/rigid_body.{py,cuh}` → `engine/assembly/rigid_body.{py,cuh}`.
+  - Extracted `resolve_model()` into `codegen/ffi_common.py` (re-exported as `jax_ffi._model`) so `codegen` and
+    `queries/dynamics` no longer import `jax_ffi` at runtime.
 - Cluster scripts take paths from `$SCRATCH` and `$USER`; recorded results write them as `$SCRATCH` and `$HOME`.
 - Python check & benchmark cleanup: shared CLI / stats / CUDA probe harness (`scripts/_check_util.py`), unified NumPy
   `quat_mul` (`nablaengine._shared` and `benchmarks.bench.adapters.base`), generalized heightfield `drop_shapes()`

@@ -74,7 +74,7 @@ def check(m, terrain=None, surrogate=False, noslip=False):
     bad = problems(m)
     if bad:
         raise ValueError(f"contact margins the forest engine does not take: {bad[:6]}{' ...' if len(bad) > 6 else ''}")
-    from nablaengine.engine.forward import step
+    from nablaengine.model import topology as step
     opts = [k for k, v in (("a terrain build", terrain is not None), ("contact_surrogate", surrogate),
                            ("noslip (opt.noslip_iterations > 0)", noslip),
                            (f"more than {step.GROUP_PAIRS} pairs (the two-level broad phase)",

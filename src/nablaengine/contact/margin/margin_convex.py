@@ -8,7 +8,7 @@ from nablaengine.codegen.text import patch as _patch
 
 
 def _pairs(m):
-    from nablaengine.engine.forward import step
+    from nablaengine.model import topology as step
     geoms = step.collision_geoms(m)
     gid = {g: i for i, g in enumerate(geoms)}
     out = []
@@ -33,7 +33,7 @@ def problems(m):
         return []
     out = []
     G = mujoco.mjtGeom
-    from nablaengine.engine.assembly import model_hooks
+    from nablaengine.model import topology as model_hooks
     bb = (int(G.mjGEOM_BOX), int(G.mjGEOM_BOX))
     sbb = None
     seen = {}
@@ -56,7 +56,7 @@ def constants(m):
     """([c_cvmk, c_cvmv] as float32 arrays, their layout entries) or None without convex-pair margins."""
     if not active(m):
         return None
-    from nablaengine.engine.forward import step
+    from nablaengine.model import topology as step
     ng = len(step.collision_geoms(m))
     kv = {}
     for _, g1, g2, mg in _pairs(m):
@@ -79,7 +79,7 @@ def _pmesh_max(m):
 
 def decl(m):
     """The declarations and cvm_margin (inserted after forest_engine.margin's)."""
-    from nablaengine.engine.forward import step
+    from nablaengine.model import topology as step
     ng = len(step.collision_geoms(m))
     n = 2 * len(_pairs(m))
     pm = f"{np.float32(_pmesh_max(m)):.9g}"

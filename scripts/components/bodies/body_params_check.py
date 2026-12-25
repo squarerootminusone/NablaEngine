@@ -137,7 +137,7 @@ def base_model():
     return O.base_model()
 
 
-from nablaengine.codegen.shared import quat_mul as _qmul
+from nablaengine.model.shared import quat_mul as _qmul
 
 
 def g1_states(n, corpus=None, min_height=0.65):

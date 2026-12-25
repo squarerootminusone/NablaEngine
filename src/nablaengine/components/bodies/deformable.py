@@ -257,7 +257,7 @@ def check(m, terrain=None, surrogate=False, noslip=False):
                              "contacts' impulse and the object bounce on its supports; use about 5x that (the modes' "
                              "inertia c / armature times stay far below the step at any such value)")
     if mg:   # the modes' springs are stiff against their armature: implicit (DK_SOFT_JOINT's soft dofs) or they blow up
-        from nablaengine.engine.assembly import model_hooks
+        from nablaengine.model import topology as model_hooks
         js = [j for _, j_ in mg.values() for j in j_]
         k3, eta = model_hooks.soft_joint_constants(m)
         dofs = [int(m.jnt_dofadr[j]) for j in js]
@@ -284,7 +284,7 @@ def constants(m):
     """([c_gdent, c_gdentn, c_bdent, c_dentk, c_dentg, c_plaw] as float32, their layout entries), None when off."""
     if not active(m):
         return None
-    from nablaengine.engine.forward import step
+    from nablaengine.model import topology as step
     geoms = step.collision_geoms(m)
     gid = {g: i for i, g in enumerate(geoms)}
     ng = max(len(geoms), 1)

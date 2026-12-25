@@ -164,7 +164,7 @@ def apply(src, m, params=None):
     mt = re.search(r"  float d, p\[3\], fr\[9\], nu;\n((?:(?:  [^\n]*|#[^\n]*)\n)*?)  const int br = adj_pair_geom(_aux)?\(pair, slot, "
                    r"(s\.taux\[c\], )?s\.gx, s\.gq, &d, p, fr, &nu, nullptr, nullptr([^)]*)\);\n", src)
     assert mt, "surrogate: adj_contact_one's replay call"
-    from nablaengine.engine.backward import adjoint
+    from nablaengine.codegen.text import patch as adjoint
     aux_sfx, aux_arg = mt.group(2) or "", mt.group(3) or ""
     pre_decl = re.sub(r"#if CY_PRE_ON\n.*?#endif\n", "", mt.group(1), flags=re.S)
     pre_decl = pre_decl.replace("#if !CC_COOP_ON\n", "").replace("#endif\n", "")

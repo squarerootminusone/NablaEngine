@@ -16,13 +16,14 @@ _LOCK = threading.Lock()
 
 
 def _resolve(model, foot_pairs, com_body, params):
-    from nablaengine import engines, jax_ffi
+    from nablaengine import engines
+    from nablaengine.codegen.ffi_common import resolve_model
     from nablaengine.engine.forward import step as fstep
     from nablaengine.engine.per_world import world_params
     from nablaengine.params import as_params
     if model is not None and foot_pairs is None:
         foot_pairs = []
-    m, fp, com = jax_ffi._model(None, model, foot_pairs, com_body)
+    m, fp, com = resolve_model(None, model, foot_pairs, com_body)
     params = as_params(params)
     engines.require_forest(m, com, "dyn_query.init", fp)
     if fstep.fixture_groups(m):

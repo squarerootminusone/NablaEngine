@@ -8,7 +8,7 @@ import numpy as np
 from nablaengine import config
 from nablaengine.engine.assembly.cuda_shared import prim_collide_device as _prim_collide_device
 from nablaengine.solver.linalg import linalg as _linalg
-from nablaengine.components.bodies import rigid_body as _rb
+from nablaengine.engine.assembly import rigid_body as _rb
 from nablaengine.engine.assembly import structs as _structs
 from nablaengine.engine.assembly.helpers import collision_geoms
 

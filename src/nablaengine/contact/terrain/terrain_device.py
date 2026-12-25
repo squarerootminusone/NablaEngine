@@ -245,5 +245,5 @@ TERRAIN_NATIVE_HOOKS = (
       if (2 * i + 1 < MAXCON) __stcs(rec + OFF_TAUX + 2 * i + 1, __uint_as_float(2 * i + 1 < ncon ? s.con_aux[2 * i + 1] : 0u));"""),
 )
 
-from nablaengine.engine.assembly.helpers import capbox_segs_source  # noqa: F401
+from nablaengine.contact.terrain.capbox_dual import capbox_segs_source  # noqa: F401
 

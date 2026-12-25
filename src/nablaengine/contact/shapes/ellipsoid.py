@@ -85,7 +85,7 @@ def hooks(m, part, fn="cyc_pair_r"):
         raise ValueError(f"ellipsoid pairs the forest engine does not have (MuJoCo geom types): {bad}")
     out = ()
     if has_plane(m):
-        from nablaengine.engine.assembly.dual import DUAL_DEVICE
+        from nablaengine.contact.ccd.dual import DUAL_DEVICE
         plane_anchor = "#if HAS_BOX\n    else if (t2 == 3) {\n"
         dev_anchor = ("// box-box (MuJoCo Warp's box_box, margin 0): separating-axis test, then face-vertex or edge-edge "
                       "clipping\n")

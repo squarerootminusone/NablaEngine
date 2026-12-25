@@ -16,7 +16,7 @@ def rpy_matrix(r, p, y):
                      [-sp, cp * sr, cp * cr]])
 
 
-from nablaengine.codegen.shared import quat_matrix as _quat_matrix
+from nablaengine.model.shared import quat_matrix as _quat_matrix
 
 
 def quat_matrix(q):

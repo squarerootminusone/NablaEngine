@@ -12,7 +12,7 @@ import mujoco
 import numpy as np
 
 from nablaengine.data import fixtures
-from nablaengine.codegen.shared import quat_mul
+from nablaengine.model.shared import quat_mul
 from nablaengine.sensors import cameras
 from nablaengine.sensors.rays import raycore as rc
 from nablaengine.sensors.gradients import raygrad

@@ -3,7 +3,7 @@
 import numpy as np
 
 from nablaengine.engine.forward import step
-from nablaengine.codegen.shared import tri_unpack  # noqa: F401 (also this module's API)
+from nablaengine.model.shared import tri_unpack  # noqa: F401 (also this module's API)
 from nablaengine.engine.assembly.plumbing import (
     TAPE_ALIGN as ALIGN, FLAG_UNSUPPORTED, FLAG_REFACT, FLAG_NONCONV, FLAG_SINGULAR, FLAG_VERIFY_DIFF, SINGULAR_NU,
     tape_decode_masks as _decode_masks, tape_header as _format_header,

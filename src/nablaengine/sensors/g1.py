@@ -200,7 +200,7 @@ class G1Sensors:
     @staticmethod
     def _qmat(q):
         import jax.numpy as jnp
-        from nablaengine.codegen.shared import quat_matrix
+        from nablaengine.model.shared import quat_matrix
         return quat_matrix(jnp, q)
 
     @staticmethod

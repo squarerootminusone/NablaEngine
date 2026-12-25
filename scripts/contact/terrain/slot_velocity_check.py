@@ -304,7 +304,7 @@ def cmd_mjw(a):
     dump(res, a.out)
 
 
-from nablaengine.codegen.shared import quat_mul as qmul
+from nablaengine.model.shared import quat_mul as qmul
 
 
 def tangent(g, q, nq):

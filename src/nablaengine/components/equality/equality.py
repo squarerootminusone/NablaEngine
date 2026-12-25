@@ -436,7 +436,7 @@ ADJ_EC_DEVICE = _cu.section("equality.cuh", "adj_ec")
 def adj_connect_device(m):
     """ADJ_EC_DEVICE with the subtree table c_ecsub: per connect and support dof k, bit q set when dof q's body moves
     with dof k (its body or a descendant)."""
-    from nablaengine.engine.assembly.dual import DUAL_DEVICE
+    from nablaengine.contact.ccd.dual import DUAL_DEVICE
     cs = connects(m)
     kc = max((len(c["dofs"]) for c in cs), default=1)
     sub = []

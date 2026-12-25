@@ -113,6 +113,22 @@ def validate_soft(clamp_kv, clamp_soft, default_soft, err_fn, float32=False):
     return d
 
 
+def resolve_model(model_dir=None, model=None, foot_pairs=None, com_body=None):
+    """Resolve (MjModel, foot_pairs, com_body) from explicit model/foot_pairs or the fixtures directory."""
+    from nablaengine import engines
+    from nablaengine.data import fixtures
+    from nablaengine.model import capability
+    if model is not None:
+        assert foot_pairs is not None, "init(model=...) needs foot_pairs (the foot-floor pair indices)"
+        if com_body is None and engines.tree_defaults(model) and mujoco.mj_name2id(
+                model, mujoco.mjtObj.mjOBJ_BODY, capability.COM_BODY) >= 1:
+            com_body = capability.COM_BODY
+        return model, [int(p) for p in foot_pairs], com_body
+    d = model_dir or fixtures.fixtures_dir()
+    m, mt = fixtures.load_model(d, check=None)
+    return m, mt["foot_pairs"], com_body or mt.get("torso_body", capability.COM_BODY)
+
+
 def prepare_build(where, arch, model_dir=None, model=None, foot_pairs=None, terrain=None, com_body=None, params=None,
                   max_contacts=None, max_rows=None, motor_limits=None, contact_forces=False, actuator=None,
                   contact_surrogate=False, foot_wrench=None, contact_frame=False,
@@ -120,7 +136,7 @@ def prepare_build(where, arch, model_dir=None, model=None, foot_pairs=None, terr
     """Shared model/actuator/capacity/contact/build-plan preparation for jax_ffi._init."""
     import nablaengine
     from nablaengine.components.actuators.torque_speed import spec as actuators
-    from nablaengine import config, engines, jax_ffi
+    from nablaengine import config, engines
     from nablaengine.codegen import sources
     from nablaengine.params import as_params
     if resolved is not None:
@@ -128,7 +144,7 @@ def prepare_build(where, arch, model_dir=None, model=None, foot_pairs=None, terr
     else:
         params, act = as_params(params), actuators.resolve(actuator, motor_limits, where)
     motor = act.motor if act is not None else None
-    m, fp, com = jax_ffi._model(model_dir, model, foot_pairs, com_body)
+    m, fp, com = resolve_model(model_dir, model, foot_pairs, com_body)
     E = engines.modules(m)
     g1_kin, g1_step, g1_tape = E.kinematics, E.step, E.tape
     engines.require(m, fp, com, where)

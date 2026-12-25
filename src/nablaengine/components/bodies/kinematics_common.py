@@ -6,7 +6,7 @@ substep (step(..., kinematics=True): the output state's) and on its own (jax_ffi
 
 import mujoco
 import numpy as np
-from nablaengine.codegen.shared import shapes  # noqa: F401 (also this module's API)
+from nablaengine.model.shared import shapes  # noqa: F401 (also this module's API)
 
 KIN_WPB = 4
 OUTPUTS = ("qpos_n", "xpos", "xquat", "cvel", "subtree_com")

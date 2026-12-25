@@ -56,8 +56,8 @@ def tape_words(m, params):
     alignment; else 0)."""
     if not (bool(params) and "actuator_kp" in params.fields):
         return 0
-    from nablaengine.engine.backward import tape
-    return -(-int(m.nu) // tape.ALIGN) * tape.ALIGN
+    from nablaengine.model.topology import TAPE_ALIGN
+    return -(-int(m.nu) // TAPE_ALIGN) * TAPE_ALIGN
 
 
 def servo_problems(m):

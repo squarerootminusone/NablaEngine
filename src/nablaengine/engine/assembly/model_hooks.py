@@ -104,7 +104,7 @@ ENGINE_FLOSS = (
 )
 
 
-from nablaengine.engine.assembly.dual import DUAL_DEVICE
+from nablaengine.contact.ccd.dual import DUAL_DEVICE
 from nablaengine.codegen.text import patch as _patch
 from nablaengine import config
 
@@ -132,7 +132,7 @@ def capbox_source():
     a contact slot's replay: cb_sphere_box_t, cb_segs_t, cb_point_t, cb_slot_t. Over RF the forward computes the bits
     that the adjoint's D1 replay (ADJ_CAPBOX) takes, its branches included (nablaengine.dual)."""
     import re
-    from nablaengine.engine.assembly.dual import RF_DEVICE
+    from nablaengine.contact.ccd.dual import RF_DEVICE
     from nablaengine.engine.forward import step
     from nablaengine.engine.assembly import helpers as g1_step
     src = step.STEP_DEVICE
@@ -260,7 +260,7 @@ def plane_mesh_hooks(part="engine"):
     the same tangents; the vertex handed from the replay call to the VJP call, MESH_MVID). forest_engine.convex's RF
     instance of the older mesh collision (CV_ROUNDED) is left out: the mesh pairs are MuJoCo Warp 3.17's ports
     (convex_mj_hooks)."""
-    from nablaengine.engine.assembly.dual import RF_DEVICE
+    from nablaengine.contact.ccd.dual import RF_DEVICE
     from nablaengine.contact.shapes import mesh
     head = ("// box-box (MuJoCo Warp's box_box, margin 0): separating-axis test, then face-vertex or edge-edge clipping\n"
             "#define BB_MAXPT 24\n")
@@ -305,7 +305,7 @@ def boxbox_fwd_hooks():
     over RF, so that the adjoint's D1 replay (ADJ_BOX_BOX_PRIM: bb_slot_t) takes its branches bit for bit; the
     templates go ahead of step.py's box_box, whose primitive half it replaces."""
     from nablaengine.contact.shapes import box_box as boxbox
-    from nablaengine.engine.assembly.dual import RF_DEVICE
+    from nablaengine.contact.ccd.dual import RF_DEVICE
     head = ("// box-box (MuJoCo Warp's box_box, margin 0): separating-axis test, then face-vertex or edge-edge clipping\n"
             "#define BB_MAXPT 24\n")
     start = ("                        const float* R2, const float* s2) {\n  const float margin = 0.f;\n")

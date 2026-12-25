@@ -74,7 +74,7 @@ ADJ_FN = _cu.section("cylccd.cuh", "adj")
 def device():
     """RF, D1/DN, and optional double instances of convex CCD (with duals, RF, and shared ccd_tpl core)."""
     from nablaengine.contact.ccd import ccd
-    from nablaengine.engine.assembly.dual import DUAL_DEVICE, RF_DEVICE, dn_device
+    from nablaengine.contact.ccd.dual import DUAL_DEVICE, RF_DEVICE, dn_device
     return (DUAL_DEVICE + "#ifndef DK_RF_DEVICE\n#define DK_RF_DEVICE\n" + RF_DEVICE + "#endif\n"
             + NT_HEAD.replace("@NT@", str(ccd_nt())) + "#if CY_NT > 1\n#define DN_K CY_NT\n" + dn_device() + "#endif\n"
             + ccd.TPL + _cu.section("cylccd.cuh", "dev"))

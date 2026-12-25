@@ -298,7 +298,7 @@ def _unbind(o, x, axis):
     return [o.np.take(x, i, axis=axis) for i in range(x.shape[axis])]
 
 
-from nablaengine.codegen.shared import quat_matrix as _quat_mat  # noqa: E402
+from nablaengine.model.shared import quat_matrix as _quat_mat  # noqa: E402
 
 
 def _axis_angle(o, axis, ang):

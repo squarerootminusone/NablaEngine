@@ -194,7 +194,7 @@ ADJ_PRE = ("#if CY_POOL_ON\n"
 
 def pool(src):
     """cy_pool's edits of the engine text (after apply's)."""
-    from nablaengine.engine.backward import adjoint
+    from nablaengine.codegen.text import patch as adjoint
     i = src.index(ADJ)
     j = src.index("  for (int g = lane; g < NGEOMC; g += 32) {  // geom_poses (step.py)\n", i)
     k = src.index("\n  }\n", j) + len("\n  }\n")

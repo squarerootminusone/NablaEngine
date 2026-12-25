@@ -9,7 +9,7 @@ with forest-specific condim-4 support and MuJoCo C's 1e-6 plane-capsule fallback
 import mujoco
 
 from nablaengine.codegen.text import cuh as _cuh
-from nablaengine.engine.forward import step
+from nablaengine.model import topology as step
 _cu = _cuh.here(__file__)
 
 

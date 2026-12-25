@@ -49,7 +49,7 @@ def pairs(m):
 
 def hooks():
     """The (anchor, replacement, count) edits of the engine text for cylinder pairs."""
-    from nablaengine.engine.assembly.dual import DUAL_DEVICE
+    from nablaengine.contact.ccd.dual import DUAL_DEVICE
     plane_anchor = "#if HAS_BOX\n    else if (t2 == 3) {\n"
     sphere_anchor = "  atomicOr(&s.unsupported, 1);  // other type combinations do not occur in the G1 model\n"
     dev_anchor = "// box-box (MuJoCo Warp's box_box, margin 0): separating-axis test, then face-vertex or edge-edge clipping\n"

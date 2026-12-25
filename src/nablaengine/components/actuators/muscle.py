@@ -61,7 +61,7 @@ def _vel_derivative_constant(m, a):
 
 def check(m):
     """[(actuator name, reason)] of the general actuators the forest engine does not support (empty: all)."""
-    from nablaengine.engine.assembly import model_hooks
+    from nablaengine.model import topology as model_hooks
     bad = []
     implicit = int(m.opt.integrator) == int(mujoco.mjtIntegrator.mjINT_IMPLICITFAST)
     for a in general(m):

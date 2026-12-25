@@ -4,7 +4,7 @@ ID_SHIFT, ID_MASK = 24, (1 << 24) - 1
 CAT_OBJECT, CAT_ROBOT = 3, 4
 
 
-from nablaengine.codegen.shared import quat_matrix as qmat  # noqa: F401 (shared SO(3) helper)
+from nablaengine.model.shared import quat_matrix as qmat  # noqa: F401 (shared SO(3) helper)
 
 
 

@@ -2,9 +2,9 @@
 
 import mujoco
 import numpy as np
-from nablaengine.codegen.shared import children_of, max_depth  # noqa: F401 (also this module's API)
+from nablaengine.model.shared import children_of, max_depth  # noqa: F401 (also this module's API)
 from nablaengine.solver.linalg import linalg as _linalg
-from nablaengine.components.bodies import rigid_body as _rb
+from nablaengine.engine.assembly import rigid_body as _rb
 
 CONST_LAYOUT = (
     ("c_parent", "i", "nb", 1), ("c_depth", "i", "nb", 1), ("c_qadr", "i", "nb", 1), ("c_dadr", "i", "nb", 1),

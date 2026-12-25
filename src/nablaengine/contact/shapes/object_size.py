@@ -28,7 +28,7 @@ def size_geoms(m, params, com_body=None):
     if not multi(params):
         return [size_geom(m, params, com_body)]
     import mujoco
-    from nablaengine.engine.forward import step
+    from nablaengine.model import topology as step
     ok = (int(mujoco.mjtGeom.mjGEOM_BOX), int(mujoco.mjtGeom.mjGEOM_CYLINDER), int(mujoco.mjtGeom.mjGEOM_CAPSULE))
     cg = step.collision_geoms(m)
     out = []
@@ -52,7 +52,7 @@ def size_geom(m, params, com_body=None):
     """The object geom's model id: PhysicsParams.size_geom (a geom name or id), else com_body's single box collision
     geom. ValueError where it is not a box collision geom on a moving body."""
     import mujoco
-    from nablaengine.engine.forward import step
+    from nablaengine.model import topology as step
     if multi(params):
         raise ValueError("object_size with several geoms: size_geoms() names them (this use takes one geom)")
     box = int(mujoco.mjtGeom.mjGEOM_BOX)
@@ -140,7 +140,7 @@ def bound_model(m, params):
 def defines(m, params):
     """#defines of the object geom: OSZ_G (its index in the engine's geom table), GSZ, and (in world_params' header)
     PW_OSIZE."""
-    from nablaengine.engine.forward import step
+    from nablaengine.model import topology as step
     if multi(params):
         from nablaengine.params import OSZ_STRIDE
         cg = step.collision_geoms(m)

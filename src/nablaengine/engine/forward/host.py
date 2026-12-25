@@ -7,8 +7,8 @@ kernels' DKC arrays (scripts/engine_step_check.py re-exports both)."""
 
 from nablaengine.codegen.text import cuh as _cuh
 _cu = _cuh.here(__file__)
-from nablaengine.codegen.shared import loader  # noqa: F401 (also this module's API)
-from nablaengine.components.bodies import rigid_body as _rb
+from nablaengine.model.shared import loader  # noqa: F401 (also this module's API)
+from nablaengine.engine.assembly import rigid_body as _rb
 
 KERNEL = (
     _cu.render("engine_host.cuh", "pre_order", FOREST=True)

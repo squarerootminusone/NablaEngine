@@ -1,18 +1,40 @@
-"""Shared dual-number capsule-box terrain VJP code generation for both engines."""
+"""Shared dual-number capsule-box terrain VJP code generation."""
+
+
+def capbox_segs_source(text=None):
+    """capsule_box's witness search as a standalone function capbox_segs(...) for terrain collision."""
+    if text is None:
+        from nablaengine.codegen.text import cuh as _cuh
+        text = _cuh.load("contact/shapes/prim_collide.cuh")
+    i = text.index("// capsule-box (MuJoCo Warp's capsule_box_witness")
+    j = text.index("  for (int e = 0; e < 2; e++) {\n    if (e == 1 && !(second > -3.f)) break;", i)
+    src = text[i:j]
+    reps = (("// capsule-box (MuJoCo Warp's capsule_box_witness + capsule_box): up to two sphere-box contacts along the "
+             "segment\ntemplate <class S>\n__device__ void capsule_box(S& s, int pair, const float* cp, const float* "
+             "axisw, float cr, float hl, const float* bp,\n                            const float* R, const float* bs) {",
+             "// capsule_box's candidate spheres (generated from it by step.capbox_segs_source)\n"
+             "__device__ __noinline__ int capbox_segs(const float* cp, const float* axisw, float hl, const float* bp,\n"
+             "                                        const float* R, const float* bs, float* segs) {"),
+            ("  if (cltype == -4) return;\n", "  if (cltype == -4) return 0;\n"))
+    for a, b in reps:
+        if src.count(a) != 1:
+            raise RuntimeError(f"capbox_segs_source: {a[:60]!r}")
+        src = src.replace(a, b)
+    if "return;" in src:
+        raise RuntimeError("capbox_segs_source: a bare return left")
+    return src + "  segs[0] = bestseg;\n  if (!(second > -3.f)) return 1;\n  segs[1] = bestseg + second;\n  return 2;\n}\n"
 
 
 def capbox_dual_source():
     """step.py's capsule-box terrain geometry (terrain_capbox_segs with capbox_segs, capbox_point, terrain_sphere_box
-    with sphere_box) as templates over the scalar type (name_t), generated from their text: with T = D1
-    (nablaengine.dual) the contact adjoint replays a capsule-box terrain contact once per pose direction of the capsule
-    (ADJ_CAPBOX_DUAL), the candidate parameter's slide included."""
+    with sphere_box) as templates over the scalar type (name_t), generated from their text."""
     import re
+    from nablaengine.codegen.text import cuh as _cuh
     names = ("sphere_box", "capbox_segs", "capbox_point", "terrain_sphere_box", "terrain_capbox_segs")
     texts = []
-    from nablaengine.engine.assembly.cuda_shared import PRIM_COLLIDE_DEVICE
-    from nablaengine.engine.assembly import helpers
+    prim = _cuh.load("contact/shapes/prim_collide.cuh")
     from nablaengine.contact.terrain import terrain_device
-    src = PRIM_COLLIDE_DEVICE + terrain_device.TERRAIN_DEVICE + helpers.capbox_segs_source()
+    src = prim + terrain_device.TERRAIN_DEVICE + capbox_segs_source(prim)
     for nm in names:
         m = re.search(r"__device__ (?:__noinline__ )?(?:void|int) " + nm + r"\(", src)
         if m is None:

@@ -106,7 +106,7 @@ def free_joints(m):
     return [j for j in range(m.njnt) if m.jnt_type[j] == mujoco.mjtJoint.mjJNT_FREE]
 
 
-from nablaengine.codegen.shared import quat_mul
+from nablaengine.model.shared import quat_mul
 
 
 def random_quat(rng):

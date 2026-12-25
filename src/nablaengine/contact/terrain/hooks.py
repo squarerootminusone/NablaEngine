@@ -324,7 +324,7 @@ def object_hooks(src, hooks, terrain, m=None):
 
 
 def _adj_hooks():
-    from nablaengine.engine.assembly.dual import DUAL_DEVICE
+    from nablaengine.contact.ccd.dual import DUAL_DEVICE
     from nablaengine.contact.terrain import capbox_dual as g1_adj
     from nablaengine.contact.gradients import adjoint_contact_common as g1_ac
     return (

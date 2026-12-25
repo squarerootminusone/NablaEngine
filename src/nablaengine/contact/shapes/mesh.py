@@ -13,7 +13,7 @@ GEOM = 6
 
 
 def _geoms(m):
-    from nablaengine.engine.assembly.helpers import collision_geoms
+    from nablaengine.model.topology import collision_geoms
     return collision_geoms(m)
 
 
@@ -136,7 +136,7 @@ SEARCH_ONCE = (
 def hooks(m):
     """The (anchor, replacement, count) edits of the engine text for models with mesh collision geoms: the mesh arrays'
     declarations (with the device code: after DKC's definition, before g1_engine.cylccd's) and the plane-mesh pairs."""
-    from nablaengine.engine.assembly.dual import DUAL_DEVICE, RF_DEVICE
+    from nablaengine.contact.ccd.dual import DUAL_DEVICE, RF_DEVICE
     plane_anchor = "#if HAS_BOX\n    else if (t2 == 3) {\n"
     dev_anchor = "// box-box (MuJoCo Warp's box_box, margin 0): separating-axis test, then face-vertex or edge-edge clipping\n"
     dev = header(m) + DUAL_DEVICE + "#ifndef DK_RF_DEVICE\n#define DK_RF_DEVICE\n" + RF_DEVICE + "#endif\n" + DEVICE

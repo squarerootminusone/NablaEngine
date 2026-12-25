@@ -4,7 +4,7 @@ Derives directly from g1_engine.kinematics (identical CUDA kernels except COM_WO
 plus MASS_GUARD for light-subtree COM fallback (mj_comPos)."""
 
 from nablaengine.codegen.text import patch as _patch
-from nablaengine.codegen.shared import shapes  # noqa: F401
+from nablaengine.model.shared import shapes  # noqa: F401
 from nablaengine.components.bodies import kinematics_common as _g1_kin
 
 KIN_WPB = _g1_kin.KIN_WPB

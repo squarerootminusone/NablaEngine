@@ -15,7 +15,7 @@ import numpy as np
 from nablaengine.contact.shapes import convex
 from nablaengine import engines as _engines
 from nablaengine.model import invweight as _invw
-from nablaengine.codegen.shared import dof_body_root6  # noqa: F401 (also this module's API)
+from nablaengine.model.shared import dof_body_root6  # noqa: F401 (also this module's API)
 from nablaengine.codegen.text import cuh as _cuh
 from nablaengine import config
 _cu = _cuh.here(__file__)

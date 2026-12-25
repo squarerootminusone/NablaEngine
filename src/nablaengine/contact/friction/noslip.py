@@ -27,8 +27,8 @@ def enabled(m):
 def ns_cap(m, max_contacts=None):
     """Friction-direction capacity per world: the frictionloss rows plus (2 or, with condim-4 pairs, 3) per contact,
     at most 128."""
-    from nablaengine.engine.forward import step
-    nc = max_contacts or step.maxcon(m)
+    from nablaengine.model import topology
+    nc = max_contacts or topology.maxcon(m)
     per = 3 if bool((m.pair_dim == 4).any()) else 2
     return int(min(int((m.dof_frictionloss > 0).sum()) + per * nc, 128))
 

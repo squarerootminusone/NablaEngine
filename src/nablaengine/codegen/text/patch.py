@@ -60,3 +60,13 @@ def slot(src, name, text):
 def is_on(src, name):
     """Whether feature() switched `name` on in src (the kernel text holds its code either way)."""
     return f"#define FEAT_{name} 1\n" in src
+
+
+def contact_row_line(src):
+    """adj_contacts' line of a contact's first row (r0), as the build's edits left it."""
+    i = src.index("void adj_contacts(Adj& s, int lane, float* dbg_in) {")
+    k = src.index("  // the contact's first row", i)
+    line = src[src.rindex("\n", 0, k) + 1:src.index("\n", k)]
+    if not line.startswith("    const int r0 = ") or "nlim + " not in line:
+        raise RuntimeError(f"adj_contacts' contact row line: {line!r}")
+    return line[:line.index(";") + 1]

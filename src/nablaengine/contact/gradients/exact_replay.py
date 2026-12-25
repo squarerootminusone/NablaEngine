@@ -1,6 +1,6 @@
 """Exact contact replay for box-type pairs (both engines): the geometry helpers that the forward collision and the
 contact adjoint's replay both evaluate, at different call sites, explicitly rounded."""
-from nablaengine.contact.gradients.replay_guard_common import primitive_only
+from nablaengine.contact.gradients.replay_guard import primitive_only
 
 QUAT2MAT = """__device__ __forceinline__ void quat2mat(const float* q, float* R) {
   float q00 = q[0] * q[0], q01 = q[0] * q[1], q02 = q[0] * q[2], q03 = q[0] * q[3], q11 = q[1] * q[1];

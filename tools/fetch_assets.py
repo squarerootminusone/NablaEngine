@@ -19,7 +19,7 @@ REPO = Path(__file__).resolve().parents[1]
 if str(REPO / "src") not in sys.path:
     sys.path.insert(0, str(REPO / "src"))
 
-from nablaengine import _assets  # noqa: E402
+from nablaengine.data import assets as _assets  # noqa: E402
 
 
 def main():

@@ -246,7 +246,8 @@ def build(m, mt, work, tag, defines, flags=()):
     adj_caps = cuda.adjoint_defines(None, extra)
     adj_caps += cuda.tree_adj_cap_defines(None, extra + adj_caps)
     extra += cuda.capbox_coop_defines(None, src, extra)
-    (work / f"{tag}.cu").write_text(adjoint.with_adj_bounds(src) if adj_caps else src)
+    from nablaengine.engine.assembly.helpers import with_adj_bounds
+    (work / f"{tag}.cu").write_text(with_adj_bounds(src) if adj_caps else src)
     consts.tofile(work / "consts.bin")
     for suffix, unit in binary_builds():
         ex = extra + (adj_caps if not suffix else [])

@@ -8,7 +8,7 @@ TERRAIN_DEVICE = _cu.load("terrain_device.cuh")
 def _hf_ccd_text():
     """Heightfield prism CCD backed by the shared ccd_tpl template (ccd_core.cuh): HfcCfg, unified
     hfc_prism_run for hfc_box / hfc_mesh / hfc_deep, and hfc_deep for sphere/capsule deep contacts."""
-    from nablaengine.contact.ccd import ccd
+    from nablaengine.contact.ccd import box_box_ccd as ccd
     hfc = r"""#ifndef HFC_DEFINED
 #define HFC_DEFINED
 #ifndef HFC_ITERATIONS

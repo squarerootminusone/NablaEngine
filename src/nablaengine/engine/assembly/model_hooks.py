@@ -106,24 +106,11 @@ ENGINE_FLOSS = (
 
 from nablaengine.contact.ccd.dual import DUAL_DEVICE
 from nablaengine.codegen.text import patch as _patch
+from nablaengine.model.topology import (  # noqa: F401 (re-exported)
+    _has_pair, box_pairs, box_prim, has_capsule_box, has_floss, has_mesh, has_sphere_box, has_spring,
+    integrator, sbb_boxbox, soft_joint, soft_joint_constants,
+)
 from nablaengine import config
-
-
-def has_sphere_box(m):
-    """A sphere-box contact pair (the forward's collide_pair needs ENGINE_SPHERE_BOX)."""
-    return _has_pair(m, "SPHERE", "BOX")
-
-
-def has_capsule_box(m):
-    """A capsule-box contact pair."""
-    return _has_pair(m, "CAPSULE", "BOX")
-
-
-def _has_pair(m, a, b):
-    import mujoco
-    want = sorted((int(getattr(mujoco.mjtGeom, "mjGEOM_" + a)), int(getattr(mujoco.mjtGeom, "mjGEOM_" + b))))
-    return any(sorted((int(m.geom_type[m.pair_geom1[p]]), int(m.geom_type[m.pair_geom2[p]]))) == want
-               for p in range(m.npair))
 
 
 def capbox_source():
@@ -375,34 +362,6 @@ MESH_MVID_AUX = (
 )
 
 
-def has_floss(m):
-    return bool((m.dof_frictionloss > 0).any())
-
-
-def box_pairs(m):
-    """(there is a pair with a box, every such pair is plane-box or box-box: the adjoint has them, there is a box-box
-    pair)."""
-    import mujoco
-    box, plane = int(mujoco.mjtGeom.mjGEOM_BOX), int(mujoco.mjtGeom.mjGEOM_PLANE)
-    pairs = [(int(m.geom_type[m.pair_geom1[p]]), int(m.geom_type[m.pair_geom2[p]])) for p in range(m.npair)]
-    with_box = [t for t in pairs if box in t]
-    return bool(with_box), all(plane in t or t == (box, box) for t in with_box), (box, box) in with_box
-
-
-def integrator(m):
-    """The forest engine's integrator for model m: "implicitfast", "euler" (MuJoCo's Euler with eulerdamp: the joint
-    damping implicit) or "explicit" (Euler with eulerdamp disabled, or without joint damping: qvel' = qvel + h qacc,
-    as MuJoCo skips the damped solve then)."""
-    import mujoco
-    I = mujoco.mjtIntegrator
-    if m.opt.integrator == I.mjINT_IMPLICITFAST:
-        return "implicitfast"
-    assert m.opt.integrator == I.mjINT_EULER, (
-        f"integrator {I(int(m.opt.integrator)).name}: the forest engine has implicitfast and Euler")
-    damp = not (m.opt.disableflags & mujoco.mjtDisableBit.mjDSBL_EULERDAMP) and bool((m.dof_damping > 0).any())
-    return "euler" if damp else "explicit"
-
-
 _L_IMPLICIT = """    s.L[TRI(i, i)] += h * ((off ? 0.f : c_kv[i]) + c_damp[i]);
 """
 _Q_IMPLICIT = """    const float kv = ((s.kvoff[i >> 5] >> (i & 31)) & 1u) ? 0.f : c_kv[i];
@@ -521,43 +480,6 @@ ENGINE_SOFT = (
 )
 
 
-def soft_joint(m):
-    """DK_SOFT_JOINT=1 and a hinge / slide joint with user words (k3, eta) not both 0."""
-    if (config.env.get("DK_SOFT_JOINT") or "").strip() != "1":
-        return False
-    if m.nuser_jnt < 2:
-        raise ValueError("DK_SOFT_JOINT=1: the model has no joint user words (<size nuser_jnt=\"2\"/>, user=\"k3 eta\")")
-    k3, eta = soft_joint_constants(m)
-    if not ((k3 != 0).any() or (eta != 0).any()):
-        return False
-    if (k3 < 0).any() or (eta < 0).any():
-        raise ValueError("DK_SOFT_JOINT: k3 and eta must be >= 0")
-    if (eta > 0).any() and not (m.dof_frictionloss[eta > 0] > 0).all():
-        raise ValueError("DK_SOFT_JOINT: a joint with eta > 0 needs frictionloss > 0 (its row)")
-    if not has_spring(m):
-        raise ValueError("DK_SOFT_JOINT: needs joint stiffness (the spring hook)")
-    if int(m.opt.noslip_iterations) > 0:
-        raise ValueError("DK_SOFT_JOINT: not with noslip (its frictionloss bound is the constant one)")
-    if integrator(m) != "implicitfast":
-        raise ValueError("DK_SOFT_JOINT: implicitfast only (the soft spring's implicit damping is in its Q)")
-    return True
-
-
-def soft_joint_constants(m):
-    """(c_k3, c_eta) per dof from the hinge / slide joints' user words 0 and 1 (0 elsewhere)."""
-    import numpy as np
-    k3, eta = np.zeros(m.nv), np.zeros(m.nv)
-    for j in range(m.njnt):
-        if int(m.jnt_type[j]) in (2, 3):     # slide, hinge
-            k3[m.jnt_dofadr[j]], eta[m.jnt_dofadr[j]] = m.jnt_user[j, 0], m.jnt_user[j, 1]
-    return k3, eta
-
-
-def has_spring(m):
-    """A hinge / slide joint with stiffness (free joints: none, source.constants asserts)."""
-    return bool((m.jnt_stiffness > 0).any())
-
-
 def spring_constants(m):
     """(c_stiff, c_sref) per dof for ENGINE_SPRING."""
     import numpy as np
@@ -646,7 +568,7 @@ def apply(src, m, part="engine", damped=False):
         hooks += convex_mj_hooks(m, part)
     src = _patch.apply(src, hooks)
     if part == "engine" and (any(ccd_pairs(m)) or cylinder.ccd_pairs(m) or ellipsoid.ccd_pairs(m)):
-        from nablaengine.contact.ccd import cylccd
+        from nablaengine.contact.ccd import convex_ccd as cylccd
         src = cylccd.apply_rec(src)
         if ccd_pairs(m)[1] and not sbb_boxbox(m):
             from nablaengine.contact.passes import ccd_coop
@@ -737,7 +659,7 @@ def _ccd_fwd():
 def convex_mj_hooks(m, part):
     """The forest engine's native CCD pairs (ccd_pairs: mesh, box-box, cylinder, ellipsoid) through cylccd's unified
     templated convex collision."""
-    from nablaengine.contact.ccd import cylccd
+    from nablaengine.contact.ccd import convex_ccd as cylccd
     from nablaengine.contact.shapes import cylinder
     meshes, boxbox = ccd_pairs(m)
     cyl = cylinder.ccd_pairs(m)
@@ -789,22 +711,10 @@ def convex_mj_hooks(m, part):
     return hooks
 
 
-def sbb_boxbox(m):
-    """A G1-class model (engines.is_g1_class: one free tree, e.g. the Booster T1's foot-foot pair) collides its box-box
-    pairs under native CCD with the tree engine's code, nablaengine.ccd's ccd_box_box, and differentiates them with its
-    exact VJP ccd_box_box_vjp (ADJ_SBB), as g1_engine.model_hooks does, in place of g1_engine.cylccd's CCD and the
-    replay of all of it over D1 along 12 pose directions per contact (cyc_adj): that replay took a world with a
-    Booster T1 foot-foot contact 10x the adjoint time of the others (V100: 38.3 against 3.8 ms for 4096 such worlds),
-    and the slowest worlds set the kernel's time. Multi-tree models (objects) keep cyc_adj (exact tangents also for the EPA
-    features ccd_box_box_vjp takes as points of their boxes)."""
-    from nablaengine import engines
-    return engines.is_g1_class(m)
-
-
 def sbb_device(m):
     """nablaengine.ccd's box-box CCD in namespace sbb (shared ccd_tpl at file scope), its #defines (ccd.header),
     and the separating-axis prefilter boxes_separated."""
-    from nablaengine.contact.ccd import ccd
+    from nablaengine.contact.ccd import box_box_ccd as ccd
     from nablaengine.engine.assembly import hooks as g1_hooks
     wrap = g1_hooks.box_box_hook()[1][len(ccd.DEVICE):]
     sep = wrap[:wrap.index("template <class S>\n__device__ void box_box(")]
@@ -815,7 +725,7 @@ def sbb_device(m):
 
 
 def _sbb_adj_device():
-    from nablaengine.contact.ccd import ccd
+    from nablaengine.contact.ccd import box_box_ccd as ccd
     return ccd.ADJ_DEVICE
 
 
@@ -829,16 +739,3 @@ ADJ_SBB = """  if (BOX_BOX_CCD && t1 == 3 && t2 == 3) {  // box-box of a G1-clas
     return br;
   }
 """
-
-
-def has_mesh(m):
-    """A mesh collision geom in a pair: its contacts get the forward-mode VJP (adj_mesh_geom)."""
-    import mujoco
-    mesh = int(mujoco.mjtGeom.mjGEOM_MESH)
-    return any(int(m.geom_type[g]) == mesh for p in range(m.npair) for g in (m.pair_geom1[p], m.pair_geom2[p]))
-
-
-def box_prim(m):
-    """A box-box pair collided by the separating-axis primitive (NATIVECCD disabled): its contacts get the adjoint."""
-    import mujoco
-    return box_pairs(m)[2] and bool(m.opt.disableflags & mujoco.mjtDisableBit.mjDSBL_NATIVECCD)

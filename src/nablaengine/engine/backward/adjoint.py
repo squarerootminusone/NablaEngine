@@ -47,21 +47,10 @@ def header(m):
                        solimp_powers(m))
 
 
+from nablaengine.codegen.text.patch import contact_row_line  # noqa: F401 (re-exported)
+
 ADJ_DEVICE = _build_adj_device(_cu, forest=True)
 ADJ_KERNEL = _cu.render("adjoint_core.cuh", "kernel", FOREST=True)
-
-
-def contact_row_line(src):
-    """adj_contacts' line of a contact's first row (r0), as the build's edits left it: the frictionloss rows
-    (model_hooks), the equality rows (equality) and the tendon limit rows (tendon) come ahead of the contacts. Passes
-    over the tape's contacts outside adj_contacts (contact_vjp's cg_pre, surrogate's adj_sur_hessian) take it from here
-    so that their rows are adj_contacts' rows."""
-    i = src.index("void adj_contacts(Adj& s, int lane, float* dbg_in) {")
-    k = src.index("  // the contact's first row", i)
-    line = src[src.rindex("\n", 0, k) + 1:src.index("\n", k)]
-    if not line.startswith("    const int r0 = ") or "nlim + " not in line:
-        raise RuntimeError(f"adj_contacts' contact row line: {line!r}")
-    return line[:line.index(";") + 1]
 
 
 def cuda_source(m, max_contacts=None, terrain=None, max_rows=None, params=None, motor=None, surrogate=False,

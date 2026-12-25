@@ -82,8 +82,7 @@ def limited(m):
     return [t for t in range(m.ntendon) if m.tendon_limited[t]]
 
 
-def _flag(m, bit):
-    return bool(int(m.opt.disableflags) & int(bit))
+from nablaengine.model.topology import disabled as _flag
 
 
 def passive(m):

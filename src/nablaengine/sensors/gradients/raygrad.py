@@ -89,66 +89,6 @@ def tangent_dist(xp, pos, rot, off, dirs, xpos, xquat, objects, res):
     return g + xp.where(res["rob"], (w * xr).sum(-1), xp.zeros_like(g))
 
 
-
-def vjp_torch(u, pos, rot, off, dirs, xpos, xquat, objects, dist, gid, nrm, mbody, min_cos, need):
-    """The transpose of tangent_dist's derivative in closed form for PyTorch (autograd through residuals /
-    tangent_dist is several times slower): cotangents of (pos, rot, off, dirs, xpos, xquat, objects) for dist's
-    cotangent u (B, N), None where need[i] is False. Moving surfaces are handled on their rays only (index_add)."""
-    import torch
-    B, N = dist.shape
-    o, r = _rays(torch, pos, rot, off, dirs)
-    den = (nrm * r).sum(-1)
-    valid = (dist >= 0) & (den.abs() >= min_cos)
-    W = torch.where(valid, u / torch.where(valid, den, torch.ones_like(den)), torch.zeros_like(den))[..., None] * nrm
-    Wt = W * dist[..., None]
-    out = [None] * 7
-    if need[0]:
-        out[0] = -W.sum(1)
-    if need[1]:
-        out[1] = -(torch.einsum("bni,nj->bij", W, off) + torch.einsum("bni,nj->bij", Wt, dirs))
-    if need[2]:
-        out[2] = -torch.einsum("bni,bij->nj", W, rot)
-    if need[3]:
-        out[3] = -torch.einsum("bni,bij->nj", Wt, rot)
-    cat, idx = gid >> ID_SHIFT, (gid & ID_MASK).long()
-
-    def subset(c):
-        sel = (valid & (cat == c)).reshape(-1).nonzero().squeeze(1)
-        b = sel // N
-        hit = o.reshape(-1, 3)[sel] + dist.reshape(-1)[sel, None] * r.reshape(-1, 3)[sel]
-        return sel, b, hit, W.reshape(-1, 3)[sel]
-
-    K = objects.shape[1]
-    if need[6]:
-        g = torch.zeros(B * K, 12, device=u.device, dtype=u.dtype)
-        if K:
-            sel, b, hit, Ws = subset(CAT_OBJECT)
-            k = idx.reshape(-1)[sel].clamp(0, K - 1)
-            ob = objects[b, k]
-            Ro = ob[:, 3:12].reshape(-1, 3, 3)
-            loc = torch.einsum("sji,sj->si", Ro, hit - ob[:, 0:3])
-            g.index_add_(0, b * K + k, torch.cat([Ws, (Ws[:, :, None] * loc[:, None, :]).flatten(1)], 1))
-        out[6] = torch.cat([g.reshape(B, K, 12), torch.zeros(B, K, objects.shape[2] - 12, device=u.device,
-                                                              dtype=u.dtype)], 2)
-    if need[4] or need[5]:
-        nb = xpos.shape[1]
-        sel, b, hit, Ws = subset(CAT_ROBOT)
-        body = mbody[idx.reshape(-1)[sel].clamp(0, mbody.shape[0] - 1)]
-        Rb = qmat(torch, xquat[b, body])
-        loc = torch.einsum("sji,sj->si", Rb, hit - xpos[b, body])
-        key = b * nb + body
-        if need[4]:
-            out[4] = torch.zeros(B * nb, 3, device=u.device, dtype=u.dtype).index_add_(0, key, Ws).reshape(B, nb, 3)
-        if need[5]:
-            gR = torch.zeros(B * nb, 9, device=u.device, dtype=u.dtype).index_add_(
-                0, key, (Ws[:, :, None] * loc[:, None, :]).flatten(1)).reshape(B, nb, 3, 3)
-            with torch.enable_grad():
-                q = xquat.detach().requires_grad_(True)
-                out[5], = torch.autograd.grad(qmat(torch, q), q, gR)
-    return out
-
-
-
 from dataclasses import dataclass
 
 

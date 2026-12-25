@@ -151,13 +151,7 @@ SOLVER_LAYOUT = (
 EXTRA_HEADER = "DKC int c_dofbody[NV];\nDKC unsigned int c_ancmask[NB];\n"
 
 
-def maxcon_override(default):
-    """Return $DK_MAXCON override (with RuntimeWarning) or default."""
-    if config.env.get("DK_MAXCON"):
-        warnings.warn(f"DK_MAXCON={config.env['DK_MAXCON']} overrides the contact capacity (default {default}) of the "
-                      "engine builds and the FFI library (an experiment switch)", RuntimeWarning, stacklevel=3)
-        return int(config.env["DK_MAXCON"])
-    return default
+from nablaengine.model.topology import maxcon_override  # noqa: F401
 
 
 def max_support(m, extra_constants_fn, *, allow_empty=False):

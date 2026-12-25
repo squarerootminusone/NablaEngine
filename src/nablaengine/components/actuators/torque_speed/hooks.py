@@ -1,10 +1,27 @@
-"""Text edits of the forest engine for actuator torque-speed limits (nablaengine.motor; init(motor_limits=...))."""
+"""Text edits of the engine for actuator torque-speed limits (init(motor_limits=...))."""
 
-from nablaengine.components.actuators.torque_speed import hooks_common as g1_motor_hooks
-from nablaengine.components.actuators.torque_speed.hooks_common import _lit
+import numpy as np
+
+
+def _lit(x):
+    return f"{float(np.float32(x))!r}f".replace("inf", "INFINITY")
+
+
+DEVICE = r"""
+// the torque-speed limit of dof i (nablaengine.motor; g1_engine/motor_hooks.py): L(|v|) = min(peak, max(0, c - k |v|))
+// of the force's quadrant (driving: f v > 0, else braking); *sl = -df/dv of sign(f) L on a sloped piece
+// (0 < c - k |v| < peak), else 0
+__device__ __forceinline__ float motor_lim(int i, float f, float v, float* sl) {
+  const float* mc = c_motor + 6 * i + (f * v > 0.f ? 0 : 3);
+  const float lin = RFMS(mc[2], fabsf(v), mc[1]);
+  *sl = lin > 0.f && lin < mc[0] ? RMUL(RMUL(mc[2], copysignf(1.f, f)), copysignf(1.f, v)) : 0.f;
+  return fminf(mc[0], fmaxf(lin, 0.f));
+}
+"""
+
 
 def hooks(m, motor):
-    """The (anchor, replacement) edits for motor (a nablaengine.motor.MotorLimits, or None: ())."""
+    """The (anchor, replacement) edits for motor (a MotorLimits, or None: ())."""
     if motor is None:
         return ()
     t = motor.table(m).ravel()
@@ -13,7 +30,7 @@ def hooks(m, motor):
     frc = "        act = fminf(fmaxf(act, -c_frclim[i]), c_frclim[i]);\n      }\n"
     return (
         (rfms, rfms + f"__device__ const float c_motor[NV * 6] = {{{lit}}};  // nablaengine.motor\n"
-         + g1_motor_hooks.DEVICE),
+         + DEVICE),
         ("    bool clamp = false;\n    bool aclamp = false, uclamp = false;\n",
          "    float msl = 0.f;  // -df/dqdot of the torque-speed limited force (nablaengine.motor), the record's mslope\n"
          "    bool clamp = false;\n    bool aclamp = false, uclamp = false;\n"),

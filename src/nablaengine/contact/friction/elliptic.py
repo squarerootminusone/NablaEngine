@@ -1,11 +1,77 @@
-"""Elliptic friction cones in the forest engine: g1_engine.elliptic ported (its device code, ROWS3 / ROWS4 and the
-adjoint's contact_psi_vjp_ell / _ell4 verbatim; forest-specific anchors where the forest text differs: the CC / CD
-macros, the condim-4 text the forest has in its base text under HAS_CONDIM4, the ZWord line-search words and up to CPL
-contacts per lane, the adjoint's r0x / nr lines, and the same rows in contact_coop's cy_pool pre pass). Applied by
-adjoint.cuda_source after model_hooks, only for a model with opt.cone = elliptic (the pyramidal text unchanged). MuJoCo Warp 3.17's semantics as g1_engine.elliptic's docstring.
-step.pair_param_sets floors the friction values at MJ_MINMU = 1e-5 for elliptic models (as MuJoCo Warp's contacts are)."""
+"""Elliptic friction cones: MuJoCo Warp 3.17's semantics translated to the row-oriented Newton solver.
+Applied by adjoint.cuda_source after model_hooks for models with opt.cone = elliptic (pyramidal text unchanged).
+step.pair_param_sets floors friction values at MJ_MINMU = 1e-5 for elliptic models."""
+import mujoco
 import numpy as np
-from nablaengine.contact.friction import elliptic_common as E
+from nablaengine.codegen.text import cuh as _cuh
+_cu = _cuh.here(__file__)
+
+
+def applies(m):
+    return int(m.opt.cone) == int(mujoco.mjtCone.mjCONE_ELLIPTIC)
+
+
+def supported(m):
+    """(ok, reason): the elliptic builds' model conditions."""
+    for p in range(m.npair):
+        d = int(m.pair_dim[p])
+        if d not in (1, 3, 4):
+            return False, f"pair {p}: condim {d} with the elliptic cone (1, 3 and 4 only)"
+        if d >= 3 and m.pair_friction[p, 0] != m.pair_friction[p, 1]:
+            return False, f"pair {p}: anisotropic sliding friction"
+        if np.any(m.pair_solreffriction[p] != 0.0):
+            return False, f"pair {p}: solreffriction"
+    return True, ""
+
+
+def isq(m):
+    """MuJoCo Warp's opt.impratio_invsqrt as float32."""
+    return np.float32(1.0 / np.sqrt(max(float(m.opt.impratio), mujoco.mjMINVAL)))
+
+
+DEVICE = _cu.section("elliptic.cuh", "fwd_device")
+ADJ_CORE = _cu.section("elliptic.cuh", "adj_core")
+ADJ_DEVICE = ADJ_CORE + _cu.section("elliptic.cuh", "adj")
+ADJ_DEVICE4 = ADJ_CORE + _cu.section("elliptic.cuh", "adj4")
+
+ROWS3 = """        int nr = max(0, min(tri ? 3 : 1, NEFC - r0));  // rows beyond NEFC are dropped
+        s.con_row[c] = r0; s.con_nrow[c] = nr;
+        const float Dt = D / RMUL(ELL_ISQ, ELL_ISQ);  // friction rows: invweight / impratio (MuJoCo Warp's elliptic D)
+// @slot anchor_rows
+#pragma unroll
+        for (int t = 0; t < 3; t++) {
+          if (t >= nr) break;
+          s.efc_kind[r0 + t] = tri ? 4 : 3; s.efc_a[r0 + t] = c; s.efc_b[r0 + t] = t;
+          s.efc_D[r0 + t] = t ? Dt : D;
+#if DK_ANCHOR
+          s.efc_aref[r0 + t] = t ? -bb * s.con_dot[c][t] - ANC_K * k * imp * ast[t] : -k * imp * pos - bb * s.con_dot[c][0];
+#else
+          s.efc_aref[r0 + t] = t ? -bb * s.con_dot[c][t] : -k * imp * pos - bb * s.con_dot[c][0];
+#endif
+        }
+"""
+ROWS4 = """        int nr = max(0, min(tri ? (s.con_dim[c] == 4 ? 4 : 3) : 1, NEFC - r0));  // rows beyond NEFC are dropped
+        s.con_row[c] = r0; s.con_nrow[c] = nr;
+        const float Dt = D / RMUL(ELL_ISQ, ELL_ISQ);  // friction rows: invweight / impratio (MuJoCo Warp's elliptic D)
+// @slot anchor_rows
+#if ANC_SPIN
+        const float f3 = PMUS(s.con_pair[c]) * s.con_anc[c][13];
+#else
+        const float f3 = PMUS(s.con_pair[c]);
+#endif
+        const float Dr = D / RMUL(RMUL(ELL_ISQ, ELL_ISQ), RMUL(mu, mu) / RMUL(f3, f3));  // the torsional row's
+#pragma unroll
+        for (int t = 0; t < 4; t++) {
+          if (t >= nr) break;
+          s.efc_kind[r0 + t] = tri ? 4 : 3; s.efc_a[r0 + t] = c; s.efc_b[r0 + t] = t;
+          s.efc_D[r0 + t] = t == 3 ? Dr : (t ? Dt : D);
+#if DK_ANCHOR
+          s.efc_aref[r0 + t] = t ? -bb * s.con_dot[c][t] - ANC_K * k * imp * ast[t] : -k * imp * pos - bb * s.con_dot[c][0];
+#else
+          s.efc_aref[r0 + t] = t ? -bb * s.con_dot[c][t] : -k * imp * pos - bb * s.con_dot[c][0];
+#endif
+        }
+"""
 
 CON_FORCE_OLD = """  float mu = s.con_dim[c] >= 3 ? s.con_mu[c] : 0.f;
   g[0] = f0 + f1 + f2 + f3; g[1] = mu * (f0 - f1); g[2] = mu * (f2 - f3);
@@ -69,7 +135,7 @@ ROWS_OLD = """        int nr = max(0, min(tri ? (HAS_CONDIM4 && s.con_dim[c] == 
 
 
 def hooks(m):
-    v = E.isq(m)
+    v = isq(m)
     c4 = bool((np.asarray(m.pair_dim) == 4).any())
     nt, nc = (4, 10) if c4 else (3, 6)
     asm_new = (("        const float* Jr = s.con_J[cc][3];  // condim 4: the torsional row's couplings (C[6..9])\n"
@@ -87,7 +153,7 @@ def hooks(m):
         ("#define CC (HAS_CONDIM4 ? 7 : 5)  // Hessian coefficients per contact\n",
          "#define CC ELL_NC  // Hessian coefficients per contact (elliptic: ell_coef's order)\n"),
         ("// row cost derivative s'(x), curvature (D on the quadratic zone, else 0) and cost s(x)\n",
-         E.DEVICE + "// row cost derivative s'(x), curvature (D on the quadratic zone, else 0) and cost s(x)\n"),
+         DEVICE + "// row cost derivative s'(x), curvature (D on the quadratic zone, else 0) and cost s(x)\n"),
         ("  float D = s.efc_D[r], F = row_floss(s, r);\n  *cost = row_cost(row_piece(r, x, D, F, ds, dd), x, D, F);\n",
          "  if (s.efc_kind[r] == 4) {  // elliptic: per contact (at the rows' jar in s)\n"
          "    float f;\n    ell_row(s, r, &f, cost);\n    *ds = -f; *dd = 0.f;\n    return;\n  }\n"
@@ -107,7 +173,7 @@ def hooks(m):
         ("    int need = ndof + ncon + 3 * ntri + 2 * nquad;\n", "    int need = ndof + ncon + 2 * ntri + nquad;\n"),
         ("        iw = contact_invw(pr, mu);\n",
          "        iw = RADD(c_binvw[c_gbody[PG1(pr)]], c_binvw[c_gbody[PG2(pr)]]);  // elliptic: no pyramid scaling\n"),
-        (ROWS_OLD, E.ROWS4 if c4 else E.ROWS3),
+        (ROWS_OLD, ROWS4 if c4 else ROWS3),
         (COEF_OLD, COEF_NEW),
         (ASM_OLD, asm_new),
         ("        refact = zchanged;\n",
@@ -142,9 +208,9 @@ def adj_hooks(m, src):
                 "  contact_psi_vjp_ell(Vv, Va, Vl, fr, mu, dim, zone, d, D, dD, k, b, imp, dimp, Wv, Wa, Wl, cot, cot + 4);\n"
                 "#endif\n#endif\n")
     hdr = "__device__ __forceinline__ float adj_contact_one("
-    k = src.index(hdr)
+    src.index(hdr)
     return (
-        (hdr, (E.ADJ_DEVICE4 if c4 else E.ADJ_DEVICE) + hdr),
+        (hdr, (ADJ_DEVICE4 if c4 else ADJ_DEVICE) + hdr),
         ("  adj_row_impedance(PSOLREF(pair), PSOLIMP(pair), d, contact_invw(pair, mu), ri);\n",
          "  adj_row_impedance(PSOLREF(pair), PSOLIMP(pair), d, RADD(c_binvw[b1], c_binvw[b2]), ri);  // (elliptic invweight)\n"),
         (call_old, call_new),
@@ -155,10 +221,6 @@ def adj_hooks(m, src):
         ("      const int nr = min(dim >= 3 ? (dim == 4 ? 6 : 4) : 1, NEFC - r0x), w = r0x >> 5;\n",
          "      const int nr = min(dim >= 3 ? (dim == 4 ? 4 : 3) : 1, NEFC - r0x), w = r0x >> 5;\n"),
     )
-
-
-def applies(m):
-    return E.applies(m)
 
 
 # contact_coop's cy_pool pre pass (CY_NT >= 2) repeats adj_contacts' row lines (its job mask reads each contact's zone
@@ -181,9 +243,9 @@ def _pre_rows(pre, rows):
 
 def apply(src, m):
     """src (adjoint.cuda_source's unit, after model_hooks) with the elliptic edits (m elliptic), else src unchanged."""
-    if not E.applies(m):
+    if not applies(m):
         return src
-    ok, why = E.supported(m)
+    ok, why = supported(m)
     if not ok:
         raise ValueError(f"elliptic cone: {why}")
     pre = None

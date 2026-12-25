@@ -105,12 +105,7 @@ def bodies(m, t):
     return bs
 
 
-def _chain(m, b):
-    out = []
-    while b > 0:
-        out += range(int(m.body_dofadr[b]), int(m.body_dofadr[b]) + int(m.body_dofnum[b]))
-        b = int(m.body_parentid[b])
-    return out
+from nablaengine.model.topology import chain_dofs as _chain
 
 
 def support(m, t):

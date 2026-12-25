@@ -5,8 +5,7 @@ import numpy as np
 CODE = "T13"
 
 
-def _flag(m, bit):
-    return bool(int(m.opt.disableflags) & int(bit))
+from nablaengine.model.topology import disabled as _flag
 
 
 def rows(m):
@@ -65,5 +64,5 @@ def apply(src, m):
         raise ValueError(f"forest engine solref ({CODE}): {bad[:4]}")
     if not needed(m):
         return src
-    from nablaengine.engine.per_world import world_params_common as G
+    from nablaengine.engine.per_world import world_params as G
     return G.enable_direct_solref(src, "(forest_engine.solref)")

@@ -311,10 +311,10 @@ def forest_hold_defines(target=None, text="", options=()):
     if target not in FOREST_HOLD_TARGETS:
         return []
     out = []
-    own = lambda name: any(o == f"-D{name}" or o.startswith(f"-D{name}=") for o in options)
-    if "DK_HESS_UNROLLED" in text and not own("DK_FOREST_HESS_UNROLL"):
+    own = defined_macros(options)
+    if "DK_HESS_UNROLLED" in text and "DK_FOREST_HESS_UNROLL" not in own:
         out.append("-DDK_FOREST_HESS_UNROLL=0")
-    if "DK_FOREST_SM90_SMALL" in text and not own("DK_FOREST_SM90_SMALL") and not own("CHOL_SMALL"):
+    if "DK_FOREST_SM90_SMALL" in text and "DK_FOREST_SM90_SMALL" not in own and "CHOL_SMALL" not in own:
         out.append("-DDK_FOREST_SM90_SMALL=1")
     return out
 
@@ -332,22 +332,26 @@ def capbox_coop_defines(target=None, text="", options=(), forest=False):
     v = (config.env.get(CAPBOX_COOP_VAR) or "0").strip()
     if v not in ("0", "1"):
         raise ValueError(f"${CAPBOX_COOP_VAR}={v!r}: must be 0 or 1")
-    if v == "1" or any(o == "-DDK_CAPBOX_COOP" or o.startswith("-DDK_CAPBOX_COOP=") for o in options):
+    if v == "1" or "DK_CAPBOX_COOP" in defined_macros(options):
         return []
     return ["-DDK_CAPBOX_COOP=0"]
 
 
-def tree_adj_cap():
-    """$DK_SM90_ADJ_CAP: None for 1 (the default: TREE_ADJ_CAPS on terrain builds), 0 for no cap, N for ADJ_MAXNREG=N on
-    every tree-engine unit that launches k_adjoint (64..255; experiments, e.g. a bitwise check of other models)."""
-    v = (config.env.get(TREE_ADJ_VAR) or "1").strip()
+def _parse_reg_cap(var):
+    """Parse an optional register-cap env var: '1' -> None (default), '0' -> 0 (off), '64'..'255' -> int."""
+    v = (config.env.get(var) or "1").strip()
     if v == "1":
         return None
     if v == "0":
         return 0
     if v.isdigit() and 64 <= int(v) <= 255:
         return int(v)
-    raise ValueError(f"${TREE_ADJ_VAR}={v!r}: must be 1, 0 or a register count 64..255")
+    raise ValueError(f"${var}={v!r}: must be 1, 0 or a register count 64..255")
+
+
+def tree_adj_cap():
+    """$DK_SM90_ADJ_CAP: None for 1 (default), 0 for no cap, N for ADJ_MAXNREG=N (64..255)."""
+    return _parse_reg_cap(TREE_ADJ_VAR)
 
 
 def tree_adj_cap_defines(target=None, options=(), nvcc_path=None, forest=False, terrain=False, adj_pool=False):
@@ -377,17 +381,8 @@ def tree_adj_cap_defines(target=None, options=(), nvcc_path=None, forest=False, 
 
 
 def forest_adj_cap():
-    """$DK_SM103_FOREST_ADJ_CAP: None for 1 (the default: FOREST_ADJ_CAPS' value where forest_adj_light), 0 for no
-    cap, N for a register cap of N on every forest model (64..255; e.g. for a timing sweep). Read only where FOREST_ADJ_CAPS has the build target and its register-cap
-    switch is 1."""
-    v = (config.env.get(FOREST_ADJ_VAR) or "1").strip()
-    if v == "1":
-        return None
-    if v == "0":
-        return 0
-    if v.isdigit() and 64 <= int(v) <= 255:
-        return int(v)
-    raise ValueError(f"${FOREST_ADJ_VAR}={v!r}: must be 1, 0 or a register count 64..255")
+    """$DK_SM103_FOREST_ADJ_CAP: None for 1 (default), 0 for no cap, N for a register cap of N (64..255)."""
+    return _parse_reg_cap(FOREST_ADJ_VAR)
 
 
 def forest_adj_light(m):

@@ -122,6 +122,37 @@ def soft_joint_constants(m):
     return k3, eta
 
 
+def disabled(m, bit):
+    """Whether MuJoCo disable-flag bit `bit` is set on model m."""
+    return bool(int(m.opt.disableflags) & int(bit))
+
+
+def chain_dofs(m, b):
+    """DOF indices along body b's kinematic chain to the world body."""
+    out = []
+    while b > 0:
+        out += range(int(m.body_dofadr[b]), int(m.body_dofadr[b]) + int(m.body_dofnum[b]))
+        b = int(m.body_parentid[b])
+    return out
+
+
+def pair_geom_types(m):
+    """Sorted MuJoCo geom-type pairs for every contact pair in model m."""
+    return [tuple(sorted((int(m.geom_type[m.pair_geom1[p]]), int(m.geom_type[m.pair_geom2[p]]))))
+            for p in range(m.npair)]
+
+
+def has_floss(m):
+    """Whether any DOF has nonzero dry joint friction (dof_frictionloss)."""
+    return bool((m.dof_frictionloss > 0).any())
+
+
+def has_mesh(m):
+    """Whether any contact pair involves a mesh geom."""
+    mesh = int(mujoco.mjtGeom.mjGEOM_MESH)
+    return any(int(m.geom_type[g]) == mesh for p in range(m.npair) for g in (m.pair_geom1[p], m.pair_geom2[p]))
+
+
 def soft_joint(m):
     """DK_SOFT_JOINT=1 and a hinge / slide joint with user words (k3, eta) not both 0."""
     if (config.env.get("DK_SOFT_JOINT") or "").strip() != "1":

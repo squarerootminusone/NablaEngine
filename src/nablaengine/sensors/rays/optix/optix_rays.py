@@ -110,6 +110,19 @@ def terrain_triangles(terrain):
     return tri.astype(np.float32), el.astype(np.int32), ce.astype(np.int32)
 
 
+def mesh_ranges(robot):
+    """(first, count) int32 arrays of triangle ranges per robot mesh geom for OptiX GAS building."""
+    roots = list(robot["mroot"]) + [len(robot["nodei"])]
+    first, count = [], []
+    for g in range(len(robot["mroot"])):
+        ni = robot["nodei"][roots[g]:roots[g + 1]]
+        leaf = ni[:, 0] < 0
+        starts = -ni[leaf, 0] - 1
+        first.append(int(starts.min()))
+        count.append(int(ni[leaf, 1].sum()))
+    return np.asarray(first, np.int32), np.asarray(count, np.int32)
+
+
 UNIT_BOX = None
 
 

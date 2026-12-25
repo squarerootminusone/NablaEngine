@@ -31,7 +31,7 @@ class BuildPyWithFixtures(build_py):
             if not src_path.is_file():
                 import sys
                 sys.path.insert(0, str(HERE / "src"))
-                from nablaengine import _assets
+                from nablaengine.data import assets as _assets
                 src_path = _assets.resolve(src)
             shutil.copyfile(src_path, out)
 

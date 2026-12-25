@@ -8,29 +8,13 @@ pairs, and with $DK_DEFER_BOX the box pairs), so that k_ccd's warps each take pa
 k_ccd dispatches them to cyl_ccd_pair (the same function as collide_pair's branch: the same contacts), and k_pre sorts
 the contacts canonically (step.sort_contacts) as for every deferred pair. The contacts are the inline ones; only their
 order in the table changes (canonical instead of the collision's), which changes the solve at float rounding."""
-import contextlib
-import contextvars
-
-COND = "(((t1) == 2 && (t2) == 5) || ((t1) == 5 && ((t2) == 5 || (t2) == 3)))"  # forest_engine.cylinder.CCD_COND
-
-
-_INLINE = contextvars.ContextVar("nablaengine_defer_cyl_inline", default=False)
-
-
-@contextlib.contextmanager
-def inline():
-    """Within the block, cylinder pairs stay on their world's lanes: for BAM builds, which have no deferred pairs."""
-    token = _INLINE.set(True)
-    try:
-        yield
-    finally:
-        _INLINE.reset(token)
+COND = "(((t1) == 2 && (t2) == 5) || ((t1) == 5 && ((t2) == 5 || (t2) == 3)))"  # cylinder.CCD_COND
 
 
 def active(m):
     """Model m has convex cylinder pairs, and this build defers them."""
     from nablaengine.contact.shapes import cylinder
-    return not _INLINE.get() and cylinder.ccd_pairs(m)
+    return cylinder.ccd_pairs(m)
 
 
 ENG_DEFAULT = "template <class S>\n__device__ __forceinline__ bool cv_defer(S&, int) { return false; }\n"

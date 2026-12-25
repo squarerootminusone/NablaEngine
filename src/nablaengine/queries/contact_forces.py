@@ -1,20 +1,21 @@
-"""The contact forces in the G1 engine's contact table (an opt-in: jax_ffi.init / torch_ffi.build(contact_forces=...)),
-and the outputs derived from them (per-substep tables, per-foot wrenches, the contact frame's tangent, the terrain
-element). Applied to the generated text only when asked for, so the default build is unchanged
-(scripts/identity_gate.py); the state, the tape and the gradients are bitwise those of the build without the options."""
+"""Contact-force outputs in the contact table (init(contact_forces=...)): per-substep tables, per-foot wrenches,
+contact-frame tangent t1, terrain element, and foot_normal / sand splits. Applied only when requested so the default
+build is unchanged."""
 from dataclasses import dataclass
+
 from nablaengine.codegen.text import patch as _patch
+from nablaengine.model import topology
 
 CON_WORDS = 12
 MODES = ("last", "substeps")
 MAX_FEET = 8
+SAND_EPS = 1e-3
 
 
 @dataclass(frozen=True)
 class Spec:
-    """A build's contact-force options: mode ("last" / "substeps"), feet (body ids), frame (t1 words), terrain,
-    foot_split (the foot and toe-weight words: the forest engine with foot_offset), foot_sand (the sand-fraction word:
-    foot_split with TerrainConfig.terrain_sand)."""
+    """Contact-force options: mode ('last' / 'substeps'), feet (body ids), frame (t1 words), terrain,
+    foot_split (foot and toe-weight words with foot_offset), foot_sand (sand-fraction word with terrain_sand)."""
     mode: str = "last"
     feet: tuple = ()
     frame: bool = False
@@ -29,7 +30,7 @@ class Spec:
 
     @property
     def plain(self):
-        """The original opt-in (the last substep's 12-word table only): the FFI unit keeps its MAXCON * 12 check."""
+        """Last substep's 12-word table only: the FFI unit keeps its MAXCON * 12 check."""
         return (self.mode == "last" and not self.feet and not self.frame and not self.terrain
                 and not self.foot_split)
 
@@ -60,11 +61,7 @@ def width(spec, maxcon, nsub):
 
 def as_spec(contact_forces=False, foot_wrench=None, contact_frame=False, terrain=False, m=None, foot_split=False,
             foot_sand=False):
-    """The Spec of init()'s arguments, None for the build without the forces. contact_forces: False / None, True or
-    "last", "substeps"; foot_wrench: None / False, True (the G1's left_ankle_roll_link, right_ankle_roll_link) or body
-    names / ids (needs m for names); contact_frame: the t1 words; terrain: a terrain build; foot_split: the foot and
-    toe-weight words (the forest engine's foot_normal). foot_wrench, contact_frame and foot_split turn the forces on
-    ("last") when contact_forces is off."""
+    """Build Spec from init()'s arguments, or None for the default build."""
     if contact_forces is True:
         mode = "last"
     elif not contact_forces:
@@ -103,9 +100,18 @@ def as_spec(contact_forces=False, foot_wrench=None, contact_frame=False, terrain
     return Spec(mode, feet, bool(contact_frame), bool(terrain), bool(foot_split), bool(foot_sand))
 
 
+def check(m, spec):
+    """ValueError where spec does not fit model m."""
+    for b in spec.feet:
+        if not 0 < int(b) < m.nbody:
+            raise ValueError(f"foot_wrench: body id {b} out of range")
+
+
+_CON_WORDS = ("#define CON_WORDS 12  // the forward's contact table per contact: pair, dist, pos 3, normal 3, force 3 "
+              "(world), normal force\n")
 _STRUCT_SIM = "struct Sim {\n"
-_STRUCT_SIMN = "struct SimNT {"
-_HAND_BIG = "  SimNfull big;  // k_post's state"
+_STRUCT_SIMN = "struct SimNT {  // substep_post: Newton, implicitfast; capacity NC contacts, NR rows. Members whose lifetimes do not\n"
+_HAND_BIG = "  SimNfull big;  // k_post's state of a world whose contacts or rows exceed SimN's capacity\n"
 _SOLVER = "  if (niter_out && lane == 0) *niter_out = it;\n"
 _FORCES = r"""  if (s.ocf) {  // contact_forces: the contacts' forces at the solution (contact_forces.py)
     for (int r = lane; r < s.nefc; r += 32) {
@@ -219,14 +225,18 @@ __device__ __forceinline__ void cf_finish(float* tab, int ncon, const int* pair,
 
 """
 
-_KSUB_LOOP = """  for (int k = 0; k < nsub; k++)
-    substep(s, ctrl + (size_t)w * (NV - 6), iterations, lane, &nit,
-            tape ? tape + ((size_t)w * nsub + k) * REC_WORDS : nullptr);
-"""
-_KSUB_LOOP_NEW = """  for (int k = 0; k < nsub; k++) {
-    if (lane == 0) s.ocf = cf_on(k, nsub) ? cf_tab(ocon, w, k, nsub) : nullptr;  // (contact_forces)
+_KSUB_LOOP = """    if (lane == 0) s.oforce = k == nsub - 1 ? s.con_fo : nullptr;  // the contact forces of the last substep
     __syncwarp();
-    substep(s, ctrl + (size_t)w * (NV - 6), iterations, lane, &nit,
+    substep(s, ctrl + (size_t)w * NU, iterations, lane, &nit,
+            tape ? tape + ((size_t)w * nsub + k) * REC_WORDS : nullptr);
+  }
+"""
+_KSUB_LOOP_NEW = """    if (lane == 0) {  // (contact_forces: the table carries the forces, oforce stays null)
+      s.oforce = nullptr;
+      s.ocf = ocon && cf_on(k, nsub) ? cf_tab(ocon, w, k, nsub) : nullptr;
+    }
+    __syncwarp();
+    substep(s, ctrl + (size_t)w * NU, iterations, lane, &nit,
             tape ? tape + ((size_t)w * nsub + k) * REC_WORDS : nullptr);
     __syncwarp();
     if (s.ocf) {
@@ -239,35 +249,46 @@ _KSUB_LOOP_NEW = """  for (int k = 0; k < nsub; k++) {
     }
   }
 """
-_KSUB_WRITE = """  for (int c = lane; c < MAXCON; c += 32) {  // contacts of the last substep's collision: pair, dist, pos, normal
-    float* o = ocon + ((size_t)w * MAXCON + c) * 8;
+_KSUB_WRITE = """  for (int c = lane; c < MAXCON; c += 32) {  // contacts of the last substep: pair, dist, pos, normal, force, normal force
+    float* o = ocon + ((size_t)w * MAXCON + c) * CON_WORDS;
     bool v = c < min(s.ncon, MAXCON);
     o[0] = v ? (float)s.con_pair[c] : -1.f; o[1] = v ? s.con_dist[c] : 0.f;
     for (int k = 0; k < 3; k++) { o[2 + k] = v ? s.con_pos[c][k] : 0.f; o[5 + k] = v ? s.con_frame[c][k] : 0.f; }
+    for (int k = 0; k < 3; k++)
+      o[8 + k] = v ? s.con_fo[c][0] * s.con_frame[c][k] + s.con_fo[c][1] * s.con_frame[c][3 + k]
+                         + s.con_fo[c][2] * s.con_frame[c][6 + k] : 0.f;
+    o[11] = v ? s.con_fo[c][0] : 0.f;
   }
 """
-_KSUB_WRITE_NEW = """  cf_write(cf_tab(ocon, w, nsub - 1, nsub), s, min(s.ncon, MAXCON), lane);  // (contact_forces: the forces are in)
+_KSUB_WRITE_NEW = """  if (ocon) cf_write(cf_tab(ocon, w, nsub - 1, nsub), s, min(s.ncon, MAXCON), lane);  // (contact_forces: forces in)
 """
-_PRE_PTR = "  substep_pre(s, ctrl + (size_t)w * (NV - 6), lane, tape ? tape + ((size_t)w * nsub + k) * REC_WORDS : nullptr);\n"
-_PRE_PTR_NEW = ("  if (lane == 0) g.ocf = cf_on(k, nsub) ? cf_tab(ocon, w, k, nsub) : nullptr;  // (contact_forces)\n"
-                + _PRE_PTR
-                + "#if CF_NFOOT\n"
-                  "  if (lane < 3 * CF_NFOOT) g.cf_x[lane] = s.X[cf_foot(lane / 3)][lane % 3];  // (the feet's origins)\n"
-                  "#endif\n")
 _PRE_WRITE = """  if (k == nsub - 1)  // contacts of the last substep's collision: pair, dist, pos, normal
     for (int c = lane; c < MAXCON; c += 32) {
-      float* o = ocon + ((size_t)w * MAXCON + c) * 8;
+      float* o = ocon + ((size_t)w * MAXCON + c) * CON_WORDS;  // (words 8 .. 11: the forces, k_post)
       bool v = c < ncon;
       o[0] = v ? (float)s.con_pair[c] : -1.f; o[1] = v ? s.con_dist[c] : 0.f;
       for (int t = 0; t < 3; t++) { o[2 + t] = v ? s.con_pos[c][t] : 0.f; o[5 + t] = v ? s.con_frame[c][t] : 0.f; }
+      if (!v) for (int t = 8; t < 12; t++) o[t] = 0.f;  // (past the world's contacts: k_post writes none)
     }
 """
-_PRE_WRITE_NEW = """  if (cf_wr(k, nsub)) cf_write(cf_tab(ocon, w, k, nsub), s, ncon, lane);  // (contact_forces: forces in k_post)
+_PRE_WRITE_NEW = """  if (lane == 0) g.ocf = ocon && cf_on(k, nsub) ? cf_tab(ocon, w, k, nsub) : nullptr;  // (contact_forces)
+#if CF_NFOOT
+  if (lane < 3 * CF_NFOOT) g.cf_x[lane] = s.X[cf_foot(lane / 3)][lane % 3];  // (the feet's body origins)
+#endif
+  if (ocon && cf_wr(k, nsub)) cf_write(cf_tab(ocon, w, k, nsub), s, ncon, lane);  // (contact_forces: forces in k_post)
 """
-_POST_PTR = "    s.min_nu_bits = g.min_nu_bits;\n    s.qpos = q;"
-_POST_PTR_NEW = "    s.min_nu_bits = g.min_nu_bits;\n    s.ocf = g.ocf;  // (contact_forces)\n    s.qpos = q;"
-_POST_WRITE = "  substep_post(s, iterations, lane, &nit, tape ? tape + ((size_t)w * nsub + k) * REC_WORDS : nullptr);\n"
-_POST_WRITE_NEW = _POST_WRITE + """  __syncwarp();
+_POST_PTR = "    s.oforce = k == nsub - 1 ? fo : nullptr;  // the contact forces of the last substep (Hand::con_force)\n"
+_POST_PTR_NEW = ("    s.oforce = nullptr;  // (contact_forces: the table carries the forces)\n"
+                 "    s.ocf = g.ocf;\n")
+_POST_WRITE = """  if (k == nsub - 1 && ocon)  // the contact table's forces (k_pre wrote the rest): world force, normal force
+    for (int c = lane; c < ncon; c += 32) {
+      float* o = ocon + ((size_t)w * MAXCON + c) * CON_WORDS;
+      for (int j = 0; j < 3; j++)
+        o[8 + j] = fo[c][0] * g.con_frame[c][j] + fo[c][1] * g.con_frame[c][3 + j] + fo[c][2] * g.con_frame[c][6 + j];
+      o[11] = fo[c][0];
+    }
+"""
+_POST_WRITE_NEW = """  __syncwarp();
   if (g.ocf)  // (contact_forces) the forces into world coordinates, the feet's wrenches
 #if CF_NFOOT
     cf_finish(g.ocf, ncon, g.con_pair, g.con_pos, g.con_frame, g.cf_x, k, nsub, lane);
@@ -277,49 +298,54 @@ _POST_WRITE_NEW = _POST_WRITE + """  __syncwarp();
 """
 
 
-def engine(src, spec=None):
-    """The engine text (adjoint.cuda_source) with the contact forces: the defines, the pointers, the solver tail."""
-    spec = spec or Spec()
-    if spec.foot_split:
-        raise ValueError("foot_normal (the foot_split words): the forest engine only (this model goes to the tree "
-                         "engine; engines.prefer_forest or DK_ENGINE=forest)")
-    src = _patch.sub(src, _STRUCT_SIM, _STRUCT_SIM + "  float* ocf;  // contact_forces: the world's contact table of the "
-               "substep, else null\n", 1, what="struct Sim")
-    src = _patch.sub(src, _STRUCT_SIMN, _STRUCT_SIMN + "\n  float* ocf;  // contact_forces (Hand::ocf)\n ", 1, what="struct SimNT")
-    hand = "  float* ocf;  // contact_forces: k_pre's table pointer for k_post (null: not wanted)\n"
-    if spec.feet:
-        hand += "  float cf_x[3 * CF_NFOOT];  // contact_forces: the feet's body origins of the substep (k_pre)\n"
-    src = _patch.sub(src, _HAND_BIG, hand + _HAND_BIG, 1, what="Hand")
-    src = _patch.sub(src, _SOLVER, _SOLVER + _FORCES, 1, what="the solver's tail")
-    defs = [f"#define CON_WORDS {spec.con_words}  // the contact table per contact, with the forces (contact_forces.py)",
+def engine(src, spec):
+    """Patch the engine text (adjoint.cuda_source) with the contact forces of spec."""
+    _sub = _patch.sub
+    defs = [f"#define CON_WORDS {spec.con_words}  // the contact table per contact, with the forces "
+            "(forest_engine.contact_forces)",
             f"#define CF_SUB {int(spec.mode == 'substeps')}  // a table per substep",
-            f"#define CF_NFOOT {len(spec.feet)}  // feet with wrenches",
+            f"#define CF_NFOOT {len(spec.feet)}  // bodies with wrenches",
             f"#define CF_FRAME {int(spec.frame)}  // the tangent t1's words",
-            f"#define CF_TERRAIN {int(spec.terrain)}  // the terrain element's word"]
+            f"#define CF_TERRAIN {int(spec.terrain)}  // the terrain element's word (forest_engine.terrain)"]
     lay = spec.layout()
     if spec.frame:
         defs.append(f"#define CF_T1 {lay['tangent1'][0]}")
     if spec.terrain:
         defs.append(f"#define CF_ELEM {lay['element'][0]}")
     if spec.feet:
-        defs.append("#define CF_FEET {" + ", ".join(str(b) for b in spec.feet) + "}  // the feet's body ids")
-    return "\n".join(defs) + "\n" + src
+        defs.append("#define CF_FEET {" + ", ".join(str(b) for b in spec.feet) + "}  // the bodies' ids")
+    if spec.foot_split:
+        defs += ["#define CF_FSPLIT 1  // the foot / toe-weight words (forest_engine.foot_offset)",
+                 f"#define CF_FS {lay['foot_side'][0]}"]
+    if spec.foot_sand:
+        defs.append("#define CF_FSAND 1  // the foot contact's sand fraction word (forest_engine.foot_offset)")
+    src = _sub(src, _CON_WORDS, "\n".join(defs) + "\n", 1, "forest CON_WORDS")
+    src = _sub(src, _STRUCT_SIM, _STRUCT_SIM + "  float* ocf;  // contact_forces: the world's contact table of the "
+               "substep, else null\n", 1, "forest struct Sim")
+    src = _sub(src, _STRUCT_SIMN, _STRUCT_SIMN + "  float* ocf;  // contact_forces (Hand::ocf)\n", 1,
+               "forest struct SimNT")
+    hand = "  float* ocf;  // contact_forces: k_pre's table pointer for k_post (null: not wanted)\n"
+    if spec.feet:
+        hand += "  float cf_x[3 * CF_NFOOT];  // contact_forces: the bodies' frame origins of the substep (k_pre)\n"
+    src = _sub(src, _HAND_BIG, hand + _HAND_BIG, 1, "forest Hand")
+    src = _sub(src, _SOLVER, _SOLVER + _FORCES, 1, "forest solver tail")
+    return src
 
 
-def host(src, spec=None):
-    """The host kernels' text (host.KERNEL) with the contact table's forces and the options of spec."""
-    src = _patch.sub(src, _HOST_HEAD, _HOST_FUNCS + _HOST_HEAD, 1, what="the host functions")
-    src = _patch.sub(src, _KSUB_LOOP, _KSUB_LOOP_NEW, 1, what="k_substep's loop")
-    src = _patch.sub(src, _KSUB_WRITE, _KSUB_WRITE_NEW, 1, what="k_substep's table")
-    src = _patch.sub(src, _PRE_PTR, _PRE_PTR_NEW, 1, what="pre_world's pointer")
-    src = _patch.sub(src, _PRE_WRITE, _PRE_WRITE_NEW, 1, what="pre_world's table")
-    src = _patch.sub(src, _POST_PTR, _POST_PTR_NEW, 1, what="post_world_on's pointer")
-    src = _patch.sub(src, _POST_WRITE, _POST_WRITE_NEW, 1, what="post_world_on's forces")
+def host(src, spec):
+    """Patch the host kernels text (host.KERNEL) with the contact table of spec."""
+    _sub = _patch.sub
+    src = _sub(src, _HOST_HEAD, _HOST_FUNCS + _HOST_HEAD, 1, "forest host functions")
+    src = _sub(src, _KSUB_LOOP, _KSUB_LOOP_NEW, 1, "forest k_substep's loop")
+    src = _sub(src, _KSUB_WRITE, _KSUB_WRITE_NEW, 1, "forest k_substep's table")
+    src = _sub(src, _PRE_WRITE, _PRE_WRITE_NEW, 1, "forest pre_world's table")
+    src = _sub(src, _POST_PTR, _POST_PTR_NEW, 1, "forest post_world_on's pointer")
+    src = _sub(src, _POST_WRITE, _POST_WRITE_NEW, 1, "forest post_world_on's forces")
     return src
 
 
 def ffi(src, spec):
-    """The FFI unit's contact output check: (B, MAXCON * W) for the plain opt-in, else (B, CF_WIDTH(substeps))."""
+    """Patch the FFI unit's contact output shape check for spec."""
     if spec.plain:
         assert src.count("MAXCON * 8") >= 2
         return src.replace("MAXCON * 8", f"MAXCON * {spec.con_words}")
@@ -333,7 +359,7 @@ def ffi(src, spec):
 
 
 def substeps_of(info, ncol):
-    """The substep count of a contact output with ncol words per world (None where the layout does not depend on it)."""
+    """Substep count of a contact output with ncol words per world (None if independent of substeps)."""
     cf, mc, cw = info.get("contact_forces"), int(info["maxcon"]), int(info.get("con_words", 8))
     nf = len(cf["feet"]) if cf else 0
     if cf and cf["mode"] == "substeps":
@@ -347,13 +373,8 @@ def substeps_of(info, ncol):
     return n
 
 
-SAND_EPS = 1e-3
-
-
 def decode(con, info, substeps=None, sand=None):
-    """The contact output (B, width) as a dict of arrays (NumPy, JAX or torch: reshape and slicing only); pair stays
-    a float array (the interfaces convert it). See jax_ffi.contact_table. sand: a foot_sand build's elements' sand
-    fields (n elements, 4: k, s_max, F_y, rate; Terrain.sand_array) for foot_sand_params (None: not returned)."""
+    """Decode raw contact output (B, width) into a dict of arrays (NumPy or JAX)."""
     B, ncol = con.shape[0], con.shape[1]
     cf, mc, cw = info.get("contact_forces"), int(info["maxcon"]), int(info.get("con_words", 8))
     n = substeps if substeps is not None else substeps_of(info, ncol)
@@ -417,18 +438,12 @@ def _sand_outputs(out, c, lay, other, sand):
             wts.append((fn * k * a, k * a))
     sand_part, hard_part = _stack(sp, fn), _stack(hp, fn)
     sh = _stack([sand_part, hard_part], fn)
-    out["foot_normal_split"] = sh.transpose(-1, -2) if hasattr(sh, "new_zeros") else sh.swapaxes(-1, -2)
+    out["foot_normal_split"] = sh.swapaxes(-1, -2)
     out["foot_sand_presence"] = _stack(pr, fn)
     if sand is None:
         return
     other = tuple(other) if other is not None else (1.0, 0.0, 0.0, 0.0)
-    torch = hasattr(fn, "new_zeros")
-    if torch:
-        import torch as _t
-        tab = _t.as_tensor(sand, dtype=fn.dtype, device=fn.device).reshape(-1, 4)
-        tab = _t.cat([tab, _t.as_tensor([other], dtype=fn.dtype, device=fn.device)], 0)
-        stop = lambda x: x.detach()
-    elif type(fn).__module__.startswith("numpy"):
+    if type(fn).__module__.startswith("numpy"):
         import numpy as _np
         tab = _np.concatenate([_np.asarray(sand, fn.dtype).reshape(-1, 4), _np.asarray([other], fn.dtype)], 0)
         stop = lambda x: x
@@ -440,8 +455,7 @@ def _sand_outputs(out, c, lay, other, sand):
     n = tab.shape[0] - 1
     e = c[..., lay["element"][0]]
     ok = (e >= 0) & (e < n)
-    idx = ok * e + (1 - ok * 1) * n
-    idx = idx.long() if torch else idx.astype("int32")
+    idx = (ok * e + (1 - ok * 1) * n).astype("int32")
     par = tab[idx][..., 1:]
     cols = []
     for wf, wk in wts:
@@ -452,24 +466,15 @@ def _sand_outputs(out, c, lay, other, sand):
         tot = use * sf + (1 - use * 1) * sk
         num = (wt[..., None] * par).sum(-2)
         cols.append(num / (tot + (tot <= 0))[..., None] * (tot > 0)[..., None])
-    p = _stack(cols, fn)
-    if torch:
-        p = p.transpose(-1, -2)
-    else:
-        p = p.swapaxes(-1, -2)
+    p = _stack(cols, fn).swapaxes(-1, -2)
     out["foot_sand_params"] = stop(p.reshape(p.shape[:-2] + (2, 2, 3)))
 
 
 def _amax1(x):
-    if hasattr(x, "new_zeros"):
-        return x.amax(1)
     return x.max(1)
 
 
 def _stack(cols, like):
-    if hasattr(like, "new_zeros"):
-        import torch
-        return torch.stack(cols, -1)
     if type(like).__module__.startswith("numpy"):
         import numpy as np
         return np.stack(cols, -1)
@@ -478,17 +483,9 @@ def _stack(cols, like):
 
 
 def pair_geoms(m, foot_pairs=(), terrain=None):
-    """(npair + terrain pairs, 2) model geom ids of each contact pair id of the table, in the engine's geom order (the
-    force words are the force on column 1's geom, the normal points from column 0's to column 1's): a model pair p
-    is (pair_geom1, pair_geom2) swapped where geom 1's type comes after geom 2's in MuJoCo's type order (a plane
-    first, then sphere, capsule, ..., as MuJoCo's collision table; g1_engine.step.pair_constants); a terrain build's
-    virtual pair npair + t is (-1: the terrain or an object slot, the robot geom of terrain.robot_terrain_geoms' t-th
-    entry). terrain: the build's TerrainConfig."""
+    """(npair + terrain pairs, 2) model geom ids of each contact pair id in engine geom order."""
     import numpy as np
-    out = []
-    for p in range(m.npair):
-        g1, g2 = int(m.pair_geom1[p]), int(m.pair_geom2[p])
-        out.append((g2, g1) if int(m.geom_type[g1]) > int(m.geom_type[g2]) else (g1, g2))
+    out = [topology.pair_order(m, int(m.pair_geom1[p]), int(m.pair_geom2[p])) for p in range(m.npair)]
     if terrain is not None:
         from nablaengine import terrain as _terrain
         out += [(-1, int(g)) for g, _, _ in _terrain.robot_terrain_geoms(m, foot_pairs, terrain.geoms)]

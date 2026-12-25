@@ -29,11 +29,6 @@ def child_width(m):
     return max(3, max(len(c) for c in children_of(m)[1:]))
 
 
-def has_damping(m):
-    """(the forest engine: c_damp is always in the layout, model_hooks.py's damping hooks are not applied)"""
-    return False
-
-
 def const_layout(m):
     """CONST_LAYOUT with c_child's and c_anc's widths for model m (child_width, anc_width)."""
     w, wa = child_width(m), anc_width(m)

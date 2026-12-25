@@ -204,7 +204,7 @@ def to_engine(xml, assets=None, keep=(), drop_types=(), cone="source", invweight
         notes.append(f"static bodies fused into their parents: {static_b} (their geoms and sites stay, on the parent)")
     m = spec.compile()
     if int(m.opt.cone) == int(mujoco.mjtCone.mjCONE_ELLIPTIC) and m.npair:
-        from nablaengine.contact.friction import elliptic_common as elliptic
+        from nablaengine.contact.friction import elliptic
         ok, why = elliptic.supported(m)
         if not ok:
             notes.append(f"cone elliptic -> pyramidal ({why})")

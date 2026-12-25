@@ -10,10 +10,6 @@ def _tag(v):
     return f"dk_kv{v[0]}_n{v[1]}"
 
 
-def _tree_chol_info(E, m):
-    return None if E.forest else E.step.tree_chol_stages(m)
-
-
 def adj_stage_default(E):
     """The engine E's (engines.modules) default DK_ADJ_STAGE: its adjoint text's #define."""
     hit = re.search(r"#ifndef DK_ADJ_STAGE\n#define DK_ADJ_STAGE (\d)", E.adjoint.ADJ_DEVICE)
@@ -57,7 +53,7 @@ def com_layout(m, terrain=None, params=None):
 
 def con_words(m, contact_forces=False):
     """Words per contact of the contact table (info["con_words"])."""
-    from nablaengine.queries.contact_forces import common as _cf
+    from nablaengine.queries import contact_forces as _cf
     if isinstance(contact_forces, _cf.Spec):
         return int(contact_forces.con_words)
     from nablaengine.engine.forward import step as fstep
@@ -66,7 +62,7 @@ def con_words(m, contact_forces=False):
 
 def contact_spec(m, contact_forces=False, foot_wrench=None, contact_frame=False, terrain=None, foot_normal=False):
     """Contact-force options (Spec; None: default table)."""
-    from nablaengine.queries.contact_forces import common as _cf
+    from nablaengine.queries import contact_forces as _cf
     if isinstance(contact_forces, _cf.Spec):
         return contact_forces
     if (contact_forces in (False, None, True, "last") and foot_wrench in (None, False) and not contact_frame
@@ -74,8 +70,7 @@ def contact_spec(m, contact_forces=False, foot_wrench=None, contact_frame=False,
         return None
     spec = _cf.as_spec(contact_forces, foot_wrench, contact_frame, terrain is not None, m, bool(foot_normal),
                        bool(foot_normal) and bool(getattr(terrain, "terrain_sand", False)))
-    from nablaengine.queries.contact_forces import forest as _fcf
-    _fcf.check(m, spec)
+    _cf.check(m, spec)
     return spec
 
 
@@ -112,13 +107,9 @@ def capacity(m, terrain=None, max_contacts=None, max_rows=None):
         raise ValueError(f"max_contacts={max_contacts} but the terrain configuration's maxcon={tmc}")
     mc_in = int(max_contacts) if max_contacts is not None else tmc
     mr_in = int(max_rows) if max_rows is not None else None
-    if E.forest:
-        E.step.check_capacity(m, mc_in, mr_in)
-        mc = mc_in or E.step.maxcon(m)
-        out = mc_in, mr_in, mc, E.step.nefc(mc, m, mr_in)
-    else:
-        E.step.check_capacity(m, mc_in, mr_in, None)
-        out = mc_in, mr_in, mc_in or E.step.maxcon(m), E.step.nefc(mr_in)
+    E.step.check_capacity(m, mc_in, mr_in)
+    mc = mc_in or E.step.maxcon(m)
+    out = mc_in, mr_in, mc, E.step.nefc(mc, m, mr_in)
     _warn_rows(m, *out)
     return out
 

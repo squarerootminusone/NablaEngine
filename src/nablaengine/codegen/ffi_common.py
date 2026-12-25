@@ -1,4 +1,4 @@
-"""Shared FFI helper functions and build-plan plumbing used by nablaengine.jax_ffi and nablaengine.torch_ffi."""
+"""Shared FFI helper functions and build-plan plumbing used by nablaengine.jax_ffi."""
 import hashlib
 import math
 import warnings
@@ -22,15 +22,6 @@ def terrain_material_check(packed, info):
                          "(the forest engine, with the foot_offset parameter)")
 
 
-def con_width(info, substeps):
-    """Contact output width per world for info and substeps."""
-    cf, mc, cw = info.get("contact_forces"), int(info["maxcon"]), int(info.get("con_words", 8))
-    if not cf:
-        return mc * cw
-    nf = len(cf["feet"])
-    return (int(substeps) if cf["mode"] == "substeps" else 1) * mc * cw + (int(substeps) * nf * 6 + nf if nf else 0)
-
-
 def validate_surrogate(cone_mu, impulse_clip, err_fn, *, inf_as_zero=False):
     """Validate (cone_mu, impulse_clip) for jax_ffi and torch_ffi."""
     mu = float(np.float32(cone_mu or 0.0))
@@ -48,7 +39,7 @@ def validate_surrogate(cone_mu, impulse_clip, err_fn, *, inf_as_zero=False):
 
 def decode_contact_table(con, info, substeps, terrain_sand, to_int32):
     """Decode raw contact output (B, width) into a dict of named arrays/tensors."""
-    from nablaengine.queries.contact_forces import common as _cf
+    from nablaengine.queries import contact_forces as _cf
     out = _cf.decode(con, info, substeps, terrain_sand)
     out["pair"] = to_int32(out["pair"])
     out["valid"] = out["pair"] >= 0

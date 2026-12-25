@@ -9,8 +9,8 @@ _cu = _cuh.here(__file__)
 def header(m):
     """#defines of the box-box CCD (the model's ccd_iterations and ccd_tolerance; MuJoCo Warp's EPA runs 16 iterations
     when every convex pair is box-box, else ccd_iterations: engine_common.cylccd's pairs)."""
-    from nablaengine.contact.ccd import cylccd
-    epa = int(m.opt.ccd_iterations) if cylccd.pairs(m) else 16
+    from nablaengine.contact.ccd import convex_ccd
+    epa = int(m.opt.ccd_iterations) if convex_ccd.pairs(m) else 16
     return (f"#define GJK_ITERATIONS {int(m.opt.ccd_iterations)}\n#define EPA_ITERATIONS {epa}\n"
             f"#define CCD_TOLERANCE {float(m.opt.ccd_tolerance):.9g}f\n#define NPOLYMAX 4\n#define NMESHDEG 3\n")
 
@@ -18,4 +18,4 @@ def header(m):
 TPL = _cu.section("ccd_core.cuh", "tpl")
 BOXBOX = _cu.section("ccd_core.cuh", "boxbox")
 DEVICE = TPL + BOXBOX
-ADJ_DEVICE = _cu.load("ccd_adj.cuh")
+ADJ_DEVICE = _cu.load("box_box_ccd_adj.cuh")

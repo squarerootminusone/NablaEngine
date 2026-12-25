@@ -180,7 +180,7 @@ def _check_options_and_constraints(ctx, add):
         "MuJoCo Warp reads each entry on its own); refsafe on (or every time constant >= 2 h); no contact override "
         "(mjENBL_OVERRIDE)", dict(n=len(srbad), bad=srbad[:8]))
     if int(m.opt.cone) == int(mujoco.mjtCone.mjCONE_ELLIPTIC):
-        from nablaengine.contact.friction import elliptic_common as _ell
+        from nablaengine.contact.friction import elliptic as _ell
         ell_ok, ell_why = _ell.supported(m)
         add("T14", ell_ok, "elliptic cone: condim 1, 3 or 4 pairs, isotropic sliding friction, no solreffriction "
             "(forest_engine.elliptic: the friction rows take the pair's solref)", ell_why)

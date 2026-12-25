@@ -17,11 +17,9 @@ _STATE = {}
 def _lib():
     if "lib" not in _STATE:
         import jax
-        from nablaengine.jax_ffi import ensure_jax_ffi
+        from nablaengine.jax_ffi import _arch, ensure_jax_ffi
         ensure_jax_ffi()
-        dev = jax.devices("gpu")[0]
-        arch = "sm_" + str(dev.compute_capability).replace(".", "")
-        lib = ctypes.cdll.LoadLibrary(str(raycore.build(arch, jax.ffi.include_dir())))
+        lib = ctypes.cdll.LoadLibrary(str(raycore.build(_arch(), jax.ffi.include_dir())))
         lib.dk_rays_set_scene.argtypes = [ctypes.c_int, ctypes.c_void_p]
         assert lib.dk_scene_size() == ctypes.sizeof(_Scene), "Scene layout mismatch"
         jax.ffi.register_ffi_target("dk_scene_rays", jax.ffi.pycapsule(lib.DkSceneRays), platform="CUDA")
@@ -44,9 +42,8 @@ def setup(terrain=None, cell=1.0, floor_z=None, robot=None, nbody=0, exclude_bod
     keep = []
     xlib = None
     if use_optix:
-        dev0 = jax.devices("gpu")[0]
-        arch = "sm_" + str(dev0.compute_capability).replace(".", "")
-        libp, ptx = optix_rays.build(arch, jax.ffi.include_dir())
+        from nablaengine.jax_ffi import _arch
+        libp, ptx = optix_rays.build(_arch(), jax.ffi.include_dir())
         xlib = ctypes.cdll.LoadLibrary(str(libp))
         vp, ci, cu = ctypes.c_void_p, ctypes.c_int, ctypes.c_uint
         xlib.dkx_create_on.argtypes = [ci, ctypes.c_char_p, ctypes.c_size_t, ctypes.POINTER(vp)]
@@ -79,7 +76,7 @@ def setup(terrain=None, cell=1.0, floor_z=None, robot=None, nbody=0, exclude_bod
             else:
                 tri, el, ce = np.zeros((1, 9), np.float32), np.zeros(1, np.int32), np.zeros(1, np.int32)
                 ext = (np.zeros(3), np.zeros(3))
-            first, count = (optix_rays.OptixSceneRays._mesh_ranges(robot) if robot is not None
+            first, count = (optix_rays.mesh_ranges(robot) if robot is not None
                             else (np.zeros(1, np.int32), np.zeros(1, np.int32)))
             xa = dict(tri=put(tri, jnp.float32), el=put(el, jnp.int32), ce=put(ce, jnp.int32),
                       first=put(first, jnp.int32), box=put(optix_rays.unit_box(), jnp.float32))
@@ -181,10 +178,10 @@ def _prep(pos, rot, off, dirs, xpos, xquat, objects):
 def _vjp_lib():
     if "vjp" not in _STATE:
         import jax
+        from nablaengine.jax_ffi import _arch, ensure_jax_ffi
         from nablaengine.sensors.gradients import raygrad_cuda
-        dev = jax.devices("gpu")[0]
-        arch = "sm_" + str(dev.compute_capability).replace(".", "")
-        lib = ctypes.cdll.LoadLibrary(str(raygrad_cuda.build(arch, jax.ffi.include_dir())))
+        ensure_jax_ffi()
+        lib = ctypes.cdll.LoadLibrary(str(raygrad_cuda.build(_arch(), jax.ffi.include_dir())))
         assert lib.dk_ray_vjp_args_size() == ctypes.sizeof(raygrad_cuda.VjpArgs), "VjpArgs layout mismatch"
         jax.ffi.register_ffi_target("dk_ray_vjp", jax.ffi.pycapsule(lib.DkRayVjp), platform="CUDA")
         _STATE["vjp"] = lib

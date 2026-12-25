@@ -1,5 +1,5 @@
-"""Convex contacts with cylinders and meshes (MuJoCo Warp 3.17 native CCD: GJK, EPA, multicontact over RF/D1/DN/double),
-backed by engine_common/cylccd.cuh and the shared templated GJK/EPA core in ccd_core.cuh."""
+"""Unified general convex CCD for meshes, box-box, cylinders, and ellipsoids (MuJoCo Warp 3.17 native CCD: GJK, EPA,
+multicontact over RF/D1/DN/double), backed by convex_ccd.cuh and the shared templated GJK/EPA core in ccd_core.cuh."""
 import re
 
 import mujoco
@@ -52,32 +52,16 @@ NT_HEAD = """#ifndef CY_NT
 #endif
 """
 
-FWD = """  if """ + COND + """ {  // convex pairs with a cylinder (g1_engine.cylccd: MuJoCo Warp 3.17's CCD)
-    CSink o;
-    cyc_pair_r(t1, g1, p1, q1, sz1, t2, g2, p2, q2, sz2, o);
-    for (int i = 0; i < o.n; i++) add_contact(s, pair, o.slot[i], o.dist[i], o.pos[i], o.fr[i]);
-    if (o.unsupported) atomicOr(&s.unsupported, o.unsupported);
-    return;
-  }
-"""
-
-ADJ = """  if """ + COND + """ {  // convex pairs with a cylinder (g1_engine.cylccd): the forward's contact `slot`, VJP by D1
-    if (cyc_adj(t1, p1, q1, sz1, t2, p2, q2, sz2, slot, cot, gb, dist, pos, fr, crec) < 0) return -1;
-    if (!(-0.5f < fr[1] && fr[1] < 0.5f)) br |= ADJ_BR_FRAME_Z;
-    return br;
-  }
-"""
-
-ADJ_FN = _cu.section("cylccd.cuh", "adj")
+ADJ_FN = _cu.section("convex_ccd.cuh", "adj")
 
 
 def device():
     """RF, D1/DN, and optional double instances of convex CCD (with duals, RF, and shared ccd_tpl core)."""
-    from nablaengine.contact.ccd import ccd
+    from nablaengine.contact.ccd import box_box_ccd
     from nablaengine.contact.ccd.dual import DUAL_DEVICE, RF_DEVICE, dn_device
     return (DUAL_DEVICE + "#ifndef DK_RF_DEVICE\n#define DK_RF_DEVICE\n" + RF_DEVICE + "#endif\n"
             + NT_HEAD.replace("@NT@", str(ccd_nt())) + "#if CY_NT > 1\n#define DN_K CY_NT\n" + dn_device() + "#endif\n"
-            + ccd.TPL + _cu.section("cylccd.cuh", "dev"))
+            + box_box_ccd.TPL + _cu.section("convex_ccd.cuh", "dev"))
 
 
 def apply_rec(src):
@@ -120,14 +104,3 @@ def apply_rec(src):
     decl = f"\n{first.group(1)}CyRec crec;  // (g1_engine.cylccd: the replay's record for the VJP's call)\n" \
            f"{first.group(1)}crec.kind = -1;\n{first.group(1)}"
     return src[:first.start()] + decl + first.group(2) + src[first.end():]
-
-
-def hooks():
-    """The (anchor, replacement, count) edits of the engine text for convex pairs with a cylinder."""
-    sphere_anchor = "  atomicOr(&s.unsupported, 1);  // other type combinations do not occur in the G1 model\n"
-    dev_anchor = "template <class S>\n__device__ DK_INL_COLLIDE void collide_pair(S& s, int pair) {"
-    adj_head = "__device__ __noinline__ int adj_contact_geom("
-    return ((sphere_anchor, FWD + sphere_anchor, 1),
-            (dev_anchor, device() + dev_anchor, 1),
-            (adj_head, ADJ_FN + adj_head, 1),
-            ("  if (t1 != 2 || t2 != 2) return -1;\n", ADJ + "  if (t1 != 2 || t2 != 2) return -1;\n", 1))

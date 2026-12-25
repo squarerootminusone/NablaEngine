@@ -2,8 +2,8 @@
 import weakref
 from types import SimpleNamespace
 
-import mujoco
 from nablaengine import config
+from nablaengine.model.topology import is_g1_class  # noqa: F401 (re-exported)
 
 G1, FOREST = "g1", "forest"
 ENV = "DK_ENGINE"
@@ -30,13 +30,6 @@ def choice():
     if v not in CHOICES:
         raise ValueError(f"${ENV}={config.env.get(ENV)!r}: one of forest, auto")
     return CHOICES[v]
-
-
-def is_g1_class(m):
-    """Body 1 has a free joint and every other body descends from it."""
-    if m.nbody < 2 or m.body_jntnum[1] != 1 or m.jnt_type[m.body_jntadr[1]] != mujoco.mjtJoint.mjJNT_FREE:
-        return False
-    return all(int(m.body_rootid[b]) == 1 for b in range(1, m.nbody))
 
 
 def default():

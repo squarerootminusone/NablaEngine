@@ -55,12 +55,7 @@ def _connect_bodies(m, e):
             np.array(m.eq_data[e, 3:6], float))
 
 
-def _chain_dofs(m, b):
-    out = []
-    while b > 0:
-        out += range(int(m.body_dofadr[b]), int(m.body_dofadr[b]) + int(m.body_dofnum[b]))
-        b = int(m.body_parentid[b])
-    return out
+from nablaengine.model.topology import chain_dofs as _chain_dofs
 
 
 def _check_connect(m, e):

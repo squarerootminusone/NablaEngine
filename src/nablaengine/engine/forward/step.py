@@ -72,30 +72,16 @@ def check_capacity(m, max_contacts=None, max_rows=None, terrain=None):
         raise ValueError(f"max_rows={max_rows}: the forest engine holds 1 .. {MAX_ROWS_BIG} constraint rows per world")
 
 
+from nablaengine.model.topology import (  # noqa: F401 (re-exported)
+    GEOM_TYPE, GROUP_PAIRS, collision_geoms, maxcon, pair_order,
+)
+
 CON_WORDS = 12
 PSET_WIDTH = 9
 GEOM_LAYOUT = (
     ("c_gbody", "i", 1), ("c_gtype", "i", 1), ("c_gsize", "f", 3), ("c_gpos", "f", 3), ("c_gquat", "f", 4),
     ("c_grbound", "f", 1), ("c_gaabb", "f", 6),
 )
-GEOM_TYPE = {int(mujoco.mjtGeom.mjGEOM_PLANE): 0, int(mujoco.mjtGeom.mjGEOM_SPHERE): 1,
-             int(mujoco.mjtGeom.mjGEOM_CAPSULE): 2, int(mujoco.mjtGeom.mjGEOM_BOX): 3,
-             int(mujoco.mjtGeom.mjGEOM_MESH): convex.MESH,
-             int(mujoco.mjtGeom.mjGEOM_CYLINDER): 5,
-             int(mujoco.mjtGeom.mjGEOM_ELLIPSOID): 7}
-
-
-def pair_order(m, g1, g2):
-    """The pair's geoms (g1, g2) in MuJoCo's collision-table order (by MuJoCo geom type: plane, sphere, capsule,
-    ellipsoid, cylinder, box, mesh), the order the engine's contact code and MuJoCo Warp's collision functions take them
-    in (an ellipsoid or a cylinder before a box or a mesh; the engine codes are monotone in MuJoCo's types except the
-    cylinder's 5 and the ellipsoid's 7)."""
-    return (g2, g1) if int(m.geom_type[g1]) > int(m.geom_type[g2]) else (g1, g2)
-
-
-def maxcon(m):
-    """Contact capacity per world: 32 up to 64 pairs, 64 up to 4096 pairs, 255 beyond. $DK_MAXCON overrides it."""
-    return _maxcon_override(32 if m.npair <= 64 else 64 if m.npair <= 4096 else 255)
 
 
 def max_support(m):
@@ -104,7 +90,6 @@ def max_support(m):
     return _max_support(m, extra_constants, allow_empty=True)
 
 
-GROUP_PAIRS = 2048
 NCAND = 2048
 NARROW_GEOMS = 256  # (feat/geoms-4096) up to this many collision geoms the pair word holds 8-bit geom indices
 
@@ -209,7 +194,7 @@ def pair_constants(m, foot_pairs):
     assert not m.jnt_margin.any()
     fd = floss_dof0(m)
     if m.opt.cone != mujoco.mjtCone.mjCONE_PYRAMIDAL:
-        from nablaengine.contact.friction import elliptic_common as _ell
+        from nablaengine.contact.friction import elliptic as _ell
         ok, why = _ell.supported(m)
         assert ok, f"elliptic cone: {why}"
     out += [m.body_invweight0[:, 0], m.dof_invweight0, m.dof_frictionloss, jr, jlim, m.jnt_solref[lj[0]],

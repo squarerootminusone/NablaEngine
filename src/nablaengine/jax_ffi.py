@@ -12,10 +12,10 @@ import numpy as np
 
 from nablaengine.codegen import cuda
 from nablaengine.testing import provenance
-from nablaengine.components.bodies import kinematics_common as g1_kin
+from nablaengine.components.bodies import kinematics as _kin
 from nablaengine.codegen import ffi_common as _ffi_common, compiler, sources
 from nablaengine.codegen.sources import (DIAG, FFI_UNIT, FWD_UNIT, FWD_VARIANT, LAST, NSLOT,
-    VARIANTS, VARIANT_UNIT, _anchor_words, _iw_hoist, _muscle_build, _noslip_pairs, _tag, _tree_chol_info,
+    VARIANTS, VARIANT_UNIT, _anchor_words, _iw_hoist, _muscle_build, _noslip_pairs, _tag,
     adj_stage, build_plan, com_layout, con_width, con_words, contact_info,
     contact_spec, library_sources)  # noqa: F401 (re-exported)
 from nablaengine.codegen.compiler import (STATS, _build, cache_dir,
@@ -62,44 +62,35 @@ _CYP_DONE = set()
 _AGP_DONE = set()
 
 
-def _agp_reserve(B, substeps):
-    """(forest_engine.adj_geom_pool) reserve pooled BB/CB dual memory for B worlds and substeps at trace time."""
+def _pool_reserve(pool, done, B, substeps):
+    """Reserve per-device GPU scratch pool memory (`agp` or `cyp`) for B worlds and substeps at trace time."""
     import jax
     key = (int(B), int(substeps))
-    if key in _AGP_DONE:
+    if key in done:
         return
     lib = _STATE["lib"]
-    f = getattr(lib, f"{_tag(FWD_VARIANT)}_agp_bytes")
-    f.restype = ctypes.c_longlong
-    f.argtypes = [ctypes.c_int, ctypes.c_int]
-    lib.dk_agp_reserve.argtypes = [ctypes.c_int, ctypes.c_longlong]
-    nb = int(f(int(B), int(substeps)))
+    bytes_fn = getattr(lib, f"{_tag(FWD_VARIANT)}_{pool}_bytes")
+    bytes_fn.restype = ctypes.c_longlong
+    bytes_fn.argtypes = [ctypes.c_int, ctypes.c_int]
+    res_fn = getattr(lib, f"dk_{pool}_reserve")
+    res_fn.argtypes = [ctypes.c_int, ctypes.c_longlong]
+    nb = int(bytes_fn(int(B), int(substeps)))
     for d in jax.local_devices():
         if d.platform == "gpu":
-            rc = lib.dk_agp_reserve(int(d.local_hardware_id), nb)
+            rc = res_fn(int(d.local_hardware_id), nb)
             if rc:
-                raise RuntimeError(f"nablaengine.jax_ffi: dk_agp_reserve({d}, {nb}) failed ({rc})")
-    _AGP_DONE.add(key)
+                raise RuntimeError(f"nablaengine.jax_ffi: dk_{pool}_reserve({d}, {nb}) failed ({rc})")
+    done.add(key)
+
+
+def _agp_reserve(B, substeps):
+    """Reserve pooled BB/CB dual memory for B worlds and substeps at trace time."""
+    _pool_reserve("agp", _AGP_DONE, B, substeps)
 
 
 def _cyp_reserve(B, substeps):
-    """(contact_coop cy_pool) the pool's memory for B worlds and substeps on every JAX GPU device, at trace time."""
-    import jax
-    key = (int(B), int(substeps))
-    if key in _CYP_DONE:
-        return
-    lib = _STATE["lib"]
-    f = getattr(lib, f"{_tag(FWD_VARIANT)}_cyp_bytes")
-    f.restype = ctypes.c_longlong
-    f.argtypes = [ctypes.c_int, ctypes.c_int]
-    lib.dk_cyp_reserve.argtypes = [ctypes.c_int, ctypes.c_longlong]
-    nb = int(f(int(B), int(substeps)))
-    for d in jax.local_devices():
-        if d.platform == "gpu":
-            rc = lib.dk_cyp_reserve(int(d.local_hardware_id), nb)
-            if rc:
-                raise RuntimeError(f"nablaengine.jax_ffi: dk_cyp_reserve({d}, {nb}) failed ({rc})")
-    _CYP_DONE.add(key)
+    """Reserve cylinder CCD pool memory for B worlds and substeps on every JAX GPU device."""
+    _pool_reserve("cyp", _CYP_DONE, B, substeps)
 
 
 def _device_arch():
@@ -180,11 +171,9 @@ def _init(model_dir=None, model=None, foot_pairs=None, terrain=None, com_body=No
                     or bool(_STATE["info"].get("contact_surrogate")) != bool(contact_surrogate)
                     or bool(_STATE["info"].get("capacity_diag")) != bool(capacity_diag)
                     or _STATE["info"].get("noslip_pairs") != (list(nsp) if nsp is not None else None)
-                    or (_STATE["info"]["maxcon"], _STATE["info"]["nefc"]) != (mc, nefc)
-                    or _STATE["info"].get("tree_chol") != (_tree_chol_info(E, m))):
+                    or (_STATE["info"]["maxcon"], _STATE["info"]["nefc"]) != (mc, nefc)):
                 raise RuntimeError("nablaengine.jax_ffi: already initialised with another model, terrain build, "
-                                   "capacity, actuator model, contact_forces or DK_(FOREST_)TREE_CHOL (one "
-                                   "per process)")
+                                   "capacity, actuator model, or contact_forces (one per process)")
             return _STATE["info"]
         path, built, key = _build(units, defines, arch, jax.ffi.include_dir(), consts, unit_arch or None)
         lib = ctypes.cdll.LoadLibrary(str(path))
@@ -417,11 +406,11 @@ def _kin_lib():
 
 def _kin_structs(lib, B):
     import jax
-    return [jax.ShapeDtypeStruct(s, real_dtype()) for s in g1_kin.shapes(_STATE["m"], B).values()]
+    return [jax.ShapeDtypeStruct(s, real_dtype()) for s in _kin.shapes(_STATE["m"], B).values()]
 
 
 def _check_kin(lib, B, arrays, what):
-    for name, x, shape in zip(g1_kin.OUTPUTS, arrays, g1_kin.shapes(_STATE["m"], B).values()):
+    for name, x, shape in zip(_kin.OUTPUTS, arrays, _kin.shapes(_STATE["m"], B).values()):
         _check(f"{what}{name}", x, shape)
 
 

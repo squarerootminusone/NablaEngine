@@ -210,7 +210,7 @@ def material_engine(src, m, terrain):
         raise ValueError(f"{what}: not with condim-4 (torsional) contact pairs")
     if (objm or term) and int(m.opt.cone) == int(mujoco.mjtCone.mjCONE_ELLIPTIC):
         raise ValueError(f"{what}: the pyramidal cone only")
-    from nablaengine.engine.per_world import world_params_common as G
+    from nablaengine.engine.per_world import world_params as G
     decl = MAT_DECL.replace("@OBJ@", str(int(objm))).replace("@TER@", str(int(term or sand)))
     if sand:
         from nablaengine.contact.terrain import foot_offset as _fo
@@ -327,10 +327,10 @@ def object_hooks(src, hooks, terrain, m=None):
 def _adj_hooks():
     from nablaengine.contact.ccd.dual import DUAL_DEVICE
     from nablaengine.contact.terrain import capbox_dual as g1_adj
-    from nablaengine.contact.gradients import adjoint_contact_common as g1_ac
+    from nablaengine.contact.gradients import adjoint_contact as _ac
     return (
         ("// adj_contact_geom for contact (pair, slot) of the engine's pair table",
-         DUAL_DEVICE + g1_adj.capbox_dual_source() + g1_adj.CBTER_DIR_VJP_TREE + g1_ac.TERRAIN_DEVICE.lstrip("\n")
+         DUAL_DEVICE + g1_adj.capbox_dual_source() + g1_adj.CBTER_DIR_VJP_TREE + _ac.TERRAIN_DEVICE.lstrip("\n")
          + "\n// adj_contact_geom for contact (pair, slot) of the engine's pair table"),
         ("  if (!cot) return br;\n  const float* pb = cot + 1;\n",
          "  if (!cot) return br;\n" + g1_adj.ADJ_CAPBOX_DUAL_TREE + "  const float* pb = cot + 1;\n"),
@@ -432,7 +432,7 @@ def coop_hooks(src):
 def box_ccd_device(m):
     """The forward's text for box robot geoms against terrain boxes: nablaengine.ccd's native box-box CCD
     (shared ccd_tpl at file scope, box-box wrapper in namespace tccd) with its #defines and boxes_separated."""
-    from nablaengine.contact.ccd import ccd
+    from nablaengine.contact.ccd import box_box_ccd as ccd
     from nablaengine.engine.assembly import hooks as g1_hooks
     wrap = g1_hooks.box_box_hook()[1][len(ccd.DEVICE):]
     sep = wrap[:wrap.index("template <class S>\n__device__ void box_box(")]
@@ -449,7 +449,7 @@ def box_geom_hooks(src, m, terrain):
     box robot geom collides with the terrain."""
     if not has_box_geoms(m, terrain):
         return src
-    from nablaengine.contact.ccd import ccd
+    from nablaengine.contact.ccd import box_box_ccd as ccd
     from nablaengine.engine.assembly import hooks as g1_hooks
     head = "__device__ __noinline__ int adj_contact_geom("
     adj = "namespace tccd {\n" + ccd.ADJ_DEVICE + "}  // namespace tccd\nusing tccd::ccd_box_box_vjp;\n"

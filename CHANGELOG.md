@@ -51,6 +51,10 @@ Fixes:
   temporary build outputs on failure.
 - `parity/hoi/ph_assets.py`: `quat_of(R)` now uses Shepperd's method instead of `copysign` on skew entries, fixing
   wrong quaternion signs for 180° rotations about oblique axes.
+- Post-reorganization crash fixes: updated stale `_assets` imports in `setup.py` and `tools/fetch_assets.py`; fixed
+  `queries/dynamics/device.py` per-world gravity builds (deleted `world_forces.ROOT_GRAV` -> `FEAT_WORLD_FORCES`);
+  restored `sensors/rays/optix/optix_rays.py:mesh_ranges` for OptiX robot scenes; fixed `testing/checks.py`
+  `with_adj_bounds` import; and removed dangling `del equality, tendon` in `components/bodies/inertials.py`.
 
 Faster, with bitwise the same results:
 - m10: cylinder and box contact gradients use the whole warp (backward 2.2x faster with cylinders, 1.5x with a cube).
@@ -102,6 +106,16 @@ Tooling:
     `contact/ccd/dual.{py,cuh}`, and `components/bodies/rigid_body.{py,cuh}` → `engine/assembly/rigid_body.{py,cuh}`.
   - Extracted `resolve_model()` into `codegen/ffi_common.py` (re-exported as `jax_ffi._model`) so `codegen` and
     `queries/dynamics` no longer import `jax_ffi` at runtime.
+- Post-reorg cleanup, deduplication & `units.py` rewrite (0 diffs across 2,653 `source_matrix.py --quick` cases):
+  - Removed 11 dead/dual-engine files (`contact/friction/torsional.py`, 7 `*_common.py` tree-engine remnants, and
+    collapsed `queries/contact_forces/{common,forest}.py` into `queries/contact_forces.py`) plus dead PyTorch/tree
+    helpers across `capacity_diag.py`, `raygrad.py`, `defer_cyl.py`, `model/shared.py`, `source.py`, `layout.py`,
+    `convex_ccd.py`, and `ffi_common.py`.
+  - Deduplicated 15 `MjModel` query copies into `model/topology.py` and unified repeated helpers in `codegen/cuda.py`
+    (`_parse_reg_cap`, `defined_macros`), `jax_ffi.py` (`_pool_reserve`), `sensors/rays/jax_rays.py`, and
+    `model/shared.py` (`loader(..., async_stream=True)`).
+  - Rewrote `codegen/sources/units.py` with a structured `_BuildCtx` dataclass and clean build stages; renamed the
+    inverted CCD pair (`contact/ccd/{ccd,cylccd}` -> `box_box_ccd` / `convex_ccd`); updated `AGENTS.md`.
 - Cluster scripts take paths from `$SCRATCH` and `$USER`; recorded results write them as `$SCRATCH` and `$HOME`.
 - Python check & benchmark cleanup: shared CLI / stats / CUDA probe harness (`scripts/_check_util.py`), unified NumPy
   `quat_mul` (`nablaengine._shared` and `benchmarks.bench.adapters.base`), generalized heightfield `drop_shapes()`

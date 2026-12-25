@@ -148,7 +148,7 @@ def apply(src, bb, cy):
 def pool_enabled():
     """cy_pool on: with CY_NT >= 2 ($DK_CCD_NT, default 4); k_cyp_job needs 2 tangents per pass. ($DK_CY_POOL=0, the
     dual passes inside k_adjoint at any CY_NT, was removed 21 Dec 2026.)"""
-    from nablaengine.contact.ccd import cylccd
+    from nablaengine.contact.ccd import convex_ccd as cylccd
     return int(cylccd.ccd_nt()) > 1
 
 
@@ -194,12 +194,12 @@ ADJ_PRE = ("#if CY_POOL_ON\n"
 
 def pool(src):
     """cy_pool's edits of the engine text (after apply's)."""
-    from nablaengine.codegen.text import patch as adjoint
+    from nablaengine.codegen.text import patch as _patch
     i = src.index(ADJ)
     j = src.index("  for (int g = lane; g < NGEOMC; g += 32) {  // geom_poses (step.py)\n", i)
     k = src.index("\n  }\n", j) + len("\n  }\n")
     poses = src[j:k].replace("// geom_poses (step.py)", "// (cy_pool: adj_contacts' geom poses)")
-    pre = PRE_PASS.replace("@GEOM_POSES@\n", poses).replace("@ROW0@", adjoint.contact_row_line(src))
+    pre = PRE_PASS.replace("@GEOM_POSES@\n", poses).replace("@ROW0@", _patch.contact_row_line(src))
 
     def one(s, a, b):
         if s.count(a) != 1:

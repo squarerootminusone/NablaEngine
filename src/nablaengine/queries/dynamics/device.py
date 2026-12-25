@@ -124,11 +124,7 @@ def device(params=None):
     forest_engine.world_forces' ROOT_GRAV edit, the same bits), else unchanged."""
     src = device_text()
     if params and "gravity" in params.fields:
-        from nablaengine.components.bodies import world_forces as WF
-        a, b = WF.ROOT_GRAV
-        if src.count(a) != 1:
-            raise RuntimeError(f"dyn_query: the free root's gravity read found {src.count(a)} times, expected 1")
-        src = src.replace(a, b)
+        src = "#define FEAT_WORLD_FORCES 1  // (dyn_query: free-root Ap = -g)\n" + src
     inertial = bool(params) and "body_inertial" in params.fields
     if not (params and ("torso_mass" in params.fields or "torso_inertia" in params.fields or inertial)):
         return src
@@ -168,13 +164,9 @@ KERNELS = _cu.load("device.cuh")
 
 def cuda_source(m, com_body=None, params=None, pw_off=3):
     """(the unit's text, packed constants): header, the device functions, the kernels and their C entries."""
-    from nablaengine.engine.forward import host
-    import re
+    from nablaengine.model.shared import loader as _const_loader
     consts, lay, sizes, maxd = constants(m, com_body)
-    load = host.loader(lay, sizes)
-    load = re.sub(r"cudaMemcpyToSymbol\(([^;]*)\);", r"cudaMemcpyToSymbolAsync(\1, 0, cudaMemcpyHostToDevice, st);",
-                  load)
-    assert "cudaMemcpyToSymbol(" not in load
+    load = _const_loader(lay, sizes, async_stream=True)
     kern = KERNELS
     if params and "body_inertial" in params.fields:
         for a, b, n in INERTIAL_KERNELS:

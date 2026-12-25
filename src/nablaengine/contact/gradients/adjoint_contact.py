@@ -50,6 +50,7 @@ static_assert(NFLOSS == 0, "(the forest engine: the contact adjoint is not used,
 
 
 DEVICE = _cu.render("adjoint_contact.cuh", "dev", FOREST=True)
+TERRAIN_DEVICE = _cu.section("adjoint_contact.cuh", "terrain")
 
 
 def source(m):

@@ -154,7 +154,6 @@ def check(m, params, foot_pairs, com_body, terrain=None, surrogate=False):
             if any(int(m.body_rootid[m.geom_bodyid[g]]) in roots for g in fused):
                 raise ValueError("PhysicsParams invweight0='per_world': not with per-geom inverse weights "
                                  "(nablaengine.model.invweight) on a tree with a per-world mass")
-        del equality, tendon
 
 
 def step_geoms(m):

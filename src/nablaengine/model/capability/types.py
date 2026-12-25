@@ -146,8 +146,8 @@ def filter_pairs(m):
     return out
 
 
-def collision_geoms(m):
-    return sorted({int(g) for g in m.pair_geom1} | {int(g) for g in m.pair_geom2})
+from nablaengine.model.shared import children_of
+from nablaengine.model.topology import collision_geoms  # noqa: F401
 
 
 def _pair_codes(m, p):
@@ -160,9 +160,4 @@ def _name(m, objtype, i):
 
 
 def _children(m):
-    nb = int(m.nbody)
-    parent = [int(x) for x in m.body_parentid]
-    children = [[] for _ in range(nb)]
-    for b in range(1, nb):
-        children[parent[b]].append(b)
-    return parent, children
+    return [int(x) for x in m.body_parentid], children_of(m)

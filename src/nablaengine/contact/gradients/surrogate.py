@@ -105,7 +105,7 @@ PARAM_CALL_TAIL = ("  }\n  cot[1] = cot[2] = cot[3] = 0.f;\n  contact_pbar_motio
 
 
 def _param_device(src):
-    from nablaengine.engine.per_world import world_params_common as G
+    from nablaengine.engine.per_world import world_params as G
     out = ""
     for dev, edits, n in ((G.PARTIALS_DEVICE, PARAM_EDITS3, 1), (G.PARTIALS4_DEVICE, PARAM_EDITS4, 2)):
         if dev not in src:
@@ -164,15 +164,15 @@ def apply(src, m, params=None):
     mt = re.search(r"  float d, p\[3\], fr\[9\], nu;\n((?:(?:  [^\n]*|#[^\n]*)\n)*?)  const int br = adj_pair_geom(_aux)?\(pair, slot, "
                    r"(s\.taux\[c\], )?s\.gx, s\.gq, &d, p, fr, &nu, nullptr, nullptr([^)]*)\);\n", src)
     assert mt, "surrogate: adj_contact_one's replay call"
-    from nablaengine.codegen.text import patch as adjoint
+    from nablaengine.codegen.text import patch as _patch_mod
     aux_sfx, aux_arg = mt.group(2) or "", mt.group(3) or ""
     pre_decl = re.sub(r"#if CY_PRE_ON\n.*?#endif\n", "", mt.group(1), flags=re.S)
     pre_decl = pre_decl.replace("#if !CC_COOP_ON\n", "").replace("#endif\n", "")
     hess = (HESSIAN.replace("adj_pair_geom(pair, slot, s.sgx,", f"adj_pair_geom{aux_sfx}(pair, slot, {aux_arg}s.sgx,")
-            .replace("@MVID@", mt.group(4)).replace("@ROW0@", adjoint.contact_row_line(src)))
+            .replace("@MVID@", mt.group(4)).replace("@ROW0@", _patch_mod.contact_row_line(src)))
     if params:
-        from nablaengine.engine.per_world import world_params_common as G
-        hess = _patch.sub(hess, G.FOOT[2][0], G.FOOT[2][1])
+        from nablaengine.engine.per_world import world_params as G
+        hess = _patch.sub(hess, G.FOOT_ADJ[0], G.FOOT_ADJ[1])
         if tors:
             hess = _patch.sub(hess, "const float wv = dot3(fr, Ov), wa = dot3(fr, Oa), mus = PMUS(pair);", f"const float wv = dot3(fr, Ov), wa = dot3(fr, Oa), mus = {mus};")
             hess = _patch.sub(hess, "const float musj = dm == 4 ? PMUS(pj) : 0.f;", "const float musj = dm == 4 ? (PFOOT(pj) ? s.musw : PMUS(pj)) : 0.f;")

@@ -1,32 +1,12 @@
-"""Shared model hooks (damping, box-box CCD, NB>32 kinematics/debug, terrain box geoms, capbox coop)."""
+"""Shared model hooks (box-box CCD, NB>32 kinematics/debug, terrain box geoms, capbox coop)."""
 from nablaengine.codegen.text import cuh as _cuh
 _cu = _cuh.here(__file__)
-
-ENGINE_DAMPING = (
-    ("    c_inert[NB * 3], c_grav[3], c_armature[NV], c_kp[NV], c_kv[NV], c_frclim[NV], c_misc[2];\n",
-     "    c_inert[NB * 3], c_grav[3], c_armature[NV], c_kp[NV], c_kv[NV], c_frclim[NV], c_misc[2];\n"
-     "DKC float c_damp[NV];  // joint damping (model_hooks)\n", 1),
-    ("      s.qsm[i] = act - s.qsm[i];",
-     "      s.qsm[i] = act - c_damp[i] * s.qvel[i] - s.qsm[i];  // the passive damping force (model_hooks)", 1),
-    ("{ s.L[TRI(i, i)] += h * KVI(i); s.tmp[i] = s.Ma[i]; }",
-     "{ s.L[TRI(i, i)] += h * (KVI(i) + c_damp[i]); s.tmp[i] = s.Ma[i]; }", 1),
-    ("{ s.abar[i] -= h * KVI(i) * s.y[i]; s.ny[i] = -s.y[i]; }",
-     "{ s.abar[i] -= h * (KVI(i) + c_damp[i]) * s.y[i]; s.ny[i] = -s.y[i]; }", 1),
-    ("{ float x = s.did[i] - h * KVI(i) * s.a[i]; acc += x * x; }",
-     "{ float x = s.did[i] - h * (KVI(i) + c_damp[i]) * s.a[i]; acc += x * x; }", 1),
-    ("    s.ubar[i - 6] += kl;\n  }\n  __syncwarp();\n",
-     "    s.ubar[i - 6] += kl;\n  }\n  __syncwarp();\n"
-     "  for (int i = lane; i < NV; i += 32) s.Pv[i] += c_damp[i] * s.lam[i];  // joint damping (model_hooks)\n"
-     "  __syncwarp();\n", 1),
-    ("    float r = s.did[i] + c_armature[i] * s.a[i] - tau - s.jtf[i];",
-     "    float r = s.did[i] + c_armature[i] * s.a[i] - tau + c_damp[i] * s.v[i] - s.jtf[i];", 1),
-)
 
 
 def box_box_hook(step_device=None):
     """(the text of step.py's box_box, its replacement): MuJoCo Warp's native CCD for box-box (nablaengine.ccd,
     ccd_box_box: up to 4 contacts by multicontact) through a CSink into the world's contacts."""
-    from nablaengine.contact.ccd import ccd
+    from nablaengine.contact.ccd import box_box_ccd as ccd
     wrapper = """
 // two boxes (centres p, rotations R row major, half sizes h) are separated: a separating-axis test on the 15 axes
 // with a slack of 1e-6 (+1e-6 on |R|: parallel edges), conservative, so a pair it drops has no contact at zero margin
@@ -87,7 +67,7 @@ ADJ_DEBUG_NB64 = (
 
 
 def kin_nb64_hooks():
-    from nablaengine.components.bodies import kinematics_common as kinematics
+    from nablaengine.components.bodies import kinematics
     src = kinematics.KIN_DEVICE
 
     def span(start, end, keep_end=False):

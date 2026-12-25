@@ -1,14 +1,15 @@
-"""Translation-unit assembly (library_sources, build_plan) for the step library."""
+"""Translation-unit assembly (`library_sources`, `build_plan`) for the compiled CUDA step library."""
+from dataclasses import dataclass, field
 import contextlib
-import re
 
 from nablaengine import config, engines
 from nablaengine.codegen import cuda
 from nablaengine.engine.assembly.helpers import with_adj_bounds
+from nablaengine.model.shared import loader as _const_loader
 
 from .layout import (
     _gain_tape_words, _iw_hoist, _iw_tape_words, _muscle_build, _tag,
-    adj_stage, adj_stage_default, capacity, con_words, contact_spec,
+    adj_stage, capacity, con_words, contact_spec,
 )
 from .shims import (
     DIAG, FFI_TERRAIN, FFI_UNIT, FOREST_FWD_ATTR, FWD_SHIM, FWD_UNIT, FWD_VARIANT, LAST,
@@ -17,311 +18,523 @@ from .shims import (
     _ns_dep, surrogate_units,
 )
 
-_FOREST_ONLY_PARAMS = ("object_size", "gravity", "xfrc", "body_inertial", "sole_thickness", "foot_offset",
-                       "dof_frictionloss", "frictionloss_solref", "frictionloss_solimp", "actuator_kp", "actuator_kv")
+
+@dataclass
+class _BuildCtx:
+    """Resolved inputs and mutable outputs shared across translation-unit assembly stages."""
+    engine_mods: object
+    model: object
+    consts: object
+    load_consts: str
+    engine_src: str
+    host_kernel: str
+    max_contacts: int
+    max_rows_in: object
+    terrain_pair: object
+    terrain: object
+    params: object
+    motor: object
+    params_offset: int
+    contact_spec: object
+    contact_forces: object
+    surrogate: bool
+    forward_unit: bool
+    fwd_prefix: str
+    muscle_hooks: object
+    muscle_act_n: object
+    capacity_diag_mod: object
+    body_params: object
+    world_params: object
+    object_size: object
+    units: dict = field(default_factory=dict)
+    defines: dict = field(default_factory=dict)
 
 
-def _resolve_params(E, m, params, foot_pairs, com_body, terrain, motor, surrogate):
+def _resolve_params(model, params, foot_pairs, com_body, terrain, motor, surrogate):
+    """Validate and resolve per-world PhysicsParams (inertials, foot_offset, object_size)."""
     from nablaengine.components.actuators import gains as actuator_gains
     from nablaengine.components.bodies import inertials as body_params
+    from nablaengine.contact.shapes import object_size as object_size_mod
     from nablaengine.contact.terrain import foot_offset
-    from nablaengine.contact.shapes import object_size as _osz
     from nablaengine.engine.per_world import world_params
-    object_size = None
-    world_params.check(m, params, foot_pairs, com_body)
+
+    world_params.check(model, params, foot_pairs, com_body)
     actuator_gains.check_build(params, motor)
-    body_params.check(m, params, foot_pairs, com_body, terrain, surrogate)
-    params = body_params.resolve(m, params, foot_pairs)
+    body_params.check(model, params, foot_pairs, com_body, terrain, surrogate)
+    params = body_params.resolve(model, params, foot_pairs)
+
     if foot_offset.active(params):
-        from nablaengine import terrain as _tr
-        foot_offset.check(m, params, foot_pairs, (terrain, _tr.robot_terrain_geoms(m, foot_pairs, terrain.geoms))
-                          if terrain is not None else None, surrogate)
-    params = foot_offset.resolve(m, params)
+        from nablaengine import terrain as terrain_mod
+        ter_arg = (
+            (terrain, terrain_mod.robot_terrain_geoms(model, foot_pairs, terrain.geoms))
+            if terrain is not None else None
+        )
+        foot_offset.check(model, params, foot_pairs, ter_arg, surrogate)
+    params = foot_offset.resolve(model, params)
+
+    object_size = None
     if "object_size" in params.fields:
-        object_size = _osz
-        object_size.check(m, params, com_body, terrain)
-        params = object_size.resolve(m, params, com_body)
-        m = object_size.bound_model(m, params)
-    return m, params, world_params, body_params, foot_offset, object_size
+        object_size = object_size_mod
+        object_size.check(model, params, com_body, terrain)
+        params = object_size.resolve(model, params, com_body)
+        model = object_size.bound_model(model, params)
+
+    return model, params, world_params, body_params, foot_offset, object_size
 
 
-def _resolve_terrain(E, m, foot_pairs, terrain, params):
+def _resolve_terrain(model, foot_pairs, terrain, params):
+    """Validate terrain options and return (terrain, robot_terrain_geoms) or None."""
     if terrain is None:
         return None
-    from nablaengine import terrain as _terrain
+    from nablaengine import terrain as terrain_mod
+
     if getattr(terrain, "terrain_sand", False) and not (params and "foot_offset" in params.fields):
-        raise ValueError("TerrainConfig.terrain_sand: needs the foot_offset parameter "
-                         "(PhysicsParams((\"foot_offset\", ...)): the sand elements scale its offsets)")
-    return (terrain, _terrain.robot_terrain_geoms(m, foot_pairs, terrain.geoms))
+        raise ValueError(
+            "TerrainConfig.terrain_sand: needs the foot_offset parameter "
+            "(PhysicsParams((\"foot_offset\", ...)): the sand elements scale its offsets)"
+        )
+    return (terrain, terrain_mod.robot_terrain_geoms(model, foot_pairs, terrain.geoms))
 
 
-def _assemble_ffi_unit(E, m, consts, mc, mr_in, ter, terrain, params, motor, fp, forward_unit,
-                       act_hooks, act_n, cspec, contact_forces, pw_off, surrogate, _capd, body_params, units):
-    from nablaengine.queries.contact_forces import common as _cf
-    adjoint, g1_step, g1_tape = E.adjoint, E.step, E.tape
-    defs = [f"#define {k} {val}" for k, val in (
-        ("NQ", m.nq), ("NV", m.nv), ("NU", m.nu), ("NB", m.nbody), ("MAXCON", mc),
-        ("REC_WORDS", g1_tape.rec_words(m, mc, g1_tape.kind(ter), mr_in, **({"motor": True} if motor else {}))
-         + _gain_tape_words(m, params) + _iw_tape_words(m, params)),
-        ("OFF_FLAGS", g1_tape.layout(m)["flags"][0]), ("TAPE_REFACT", f"{g1_tape.FLAG_REFACT}u"),
-        ("TAPE_NONCONV", f"{g1_tape.FLAG_NONCONV}u"), ("TAPE_SINGULAR", f"{g1_tape.FLAG_SINGULAR}u"),
-        ("ADJ_REPLAY_MISMATCH", adjoint.ADJ_REPLAY_MISMATCH), ("NONFINITE_QPOS", NONFINITE_QPOS),
-        ("ADJ_NOSLIP_DEPENDENT", f"{_ns_dep()}u"),
-        ("NONFINITE_QVEL", NONFINITE_QVEL), ("NONFINITE_CTRL", NONFINITE_CTRL), ("NONFINITE_COT", NONFINITE_COT),
-        ("NONFINITE_SHIFT", NONFINITE_SHIFT), ("NCONST", len(consts)), ("NVARIANT", len(VARIANTS)),
-        ("NDIAG", len(DIAG)), ("MAX_DEVICES", MAX_DEVICES), ("NSLOT", NSLOT), ("NLAST", len(LAST)),
-        ("UPLOAD_ERR_SMEM", UPLOAD_ERR_SMEM), ("OVERFLOW_CONTACTS", OVERFLOW_CONTACTS),
-        ("OVERFLOW_ROWS", OVERFLOW_ROWS))]
-    defs += [f"#define D_{name.upper()} {i}" for i, name in enumerate(DIAG)]
-    decls = []
-    for v in VARIANTS:
-        t = _tag(v)
-        decls.append(f'extern "C" int {t}_upload(const float*, cudaStream_t);')
-        decls.append(f'extern "C" int {t}_adjoint(cudaStream_t, int, int, const float*, const float*, const float*, '
-                     f'const float*, const float*, float*, float*, float*, int*, const float*, float);')
-        decls.append(f'extern "C" void {t}_sizes(long long*);')
-        decls.append(f'extern "C" int {t}_launch(int, long long*);')
-    decls.append(f'extern "C" int {fp}_forward(cudaStream_t, int, const float*, const float*, '
-                 f'const float*, const float*, const float*, const float*, int, int, float*, float*, float*, int*, '
-                 f'float*, float*, void*);')
-    decls.append(f'extern "C" long long {fp}_work_bytes(int);')
-    decls.append(f'extern "C" int {fp}_kinematics(cudaStream_t, int, const float*, const float*, '
-                 f'const float*, float*, float*, float*, float*, float*);')
-    decls.append(f'extern "C" int {fp}_kinematics_vjp(cudaStream_t, int, const float*, const float*, '
-                 f'const float*, const float*, const float*, const float*, const float*, const float*, const float*, '
-                 f'const float*, float*, float*);')
-    decls.append(f"static const KinFn kKin = {fp}_kinematics;")
-    decls.append(f"static const KinVjpFn kKinVjp = {fp}_kinematics_vjp;")
-    upload = [f"{_tag(v)}_upload" for v in VARIANTS]
-    if forward_unit:
-        t = _tag(FWD_VARIANT)
-        decls.append(f'extern "C" int {FWD_UNIT}_upload(const float*, cudaStream_t);')
-        decls.append(f"static int {t}_upload_fwd(const float* p, cudaStream_t st) {{ const int rc = {t}_upload(p, st); "
-                     f"return rc ? rc : {FWD_UNIT}_upload(p, st); }}")
-        upload[VARIANTS.index(FWD_VARIANT)] = f"{t}_upload_fwd"
-    decls.append("static const UploadFn kUpload[NVARIANT] = {" + ", ".join(upload) + "};")
-    decls.append("typedef void (*SizesFn)(long long*);")
-    decls.append("static const SizesFn kSizes[NVARIANT] = {" + ", ".join(f"{_tag(v)}_sizes" for v in VARIANTS) + "};")
-    decls.append("static const LaunchFn kLaunch[NVARIANT] = {" + ", ".join(f"{_tag(v)}_launch" for v in VARIANTS)
-                 + "};")
-    adj = [[f"{_tag((kv, n))}_adjoint" if (kv, n) in VARIANTS else "nullptr" for n in range(4)] for kv in range(3)]
-    decls.append("static const AdjointFn kAdjoint[3][4] = {" + ", ".join("{" + ", ".join(r) + "}" for r in adj) + "};")
-    decls.append(f"static const ForwardFn kForward = {fp}_forward;")
-    decls.append(f"static long long (*const kWorkBytes)(int) = {fp}_work_bytes;")
-    units["dk_ffi.cu"] = FFI_UNIT.replace("@DEFINES@", "\n".join(defs)).replace("@DECLS@", "\n".join(decls))
-    if act_hooks is not None:
-        units["dk_ffi.cu"] = act_hooks.ffi(units["dk_ffi.cu"], act_n)
-    if ter is not None:
-        units["dk_ffi.cu"] += FFI_TERRAIN.replace("@FWD@", fp)
-    if cspec is not None:
-        units["dk_ffi.cu"] = _cf.ffi(units["dk_ffi.cu"], cspec)
-    elif con_words(m, contact_forces) != 8:
-        u = units["dk_ffi.cu"]
-        assert u.count("MAXCON * 8") >= 2
-        units["dk_ffi.cu"] = u.replace("MAXCON * 8", f"MAXCON * {con_words(m, contact_forces)}")
-    nov = terrain.velocity_words() + terrain.material_words() if terrain is not None else 0
-    if params or nov:
-        u, gw = units["dk_ffi.cu"], m.nu + (params.width(m.nv) + 1 if params else 0) + nov
-        assert u.count("dims_are(*gu, {B, NU})") == 1 and u.count("all_finite(gu + (size_t)w * NU, NU)") == 1
-        units["dk_ffi.cu"] = (u.replace("dims_are(*gu, {B, NU})", f"dims_are(*gu, {{B, {gw}}})")
-                              .replace("all_finite(gu + (size_t)w * NU, NU)", f"all_finite(gu + (size_t)w * {gw}, {gw})"))
-    if (ter is not None and terrain.objects) or params or (E.forest and g1_step.com_words(m) != 3):
-        cw = pw_off + params.width(m.nv)
-        u = units["dk_ffi.cu"]
-        assert u.count("dims_are(com, {B, 3})") == 2 and u.count("dims_are(com, {*B, 3})") == 1
-        u = u.replace("dims_are(com, {B, 3})", f"dims_are(com, {{B, {cw}}})").replace("dims_are(com, {*B, 3})", f"dims_are(com, {{*B, {cw}}})")
-        units["dk_ffi.cu"] = u
-    if surrogate:
-        surrogate_units(units)
-    if _capd is not None:
-        units["dk_ffi.cu"] = _capd.ffi(units["dk_ffi.cu"])
-    if E.forest and any("#define DK_ADJ_GEOM_POOL 1" in u for u in units.values()):  # ($DK_ADJ_GEOM_POOL=1)
-        from nablaengine.contact.passes import adj_geom_pool as _agp
-        for u in list(units):
-            if u != "dk_ffi.cu" and _agp.LAUNCH in units[u]:
-                units[u] = _agp.pool_unit(units[u])
-        units["dk_ffi.cu"] += _agp.FFI_POOL
-    if E.forest and any("#define CY_POOL 1" in u for u in units.values()):  # (contact_coop cy_pool)
-        from nablaengine.contact.passes import contact_coop as _cc
-        for u in list(units):
-            if u != "dk_ffi.cu" and (_cc.LAUNCH in units[u] or _cc.LAUNCH.replace("<<<nw, 32,", "<<<nw, 64,") in units[u]):
-                units[u] = _cc.pool_unit(units[u])
-        units["dk_ffi.cu"] += _cc.FFI_POOL
-    if E.forest and _iw_hoist(m, params):  # ($DK_IW_HOIST=1: the parameter-cotangent flag in substeps' bit 16)
-        units["dk_ffi.cu"] = body_params.hoist_ffi(units["dk_ffi.cu"])
-    from nablaengine.codegen import ffi_cmdbuf
-    if ffi_cmdbuf.enabled(act=act_hooks is not None):  # ($DK_FFI_CMDBUF=1: handlers XLA may record into CUDA graphs)
-        units["dk_ffi.cu"] = ffi_cmdbuf.ffi_unit(units["dk_ffi.cu"])
-
-
-def library_sources(m, foot_pairs, forward_unit=False, target=None, terrain=None, com_body=None, params=None,
-                    max_contacts=None, max_rows=None, motor=None, contact_forces=False, surrogate=False,
-                    noslip_pairs=None, capacity_diag=False):
-    """({file name: CUDA source} of the library's translation units, the packed constants, the per-unit -D options)."""
-    from nablaengine.params import as_params
-    from nablaengine.components.actuators.torque_speed.motor import as_motor
-    params, motor = as_params(params), as_motor(motor)
-    E = engines.modules(m)
-    m, params, world_params, body_params, foot_offset, object_size = _resolve_params(
-        E, m, params, foot_pairs, com_body, terrain, motor, surrogate)
-    adjoint, host, model_hooks, g1_kin, g1_step = E.adjoint, E.host, E.model_hooks, E.kinematics, E.step
-    cspec = contact_spec(m, contact_forces, terrain=terrain)
-    if cspec is not None and cspec.terrain != (terrain is not None):
+def _validate_build_options(model, foot_pairs, terrain, params, contact_spec_val, surrogate, noslip_pairs):
+    """Cross-validate incompatible build-option combinations before generating CUDA."""
+    if contact_spec_val is not None and contact_spec_val.terrain != (terrain is not None):
         raise ValueError("contact_forces: the Spec's terrain flag must match the build")
-    ter = _resolve_terrain(E, m, foot_pairs, terrain, params)
-    consts, lays, sizes = (adjoint.engine_constants(m, foot_pairs, com_body, **({"terrain": ter} if ter else {}))
-                           if E.forest else adjoint.engine_constants(m, foot_pairs, ter, com_body))
-    load = host.loader(lays, sizes)
-    load = re.sub(r"cudaMemcpyToSymbol\(([^;]*)\);", r"cudaMemcpyToSymbolAsync(\1, 0, cudaMemcpyHostToDevice, st);", load)
-    assert "cudaMemcpyToSymbol(" not in load
-    mc_in, mr_in, mc, _ = capacity(m, terrain, max_contacts, max_rows)
-    kw = {"params": params} if params else {}
-    if mr_in is not None:
-        kw["max_rows"] = mr_in
-    if motor is not None:
-        kw["motor"] = motor
+
     if surrogate:
-        if not E.forest:
-            raise ValueError("contact_surrogate: the forest engine only (this model goes to the G1 engine)")
         if terrain is not None and getattr(terrain, "object_material", False):
             raise ValueError("contact_surrogate: not with TerrainConfig.object_material")
         if terrain is not None and terrain.object_velocity:
-            raise ValueError("contact_surrogate: not with TerrainConfig.object_velocity (the surrogate's contact VJP "
-                             "has no slot velocity)")
-        kw["surrogate"] = True
-    if noslip_pairs is not None:
-        if not E.forest:
-            raise ValueError("noslip_pairs: the forest engine only (this model goes to the G1 engine)")
-        kw["noslip_pairs"] = noslip_pairs
-    if params and int(m.opt.noslip_iterations) > 0:
-        from nablaengine.contact.friction import noslip as _ns
-        _ns.check_foot(m, params, foot_pairs, noslip_pairs)
-    engine = adjoint.cuda_source(m, mc_in, ter, **kw)
-    pw_off = g1_step.com_words(m) + (terrain.com_words() - 3 if terrain is not None else 0)
-    assert engine.count("#include <cuda_runtime.h>\n") == 1 and engine.count("#include") == 1, \
-        "the engine source may only include cuda_runtime.h (it is wrapped in a namespace)"
-    engine = engine.replace("#include <cuda_runtime.h>\n", "")
-    host_kernel = host.KERNEL
-    from nablaengine.contact.passes import defer_cyl as _dcyl
-    from nablaengine.engine.capacity import nv128 as _nv128
-    from nablaengine.components.bodies import deformable as _dent
-    from nablaengine.contact.margin import margin_convex as _mcx
-    host_kernel = _nv128.host(host_kernel, m)
-    host_kernel = _mcx.host(host_kernel, m)
-    host_kernel = _dcyl.host(host_kernel, m)
-    host_kernel = _dent.host(host_kernel, m)
+            raise ValueError(
+                "contact_surrogate: not with TerrainConfig.object_velocity "
+                "(the surrogate's contact VJP has no slot velocity)"
+            )
+
+    if params and int(model.opt.noslip_iterations) > 0:
+        from nablaengine.contact.friction import noslip
+        noslip.check_foot(model, params, foot_pairs, noslip_pairs)
+
+
+def _prepare_host_kernel(model, engine_src, host_kernel, cspec, params, foot_offset, capacity_diag):
+    """Apply optional host/engine feature passes (nv128, margin_convex, defer_cyl, deformable, contact_forces, muscle)."""
+    from nablaengine.components.bodies import deformable
+    from nablaengine.contact.margin import margin_convex
+    from nablaengine.contact.passes import defer_cyl
+    from nablaengine.engine.capacity import nv128
+
+    host_kernel = nv128.host(host_kernel, model)
+    host_kernel = margin_convex.host(host_kernel, model)
+    host_kernel = defer_cyl.host(host_kernel, model)
+    host_kernel = deformable.host(host_kernel, model)
+
     if cspec is not None:
-        from nablaengine.queries.contact_forces import forest as _fcf
-        engine, host_kernel = _fcf.engine(engine, cspec), _fcf.host(host_kernel, cspec)
+        from nablaengine.queries import contact_forces as cf_mod
+        engine_src = cf_mod.engine(engine_src, cspec)
+        host_kernel = cf_mod.host(host_kernel, cspec)
         if cspec.foot_split:
             if "foot_offset" not in params.fields:
-                raise ValueError("foot_normal: needs the foot_offset parameter in the build (PhysicsParams; its "
-                                 "feet, heel / toe line and axis define the split)")
-            host_kernel = foot_offset.host_split(host_kernel, **({"sand": True} if cspec.foot_sand else {}))
-    act_hooks, act_n = None, None
-    if _muscle_build(m):
-        from nablaengine.components.actuators import muscle as _mus
-        act_hooks, act_n = _mus, int(m.na)
-        host_kernel = act_hooks.host(host_kernel)
-    _capd = None
+                raise ValueError(
+                    "foot_normal: needs the foot_offset parameter in the build "
+                    "(PhysicsParams; its feet, heel / toe line and axis define the split)"
+                )
+            sand_kw = {"sand": True} if cspec.foot_sand else {}
+            host_kernel = foot_offset.host_split(host_kernel, **sand_kw)
+
+    muscle_hooks, muscle_act_n = None, None
+    if _muscle_build(model):
+        from nablaengine.components.actuators import muscle as muscle_mod
+        muscle_hooks, muscle_act_n = muscle_mod, int(model.na)
+        host_kernel = muscle_hooks.host(host_kernel)
+
+    cap_diag_mod = None
     if capacity_diag:
-        from nablaengine.queries import capacity_diag as _capd
-        engine = _capd.engine(engine)
-    units, defines = {}, {}
+        from nablaengine.queries import capacity_diag as cap_diag_mod
+        engine_src = cap_diag_mod.engine(engine_src)
 
-    def osz_host(text):
-        return object_size.host(text, engine) if "object_size" in params.fields else text
+    return engine_src, host_kernel, muscle_hooks, muscle_act_n, cap_diag_mod
 
-    def unit(v, fwd, pfx):
-        src = (VARIANT_UNIT.replace("@FWD_SHIM@", FWD_SHIM if fwd else "")
-               .replace("@FWD_ATTR@", (FOREST_FWD_ATTR if E.forest else
-                                       "  cudaFuncSetAttribute(k_substep, cudaFuncAttributeMaxDynamicSharedMemorySize, "
-                                       "(int)sizeof(Sim));") if fwd else "")
-               .replace("@PFX@", pfx).replace("@MAX_DEVICES@", str(MAX_DEVICES))
-               .replace("@UPLOAD_ERR_SMEM@", str(UPLOAD_ERR_SMEM)).replace("@LOAD_CONSTS@", load)
-               .replace("@ENGINE@", engine + (osz_host(world_params.apply(g1_step.object_hooks(
-                                                  host_kernel, g1_step.OBJECT_HOST_HOOKS, ter,
-                                                  **({"m": m} if E.forest else {})), m, params, "host", pw_off))
-                                              + world_params.apply(model_hooks.apply(g1_step.object_hooks(
-                                                  g1_kin.KIN_DEVICE, g1_step.OBJECT_KIN_HOOKS, ter), m, "kinematics"),
-                                                  m, params, "kinematics", pw_off)
-                                              if fwd else "")))
-        if ter is not None:
-            src += (f'extern "C" int {pfx}_set_terrain(int dev, const void* p) {{\n'
-                    f'  int old = 0;\n  cudaGetDevice(&old);\n  cudaError_t e = cudaSetDevice(dev);\n'
-                    f'  if (e == cudaSuccess) e = cudaDeviceSynchronize();\n'
-                    f'  if (e == cudaSuccess) e = cudaMemcpyToSymbol(g_ter, p, sizeof(TerrainPtrs));\n'
-                    + ('  if (e == cudaSuccess) e = cudaMemcpyToSymbol(g_tmat, (const void* const*)p + 8, '
-                       'sizeof(const float*));  // (TerrainConfig.terrain_material: the elements\' materials)\n'
-                       if getattr(terrain, "terrain_material", False) or getattr(terrain, "terrain_sand", False)
-                       else '')
-                    + '  cudaSetDevice(old);\n  return (int)e;\n}\n'
-                    f'extern "C" int {pfx}_terrain_rays(cudaStream_t st, int n, const float* pnt, const float* vec, '
-                    f'float maxd, float* dist, float* nrm) {{\n'
-                    f'  if (n > 0) k_terrain_rays<<<(n + 127) / 128, 128, 0, st>>>(n, pnt, vec, maxd, dist, nrm);\n'
-                    f'  return (int)cudaGetLastError();\n}}\n')
-        units[f"{pfx}.cu"] = src
-        defines[f"{pfx}.cu"] = [f"-DDK_ADJ_CLAMP_KV={v[0]}", f"-DDK_ADJ_NORMAL={v[1]}"]
-        if config.env.get("DK_ADJ_STAGE") and (E.forest or adj_stage(E, m) != adj_stage_default(E)):
-            defines[f"{pfx}.cu"].append(f"-DDK_ADJ_STAGE={adj_stage(E, m)}")
 
-    for v in VARIANTS:
-        unit(v, v == FWD_VARIANT and not forward_unit, _tag(v))
-    if forward_unit:
-        unit(FWD_VARIANT, True, FWD_UNIT)
-    fp = FWD_UNIT if forward_unit else _tag(FWD_VARIANT)
-    if act_hooks is not None:
-        units[f"{fp}.cu"] = act_hooks.fwd_shim(units[f"{fp}.cu"])
-        for u in list(units):
-            units[u] = act_hooks.adj_unit(units[u])
-    defines[f"{fp}.cu"] += cuda.unit_defines("forward", target, defines[f"{fp}.cu"], forest=E.forest)
-    light = E.forest and cuda.forest_adj_light(m)
-    agp_on = E.forest and any("#define DK_ADJ_GEOM_POOL 1" in u for u in units.values())
-    for v in VARIANTS:
-        u = f"{_tag(v)}.cu"
-        caps = cuda.adjoint_defines(target, defines[u], forest=E.forest, light=light)
-        caps += cuda.tree_adj_cap_defines(target, defines[u] + caps, forest=E.forest, terrain=ter is not None,
-                                          adj_pool=agp_on)
+def _terrain_unit_shims(prefix, terrain):
+    """Emit `<prefix>_set_terrain` and `<prefix>_terrain_rays` C shims for terrain builds."""
+    mat_copy = ""
+    if getattr(terrain, "terrain_material", False) or getattr(terrain, "terrain_sand", False):
+        mat_copy = (
+            "  if (e == cudaSuccess) e = cudaMemcpyToSymbol(g_tmat, (const void* const*)p + 8, "
+            "sizeof(const float*));  // (TerrainConfig.terrain_material: the elements' materials)\n"
+        )
+    return (
+        f'extern "C" int {prefix}_set_terrain(int dev, const void* p) {{\n'
+        f"  int old = 0;\n"
+        f"  cudaGetDevice(&old);\n"
+        f"  cudaError_t e = cudaSetDevice(dev);\n"
+        f"  if (e == cudaSuccess) e = cudaDeviceSynchronize();\n"
+        f"  if (e == cudaSuccess) e = cudaMemcpyToSymbol(g_ter, p, sizeof(TerrainPtrs));\n"
+        f"{mat_copy}"
+        f"  cudaSetDevice(old);\n"
+        f"  return (int)e;\n"
+        f"}}\n"
+        f'extern "C" int {prefix}_terrain_rays(cudaStream_t st, int n, const float* pnt, const float* vec, '
+        f"float maxd, float* dist, float* nrm) {{\n"
+        f"  if (n > 0) k_terrain_rays<<<(n + 127) / 128, 128, 0, st>>>(n, pnt, vec, maxd, dist, nrm);\n"
+        f"  return (int)cudaGetLastError();\n"
+        f"}}\n"
+    )
+
+
+def _forward_host_and_kinematics(ctx):
+    """Compose host kernels + kinematics device code for the unit that hosts forward/kinematics."""
+    step = ctx.engine_mods.step
+    kin = ctx.engine_mods.kinematics
+    model_hooks = ctx.engine_mods.model_hooks
+    m, params, ter, pw_off = ctx.model, ctx.params, ctx.terrain_pair, ctx.params_offset
+
+    host_src = step.object_hooks(ctx.host_kernel, step.OBJECT_HOST_HOOKS, ter, m=m)
+    host_src = ctx.world_params.apply(host_src, m, params, "host", pw_off)
+    if "object_size" in params.fields:
+        host_src = ctx.object_size.host(host_src, ctx.engine_src)
+
+    kin_src = step.object_hooks(kin.KIN_DEVICE, step.OBJECT_KIN_HOOKS, ter)
+    kin_src = model_hooks.apply(kin_src, m, "kinematics")
+    kin_src = ctx.world_params.apply(kin_src, m, params, "kinematics", pw_off)
+
+    return host_src + kin_src
+
+
+def _emit_variant_unit(ctx, variant, is_forward, prefix):
+    """Emit one adjoint/forward `.cu` translation unit and its baseline `-D` flags."""
+    engine_body = ctx.engine_src + (_forward_host_and_kinematics(ctx) if is_forward else "")
+    src = (
+        VARIANT_UNIT
+        .replace("@FWD_SHIM@", FWD_SHIM if is_forward else "")
+        .replace("@FWD_ATTR@", FOREST_FWD_ATTR if is_forward else "")
+        .replace("@PFX@", prefix)
+        .replace("@MAX_DEVICES@", str(MAX_DEVICES))
+        .replace("@UPLOAD_ERR_SMEM@", str(UPLOAD_ERR_SMEM))
+        .replace("@LOAD_CONSTS@", ctx.load_consts)
+        .replace("@ENGINE@", engine_body)
+    )
+    if ctx.terrain_pair is not None:
+        src += _terrain_unit_shims(prefix, ctx.terrain)
+
+    unit_name = f"{prefix}.cu"
+    unit_defs = [f"-DDK_ADJ_CLAMP_KV={variant[0]}", f"-DDK_ADJ_NORMAL={variant[1]}"]
+    if config.env.get("DK_ADJ_STAGE"):
+        unit_defs.append(f"-DDK_ADJ_STAGE={adj_stage(ctx.engine_mods, ctx.model)}")
+
+    ctx.units[unit_name] = src
+    ctx.defines[unit_name] = unit_defs
+
+
+def _apply_unit_defines(ctx, target):
+    """Attach architecture register caps, sm_90 holds, and muscle shims across all variant units."""
+    if ctx.muscle_hooks is not None:
+        fwd_name = f"{ctx.fwd_prefix}.cu"
+        ctx.units[fwd_name] = ctx.muscle_hooks.fwd_shim(ctx.units[fwd_name])
+        for name in list(ctx.units):
+            ctx.units[name] = ctx.muscle_hooks.adj_unit(ctx.units[name])
+
+    fwd_name = f"{ctx.fwd_prefix}.cu"
+    ctx.defines[fwd_name] += cuda.unit_defines("forward", target, ctx.defines[fwd_name], forest=True)
+
+    light = cuda.forest_adj_light(ctx.model)
+    agp_on = any("#define DK_ADJ_GEOM_POOL 1" in u for u in ctx.units.values())
+    has_terrain = ctx.terrain_pair is not None
+
+    for variant in VARIANTS:
+        name = f"{_tag(variant)}.cu"
+        caps = cuda.adjoint_defines(target, ctx.defines[name], forest=True, light=light)
+        caps += cuda.tree_adj_cap_defines(
+            target, ctx.defines[name] + caps, forest=True, terrain=has_terrain, adj_pool=agp_on
+        )
         if caps:
-            units[u] = with_adj_bounds(units[u])
-            defines[u] += caps
-        defines[u] += cuda.capbox_coop_defines(target, units[u], defines[u], forest=E.forest)
-    if E.forest:
-        for u in units:
-            defines.setdefault(u, [])
-            defines[u] += cuda.forest_hold_defines(target, units[u], defines[u])
+            ctx.units[name] = with_adj_bounds(ctx.units[name])
+            ctx.defines[name] += caps
+        ctx.defines[name] += cuda.capbox_coop_defines(target, ctx.units[name], ctx.defines[name], forest=True)
 
-    _assemble_ffi_unit(E, m, consts, mc, mr_in, ter, terrain, params, motor, fp, forward_unit,
-                       act_hooks, act_n, cspec, contact_forces, pw_off, surrogate, _capd, body_params, units)
-    defines["dk_ffi.cu"] = []
-    return units, consts, defines
+    for name in ctx.units:
+        ctx.defines.setdefault(name, [])
+        ctx.defines[name] += cuda.forest_hold_defines(target, ctx.units[name], ctx.defines[name])
 
 
-def build_plan(m, foot_pairs, arch, terrain=None, com_body=None, params=None, max_contacts=None, max_rows=None,
-               motor=None, contact_forces=False, surrogate=False, noslip_pairs=None, capacity_diag=False):
-    """How init() builds the library for build target arch."""
+def _ffi_macro_defs(ctx):
+    """Build `#define` lines for `dk_ffi.cu`."""
+    m = ctx.model
+    tape = ctx.engine_mods.tape
+    adjoint = ctx.engine_mods.adjoint
+    motor_kw = {"motor": True} if ctx.motor else {}
+    rec_words = (
+        tape.rec_words(m, ctx.max_contacts, tape.kind(ctx.terrain_pair), ctx.max_rows_in, **motor_kw)
+        + _gain_tape_words(m, ctx.params)
+        + _iw_tape_words(m, ctx.params)
+    )
+    pairs = (
+        ("NQ", m.nq), ("NV", m.nv), ("NU", m.nu), ("NB", m.nbody), ("MAXCON", ctx.max_contacts),
+        ("REC_WORDS", rec_words),
+        ("OFF_FLAGS", tape.layout(m)["flags"][0]),
+        ("TAPE_REFACT", f"{tape.FLAG_REFACT}u"),
+        ("TAPE_NONCONV", f"{tape.FLAG_NONCONV}u"),
+        ("TAPE_SINGULAR", f"{tape.FLAG_SINGULAR}u"),
+        ("ADJ_REPLAY_MISMATCH", adjoint.ADJ_REPLAY_MISMATCH),
+        ("NONFINITE_QPOS", NONFINITE_QPOS),
+        ("ADJ_NOSLIP_DEPENDENT", f"{_ns_dep()}u"),
+        ("NONFINITE_QVEL", NONFINITE_QVEL),
+        ("NONFINITE_CTRL", NONFINITE_CTRL),
+        ("NONFINITE_COT", NONFINITE_COT),
+        ("NONFINITE_SHIFT", NONFINITE_SHIFT),
+        ("NCONST", len(ctx.consts)),
+        ("NVARIANT", len(VARIANTS)),
+        ("NDIAG", len(DIAG)),
+        ("MAX_DEVICES", MAX_DEVICES),
+        ("NSLOT", NSLOT),
+        ("NLAST", len(LAST)),
+        ("UPLOAD_ERR_SMEM", UPLOAD_ERR_SMEM),
+        ("OVERFLOW_CONTACTS", OVERFLOW_CONTACTS),
+        ("OVERFLOW_ROWS", OVERFLOW_ROWS),
+    )
+    defs = [f"#define {k} {val}" for k, val in pairs]
+    defs += [f"#define D_{name.upper()} {i}" for i, name in enumerate(DIAG)]
+    return defs
+
+
+def _ffi_extern_decls(ctx):
+    """Build `extern "C"` declarations and dispatch tables for `dk_ffi.cu`."""
+    fp = ctx.fwd_prefix
+    decls = []
+    for variant in VARIANTS:
+        tag = _tag(variant)
+        decls += [
+            f'extern "C" int {tag}_upload(const float*, cudaStream_t);',
+            f'extern "C" int {tag}_adjoint(cudaStream_t, int, int, const float*, const float*, const float*, '
+            f'const float*, const float*, float*, float*, float*, int*, const float*, float);',
+            f'extern "C" void {tag}_sizes(long long*);',
+            f'extern "C" int {tag}_launch(int, long long*);',
+        ]
+
+    decls += [
+        f'extern "C" int {fp}_forward(cudaStream_t, int, const float*, const float*, '
+        f'const float*, const float*, const float*, const float*, int, int, float*, float*, float*, int*, '
+        f'float*, float*, void*);',
+        f'extern "C" long long {fp}_work_bytes(int);',
+        f'extern "C" int {fp}_kinematics(cudaStream_t, int, const float*, const float*, '
+        f'const float*, float*, float*, float*, float*, float*);',
+        f'extern "C" int {fp}_kinematics_vjp(cudaStream_t, int, const float*, const float*, '
+        f'const float*, const float*, const float*, const float*, const float*, const float*, const float*, '
+        f'const float*, float*, float*);',
+        f"static const KinFn kKin = {fp}_kinematics;",
+        f"static const KinVjpFn kKinVjp = {fp}_kinematics_vjp;",
+    ]
+
+    upload = [f"{_tag(v)}_upload" for v in VARIANTS]
+    if ctx.forward_unit:
+        tag = _tag(FWD_VARIANT)
+        decls += [
+            f'extern "C" int {FWD_UNIT}_upload(const float*, cudaStream_t);',
+            f"static int {tag}_upload_fwd(const float* p, cudaStream_t st) {{ const int rc = {tag}_upload(p, st); "
+            f"return rc ? rc : {FWD_UNIT}_upload(p, st); }}",
+        ]
+        upload[VARIANTS.index(FWD_VARIANT)] = f"{tag}_upload_fwd"
+
+    adj_table = [
+        [f"{_tag((kv, n))}_adjoint" if (kv, n) in VARIANTS else "nullptr" for n in range(4)]
+        for kv in range(3)
+    ]
+    decls += [
+        "static const UploadFn kUpload[NVARIANT] = {" + ", ".join(upload) + "};",
+        "typedef void (*SizesFn)(long long*);",
+        "static const SizesFn kSizes[NVARIANT] = {" + ", ".join(f"{_tag(v)}_sizes" for v in VARIANTS) + "};",
+        "static const LaunchFn kLaunch[NVARIANT] = {" + ", ".join(f"{_tag(v)}_launch" for v in VARIANTS) + "};",
+        "static const AdjointFn kAdjoint[3][4] = {" + ", ".join("{" + ", ".join(r) + "}" for r in adj_table) + "};",
+        f"static const ForwardFn kForward = {fp}_forward;",
+        f"static long long (*const kWorkBytes)(int) = {fp}_work_bytes;",
+    ]
+    return decls
+
+
+def _assemble_ffi_unit(ctx):
+    """Emit `dk_ffi.cu` and apply optional FFI feature passes (contact_forces, params, pools, cmdbuf)."""
+    from nablaengine.codegen import ffi_cmdbuf
+    from nablaengine.queries import contact_forces as cf_mod
+
+    m, units = ctx.model, ctx.units
+    ffi = (
+        FFI_UNIT
+        .replace("@DEFINES@", "\n".join(_ffi_macro_defs(ctx)))
+        .replace("@DECLS@", "\n".join(_ffi_extern_decls(ctx)))
+    )
+
+    if ctx.muscle_hooks is not None:
+        ffi = ctx.muscle_hooks.ffi(ffi, ctx.muscle_act_n)
+    if ctx.terrain_pair is not None:
+        ffi += FFI_TERRAIN.replace("@FWD@", ctx.fwd_prefix)
+
+    if ctx.contact_spec is not None:
+        ffi = cf_mod.ffi(ffi, ctx.contact_spec)
+    elif con_words(m, ctx.contact_forces) != 8:
+        assert ffi.count("MAXCON * 8") >= 2
+        ffi = ffi.replace("MAXCON * 8", f"MAXCON * {con_words(m, ctx.contact_forces)}")
+
+    nov = ctx.terrain.velocity_words() + ctx.terrain.material_words() if ctx.terrain is not None else 0
+    if ctx.params or nov:
+        gw = m.nu + (ctx.params.width(m.nv) + 1 if ctx.params else 0) + nov
+        assert ffi.count("dims_are(*gu, {B, NU})") == 1
+        assert ffi.count("all_finite(gu + (size_t)w * NU, NU)") == 1
+        ffi = (
+            ffi
+            .replace("dims_are(*gu, {B, NU})", f"dims_are(*gu, {{B, {gw}}})")
+            .replace("all_finite(gu + (size_t)w * NU, NU)", f"all_finite(gu + (size_t)w * {gw}, {gw})")
+        )
+
+    if (ctx.terrain_pair is not None and ctx.terrain.objects) or ctx.params or ctx.engine_mods.step.com_words(m) != 3:
+        cw = ctx.params_offset + ctx.params.width(m.nv)
+        assert ffi.count("dims_are(com, {B, 3})") == 2 and ffi.count("dims_are(com, {*B, 3})") == 1
+        ffi = (
+            ffi
+            .replace("dims_are(com, {B, 3})", f"dims_are(com, {{B, {cw}}})")
+            .replace("dims_are(com, {*B, 3})", f"dims_are(com, {{*B, {cw}}})")
+        )
+
+    units["dk_ffi.cu"] = ffi
+
+    if ctx.surrogate:
+        surrogate_units(units)
+    if ctx.capacity_diag_mod is not None:
+        units["dk_ffi.cu"] = ctx.capacity_diag_mod.ffi(units["dk_ffi.cu"])
+
+    if any("#define DK_ADJ_GEOM_POOL 1" in u for u in units.values()):
+        from nablaengine.contact.passes import adj_geom_pool
+        for name in list(units):
+            if name != "dk_ffi.cu" and adj_geom_pool.LAUNCH in units[name]:
+                units[name] = adj_geom_pool.pool_unit(units[name])
+        units["dk_ffi.cu"] += adj_geom_pool.FFI_POOL
+
+    if any("#define CY_POOL 1" in u for u in units.values()):
+        from nablaengine.contact.passes import contact_coop
+        for name in list(units):
+            if name != "dk_ffi.cu" and (
+                contact_coop.LAUNCH in units[name]
+                or contact_coop.LAUNCH.replace("<<<nw, 32,", "<<<nw, 64,") in units[name]
+            ):
+                units[name] = contact_coop.pool_unit(units[name])
+        units["dk_ffi.cu"] += contact_coop.FFI_POOL
+
+    if _iw_hoist(m, ctx.params):
+        units["dk_ffi.cu"] = ctx.body_params.hoist_ffi(units["dk_ffi.cu"])
+
+    if ffi_cmdbuf.enabled(act=ctx.muscle_hooks is not None):
+        units["dk_ffi.cu"] = ffi_cmdbuf.ffi_unit(units["dk_ffi.cu"])
+
+    ctx.defines["dk_ffi.cu"] = []
+
+
+def library_sources(
+    m, foot_pairs, forward_unit=False, target=None, terrain=None, com_body=None, params=None,
+    max_contacts=None, max_rows=None, motor=None, contact_forces=False, surrogate=False,
+    noslip_pairs=None, capacity_diag=False,
+):
+    """Return `(units, consts, defines)` for the compiled CUDA step library."""
+    from nablaengine.components.actuators.torque_speed.motor import as_motor
+    from nablaengine.params import as_params
+
+    params, motor = as_params(params), as_motor(motor)
+    engine_mods = engines.modules(m)
+    m, params, world_params, body_params, foot_offset, object_size = _resolve_params(
+        m, params, foot_pairs, com_body, terrain, motor, surrogate
+    )
+
+    cspec = contact_spec(m, contact_forces, terrain=terrain)
+    ter = _resolve_terrain(m, foot_pairs, terrain, params)
+    _validate_build_options(m, foot_pairs, terrain, params, cspec, surrogate, noslip_pairs)
+
+    ter_kw = {"terrain": ter} if ter else {}
+    consts, lays, sizes = engine_mods.adjoint.engine_constants(m, foot_pairs, com_body, **ter_kw)
+    load_consts = _const_loader(lays, sizes, async_stream=True)
+
+    mc_in, mr_in, mc, _ = capacity(m, terrain, max_contacts, max_rows)
+    adj_kw = {}
+    if params:
+        adj_kw["params"] = params
+    if mr_in is not None:
+        adj_kw["max_rows"] = mr_in
+    if motor is not None:
+        adj_kw["motor"] = motor
+    if surrogate:
+        adj_kw["surrogate"] = True
+    if noslip_pairs is not None:
+        adj_kw["noslip_pairs"] = noslip_pairs
+
+    engine_src = engine_mods.adjoint.cuda_source(m, mc_in, ter, **adj_kw)
+    assert engine_src.count("#include <cuda_runtime.h>\n") == 1 and engine_src.count("#include") == 1, (
+        "the engine source may only include cuda_runtime.h (it is wrapped in a namespace)"
+    )
+    engine_src = engine_src.replace("#include <cuda_runtime.h>\n", "")
+
+    engine_src, host_kernel, muscle_hooks, muscle_act_n, cap_diag_mod = _prepare_host_kernel(
+        m, engine_src, engine_mods.host.KERNEL, cspec, params, foot_offset, capacity_diag
+    )
+
+    params_offset = engine_mods.step.com_words(m) + (terrain.com_words() - 3 if terrain is not None else 0)
+    fwd_prefix = FWD_UNIT if forward_unit else _tag(FWD_VARIANT)
+
+    ctx = _BuildCtx(
+        engine_mods=engine_mods, model=m, consts=consts, load_consts=load_consts,
+        engine_src=engine_src, host_kernel=host_kernel, max_contacts=mc, max_rows_in=mr_in,
+        terrain_pair=ter, terrain=terrain, params=params, motor=motor,
+        params_offset=params_offset, contact_spec=cspec, contact_forces=contact_forces,
+        surrogate=surrogate, forward_unit=forward_unit, fwd_prefix=fwd_prefix,
+        muscle_hooks=muscle_hooks, muscle_act_n=muscle_act_n, capacity_diag_mod=cap_diag_mod,
+        body_params=body_params, world_params=world_params, object_size=object_size,
+    )
+
+    for variant in VARIANTS:
+        _emit_variant_unit(ctx, variant, variant == FWD_VARIANT and not forward_unit, _tag(variant))
+    if forward_unit:
+        _emit_variant_unit(ctx, FWD_VARIANT, True, FWD_UNIT)
+
+    _apply_unit_defines(ctx, target)
+    _assemble_ffi_unit(ctx)
+    return ctx.units, ctx.consts, ctx.defines
+
+
+def build_plan(
+    m, foot_pairs, arch, terrain=None, com_body=None, params=None, max_contacts=None, max_rows=None,
+    motor=None, contact_forces=False, surrogate=False, noslip_pairs=None, capacity_diag=False,
+):
+    """Build the full compilation plan (`units`, `consts`, `defines`, `unit_arch`, ...) for target `arch`."""
+    from nablaengine.engine.assembly import fp64
+
     fwd_flags = cuda.arch_flags("forward", arch)
     adj_flags = cuda.arch_flags(None, arch)
     split = fwd_flags != adj_flags
-    cap = {k: v for k, v in (("max_contacts", max_contacts), ("max_rows", max_rows), ("motor", motor))
-           if v is not None}
+
+    opt_kw = {k: v for k, v in (("max_contacts", max_contacts), ("max_rows", max_rows), ("motor", motor)) if v is not None}
+    if params:
+        opt_kw["params"] = params
     if contact_forces:
-        cap["contact_forces"] = contact_forces
+        opt_kw["contact_forces"] = contact_forces
     if surrogate:
-        cap["surrogate"] = True
+        opt_kw["surrogate"] = True
     if noslip_pairs is not None:
-        cap["noslip_pairs"] = noslip_pairs
+        opt_kw["noslip_pairs"] = noslip_pairs
     if capacity_diag:
-        cap["capacity_diag"] = True
-    from nablaengine.engine.assembly import fp64 as _fp64
-    with (_fp64.wide_numpy() if _fp64.enabled() else contextlib.nullcontext()):
-        units, consts, defines = library_sources(m, foot_pairs, forward_unit=split, target=arch, terrain=terrain,
-                                                 com_body=com_body, **({"params": params} if params else {}), **cap)
-    fu = FWD_UNIT if split else _tag(FWD_VARIANT)
-    fwd_defines = [d for d in defines[f"{fu}.cu"]
-                   if not d.startswith(("-DDK_ADJ_CLAMP_KV=", "-DDK_ADJ_NORMAL="))]
-    unit_arch = {n: f for n, f in ((n, fwd_flags if split and n == f"{FWD_UNIT}.cu" else adj_flags) for n in units)
-                 if f != [f"-arch={arch}"]}
-    return dict(units=units, consts=consts, defines=defines, unit_arch=unit_arch,
-                arch_flags=dict(forward=fwd_flags, adjoint=adj_flags), split=split, forward_unit=fu,
-                forward_defines=fwd_defines)
+        opt_kw["capacity_diag"] = True
+
+    with (fp64.wide_numpy() if fp64.enabled() else contextlib.nullcontext()):
+        units, consts, defines = library_sources(
+            m, foot_pairs, forward_unit=split, target=arch, terrain=terrain, com_body=com_body, **opt_kw
+        )
+
+    fwd_unit = FWD_UNIT if split else _tag(FWD_VARIANT)
+    fwd_defines = [
+        d for d in defines[f"{fwd_unit}.cu"]
+        if not d.startswith(("-DDK_ADJ_CLAMP_KV=", "-DDK_ADJ_NORMAL="))
+    ]
+    unit_arch = {
+        name: flags
+        for name, flags in ((n, fwd_flags if split and n == f"{FWD_UNIT}.cu" else adj_flags) for n in units)
+        if flags != [f"-arch={arch}"]
+    }
+    return dict(
+        units=units, consts=consts, defines=defines, unit_arch=unit_arch,
+        arch_flags=dict(forward=fwd_flags, adjoint=adj_flags),
+        split=split, forward_unit=fwd_unit, forward_defines=fwd_defines,
+    )

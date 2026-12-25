@@ -22,9 +22,7 @@ GEOM = 7
 CCD_COND = "((t2 == 7 && (t1 == 1 || t1 == 2 || t1 == 7)) || (t1 == 7 && (t2 == 5 || t2 == 3)))"
 
 
-def _types(m):
-    return [tuple(sorted((int(m.geom_type[m.pair_geom1[p]]), int(m.geom_type[m.pair_geom2[p]]))))
-            for p in range(m.npair)]
+from nablaengine.model.topology import pair_geom_types as _types
 
 
 def has_ellipsoid(m):

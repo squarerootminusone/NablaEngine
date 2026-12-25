@@ -2,8 +2,7 @@
 
 Package layout:
 - types.py:        constants, Finding/CapabilityReport/UnsupportedModel, and MuJoCo pair helpers
-- tree_rules.py:   G1/tree engine rule table (TREE_RULES)
-- forest_rules.py: forest engine rule table (FOREST_RULES)
+- forest_rules.py: engine capability rule table (FOREST_RULES)
 """
 import warnings
 
@@ -12,7 +11,6 @@ import mujoco
 from nablaengine import config
 
 from .forest_rules import FOREST_RULES, check_forest
-from .tree_rules import TREE_RULES, check_tree
 from .types import (
     ADJOINT_TYPES, ALLOW_VAR, COM_BODY, CONTACTS_PER_PAIR, CTRLSPEC_OK, D, DISABLE_NOOP, DISABLE_OK,
     DISABLE_OK_NO_BOX, DISPATCHED, E, ENABLE_OK, FOREST_CONDIM, FOREST_TYPES, FORWARD_TYPES, G, GEOM_CODE, J,
@@ -21,15 +19,11 @@ from .types import (
 )
 
 
-def check(m, foot_pairs=None, com_body=_UNSET, scope="engine"):
-    """The CapabilityReport of model m for a build scope ('forward', 'engine', 'kinematics', or 'forest')."""
+def check(m, foot_pairs=None, com_body=_UNSET, scope="forest"):
+    """The CapabilityReport of model m (forest engine scope; legacy scopes map to 'forest')."""
     if scope not in SCOPES:
         raise ValueError(f"scope {scope!r}: one of {', '.join(SCOPES)}")
-    if scope == "forest":
-        return check_forest(m, foot_pairs, None if com_body is _UNSET else com_body)
-    if com_body is _UNSET:
-        com_body = COM_BODY
-    return check_tree(m, foot_pairs, com_body, scope, set(SCOPES[scope]))
+    return check_forest(m, foot_pairs, None if com_body is _UNSET else com_body)
 
 
 def allowed_codes():
@@ -38,7 +32,7 @@ def allowed_codes():
     return {c.strip() for c in v.split(",") if c.strip()}
 
 
-def require(m, foot_pairs=None, com_body=_UNSET, scope="engine", context=""):
+def require(m, foot_pairs=None, com_body=_UNSET, scope="forest", context=""):
     """check(), then raise UnsupportedModel if it has errors (except $DK_ALLOW_UNSUPPORTED overrides)."""
     rep = check(m, foot_pairs, com_body, scope)
     errs = rep.errors()
@@ -81,7 +75,7 @@ def main(argv=None):
     ap.add_argument("--model", required=True, help="an .mjb or MJCF (.xml) file")
     ap.add_argument("--foot-pairs", default="", help="comma-separated friction (foot) pair indices, or a g1_meta.json")
     ap.add_argument("--com-body", default=None)
-    ap.add_argument("--scope", default="engine", choices=sorted(SCOPES))
+    ap.add_argument("--scope", default="forest", choices=sorted(SCOPES))
     ap.add_argument("--all", action="store_true", help="print the passing checks too")
     ap.add_argument("--json", default="", help="write the report here")
     args = ap.parse_args(argv)
@@ -103,7 +97,7 @@ def main(argv=None):
 __all__ = (
     "ADJOINT_TYPES", "ALLOW_VAR", "COM_BODY", "CONTACTS_PER_PAIR", "CTRLSPEC_OK", "CapabilityReport", "D",
     "DISABLE_NOOP", "DISABLE_OK", "DISABLE_OK_NO_BOX", "DISPATCHED", "E", "ENABLE_OK", "FOREST_CONDIM",
-    "FOREST_RULES", "FOREST_TYPES", "FORWARD_TYPES", "Finding", "G", "GEOM_CODE", "J", "SCOPES", "T", "TREE_RULES",
-    "UnsupportedModel", "allowed_codes", "check", "check_forest", "check_tree", "collision_geoms", "diff",
+    "FOREST_RULES", "FOREST_TYPES", "FORWARD_TYPES", "Finding", "G", "GEOM_CODE", "J", "SCOPES", "T",
+    "UnsupportedModel", "allowed_codes", "check", "check_forest", "collision_geoms", "diff",
     "filter_pairs", "main", "require",
 )

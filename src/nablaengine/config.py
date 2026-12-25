@@ -66,9 +66,6 @@ KNOBS = frozenset((
     "DK_TAPE_IN",
     "DK_TEST_FORWARD_VIRTUAL_ARCH",
     "DK_TEST_VIRTUAL_ARCH",
-    "DK_TORCH_ARTIFACT",
-    "DK_TREE_CHOL",
-    "DK_TREE_CHOL_EMIT",
 ))
 
 _FROZEN = contextvars.ContextVar("nablaengine_config_frozen", default=None)

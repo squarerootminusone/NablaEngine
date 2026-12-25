@@ -93,21 +93,22 @@ def sec_routing():
         m, _ = g1()
         res = dict(g1=engines.name(m), arm=engines.name(arm()))
         m2, _ = g1()
-        engines.prefer_tree(m2)
-        res["prefer_tree"] = engines.name(m2)
-        res["prefer_tree_other_model"] = engines.name(m)
+        try:
+            engines.prefer_tree(m2)
+            res["prefer_tree"] = "accepted"
+        except ValueError:
+            res["prefer_tree"] = "ValueError"
         m3, _ = g1()
         engines.prefer_forest(m3)
         res["prefer_forest"] = engines.name(m3)
         del m2, m3
         gc.collect()
-        res["weak_entries_after_free"] = len(list(engines._PREFER_FOREST)) + len(list(engines._PREFER_TREE))
+        res["weak_entries_after_free"] = len(list(engines._PREFER_FOREST))
     finally:
         if old is not None:
             os.environ[engines.ENV] = old
-    ok = (res["g1"] == "forest" and res["arm"] == "forest" and res["prefer_tree"] == "g1"
-          and res["prefer_tree_other_model"] == "forest" and res["prefer_forest"] == "forest"
-          and res["weak_entries_after_free"] == 0)
+    ok = (res["g1"] == "forest" and res["arm"] == "forest" and res["prefer_tree"] == "ValueError"
+          and res["prefer_forest"] == "forest" and res["weak_entries_after_free"] == 0)
     return ok, res
 
 
@@ -120,28 +121,16 @@ def sec_switch():
     res = {}
     try:
         m, mt = g1()
-        for v in ("", "auto", "tree", "g1", "forest", "Forest"):
+        for v in ("", "auto", "forest", "Forest"):
             os.environ[engines.ENV] = v
             res[f"env_{v or 'unset'}"] = engines.name(m)
-        os.environ[engines.ENV] = "bogus"
-        try:
-            engines.name(m)
-            res["env_bogus"] = "accepted"
-        except ValueError:
-            res["env_bogus"] = "ValueError"
-        os.environ[engines.ENV] = "forest"
-        m1, _ = g1()
-        engines.prefer_tree(m1)
-        res["prefer_tree_vs_env_forest"] = engines.name(m1)
-        engines.prefer_forest(m1)
-        res["then_prefer_forest"] = engines.name(m1)
-        os.environ[engines.ENV] = "tree"
-        res["prefer_forest_vs_env_tree"] = engines.name(m1)
-        try:
-            engines.prefer_tree(arm())
-            res["prefer_tree_arm"] = "accepted"
-        except ValueError:
-            res["prefer_tree_arm"] = "ValueError"
+        for v in ("tree", "g1", "bogus"):
+            os.environ[engines.ENV] = v
+            try:
+                engines.name(m)
+                res[f"env_{v}"] = "accepted"
+            except ValueError:
+                res[f"env_{v}"] = "ValueError"
         os.environ[engines.ENV] = "forest"
         m2, _ = g1()
         res["f6_env_forest_com_body"] = jax_ffi._model(model=m2, foot_pairs=mt["foot_pairs"])[2]
@@ -192,13 +181,6 @@ def sec_switch():
         res["f14_pass"] = sum(v.count("foff_contacts(s, lane);") for v in u_o.values())
         res["f14_split_words"] = "#define CF_FSPLIT 1" in u_o["dk_kv0_n3.cu"] and sp_o.con_words == 14
         res["f14_without_field"] = sum(v.count("#define FEAT_FOOT_OFFSET 1") + v.count("#define PW_FOFF") + v.count("CF_FSPLIT") for v in u_n.values())
-        mt_, _ = g1()
-        engines.prefer_tree(mt_)
-        try:
-            jax_ffi.library_sources(mt_, mt["foot_pairs"], params=as_params(("foot_offset",)))
-            res["f14_tree_refuses"] = False
-        except ValueError:
-            res["f14_tree_refuses"] = True
         from nablaengine import terrain as T
         cs, c0 = T.TerrainConfig(geoms="feet", terrain_sand=True), T.TerrainConfig(geoms="feet")
         sp_s = jax_ffi.contact_spec(mo, foot_normal=True, terrain=cs)
@@ -226,30 +208,21 @@ def sec_switch():
                              sum(v.count("#define FEAT_CAPACITY_DIAG 1") for v in u_c.values())]
         res["f16_without"] = sum(v.count("#define FEAT_CAPACITY_DIAG 1") for v in u_p.values())
         res["f16_off_is_plain"] = u_f == u_p
-        try:
-            jax_ffi.library_sources(mt_, mt["foot_pairs"], capacity_diag=True)
-            res["f16_tree_refuses"] = False
-        except ValueError:
-            res["f16_tree_refuses"] = True
     finally:
         os.environ.pop(engines.ENV, None)
         if old is not None:
             os.environ[engines.ENV] = old
-    ok =(res["env_tree"] == res["env_g1"] == "g1"
-          and res["env_unset"] == res["env_auto"] == res["env_forest"] == res["env_Forest"] == "forest" and res["env_bogus"] == "ValueError"
-          and res["prefer_tree_vs_env_forest"] == "g1" and res["then_prefer_forest"] == "forest"
-          and res["prefer_forest_vs_env_tree"] == "forest" and res["prefer_tree_arm"] == "ValueError"
+    ok = (res["env_tree"] == res["env_g1"] == res["env_bogus"] == "ValueError"
+          and res["env_unset"] == res["env_auto"] == res["env_forest"] == res["env_Forest"] == "forest"
           and res["f6_env_forest_com_body"] == "torso_link" and res["f6_fixtures_com_body"] == "torso_link"
           and res["f6_default_engine"] == "forest" and res["f6_default_com_body"] == "torso_link"
           and res["f6_prefer_forest_com_body"] is None and res["f6_forest_torso_id"]
           and all(res[f"f13_ccd_nt_{nt}"] == [nt] for nt in ("1", "4", "12"))
           and res["f4_musw_reads"] > 0 and res["f4_without_field"] == 0 and res["f4_sum"]
           and res["f14_pass"] > 0 and res["f14_split_words"] and res["f14_without_field"] == 0
-          and res["f14_tree_refuses"]
           and res["f15_sand_reads"] > 0 and res["f15_words"] and res["f15_without"] == 0
           and res["f15_needs_foot_offset"]
-          and min(res["f16_counts"]) > 0 and res["f16_without"] == 0 and res["f16_off_is_plain"]
-          and res["f16_tree_refuses"])
+          and min(res["f16_counts"]) > 0 and res["f16_without"] == 0 and res["f16_off_is_plain"])
     return bool(ok), res
 
 
@@ -522,19 +495,17 @@ def _packed_xml(u1):
 def sec_text():
     from nablaengine import engines, jax_ffi
     m, mt = g1()
-    engines.prefer_tree(m)
     fp = mt["foot_pairs"]
-    u0, c0, d0 = jax_ffi.library_sources(m, fp)
-    u1, c1, d1 = jax_ffi.library_sources(m, fp, contact_forces=True)
+    u0, c0, d0 = jax_ffi.library_sources(m, fp, com_body="torso_link")
+    u1, c1, d1 = jax_ffi.library_sources(m, fp, com_body="torso_link", contact_forces=True)
     res = dict(default_con_words=jax_ffi.con_words(m), cf_con_words=jax_ffi.con_words(m, True),
-               default_has_con_words="CON_WORDS" in "".join(u0.values()),
                cf_ffi_12="MAXCON * 12" in u1["dk_ffi.cu"] and "MAXCON * 8" not in u1["dk_ffi.cu"],
-               default_ffi_8="MAXCON * 8" in u0["dk_ffi.cu"], same_consts=bool((c0 == c1).all()), same_defines=d0 == d1,
+               same_consts=bool((c0 == c1).all()), same_defines=d0 == d1,
                same_units=sorted(u0) == sorted(u1), com_layout=jax_ffi.com_layout(m))
     from nablaengine import terrain as _ter
     sp = jax_ffi.contact_spec(m, "substeps", True, True)
-    u2, c2, _ = jax_ffi.library_sources(m, fp, contact_forces=sp)
-    u3, _, _ = jax_ffi.library_sources(m, fp, terrain=_ter.TerrainConfig(), contact_forces=True)
+    u2, c2, _ = jax_ffi.library_sources(m, fp, com_body="torso_link", contact_forces=sp)
+    u3, _, _ = jax_ffi.library_sources(m, fp, com_body="torso_link", terrain=_ter.TerrainConfig(), contact_forces=True)
     res.update(spec_con_words=sp.con_words, spec_feet=list(sp.feet), spec_same_consts=bool((c0 == c2).all()),
                spec_ffi_width="(int64_t)substeps * MAXCON * 15" in u2["dk_ffi.cu"],
                terrain_cf_elem="#define CF_TERRAIN 1" in "".join(u3.values()))
@@ -543,26 +514,12 @@ def sec_text():
     uf1, _, _ = jax_ffi.library_sources(f, [], contact_forces=True)
     res["forest_same_with_contact_forces"] = uf0 == uf1
     res["forest_con_words"] = jax_ffi.con_words(f)
-    from nablaengine import engines
     st = os.environ.pop("DK_ADJ_STAGE", None)
     try:
         res["adj_stage_default"] = [jax_ffi.adj_stage(engines.modules(x)) for x in (m, f)]
     finally:
         if st is not None:
             os.environ["DK_ADJ_STAGE"] = st
-    from nablaengine import actuators
-    from nablaengine.actuators import Bam
-    res["bam_text"] = {}
-    for eng in ("forest", "tree"):
-        md, mdt = g1()
-        spec = actuators.resolve(Bam(), None, "engines_check")
-        md = actuators.prepare_model(spec, md)
-        (engines.prefer_forest if eng == "forest" else engines.prefer_tree)(md)
-        try:
-            ub, _, _ = jax_ffi.library_sources(md, mdt["foot_pairs"], com_body="torso_link", bam=spec.bam)
-            res["bam_text"][eng] = "#define DK_BAM 1" in "".join(ub.values()) and "DkStepAct" in ub["dk_ffi.cu"]
-        except Exception as e:
-            res["bam_text"][eng] = f"{type(e).__name__}: {str(e)[:160]}"
     from nablaengine.envs import convert
     u1x = (Path(__file__).resolve().parent / "eq" / "models" / "u1_gripper.xml").read_text()
     sp1 = (u1x.replace('integrator="implicitfast"', 'integrator="Euler"')
@@ -597,10 +554,10 @@ def sec_text():
     res["free_gyro_text"] = dict(arm="#define FEAT_FREE_GYRO 1" in tf,
                                  g1="#define FEAT_FREE_GYRO 1" in "".join(ug.values()))
     ok_k &= res["free_gyro_text"] == dict(arm=True, g1=False)
-    ok = (ok_k and res["bam_text"] == {"forest": True, "tree": True}
+    ok = (ok_k
           and res["spatial_text"] == {"muscle": dict(act=True, packed=False), "packed": dict(act=False, packed=True)}
-          and res["default_con_words"] == 8 and res["cf_con_words"] == 12 and not res["default_has_con_words"]
-          and res["cf_ffi_12"] and res["default_ffi_8"] and res["same_consts"] and res["same_defines"]
+          and res["default_con_words"] == 12 and res["cf_con_words"] == 12
+          and res["cf_ffi_12"] and res["same_consts"] and res["same_defines"]
           and res["same_units"] and res["com_layout"] == {"com_offset": (0, 3)}
           and res["forest_same_with_contact_forces"] and res["forest_con_words"] == 12
           and res["adj_stage_default"] == [3, 3] and res["spec_con_words"] == 15 and res["spec_same_consts"]

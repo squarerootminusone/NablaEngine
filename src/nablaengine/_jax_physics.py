@@ -16,10 +16,6 @@ def check_model(mjm, foot_pairs=None, torso_id=None):
     from nablaengine import jax_ffi as _jf
     info = _jf.init()
     fp = info["foot_pairs"] if foot_pairs is None else [int(p) for p in np.asarray(foot_pairs).ravel()]
-    if _jf._STATE.get("bam") is not None:
-        from nablaengine._optional import BAM, load
-        _bam = load("nablaengine.actuators", BAM, "bam")
-        mjm = _bam.prepare(mjm, _jf._STATE["bam"])
     E = engines.modules(mjm)
     com = info.get("com_body", capability.COM_BODY)
     if E.name != info.get("engine", engines.G1):
@@ -153,19 +149,13 @@ class EnginePhysics:
                 return inner(qpos, qvel, warm, ctrl, friction, jnp.concatenate([com, rand], axis=-1))
             self.step = step
 
-    def initial_act(self, batch=None, vin0=None, drop=0.0):
-        """A BAM or muscle build's initial actuator state rows (B, info["act_words"]): for BAM, zero torques, supply
-        vin0 (default the servo model's nominal voltage), drop gain drop (actuators.bam.initial_state); for MuJoCo
-        muscles (act_layout == "mujoco_act"), zero activations."""
+    def initial_act(self, batch=None):
+        """A muscle build's initial actuator state rows (B, info["act_words"]): zero activations."""
         from nablaengine import jax_ffi as _jf
         if not self.info.get("act_words"):
-            raise ValueError("nablaengine.jax_ffi.EnginePhysics: this build has no actuator state (actuator='bam' or muscles)")
+            raise ValueError("nablaengine.jax_ffi.EnginePhysics: this build has no actuator state (muscles)")
         B = int(batch if batch is not None else self.nworld)
-        if self.info.get("bam") is None:
-            return np.zeros((B, int(self.info["act_words"])), dtype=_jf.real_dtype())
-        from nablaengine._optional import BAM, load
-        _bam = load("nablaengine.actuators", BAM, "bam")
-        return _bam.initial_state(self.info["nv"], B, self.info["bam"]["vin_nom"] if vin0 is None else vin0, drop)
+        return np.zeros((B, int(self.info["act_words"])), dtype=_jf.real_dtype())
 
     def rand_layout(self):
         """{field: (offset, width)} of .step's rand rows (per-world parameters)."""

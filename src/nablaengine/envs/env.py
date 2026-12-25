@@ -48,22 +48,12 @@ class JaxRand:
         return self.jax.random.normal(self._k(), shape)
 
 
-class TorchRand:
-    def __init__(self, gen, device):
-        import torch
-        self.torch, self.gen, self.device = torch, gen, device
-
-    def uniform(self, shape, lo=0.0, hi=1.0):
-        return lo + (hi - lo) * self.torch.rand(shape, generator=self.gen, device=self.device)
-
-    def normal(self, shape):
-        return self.torch.randn(shape, generator=self.gen, device=self.device)
-
-
 class Task:
     """A task (spec: an envs.dmc / envs.brax definition) on the engine."""
 
     def __init__(self, spec, backend="jax", integrator=None, refine=None, iterations=None, reward=None, device=None):
+        if backend != "jax":
+            raise ValueError(f"backend={backend!r}: only 'jax' is supported")
         self.spec, self.backend = spec, backend
         xml, assets = spec.source()
         conv = convert.to_engine(xml, assets, **spec.convert_options())
@@ -83,7 +73,7 @@ class Task:
         self.notes = list(conv.notes) + spec.notes(self)
         self.iterations = int(iterations if iterations is not None else spec.iterations(m))
         self.kin = kin.Kinematics(conv.original)
-        self.o = ops_mod.JaxOps() if backend == "jax" else ops_mod.TorchOps(device)
+        self.o = ops_mod.JaxOps()
         o = self.o
         lo, hi = np.array(m.actuator_ctrlrange, np.float32).T
         lim = m.actuator_ctrllimited.astype(bool)
@@ -97,14 +87,9 @@ class Task:
         self._reward = reward
         from nablaengine import engines
         engines.prefer_forest(m)
-        if backend == "jax":
-            from nablaengine import jax_ffi
-            self.info = jax_ffi.init(model=m, foot_pairs=[])
-            self._ffi = jax_ffi
-        else:
-            from nablaengine import torch_ffi
-            self.info = torch_ffi.init(device, model=m, foot_pairs=[])
-            self._ffi = torch_ffi
+        from nablaengine import jax_ffi
+        self.info = jax_ffi.init(model=m, foot_pairs=[])
+        self._ffi = jax_ffi
         self._com_words = int(self.info.get("com_words", 3)) if isinstance(self.info, dict) else 3
         probe = self.reset(self._rand_probe(), 2)
         self.obs_keys = [(k, tuple(v.shape[1:])) for k, v in self.obs_dict(probe).items()]
@@ -112,14 +97,11 @@ class Task:
         self.critic_obs_dim = self.obs_dim
 
     def _rand_probe(self):
-        if self.backend == "jax":
-            import jax
-            return jax.random.PRNGKey(0)
-        import torch
-        return torch.Generator(device=self.o.device).manual_seed(0)
+        import jax
+        return jax.random.PRNGKey(0)
 
     def rand(self, key):
-        return JaxRand(key) if self.backend == "jax" else TorchRand(key, self.o.device)
+        return JaxRand(key)
 
     def clamp(self, action):
         """The applied action: action clamped to the ctrlrange (gradient zero outside, as MJX)."""

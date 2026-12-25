@@ -7,7 +7,7 @@ Package layout:
 - units.py:      library_sources() and build_plan() translation-unit assembly
 """
 from .layout import (
-    _act_info, _anchor_words, _bam_tape_words, _gain_tape_words, _iw_hoist, _iw_tape_words,
+    _act_info, _anchor_words, _gain_tape_words, _iw_hoist, _iw_tape_words,
     _muscle_build, _noslip_pairs, _tag, _tree_chol_info, _warn_rows, adj_stage, adj_stage_default,
     capacity, com_layout, con_width, con_words, contact_info, contact_spec,
 )
@@ -26,5 +26,5 @@ __all__ = ("VARIANTS", "FWD_VARIANT", "FWD_UNIT", "NONFINITE_QPOS", "NONFINITE_Q
            "_tag", "_tree_chol_info", "adj_stage_default", "adj_stage", "com_layout", "con_words", "contact_spec",
            "contact_info", "con_width",
            "capacity", "_warn_rows", "library_sources", "_muscle_build", "_act_info", "_gain_tape_words",
-           "_iw_tape_words", "_iw_hoist", "_bam_tape_words", "_noslip_pairs", "build_plan", "_anchor_words",
+           "_iw_tape_words", "_iw_hoist", "_noslip_pairs", "build_plan", "_anchor_words",
            "diag_kernels_source")

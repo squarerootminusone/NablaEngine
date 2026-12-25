@@ -18,7 +18,7 @@ from nablaengine import _ffi_common, compiler, sources
 from nablaengine.sources import (DIAG, FFI_SURROGATE, FFI_TERRAIN, FFI_UNIT, FOREST_FWD_ATTR,
     FWD_SHIM, FWD_UNIT, FWD_VARIANT, LAST, MAX_DEVICES, NONFINITE_COT,
     NONFINITE_CTRL, NONFINITE_QPOS, NONFINITE_QVEL, NONFINITE_SHIFT, NSLOT, OVERFLOW_CONTACTS, OVERFLOW_ROWS,
-    UPLOAD_ERR_SMEM, VARIANTS, VARIANT_UNIT, _act_info, _anchor_words, _bam_tape_words,
+    UPLOAD_ERR_SMEM, VARIANTS, VARIANT_UNIT, _act_info, _anchor_words,
     _gain_tape_words, _iw_hoist, _iw_tape_words, _muscle_build, _noslip_pairs, _ns_dep, _tag, _tree_chol_info,
     _warn_rows, adj_stage, adj_stage_default, build_plan, capacity, com_layout, con_width, con_words, contact_info,
     contact_spec, library_sources, surrogate_units)  # noqa: F401 (re-exported)
@@ -133,7 +133,7 @@ def _arch():
 
 def _init(model_dir=None, model=None, foot_pairs=None, terrain=None, com_body=None, params=None, max_contacts=None,
          max_rows=None, motor_limits=None, contact_forces=False, actuator=None, contact_surrogate=False,
-         foot_wrench=None, contact_frame=False, contact_grad=False, noslip_pairs=None, foot_normal=False,
+         foot_wrench=None, contact_frame=False, noslip_pairs=None, foot_normal=False,
          capacity_diag=False):
     """Load or build the CUDA library for a MuJoCo model, upload model constants, and register JAX XLA FFI targets.
 
@@ -171,15 +171,15 @@ def _init(model_dir=None, model=None, foot_pairs=None, terrain=None, com_body=No
     with _LOCK:
         if (_STATE and model_dir is None and model is None and terrain is None and not params and max_contacts is None
                 and max_rows is None and act is None and not contact_forces and not contact_surrogate
-                and foot_wrench is None and not contact_frame and not contact_grad
+                and foot_wrench is None and not contact_frame
                 and noslip_pairs is None and not foot_normal and not capacity_diag):
             return _STATE["info"]
         arch = _arch()
         ctx = _ffi_common.prepare_build(
             "jax_ffi.init", arch, model_dir, model, foot_pairs, terrain, com_body, params, max_contacts, max_rows,
-            motor_limits, contact_forces, actuator, contact_surrogate, foot_wrench, contact_frame, contact_grad,
+            motor_limits, contact_forces, actuator, contact_surrogate, foot_wrench, contact_frame,
             noslip_pairs, foot_normal, capacity_diag, resolved=(params, act))
-        m, fp, com, E, bam = ctx["m"], ctx["fp"], ctx["com"], ctx["E"], ctx["bam"]
+        m, fp, com, E = ctx["m"], ctx["fp"], ctx["com"], ctx["E"]
         mc, nefc, mkey, akey, cspec = ctx["mc"], ctx["nefc"], ctx["mkey"], ctx["akey"], ctx["cspec"]
         contact_forces, nsp, plan, rec, chash = (ctx["contact_forces"], ctx["nsp"], ctx["plan"], ctx["rec"],
                                                  ctx["chash"])
@@ -193,7 +193,6 @@ def _init(model_dir=None, model=None, foot_pairs=None, terrain=None, com_body=No
                     or _STATE["info"]["con_words"] != con_words(m, contact_forces)
                     or _STATE["info"].get("contact_forces") != contact_info(m, cspec)
                     or bool(_STATE["info"].get("contact_surrogate")) != bool(contact_surrogate)
-                    or bool(_STATE["info"].get("contact_grad")) != bool(contact_grad)
                     or bool(_STATE["info"].get("capacity_diag")) != bool(capacity_diag)
                     or _STATE["info"].get("noslip_pairs") != (list(nsp) if nsp is not None else None)
                     or (_STATE["info"]["maxcon"], _STATE["info"]["nefc"]) != (mc, nefc)
@@ -218,7 +217,7 @@ def _init(model_dir=None, model=None, foot_pairs=None, terrain=None, com_body=No
         lib.dk_launch_info.argtypes = [ctypes.c_int, ctypes.c_void_p]
         lib.dk_last_slots.argtypes = [ctypes.c_void_p]
         from nablaengine import ffi_cmdbuf
-        cmdbuf = ffi_cmdbuf.enabled(bam, act=E.forest and _muscle_build(m))
+        cmdbuf = ffi_cmdbuf.enabled(act=E.forest and _muscle_build(m))
         if cmdbuf:  # the per-device upload now, outside any graph capture (ffi_cmdbuf)
             lib.dk_prepare.argtypes = [ctypes.c_int]
             lib.dk_cmdbuf_work_bytes.argtypes = [ctypes.c_longlong]
@@ -235,16 +234,12 @@ def _init(model_dir=None, model=None, foot_pairs=None, terrain=None, com_body=No
                           ("kin_bwd", "DkKinBwd")):
             targets[kind] = f"dk_{kind}_{key[:8]}"
             jax.ffi.register_ffi_target(targets[kind], jax.ffi.pycapsule(getattr(lib, sym)), platform="CUDA")
-        if bam is not None or (E.forest and _muscle_build(m)):
+        if E.forest and _muscle_build(m):
             for kind, sym in (("step_act", "DkStepAct"), ("fwd_act", "DkStepFwdAct"), ("bwd_act", "DkStepBwdAct")):
                 targets[kind] = f"dk_{kind}_{key[:8]}"
                 jax.ffi.register_ffi_target(targets[kind], jax.ffi.pycapsule(getattr(lib, sym)), platform="CUDA")
         if contact_surrogate:
             for kind, sym in (("bwd_sur", "DkStepBwdSur"), ("bwd_sur_kin", "DkStepBwdSurKin")):
-                targets[kind] = f"dk_{kind}_{key[:8]}"
-                jax.ffi.register_ffi_target(targets[kind], jax.ffi.pycapsule(getattr(lib, sym)), platform="CUDA")
-        if contact_grad:
-            for kind, sym in (("bwd_con", "DkStepBwdCon"), ("bwd_con_kin", "DkStepBwdConKin")):
                 targets[kind] = f"dk_{kind}_{key[:8]}"
                 jax.ffi.register_ffi_target(targets[kind], jax.ffi.pycapsule(getattr(lib, sym)), platform="CUDA")
         if terrain is not None:
@@ -263,7 +258,7 @@ def _init(model_dir=None, model=None, foot_pairs=None, terrain=None, com_body=No
         if unit_arch or arch in cuda.N7_VIRTUAL:
             info["front_end"] = {k: cuda.nvvm_version(cuda.virtual_arch(u, arch) or "compute_" + arch[3:])
                                  for k, u in (("forward", "forward"), ("adjoint", None))}
-        _STATE.update(lib=lib, targets=targets, info=info, consts_hash=chash, consts=consts, m=m, bam=bam,
+        _STATE.update(lib=lib, targets=targets, info=info, consts_hash=chash, consts=consts, m=m,
                       params=params, terrain_cfg=terrain)
         import atexit
         atexit.register(_exit_report)
@@ -618,7 +613,7 @@ def _sur_lib(lib, sur):
 
 def backward(tape, friction, com, g_qpos, g_qvel, *, substeps=SUBSTEPS, clamp_kv=CLAMP_KV, normal=NORMAL, ctrl=None,
              clamp_soft=None, kinematics=None, act=None, g_act=None, cone_mu=0.0, impulse_clip=None,
-             g_contacts=None, param_grad=True):
+             param_grad=True):
     """The adjoint of one control step from its tape and the cotangents of (qpos', qvel'): (g_qpos (B, nq), g_qvel (B,
     nv), g_ctrl (B, nu), info (B,) int32: the adjoint's flags | NONFINITE_* << NONFINITE_SHIFT). clamp_kv 2 (the soft
     clamp, delta clamp_soft: None for CLAMP_SOFT) needs the step's ctrl (B, nu); 0 and 1 ignore ctrl. kinematics:
@@ -647,7 +642,7 @@ def backward(tape, friction, com, g_qpos, g_qvel, *, substeps=SUBSTEPS, clamp_kv
         gq, gv = kinematics_backward(kin[0], kin[1], com, *kin[2:])
         return backward(tape, friction, com, g_qpos + gq, g_qvel + gv, substeps=substeps, clamp_kv=clamp_kv,
                         normal=normal, ctrl=ctrl, clamp_soft=clamp_soft, cone_mu=cone_mu, impulse_clip=impulse_clip,
-                        g_contacts=g_contacts, param_grad=param_grad)
+                        param_grad=param_grad)
     lib = _kin_lib() if kinematics is not None else init()
     if lib.get("act_words"):
         return _backward_act(lib, tape, friction, com, g_qpos, g_qvel, substeps, clamp_kv, normal, kinematics, act,
@@ -687,21 +682,7 @@ def backward(tape, friction, com, g_qpos, g_qvel, *, substeps=SUBSTEPS, clamp_kv
         _cyp_reserve(B, substeps)
     if lib.get("adj_geom_pool"):  # (adj_geom_pool: BB/CB dual pool memory, reserved now, outside any graph capture)
         _agp_reserve(B, substeps)
-    if g_contacts is not None:
-        if not lib.get("contact_grad"):
-            raise ValueError("nablaengine.jax_ffi: g_contacts needs a library built with init(contact_grad=True)")
-        if sur is not None:
-            raise ValueError("nablaengine.jax_ffi: g_contacts with the contact-gradient surrogates")
-        _check("g_contacts", g_contacts, (B, con_width(lib, substeps)))
-        if soft is not None and ctrl is None:
-            raise ValueError("nablaengine.jax_ffi: clamp_kv=2 (the soft clamp) needs the step's ctrl")
-        if ctrl is None:
-            ctrl = jnp.zeros((B, nu), f32)
-        _check("ctrl", ctrl, (B, nu))
-        call = jax.ffi.ffi_call(_STATE["targets"]["bwd_con" + sfx], outs)
-        r = tuple(call(tape, friction, com, ctrl, *kin, g_contacts, substeps=np.int32(substeps),
-                       clamp_kv=np.int32(clamp_kv), normal=np.int32(normal), clamp_soft=real_dtype()(soft or 0.0)))
-    elif sur is not None:
+    if sur is not None:
         if soft is not None and ctrl is None:
             raise ValueError("nablaengine.jax_ffi: clamp_kv=2 (the soft clamp) needs the step's ctrl")
         if ctrl is None:
@@ -842,15 +823,13 @@ def _make_step(iterations, substeps, clamp_kv, normal, clamp_soft, grad_decay, k
         res = (checkpoint_name(r[4], TAPE_NAME), friction, com) + (outs[:2] if kin else ()) + ((ctrl,) if soft else ())
         return outs, res
 
-    cgrad = con and bool(_STATE["info"].get("contact_grad"))
-
     def step_bwd(res, cot, param_grad=True):
         tp, friction, com = res[:3]
         g_q, g_v = cot[:2]
         kc = tuple(res[3:5]) + tuple(cot[3 + con:]) if kin else None
         r = backward(tp, friction, com, g_q, g_v, substeps=substeps, clamp_kv=clamp_kv, normal=normal,
                      ctrl=res[-1] if soft else None, clamp_soft=clamp_soft, kinematics=kc, cone_mu=cone_mu,
-                     impulse_clip=impulse_clip, param_grad=param_grad, **({"g_contacts": cot[3]} if cgrad else {}))
+                     impulse_clip=impulse_clip, param_grad=param_grad)
         dq, dv, du = r[:3]
         if grad_decay != 1.0:
             dq, dv = dq * gd, dv * gd

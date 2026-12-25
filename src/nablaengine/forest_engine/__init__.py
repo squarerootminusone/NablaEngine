@@ -4,13 +4,11 @@ import importlib
 _SUBPACKAGE = {
     "actuator_gains": "params",
     "anchor": "features",
-    "bam_hooks": "features",
     "body_params": "params",
     "capacity_diag": "queries",
     "chol_blk": "capacity",
     "con512": "capacity",
     "contact_forces": "queries",
-    "contact_vjp": "queries",
     "dent": "features",
     "dist_device": "queries",
     "dyn_device": "queries",

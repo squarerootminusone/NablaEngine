@@ -11,7 +11,7 @@ from .types import (
 
 
 def _check_structure(ctx, add):
-    m, nb, nv, parent, children, load, FOREST = (ctx[k] for k in ("m", "nb", "nv", "parent", "children", "load", "FOREST"))
+    m, nb, nv, parent, children = (ctx[k] for k in ("m", "nb", "nv", "parent", "children"))
     body = lambda b: _name(m, mujoco.mjtObj.mjOBJ_BODY, b)
     add("T1", nb <= 128, "at most 128 bodies, the world included (bodies l, l + 32, l + 64, l + 96 on lane l; beyond 32: "
         "forest_engine.nb64, beyond 64: forest_engine.nb128)", nb)
@@ -46,16 +46,15 @@ def _check_structure(ctx, add):
             k = parent[k]
         return n
     na_max = max((nanc(b) for b in range(1, nb)), default=0)
-    _src = load("nablaengine.forest_engine", FOREST, "source")
+    from nablaengine.forest_engine import source as _src
     add("T4", na_max <= _src.MAX_ANC, f"at most {_src.MAX_ANC} hinge / slide ancestors per body (c_anc)", na_max)
 
 
 def _check_actuators(ctx, add):
-    m, com_body, load, FOREST = ctx["m"], ctx["com_body"], ctx["load"], ctx["FOREST"]
+    m, com_body = ctx["m"], ctx["com_body"]
     bad, seen = [], set()
-    _ten = load("nablaengine.forest_engine.features", FOREST, "tendon")
+    from nablaengine.forest_engine.features import muscle as _mus, tendon as _ten
     tbad_act = {n for n, why in _ten.check_actuators(m)}
-    _mus = load("nablaengine.forest_engine.features", FOREST, "muscle")
     general = _mus.general(m)
     gbad = _mus.check(m) if general else []
     for a in range(int(m.nu)):
@@ -101,7 +100,7 @@ def _check_actuators(ctx, add):
 
 
 def _check_contacts(ctx, add):
-    m, nb, nv, foot_pairs, load, FOREST = (ctx[k] for k in ("m", "nb", "nv", "foot_pairs", "load", "FOREST"))
+    m, nb, nv, foot_pairs = (ctx[k] for k in ("m", "nb", "nv", "foot_pairs"))
     cg = collision_geoms(m)
     tnames = sorted({mujoco.mjtGeom(int(m.geom_type[g])).name for g in cg})
     types = {GEOM_CODE.get(int(m.geom_type[g]), -1) for g in cg}
@@ -119,12 +118,14 @@ def _check_contacts(ctx, add):
     add("H17", not cdbad, "pair condim 1, 3 or 4 (the forest engine has no rolling friction: condim 6 would run as "
         "condim 3; nablaengine.envs.convert.to_engine(condim6_to=3) converts it explicitly)",
         dict(n=len(cdbad), pairs=cdbad[:8]))
-    mgbad = load("nablaengine.forest_engine.features", FOREST, "margin").problems(m)
+    from nablaengine.forest_engine.features import margin as _margin
+    mgbad = _margin.problems(m)
     add("T10", not mgbad, "no pair adhesion; contact margins / gaps >= 0 on pair types the forest engine collides "
         "(forest_engine.margin, forest_engine.margin_convex: not two pairs of the same geoms with different margins, "
         "no box-box margin on a G1-class model)", dict(n=len(mgbad), pairs=mgbad[:8]))
     if m.npair and not types - FOREST_TYPES and nb <= 128 and nv <= 128:
-        ksup = int(load("nablaengine.forest_engine", FOREST, "step").max_support(m))
+        from nablaengine.forest_engine import step as _step
+        ksup = int(_step.max_support(m))
         add("T11", ksup <= 32, "a contact pair's Jacobian support (the dofs on exactly one of its two bodies' "
             "chains) at most 32 dofs (KDOF: one lane per support dof)", ksup)
     fps = [int(p) for p in np.asarray(foot_pairs).ravel()] if foot_pairs is not None else []
@@ -135,7 +136,8 @@ def _check_contacts(ctx, add):
 
 
 def _check_options_and_constraints(ctx, add):
-    m, load, FOREST = ctx["m"], ctx["load"], ctx["FOREST"]
+    m = ctx["m"]
+    from nablaengine.forest_engine.features import equality as _eq, noslip as _ns, solref as _sr, tendon
     medium = dict(density=float(m.opt.density), viscosity=float(m.opt.viscosity), wind=[float(x) for x in m.opt.wind])
     add("H22", m.opt.density == 0 and m.opt.viscosity == 0 and not np.any(m.opt.wind),
         "no fluid forces (opt density, viscosity, wind 0)", medium)
@@ -144,12 +146,11 @@ def _check_options_and_constraints(ctx, add):
         "implicitfast or Euler integrator", mujoco.mjtIntegrator(int(m.opt.integrator)).name)
     add("H24a", m.opt.solver == mujoco.mjtSolver.mjSOL_NEWTON, "Newton solver",
         mujoco.mjtSolver(int(m.opt.solver)).name)
-    nsbad = load("nablaengine.forest_engine.features", FOREST, "noslip").problems(m)
+    nsbad = _ns.problems(m)
     add("T9", not nsbad and m.opt.disableactuator == 0, "no disabled actuator groups; noslip (opt.noslip_iterations "
         "> 0) only where forest_engine.noslip takes it (pyramidal or elliptic cone up to condim 4, joint and connect "
         "equalities within one tree, no tendon constraint rows, at most 63 bodies and 128 dofs, islands on)",
         dict(noslip_iterations=int(m.opt.noslip_iterations), disableactuator=int(m.opt.disableactuator), noslip=nsbad[:4]))
-    tendon = load("nablaengine.forest_engine.features", FOREST, "tendon")
     tbad = tendon.check(m)
     spatial = [t for t, why in tbad if why.startswith("spatial")]
     add("H25", not spatial and m.nmocap == 0 and m.nflex == 0 and m.nplugin == 0,
@@ -162,13 +163,13 @@ def _check_options_and_constraints(ctx, add):
         f"{tendon.MAX_LIMITED} limited tendons, margin >= 0), stiffness with "
         "its deadband, damping, armature, tendon equalities; no tendon frictionloss (forest_engine.tendon; tendon "
         "actuators: T5)", dict(ntendon=int(m.ntendon), bad=[b for b in tbad if not b[1].startswith("spatial")][:8]))
-    eqbad = load("nablaengine.forest_engine.features", FOREST, "equality").check(m)
+    eqbad = _eq.check(m)
     add("H25e", not eqbad, "equality constraints: joint equalities (mjEQ_JOINT) between hinge / slide joints with ref 0, "
         "connect equalities (mjEQ_CONNECT, body or site objects, active at build, at most 32 dofs on their chains) and "
         "tendon equalities on fixed tendons (mjEQ_TENDON, active at build) "
         "(forest_engine.equality, forest_engine.tendon; no weld or flex equalities yet)",
         dict(neq=int(m.neq), bad=eqbad[:8]))
-    srbad = load("nablaengine.forest_engine.features", FOREST, "solref").problems(m)
+    srbad = _sr.problems(m)
     add("T13", not srbad, "solref in MuJoCo's standard (time constant, damping ratio: both > 0) or direct (-stiffness, "
         "-damping: both <= 0) form on every row the engine builds (contact pairs, joint limits, frictionloss rows, "
         "equalities, tendon limits; forest_engine.solref), not mixed (MuJoCo replaces a mixed solref by the default, "
@@ -184,7 +185,7 @@ def _check_options_and_constraints(ctx, add):
 def _check_pack(ctx, add):
     if any(f.status == "error" for f in ctx["out"]):
         return
-    adjoint = ctx["load"]("nablaengine.forest_engine", ctx["FOREST"], "adjoint")
+    from nablaengine.forest_engine import adjoint
     try:
         adjoint.engine_constants(ctx["m"], ctx["fps"], ctx["com_body"])
         add("T0", True, "the forest engine's constant packing accepts the model")
@@ -205,7 +206,6 @@ FOREST_RULES = (
 
 def check_forest(m, foot_pairs=None, com_body=None):
     """The forest engine's CapabilityReport of model m (scope 'forest')."""
-    from nablaengine._optional import FOREST, load
     out = []
 
     def add(code, ok, what, value=None, status="error"):
@@ -213,7 +213,7 @@ def check_forest(m, foot_pairs=None, com_body=None):
 
     parent, children = _children(m)
     ctx = dict(m=m, nb=int(m.nbody), nv=int(m.nv), parent=parent, children=children, foot_pairs=foot_pairs,
-               com_body=com_body, load=load, FOREST=FOREST, out=out)
+               com_body=com_body, out=out)
     for rule in FOREST_RULES:
         rule(ctx, add)
     return CapabilityReport("forest", out)

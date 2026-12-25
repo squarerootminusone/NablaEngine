@@ -7,14 +7,10 @@
 #ifndef NEWTON_REUSE
 #define NEWTON_REUSE (NV > 32 && NV <= 35)
 #endif
-// @if FOREST
 // NEWTON_REUSE_WIDE: the same for 36 <= NV <= 48 with chol_solve_bcast_wide's factor (on with CHOL_BCAST_WIDE)
 #ifndef NEWTON_REUSE_WIDE
 #define NEWTON_REUSE_WIDE CHOL_BCAST_WIDE
 #endif
-// @else
-#define KVI(i) c_kv[i]
-// @endif
 // @section dev_collide
 
 
@@ -118,13 +114,10 @@ __device__ __forceinline__ void make_frame(const float* n, float* fr) {
   for (int k = 0; k < 3; k++) { fr[k] = n[k]; fr[3 + k] = b[k]; fr[6 + k] = c[k]; }
 }
 
-// @if FOREST
 // @slot terrain_mat_decl
-// @endif
 // slot: which contact of the pair this is (the tape's contact table, tape.py): the end e of a plane-capsule pair
 // (0: +axis, 1: -axis), the candidate e = 0..3 of a parallel capsule-capsule pair, a box corner / clip point; else 0.
 // (The atomicAdd's result in divergent code: see UNIFORM)
-// @if FOREST
 #if FEAT_CAPACITY_DIAG
 #ifdef ELLIPTIC
 #define CAP_ROWS(d) ((d) >= 3 ? ((d) == 4 ? 4 : 3) : 1)
@@ -133,33 +126,26 @@ __device__ __forceinline__ void make_frame(const float* n, float* fr) {
 #endif
 #endif
 // @slot foot_offset_dev
-// @endif
 template <class S>
 __device__ __forceinline__ bool add_contact(S& s, int pair, int slot, float dist, const float* pos,
                                             const float* frame) {
   int c = atomicAdd(&s.ncon, 1);
-// @if FOREST
 #if FEAT_CAPACITY_DIAG
   if (c >= MAXCON) {
     atomicAdd(&s.cap_xrows, CAP_ROWS(PDIM(pair)));
     return false;
   }
 #else
-// @endif
   if (c >= MAXCON) return false;
-// @if FOREST
 #endif
-// @endif
   s.con_pair[c] = pair;
   s.con_slot[c] = (unsigned char)slot;
-// @if FOREST
 #if HAS_TERRAIN
   s.con_elem[c] = (unsigned short)(slot >> 8);
 #if TERRAIN_HF_NATIVE
   s.con_aux[c] = 0u;
 #endif
 #endif
-// @endif
   s.con_dim[c] = PDIM(pair);
   s.con_dist[c] = dist;
   for (int k = 0; k < 3; k++) s.con_pos[c][k] = pos[k];
@@ -178,7 +164,6 @@ __device__ __forceinline__ void add_sphere_contact(S& s, int pair, int slot, flo
   if (add_contact(s, pair, slot, dist, pos, fr)) atomicMin(&s.min_nu_bits, __float_as_int(nu));
 }
 
-// @if FOREST
 // A pair's contacts collected before they enter a world's table: the narrow phases of the pairs the split forward
 // computes in k_ccd (box-box, capsule-box, convex) write into a CSink in every path (one instantiation: the fused and
 // the split forward run the same code), then sink_flush (or k_ccd) adds them
@@ -211,7 +196,6 @@ __device__ __forceinline__ void sink_flush(S& s, int pair, const CSink& o) {
   if (o.unsupported) atomicOr(&s.unsupported, o.unsupported);
 }
 
-// @endif
 // world pose (centre gx, rotation quaternion gq) of collision geom g on its body's pose (Qb, Xb): the forward's
 // geom_poses and the adjoint's replay (adjoint.py adj_contacts)
 __device__ __forceinline__ void geom_pose(int g, const float* Qb, const float* Xb, float* gx, float* gq) {
@@ -221,7 +205,6 @@ __device__ __forceinline__ void geom_pose(int g, const float* Qb, const float* X
   qmul_rn(Qb, c_gquat + 4 * g, gq);
 }
 
-// @if FOREST
 // the broad phase's per-pair test: collide_pair's first test (bounding spheres, a plane against the other geom's sphere)
 // with a relative slack of 1e-5, so that it keeps every pair collide_pair keeps; fn: the only plane's normal (FLOOR_G)
 template <class S>
@@ -244,16 +227,12 @@ __device__ __forceinline__ bool pair_bound(const S& s, int pr, const float* fn) 
   return dot3(dif, dif) <= RFMA(RMUL(rb, rb), 1.f + 1e-5f, 1e-12f);
 }
 
-// @endif
-// @if FOREST
 // @slot body_params_geom
-// @endif
 // world poses of the collision geoms (position, rotation quaternion) from the body poses
 template <class S>
 __device__ __forceinline__ void geom_poses(S& s, int lane) {
   for (int g = lane; g < NGEOMC; g += 32) {
     int b = c_gbody[g];
-// @if FOREST
 #if NFIX
     if (c_fixg[g] >= 0) { geom_pose(g, s.fixq[c_fixg[g]], s.fixx[c_fixg[g]], s.gx[g], s.gq[g]); continue; }
 #endif
@@ -262,11 +241,7 @@ __device__ __forceinline__ void geom_poses(S& s, int lane) {
 #else
     geom_pose(g, s.Q[b], s.X[b], s.gx[g], s.gq[g]);
 #endif
-// @else
-    geom_pose(g, s.Q[b], s.X[b], s.gx[g], s.gq[g]);
-// @endif
   }
-// @if FOREST
 }
 
 // a fixture's placement from its 7 com words (translation, quaternion; an all-zero quaternion: identity)
@@ -282,7 +257,6 @@ __device__ __forceinline__ void load_fixtures(S& s, const float* com, int w, int
 #if NFIX
   for (int i = lane; i < NFIX; i += 32) fix_load(com + (size_t)w * COM_WORDS + 3 + 7 * i, s.fixq[i], s.fixx[i]);
 #endif
-// @endif
 }
 
 // returns the centre distance nu = |p2 - p1| (the tape's min_nu: the contact normal's derivative is of order 1 / nu)
@@ -309,26 +283,17 @@ __device__ __forceinline__ float plane_point(const float* p1, const float* n, co
   return dist;
 }
 
-// @if FOREST
 // the frame of a plane-capsule contact: rows n, b = the capsule axis projected on the plane and normalized, n x b;
 // returns the projection's length. MuJoCo C (mjc_PlaneCapsule, mju_makeFrame) keeps the projected axis at every tilt:
 // its 0.5 test is on the axis before the projection, which has length 1. MuJoCo Warp tests the projection and falls
 // back to make_frame's basis below 0.5, which turns the friction pyramid of a capsule tilted more than 60 degrees.
 // Below 1e-6 the projection has no direction in float32 (an upright capsule) and make_frame's basis is used.
-// @else
-// the frame of a plane-capsule contact: rows n, b = the capsule axis projected on the plane and normalized (make_frame's
-// basis vector where the projection is shorter than 0.5), n x b; returns the projection's length
-// @endif
 __device__ __forceinline__ float plane_capsule_frame(const float* n, const float* axis, float* fr) {
   float na = dot3_rn(n, axis), b[3];
   for (int k = 0; k < 3; k++) b[k] = RFMS(n[k], na, axis[k]);
   float bn = sqrtf(dot3_rn(b, b));
   if (bn > 0.f) for (int k = 0; k < 3; k++) b[k] /= bn;
-// @if FOREST
   if (bn < 1e-6f) {
-// @else
-  if (bn < 0.5f) {
-// @endif
     b[0] = 0.f; b[1] = 0.f; b[2] = 0.f;
     if (-0.5f < n[1] && n[1] < 0.5f) b[1] = 1.f; else b[2] = 1.f;
   }
@@ -346,7 +311,6 @@ __device__ __forceinline__ void capsule_end(const float* p, const float* axis, f
   }
 }
 
-// @if FOREST
 @@PRIM_COLLIDE_DEVICE@@  if (n > 8) { flag_unsupported(s, 2); n = 8; }
   {  // no point deeper than the separating-axis overlap sep (the boxes' largest penetration): near-parallel faces
      // can select an edge-edge axis from a nearly vanishing cross product (float32), whose clipping then reports
@@ -360,9 +324,6 @@ __device__ __forceinline__ void capsule_end(const float* p, const float* axis, f
     }
     n = k;
   }
-// @else
-@@PRIM_COLLIDE_DEVICE@@  if (n > 8) { atomicOr(&s.unsupported, 2); n = 8; }
-// @endif
   float fr[9];
   make_frame(nrm, fr);
 #if BOX_BOX_CCD
@@ -379,11 +340,7 @@ __device__ __forceinline__ void capsule_end(const float* p, const float* axis, f
     }
     int best = -1;
     for (int i = 0; i < n; i++) if (depth[i] < 0.f && (best < 0 || depth[i] < depth[best])) best = i;
-// @if FOREST
     if (multi) flag_unsupported(s, 8);
-// @else
-    if (multi) atomicOr(&s.unsupported, 8);
-// @endif
     if (best < 0) return;
     float pl[3] = {pts[best][0], pts[best][1], pts[best][2] + hz}, pc[3];
     mv3(rw, pl, pc);
@@ -398,11 +355,7 @@ __device__ __forceinline__ void capsule_end(const float* p, const float* axis, f
         if (a == e1 && b != e2 && c < etol) multi = true;      // edge 1 lying on a face of box 2
         if (b == e2 && a != e1 && c < etol) multi = true;      // edge 2 lying on a face of box 1
       }
-// @if FOREST
     if (multi) flag_unsupported(s, 8);
-// @else
-    if (multi) atomicOr(&s.unsupported, 8);
-// @endif
     float l1[3], l2[3], c1[3], c2[3], d1[3], d2[3];
     for (int k = 0; k < 3; k++) {
       l1[k] = k == e1 ? 0.f : ((cle1 & (1 << k)) ? s1[k] : -s1[k]);
@@ -434,7 +387,6 @@ __device__ __forceinline__ void capsule_end(const float* p, const float* axis, f
     add_contact(s, pair, i, depth[i], pc, fr);
   }
 #endif
-// @if FOREST
 }
 
 #if HAS_BOX
@@ -554,12 +506,9 @@ __device__ void sort_contacts(S& s, int lane) {
     }
   }
   __syncwarp();
-// @endif
 }
 
-// @if FOREST
 // @slot terrain_dev
-// @endif
 template <class S>
 __device__ DK_INL_COLLIDE void collide_pair(S& s, int pair) {
   int g1 = PG1(pair), g2 = PG2(pair), t1 = c_gtype[g1], t2 = c_gtype[g2];
@@ -597,32 +546,21 @@ __device__ DK_INL_COLLIDE void collide_pair(S& s, int pair) {
       const float ax0[3] = {R2[0] * sz2[0], R2[3] * sz2[0], R2[6] * sz2[0]};
       const float ax1[3] = {R2[1] * sz2[1], R2[4] * sz2[1], R2[7] * sz2[1]};
       const float ax2[3] = {R2[2] * sz2[2], R2[5] * sz2[2], R2[8] * sz2[2]};
-// @if FOREST
       // (NablaMimic, as MuJoCo C's mjc_PlaneBox) a corner on the far side of the box's centre from the plane is
       // skipped, and at most 4 corners are taken, in corner order: they differ from all 8 only when the box has sunk
       // past its centre (a thin plate under a load), where MuJoCo Warp's rule gives 5 to 8
       int pb_n = 0;
       for (int i = 0; i < 8 && pb_n < 4; i++) {
-// @else
-      for (int i = 0; i < 8; i++) {
-// @endif
         const float s0 = (i & 1) ? 1.f : -1.f, s1 = (i & 2) ? 1.f : -1.f, s2 = (i & 4) ? 1.f : -1.f;
         float cw[3] = {s0 * ax0[0] + s1 * ax1[0] + s2 * ax2[0],
                        s0 * ax0[1] + s1 * ax1[1] + s2 * ax2[1],
                        s0 * ax0[2] + s1 * ax1[2] + s2 * ax2[2]};
         float ld = dot3(n, cw);
-// @if FOREST
         if (ld > 0.f) continue;
-// @endif
         float dist = cd + ld, pos[3];
         for (int k = 0; k < 3; k++) pos[k] = cw[k] + p2[k] - 0.5f * n[k] * dist;
-// @if FOREST
         if (dist < 0.f) { add_contact(s, pair, i, dist, pos, fr); pb_n++; }
-// @else
-        if (dist < 0.f && ld <= 0.f) add_contact(s, pair, i, dist, pos, fr);  // MuJoCo's mjc_PlaneBox: the bottom 4 (corners pointing up skipped)
-// @endif
       }
-// @if FOREST
     }
 #endif
 #if HAS_MESH
@@ -630,7 +568,6 @@ __device__ DK_INL_COLLIDE void collide_pair(S& s, int pair) {
       CSink o;
       CV_PLANE(p1, n, g2, p2, q2, o);
       sink_flush(s, pair, o);
-// @endif
     }
 #endif
     return;
@@ -676,22 +613,13 @@ __device__ DK_INL_COLLIDE void collide_pair(S& s, int pair) {
     return;
   }
 #if HAS_BOX
-// @if FOREST
   if ((t1 == 2 || t1 == 3) && t2 == 3) {  // capsule-box, box-box: past the OBB test, in k_ccd (the split forward)
     if (obb_separated(g1, p1, q1, g2, p2, q2) || (DEFER_BOX && cv_defer(s, pair))) return;
     CSink o;
     box_pair(g1, t1, p1, q1, g2, p2, q2, o);
     sink_flush(s, pair, o);
-// @else
-  if (t1 == 2 && t2 == 3) {  // capsule-box
-    float a1[3], R2[9];
-    zaxis_rn(q1, a1);
-    quat2mat(q2, R2);
-    capsule_box(s, pair, p1, a1, sz1[0], sz1[1], p2, R2, sz2);
-// @endif
     return;
   }
-// @if FOREST
 #endif
 #if HAS_MESH
   if (t2 == 4) {  // a convex mesh against a sphere, capsule, box or mesh (forest_engine.convex), past an OBB test
@@ -699,13 +627,6 @@ __device__ DK_INL_COLLIDE void collide_pair(S& s, int pair) {
     CSink o;
     CV_PAIR(g1, t1, p1, q1, g2, t2, p2, q2, o);
     sink_flush(s, pair, o);
-// @else
-  if (t1 == 3 && t2 == 3) {  // box-box
-    float R1[9], R2[9];
-    quat2mat(q1, R1);
-    quat2mat(q2, R2);
-    box_box(s, pair, p1, R1, sz1, p2, R2, sz2);
-// @endif
     return;
   }
 #endif
@@ -729,11 +650,7 @@ __device__ __forceinline__ float imp_raw(float x, float dmin, float dmax, float 
 // the invweight of a contact of pair pr (friction mu): body 1's + body 2's, for condim 3 MuJoCo's pyramid scaling
 __device__ __forceinline__ float contact_invw(int pr, float mu) {
   float iw = RADD(c_binvw[c_gbody[PG1(pr)]], c_binvw[c_gbody[PG2(pr)]]);
-// @if FOREST
   if (PDIM(pr) >= 3) iw = RMUL(RMUL(RMUL(RFMA(RMUL(mu, mu), iw, iw), 2.f), mu), mu) / c_sopt[0];
-// @else
-  if (PDIM(pr) == 3) iw = RMUL(RMUL(RMUL(RFMA(RMUL(mu, mu), iw, iw), 2.f), mu), mu) / c_sopt[0];
-// @endif
   return iw;
 }
 
@@ -751,12 +668,10 @@ __device__ DK_INL_ROWSJV void rows_jv(S& s, const float* v, float* out, int lane
     else if (kind == 1) val = b * v[a];
     else if (kind == 2) {
       float mu = s.con_mu[a], sg = (b & 1) ? -1.f : 1.f;
-// @if FOREST
 #if HAS_CONDIM4
       if (b >= 4) val = s.con_dot[a][0] + sg * PMUS(s.con_pair[a]) * s.con_dot[a][3];  // (the spin rows)
       else
 #endif
-// @endif
       val = s.con_dot[a][0] + sg * mu * s.con_dot[a][1 + (b >> 1)];
     } else val = s.con_dot[a][0];
     out[r] = val;
@@ -774,26 +689,16 @@ __device__ __forceinline__ void con_force(const S& s, const float* f, int c, flo
   const float* fr = f + s.con_row[c];
   int nr = s.con_nrow[c];
   float f0 = nr > 0 ? fr[0] : 0.f, f1 = nr > 1 ? fr[1] : 0.f, f2 = nr > 2 ? fr[2] : 0.f, f3 = nr > 3 ? fr[3] : 0.f;
-// @if FOREST
   float mu = s.con_dim[c] >= 3 ? s.con_mu[c] : 0.f;
-// @else
-  float mu = s.con_dim[c] == 3 ? s.con_mu[c] : 0.f;
-// @endif
   g[0] = f0 + f1 + f2 + f3; g[1] = mu * (f0 - f1); g[2] = mu * (f2 - f3);
-// @if FOREST
 #if HAS_CONDIM4
   float f4 = nr > 4 ? fr[4] : 0.f, f5 = nr > 5 ? fr[5] : 0.f;
   g[0] += f4 + f5; g[3] = PMUS(s.con_pair[c]) * (f4 - f5);
 #endif
-// @endif
 }
 template <class S>
 __device__ void rows_jtf(S& s, const float* f, float* out, int lane) {
-// @if FOREST
   int ncon = uniform_int(min(s.ncon, MAXCON), CON_BITS);
-// @else
-  int ncon = uniform_int(min(s.ncon, MAXCON), 7);
-// @endif
 #if DK_JTF_GATHER
   // per dof in registers (lane l: dofs l and l + 32): the dof rows, then the contacts in contact order (the sums of the
   // scatter below, bitwise). Lane i of a block of 32 contacts holds contact c0 + i's forces and support mask
@@ -815,11 +720,7 @@ __device__ void rows_jtf(S& s, const float* f, float* out, int lane) {
   const unsigned below = (1u << lane) - 1u;
   const auto CJ = s.con_J;  // (SimP / SimN: the pointer into Hand, loaded once)
   for (int c0 = 0; c0 < ncon; c0 += 32) {
-// @if FOREST
     float g[CD] = {};
-// @else
-    float g[3] = {0.f, 0.f, 0.f};
-// @endif
     unsigned glo = 0u, ghi = 0u;
     if (c0 + lane < ncon) {
       con_force(s, f, c0 + lane, g);
@@ -827,15 +728,12 @@ __device__ void rows_jtf(S& s, const float* f, float* out, int lane) {
       glo = (unsigned)m; ghi = (unsigned)(m >> 32);
     }
     const int n = min(32, ncon - c0);
-// @if FOREST
     int i0 = 0;
 #if MAXCON > 64
     // many contacts (tabletop scenes): the loads of JTF_BATCH contacts first, then their sums in contact order (the
     // loop below waits on each contact's loads from Hand: some 550 cycles per contact on V100)
     constexpr int JTF_BATCH = 8;
-// @endif
 #pragma unroll 1
-// @if FOREST
     for (; i0 + JTF_BATCH <= n; i0 += JTF_BATCH) {
       float jv[JTF_BATCH][CD], fv[JTF_BATCH][CD];
       bool on[JTF_BATCH];
@@ -867,29 +765,20 @@ __device__ void rows_jtf(S& s, const float* f, float* out, int lane) {
 #endif
 #pragma unroll 1
     for (int i = i0; i < n; i++) {  // the dofs 0-31 (not unrolled: 2 / 4 times were 1.7% / 4.8% slower on V100)
-// @else
-    for (int i = 0; i < n; i++) {  // the dofs 0-31 (not unrolled: 2 / 4 times were 1.7% / 4.8% slower on V100)
-// @endif
       const unsigned lo = __shfl_sync(0xffffffffu, glo, i);
       const float f0 = __shfl_sync(0xffffffffu, g[0], i), f1 = __shfl_sync(0xffffffffu, g[1], i),
                   f2 = __shfl_sync(0xffffffffu, g[2], i);
-// @if FOREST
 #if HAS_CONDIM4
       const float f3 = __shfl_sync(0xffffffffu, g[3], i);
 #endif
-// @endif
       const float* J = CJ[c0 + i][0];
       if ((lo >> lane) & 1u) {
         const int k = __popc(lo & below);
-// @if FOREST
         acc[0] += f0 * J[k] + f1 * J[KDOF + k] + f2 * J[2 * KDOF + k]
 #if HAS_CONDIM4
                   + f3 * J[3 * KDOF + k]
 #endif
             ;
-// @else
-        acc[0] += f0 * J[k] + f1 * J[KDOF + k] + f2 * J[2 * KDOF + k];
-// @endif
       }
     }
     // the dofs 32.. (lanes 0 ..): only the contacts with support there (few: a right wrist), in contact order. In the
@@ -901,23 +790,17 @@ __device__ void rows_jtf(S& s, const float* f, float* out, int lane) {
         const unsigned lo = __shfl_sync(0xffffffffu, glo, i), hi = __shfl_sync(0xffffffffu, ghi, i);
         const float f0 = __shfl_sync(0xffffffffu, g[0], i), f1 = __shfl_sync(0xffffffffu, g[1], i),
                     f2 = __shfl_sync(0xffffffffu, g[2], i);
-// @if FOREST
 #if HAS_CONDIM4
         const float f3 = __shfl_sync(0xffffffffu, g[3], i);
 #endif
-// @endif
         const float* J = CJ[c0 + i][0];
         if ((hi >> lane) & 1u) {
           const int k = __popc(lo) + __popc(hi & below);
-// @if FOREST
           acc[1] += f0 * J[k] + f1 * J[KDOF + k] + f2 * J[2 * KDOF + k]
 #if HAS_CONDIM4
                     + f3 * J[3 * KDOF + k]
 #endif
               ;
-// @else
-          acc[1] += f0 * J[k] + f1 * J[KDOF + k] + f2 * J[2 * KDOF + k];
-// @endif
         }
       }
   }
@@ -942,15 +825,11 @@ __device__ void rows_jtf(S& s, const float* f, float* out, int lane) {
   for (int c = 0; c < ncon; c++) {  // scatter each contact over its support (one dof per lane)
     if (lane < s.con_nd[c])
       out[s.con_dof[c][lane]] += s.con_f[c][0] * s.con_J[c][0][lane] + s.con_f[c][1] * s.con_J[c][1][lane]
-// @if FOREST
                                  + s.con_f[c][2] * s.con_J[c][2][lane]
 #if HAS_CONDIM4
                                  + s.con_f[c][3] * s.con_J[c][3][lane]
 #endif
           ;
-// @else
-                                 + s.con_f[c][2] * s.con_J[c][2][lane];
-// @endif
     __syncwarp();
   }
 #endif
@@ -1012,19 +891,10 @@ __device__ __forceinline__ unsigned long long support_mask(unsigned x) {
   return m;
 #endif
 }
-// @if FOREST
 // the Newton Hessian into s.L (see below); world, grp: the contacts against the world and their groups by body, per 32
 // contacts (substep_post)
-// @else
-// the Newton Hessian into s.L (see below); world, grp0, grp1: the contacts against the world and their groups by body
-// (substep_post)
-// @endif
 template <class S>
-// @if FOREST
 __device__ __forceinline__ void hessian(S& s, int ncon, const unsigned (&world)[CPL], const unsigned (&grp)[CPL],
-// @else
-__device__ __forceinline__ void hessian(S& s, int ncon, unsigned long long world, unsigned grp0, unsigned grp1,
-// @endif
                                         int lane) {
   // H = M + J' D J on the quadratic rows (lower triangle into L), curvatures D from the rows' zones at jar. The pyramid
   // rows of a contact, u_k = n +- mu t1, n +- mu t2, add C_nn n n' + C_n1 (n t1' + t1 n') + C_11 t1 t1' + (same for t2)
@@ -1040,7 +910,6 @@ __device__ __forceinline__ void hessian(S& s, int ncon, unsigned long long world
       unsigned e = c_hcol[(3 * k + t) * 32 + lane];
       ha[k][t] = e & 255; hb[k] = (e >> 8) & 255; hthr[k][t] = e >> 16;
     }
-// @if FOREST
 #ifndef DK_FOREST_HESS_UNROLL  // forest hessian(): unrolled contact-mask loops (nablaengine.forest_engine.step; 0 on the
 #define DK_FOREST_HESS_UNROLL 1  // build targets sm_90 / sm_90a by default: nablaengine.cuda.forest_hold_defines)
 #endif
@@ -1057,41 +926,23 @@ __device__ __forceinline__ void hessian(S& s, int ncon, unsigned long long world
   unsigned act[CPL];  // contacts with a quadratic row
 #pragma unroll
   for (int q = 0; q < CPL; q++) act[q] = 0u;
-// @else
-  unsigned long long act = 0ull;  // contacts with a quadratic row
-// @endif
   for (int c0 = 0; c0 < ncon; c0 += 32) {
     int c = c0 + lane;
-// @if FOREST
 #endif
-// @endif
     bool on = false;
     if (c < ncon) {
       int r0 = s.con_row[c], nr = s.con_nrow[c];
-// @if FOREST
       float d[2 * CD - 2];
-// @else
-      float d[4];
-// @endif
 #pragma unroll
-// @if FOREST
       for (int k = 0; k < 2 * CD - 2; k++) {  // curvatures; the loads read a valid row either way (con_row is set only when
-// @else
-      for (int k = 0; k < 4; k++) {  // curvatures; the loads read a valid row either way (con_row is set only when
-// @endif
         int r = nr > k ? r0 + k : 0;  // nr > 0), so there are no branches
         float jar = s.efc_jar[r], D = s.efc_D[r];
         d[k] = nr > k && jar < 0.f ? D : 0.f;
       }
-// @if FOREST
       float d0 = d[0], d1 = d[1], d2 = d[2], d3 = d[3], mu = s.con_dim[c] >= 3 ? s.con_mu[c] : 0.f;
-// @else
-      float d0 = d[0], d1 = d[1], d2 = d[2], d3 = d[3], mu = s.con_dim[c] == 3 ? s.con_mu[c] : 0.f;
-// @endif
       s.con_C[c][0] = d0 + d1 + d2 + d3;
       s.con_C[c][1] = mu * (d0 - d1); s.con_C[c][2] = mu * mu * (d0 + d1);
       s.con_C[c][3] = mu * (d2 - d3); s.con_C[c][4] = mu * mu * (d2 + d3);
-// @if FOREST
 #if HAS_CONDIM4  // the spin rows n +- mus r (r: the normal's angular row)
       {
         const float mus = s.con_dim[c] == 4 ? PMUS(s.con_pair[c]) : 0.f;
@@ -1100,18 +951,10 @@ __device__ __forceinline__ void hessian(S& s, int ncon, unsigned long long world
       }
 #endif
       on = s.con_C[c][0] != 0.f;  // C_nn is the sum of the curvatures
-// @else
-      on = d0 + d1 + d2 + d3 != 0.f;  // C_nn is the sum of the curvatures
-// @endif
     }
-// @if FOREST
 #if DK_HESS_UNROLLED
     act[q] = __ballot_sync(0xffffffffu, on);
-// @else
-    act |= (unsigned long long)__ballot_sync(0xffffffffu, on) << c0;
-// @endif
   }
-// @if FOREST
 #else
     unsigned b = __ballot_sync(0xffffffffu, on);
 #pragma unroll
@@ -1119,7 +962,6 @@ __device__ __forceinline__ void hessian(S& s, int ncon, unsigned long long world
       if (c0 >> 5 == q) act[q] = b;
   }
 #endif
-// @endif
   SUBPROF(27);
 #pragma unroll
   for (int k = 0; k < (NTRI + 31) / 32; k++) if (lane + 32 * k < NTRI) s.L[lane + 32 * k] = mv[k];
@@ -1154,7 +996,6 @@ __device__ __forceinline__ void hessian(S& s, int ncon, unsigned long long world
   // contacts, a group (one body, one support) at a time, then each contact between two bodies. Per lane and set: the
   // pairs (a, b) of one column b, H_ab = J_a' G_b with G_b = C J_b once per contact, summed over the group before the
   // update of L
-// @if FOREST
   for (int pass = 0; pass < 2; pass++)  // the world contacts (all of them), then the others
 #if DK_HESS_UNROLLED
 #pragma unroll
@@ -1165,26 +1006,10 @@ __device__ __forceinline__ void hessian(S& s, int ncon, unsigned long long world
   for (unsigned m = act[q] & (pass ? ~world[q] : world[q]); m;) {
     const bool w = pass == 0;
     const int c0 = 32 * q;  // contacts c0 + i, i in gm
-// @else
-  for (unsigned long long todo = act & world, rest = act & ~world; todo | rest;) {
-    bool w = todo != 0ull;
-    unsigned long long m64 = w ? todo : rest;
-    int c0 = (unsigned)m64 ? 0 : 32;  // contacts c0 + i, i in gm (32-bit masks: a cheap __ffs)
-    unsigned m = (unsigned)(m64 >> c0);
-// @endif
     int c = __ffs(m) - 1;
-// @if FOREST
     unsigned gw = __ballot_sync(0xffffffffu, (grp[q] >> c) & 1u), gm = w ? m & gw : 1u << c;  // c's group
     m &= ~gm;
     if (!w) __syncwarp();  // between two bodies: fenced
-// @else
-    unsigned gw = __ballot_sync(0xffffffffu, ((c0 ? grp1 : grp0) >> c) & 1u), gm = w ? m & gw : 1u << c;  // c's group
-    if (w) todo &= ~((unsigned long long)gm << c0);
-    else {
-      rest &= ~((unsigned long long)gm << c0);
-      __syncwarp();  // between two bodies: fenced
-    }
-// @endif
     int nd = s.con_nd[c0 + c];
     const unsigned char* dof = s.con_dof[c0 + c];
     constexpr int hlo[HSETS] = HSET_LO;
@@ -1210,22 +1035,18 @@ __device__ __forceinline__ void hessian(S& s, int ncon, unsigned long long world
         const float *C = s.con_C[cc], *Jn = s.con_J[cc][0], *Ja = s.con_J[cc][1], *Jb = s.con_J[cc][2];
         float j0 = Jn[b], j1 = Ja[b], j2 = Jb[b];  // G_b (condim 1: C_nn only, the rest adds exact zeros)
         float g0 = C[0] * j0 + C[1] * j1 + C[3] * j2, g1 = C[1] * j0 + C[2] * j1, g2 = C[3] * j0 + C[4] * j2;
-// @if FOREST
 #if HAS_CONDIM4
         const float* Jr = s.con_J[cc][3];
         const float j3 = Jr[b], g3 = C[5] * j0 + C[6] * j3;
         g0 += C[5] * j3;
 #endif
-// @endif
 #pragma unroll
         for (int t = 0; t < 3; t++) {
           int a = ha[k][t];
           hv[t] = fmaf(Jb[a], g2, fmaf(Ja[a], g1, fmaf(Jn[a], g0, hv[t])));
-// @if FOREST
 #if HAS_CONDIM4
           hv[t] = fmaf(Jr[a], g3, hv[t]);
 #endif
-// @endif
         }
       }
 #pragma unroll
@@ -1241,7 +1062,6 @@ __device__ __forceinline__ void hessian(S& s, int ncon, unsigned long long world
 // pointer goes to both halves. The record is written at five points: the input state (here), the actuator clamp mask,
 // the contact table (end of substep_pre), the final zones with their Hessian factor L_H, and after the implicitfast
 // solve L_Q, a*, a_adv and the header (substep_post). The forward results do not depend on rec.
-// @if FOREST
 // PHASE (the split forward with deferred pairs, host.py): 0 everything (k_substep, k_pre); 1 the kinematics and the
 // collision only, the deferred pairs queued for k_ccd (k_pre_a; no tape); 2 everything, the collision's contacts read
 // from the handoff instead (k_pre after k_ccd: the caller loads them; the smooth phase recomputed: the same bits, where
@@ -1261,22 +1081,16 @@ __device__ __forceinline__ void xfrc_apply(const float* pw, int b, const float* 
 #endif
 // @slot body_params_iw
 template <int PHASE = 0, class S>
-// @else
-template <class S>
-// @endif
 __device__ void substep_pre(S& s, const float* ctrl, int lane, float* rec) {
   const float h = c_misc[0];
   int b = lane, d = (b < NB) ? c_depth[b] : -1, p = (b < NB) ? c_parent[b] : 0;
-// @if FOREST
   {
-// @endif
   if (rec) {  // tape: the substep's input state
     tape_put(rec + OFF_QPOS, s.qpos, NQ, NQ, lane);
     tape_put(rec + OFF_QVEL, s.qvel, NV, NV, lane);
   }
   if (lane == 0) {
     s.Q[0][0] = 1.f; s.Q[0][1] = s.Q[0][2] = s.Q[0][3] = 0.f;
-// @if FOREST
 #if FEAT_WORLD_FORCES && PW_GRAV >= 0
     for (int k = 0; k < 3; k++) { s.X[0][k] = s.W[0][k] = s.V[0][k] = s.AL[0][k] = 0.f; s.A[0][k] = -s.pw[(PW_GRAV >= 0 ? PW_GRAV : 0) + k]; }
 #else
@@ -1291,11 +1105,6 @@ __device__ void substep_pre(S& s, const float* ctrl, int lane, float* rec) {
 #endif
       s.min_nu_bits = 0x7f800000;  // +inf
     }
-// @else
-    for (int k = 0; k < 3; k++) s.X[0][k] = s.W[0][k] = s.V[0][k] = s.AL[0][k] = s.A[0][k] = 0.f;
-    s.ncon = 0; s.nefc = 0;  // s.unsupported accumulates over substeps; the caller clears it
-    s.min_nu_bits = 0x7f800000;  // +inf
-// @endif
   }
   for (int i = lane; i < NV; i += 32) s.zero[i] = 0.f;
   for (int i = lane; i < NTRI; i += 32) s.M[i] = 0.f;
@@ -1310,14 +1119,12 @@ __device__ void substep_pre(S& s, const float* ctrl, int lane, float* rec) {
       for (int k = 0; k < 3; k++) {
         Xp[k] = s.X[p][k]; Wp[k] = s.W[p][k]; Vp[k] = s.V[p][k]; ALp[k] = s.AL[p][k]; Ap[k] = s.A[p][k];
       }
-// @if FOREST
 #if NFIX
       if (c_fixb[b] >= 0) {  // a fixture's moving part: its parent frame is the fixture's placement (at rest)
         for (int k = 0; k < 4; k++) Qp[k] = s.fixq[c_fixb[b]][k];
         for (int k = 0; k < 3; k++) Xp[k] = s.fixx[c_fixb[b]][k];
       }
 #endif
-// @endif
       fwd_body(b, Qp, Xp, Wp, Vp, ALp, Ap, s.qpos, s.qvel, s.zero, Qb, Xb, Wb, Vb, ALb, Ab);
       for (int k = 0; k < 4; k++) s.Q[b][k] = Qb[k];
       for (int k = 0; k < 3; k++) {
@@ -1327,34 +1134,24 @@ __device__ void substep_pre(S& s, const float* ctrl, int lane, float* rec) {
     __syncwarp();
   }
   SUBPROF(14);
-// @if FOREST
   }
   if constexpr (PHASE != 1) {  // (PHASE 1: kinematics and collision only)
   {
   const int rt = (b >= 1 && b < NB) ? c_root[b] : 1;  // the body's tree root, whose origin is the tree's point O
   const float O[3] = {s.X[rt][0], s.X[rt][1], s.X[rt][2]};
-// @else
-  const float O[3] = {s.X[1][0], s.X[1][1], s.X[1][2]};  // the root's origin: the point of the mass matrix
-// @endif
   if (b >= 1 && b < NB) {
     float ip[3], Qb[4], Xb[3], Wb[3], ALb[3], Ab[3], Fb[3], Nb[3], Jb[10];
     for (int k = 0; k < 4; k++) Qb[k] = s.Q[b][k];
     for (int k = 0; k < 3; k++) { Xb[k] = s.X[b][k]; Wb[k] = s.W[b][k]; ALb[k] = s.AL[b][k]; Ab[k] = s.A[b][k]; }
     body_ipos(b, s.com, ip);
     body_force(b, Qb, Wb, ALb, Ab, ip, Fb, Nb);
-// @if FOREST
 #if FEAT_WORLD_FORCES && PW_XFRC >= 0
     xfrc_apply(s.pw, b, Qb, Fb, Nb);
 #endif
-// @endif
     body_inertia(b, Qb, Xb, O, ip, Jb);
     for (int k = 0; k < 3; k++) { s.F[b][k] = Fb[k]; s.N[b][k] = Nb[k]; }
     for (int k = 0; k < 10; k++) s.J[b][k] = Jb[k];
-// @if FOREST
     if (JT_OF(b) != JFREE) {  // the joint's motion subspace about O into W, V (no longer needed), for the mass matrix and the
-// @else
-    if (b >= 2) {  // the hinge's motion subspace about O into W, V (no longer needed), for the mass matrix and the
-// @endif
       float w[3], v[3];  // contact Jacobians
       dof_motion(b, 0, Qb, Xb, O, w, v);
       for (int k = 0; k < 3; k++) { s.W[b][k] = w[k]; s.V[b][k] = v[k]; }
@@ -1369,11 +1166,7 @@ __device__ void substep_pre(S& s, const float* ctrl, int lane, float* rec) {
       for (int k = 0; k < 3; k++) { Xb[k] = s.X[b][k]; Fb[k] = s.F[b][k]; Nb[k] = s.N[b][k]; }
       for (int k = 0; k < 10; k++) Jb[k] = s.J[b][k];
       for (int i = 0; i < nch; i++) {
-// @if FOREST
         int c = c_child[NCH * b + i];
-// @else
-        int c = c_child[3 * b + i];
-// @endif
         float Xc[3], Fc[3], Nc[3];
         for (int k = 0; k < 3; k++) { Xc[k] = s.X[c][k]; Fc[k] = s.F[c][k]; Nc[k] = s.N[c][k]; }
         accumulate(Xb, Xc, Fc, Nc, Fb, Nb);
@@ -1387,14 +1180,9 @@ __device__ void substep_pre(S& s, const float* ctrl, int lane, float* rec) {
   SUBPROF(16);
   if (b >= 1 && b < NB) torques(b, s.Q[b], s.F[b], s.N[b], s.qsm);  // qsm holds the bias for now
   float sw[3], sv[3], kw[3], kv[3], n[3], f[3];
-// @if FOREST
   const float q1[4] = {s.Q[rt][0], s.Q[rt][1], s.Q[rt][2], s.Q[rt][3]};  // the root's rotation (its dofs' subspace)
   const bool rfree = b >= 1 && b < NB && JT_OF(rt) == JFREE;
   if (b >= 1 && b < NB && JT_OF(b) != JFREE) {
-// @else
-  const float q1[4] = {s.Q[1][0], s.Q[1][1], s.Q[1][2], s.Q[1][3]};  // the root's rotation (its dofs' subspace)
-  if (b >= 2 && b < NB) {
-// @endif
     int j = c_dadr[b], na = c_nanc[b], ad[12];
     float Jb[10], aw[12][3], av[12][3];
     for (int k = 0; k < 10; k++) Jb[k] = s.J[b][k];
@@ -1411,7 +1199,6 @@ __device__ void substep_pre(S& s, const float* ctrl, int lane, float* rec) {
 #pragma unroll
     for (int a = 0; a < 12; a++)
       if (a < na) s.M[TRI(j, ad[a])] = dot3(aw[a], n) + dot3(av[a], f);
-// @if FOREST
     if (rfree) {
       const int r0 = c_dadr[rt];
       float R1[9];
@@ -1420,26 +1207,13 @@ __device__ void substep_pre(S& s, const float* ctrl, int lane, float* rec) {
         s.M[TRI(j, r0 + t)] = f[t];
         s.M[TRI(j, r0 + 3 + t)] = R1[t] * n[0] + R1[3 + t] * n[1] + R1[6 + t] * n[2];
       }
-// @else
-    float R1[9];
-    q2m_fma(q1, R1);
-    for (int t = 0; t < 3; t++) {
-      s.M[TRI(j, t)] = f[t];
-      s.M[TRI(j, 3 + t)] = R1[t] * n[0] + R1[3 + t] * n[1] + R1[6 + t] * n[2];
-// @endif
     }
   }
-// @if FOREST
   if (b >= 1 && b < NB && JT_OF(b) == JFREE) {
     float J1[10];
     float R1[9];
     const int r0 = c_dadr[b];
     for (int k = 0; k < 10; k++) J1[k] = s.J[b][k];
-// @else
-  if (b == 1) {
-    float J1[10], R1[9];
-    for (int k = 0; k < 10; k++) J1[k] = s.J[1][k];
-// @endif
     q2m_fma(q1, R1);
     for (int j = 0; j < 6; j++) {
       for (int k = 0; k < 3; k++) {
@@ -1452,11 +1226,7 @@ __device__ void substep_pre(S& s, const float* ctrl, int lane, float* rec) {
           kw[k] = i >= 3 ? R1[3 * k + i - 3] : 0.f;
           kv[k] = i < 3 && k == i ? 1.f : 0.f;
         }
-// @if FOREST
         s.M[TRI(r0 + j, r0 + i)] = dot3(kw, n) + dot3(kv, f) + (i == j ? c_armature[r0 + j] : 0.f);
-// @else
-        s.M[TRI(j, i)] = dot3(kw, n) + dot3(kv, f) + (i == j ? c_armature[j] : 0.f);
-// @endif
       }
     }
   }
@@ -1465,12 +1235,9 @@ __device__ void substep_pre(S& s, const float* ctrl, int lane, float* rec) {
   for (int i0 = 0; i0 < NV; i0 += 32) {  // qfrc_smooth = clamped actuator force - bias
     int i = i0 + lane;
     bool clamp = false;
-// @if FOREST
     bool aclamp = false, uclamp = false;
-// @endif
     if (i < NV) {
       float act = 0.f;
-// @if FOREST
       const int a = ACT_OF(i);
       if (a >= 0) {  // MuJoCo Warp's order: ctrl clamped to ctrlrange, gain ctrl + bias, actuator forcerange, then the
         // joint's actfrcrange
@@ -1480,16 +1247,8 @@ __device__ void substep_pre(S& s, const float* ctrl, int lane, float* rec) {
         aclamp = act <= -c_afrc[i] || act >= c_afrc[i];  // MuJoCo Warp: no implicit kv at the forcerange
         act = fminf(fmaxf(act, -c_afrc[i]), c_afrc[i]);
         clamp = aclamp || act <= -c_frclim[i] || act >= c_frclim[i];  // at the limit: MuJoCo Warp's actuator_lam test
-// @else
-      if (i >= 6) {
-        act = c_kp[i] * (ctrl[i - 6] - s.qpos[i + 1]) - c_kv[i] * s.qvel[i];
-// @endif
         act = fminf(fmaxf(act, -c_frclim[i]), c_frclim[i]);
-// @if !FOREST
-        clamp = act <= -c_frclim[i] || act >= c_frclim[i];  // at the limit: MuJoCo Warp's actuator_lam test
-// @endif
       }
-// @if FOREST
       s.qsm[i] = act - c_damp[i] * s.qvel[i] - s.qsm[i];
     }
     {  // the dofs whose implicit kv is off (actuator force at its forcerange), for substep_post; tape: that mask and
@@ -1500,9 +1259,6 @@ __device__ void substep_pre(S& s, const float* ctrl, int lane, float* rec) {
         __stcs(rec + OFF_KVOFF + (i0 >> 5), __uint_as_float(bal));
         __stcs(rec + OFF_UCLAMP + (i0 >> 5), __uint_as_float(ubal));
       }
-// @else
-      s.qsm[i] = act - s.qsm[i];
-// @endif
     }
     if (rec) {  // tape: the clamp mask (dof bits), stored rather than recomputed: the adjoint's FMA contraction of the
       unsigned bal = __ballot_sync(0xffffffffu, clamp);  // force could differ and flip a dof at the limit
@@ -1512,28 +1268,18 @@ __device__ void substep_pre(S& s, const float* ctrl, int lane, float* rec) {
   PROF(0);
   for (int i = lane; i < NV; i += 32) s.qacc0[i] = s.qsm[i];
   __syncwarp();
-// @if FOREST
   CHOL_M_SOLVE(s.M, s.L, s.qacc0, lane, s.cbuf);
-// @else
-  CHOL_SOLVE(s.M, s.L, s.qacc0, lane, s.cbuf);
-// @endif
   PROF(1);
-// @if FOREST
   }
-// @endif
 
-// @if FOREST
   }  // PHASE != 1
 
   {
-// @endif
   // collision
-// @if FOREST
   if constexpr (PHASE == 2) {  // the contacts of k_pre_a and k_ccd (the caller loaded them), in canonical order
     __syncwarp();
     sort_contacts(s, lane);
   } else {
-// @endif
   geom_poses(s, lane);
   __syncwarp();
   SUBPROF(26);
@@ -1545,14 +1291,11 @@ __device__ void substep_pre(S& s, const float* ctrl, int lane, float* rec) {
 #if FLOOR_G >= 0
     float fn[3];  // the only plane's normal
     zaxis_rn(s.gq[FLOOR_G], fn);
-// @if FOREST
 #define FN fn
 #else
 #define FN nullptr
-// @endif
 #endif
     int ncand = 0;
-// @if FOREST
 #if BROAD_GROUPS
     // first the pair groups (step.broad_groups: one geom against the bounding sphere of a body), the passing ones into
     // s.gcand; then their pairs in pair order, 32 groups at a time (lane j: the group's pairs at stream positions
@@ -1560,46 +1303,21 @@ __device__ void substep_pre(S& s, const float* ctrl, int lane, float* rec) {
     int ngc = 0;
     for (int k = 0; k < (NGRP + 31) / 32; k++) {
       int gi = lane + 32 * k;
-// @else
-#pragma unroll 4
-    for (int k = 0; k < (NPAIR + 31) / 32; k++) {
-      int pr = lane + 32 * k;
-// @endif
       bool keep = false;
-// @if FOREST
       if (gi < NGRP) {
         const unsigned e = c_grp[gi];
         const int g1 = e & ((1u << GW_SHIFT) - 1u), b = (e >> GW_SHIFT) & 255u;
         float dif[3] = {RSUB(s.X[b][0], s.gx[g1][0]), RSUB(s.X[b][1], s.gx[g1][1]), RSUB(s.X[b][2], s.gx[g1][2])};
         if (e >> (GW_SHIFT + 8)) {
-// @else
-      if (pr < NPAIR) {
-        int g1 = PG1(pr), g2 = PG2(pr);
-        float dif[3] = {RSUB(s.gx[g2][0], s.gx[g1][0]), RSUB(s.gx[g2][1], s.gx[g1][1]), RSUB(s.gx[g2][2], s.gx[g1][2])};
-        if (PPLANE(pr)) {
-#if FLOOR_G >= 0
-          const float* n = fn;
-#else
-// @endif
           float n[3];
           zaxis_rn(s.gq[g1], n);
-// @if FOREST
           keep = dot3(dif, n) <= c_brad[b];
-// @else
-#endif
-          keep = dot3(dif, n) <= RFMA(c_grbound[g2], 1.f + 1e-5f, 1e-6f);
-// @endif
         } else {
-// @if FOREST
           float rb = RADD(c_grbound[g1], c_brad[b]);
-// @else
-          float rb = RADD(c_grbound[g1], c_grbound[g2]);
-// @endif
           keep = dot3(dif, dif) <= RFMA(RMUL(rb, rb), 1.f + 1e-5f, 1e-12f);
         }
       }
       unsigned bal = __ballot_sync(0xffffffffu, keep);
-// @if FOREST
       if (keep) s.gcand[ngc + __popc(bal & lanes_below)] = (unsigned short)gi;
       ngc += __popc(bal);
     }
@@ -1635,24 +1353,18 @@ __device__ void substep_pre(S& s, const float* ctrl, int lane, float* rec) {
       int pr = lane + 32 * k;
       bool keep = pr < NPAIR && pair_bound(s, pr, FN);
       unsigned bal = __ballot_sync(0xffffffffu, keep);
-// @endif
       if (keep) s.cand[ncand + __popc(bal & lanes_below)] = (unsigned short)pr;
       ncand += __popc(bal);
     }
-// @if FOREST
 #endif
-// @endif
     __syncwarp();
     SUBPROF(29);
     for (int i = lane; i < ncand; i += 32) collide_pair(s, s.cand[i]);
-// @if FOREST
 #if HAS_TERRAIN
     collide_terrain(s, lane);
 #endif
 #undef FN
-// @endif
   }
-// @if FOREST
   __syncwarp();
   if constexpr (PHASE == 1) return;  // (k_pre_a: the caller hands the contacts and geom poses to k_ccd)
 #if FEAT_FOOT_OFFSET
@@ -1662,51 +1374,25 @@ __device__ void substep_pre(S& s, const float* ctrl, int lane, float* rec) {
   // forward's lanes reach add_contact in an order the compiled code decides (any change of it would permute the rows)
   sort_contacts(s, lane);
   }  // PHASE != 2
-// @endif
   PROF(2);
   if (lane == 0 && s.ncon > MAXCON) s.unsupported |= 4;
-// @if FOREST
   int ncon = uniform_int(min(s.ncon, MAXCON), CON_BITS);
 #if HAS_TERRAIN
   terrain_sort_contacts(s, ncon, lane);
 #endif
-// @else
-  int ncon = uniform_int(min(s.ncon, MAXCON), 7);
-// @endif
   {  // contact Jacobians: frame rows of J(body2, pos) - J(body1, pos) on the dofs on exactly one chain, packed in
      // ascending order. Lane l keeps the motion subspaces (w, v about O) of dofs l and l + 32, and the two bodies'
-// @if FOREST
      // ancestor masks of contacts l, l + 32, .. (CPL of them; shuffled to all lanes per contact)
     static_assert(NV <= 64 && MAXCON <= MAXCON_CAP, "two dofs per lane; contact counts fit header width");
     float dw[2][3], dv[2][3], dO[2][3];
-// @else
-     // ancestor masks of contacts l and l + 32 (shuffled to all lanes per contact)
-    static_assert(NV <= 64 && MAXCON <= 64, "two dofs and two contacts per lane");
-    float dw[2][3], dv[2][3];
-// @endif
     int dbody[2];
-// @if FOREST
     unsigned am1[CPL], am2[CPL];
-// @else
-    unsigned am1[2], am2[2];
-// @endif
 #pragma unroll
-// @if FOREST
     for (int h = 0; h < CPL; h++) {
       int c = lane + 32 * h, pr = c < ncon ? s.con_pair[c] : 0;
-// @else
-    for (int h = 0; h < 2; h++) {
-      int i = lane + 32 * h, c = lane + 32 * h;
-      dbody[h] = i < NV ? c_dofbody[i] : 0;
-      if (dbody[h] == 1) dof_motion(1, i, q1, O, O, dw[h], dv[h]);
-      else if (dbody[h] >= 2)
-        for (int t = 0; t < 3; t++) { dw[h][t] = s.W[dbody[h]][t]; dv[h][t] = s.V[dbody[h]][t]; }
-      int pr = c < ncon ? s.con_pair[c] : 0;
-// @endif
       am1[h] = c_ancmask[c_gbody[PG1(pr)]];
       am2[h] = c_ancmask[c_gbody[PG2(pr)]];
     }
-// @if FOREST
 #pragma unroll
     for (int h = 0; h < 2; h++) {
       int i = lane + 32 * h;
@@ -1719,19 +1405,13 @@ __device__ void substep_pre(S& s, const float* ctrl, int lane, float* rec) {
       } else if (db >= 1)
         for (int t = 0; t < 3; t++) { dw[h][t] = s.W[db][t]; dv[h][t] = s.V[db][t]; }
     }
-// @endif
     for (int c = 0; c < ncon; c++) {
-// @if FOREST
       unsigned a1 = am1[0], a2 = am2[0];
 #pragma unroll
       for (int h = 1; h < CPL; h++)
         if (c >> 5 == h) { a1 = am1[h]; a2 = am2[h]; }
       unsigned m1 = __shfl_sync(0xffffffffu, a1, c & 31);
       unsigned m2 = __shfl_sync(0xffffffffu, a2, c & 31);
-// @else
-      unsigned m1 = __shfl_sync(0xffffffffu, c < 32 ? am1[0] : am1[1], c & 31);
-      unsigned m2 = __shfl_sync(0xffffffffu, c < 32 ? am2[0] : am2[1], c & 31);
-// @endif
       float pos[3], fr[9];
       for (int t = 0; t < 3; t++) pos[t] = s.con_pos[c][t];
       for (int t = 0; t < 9; t++) fr[t] = s.con_frame[c][t];
@@ -1745,20 +1425,14 @@ __device__ void substep_pre(S& s, const float* ctrl, int lane, float* rec) {
         if (on) {
           int k = base + __popc(bal & ((1u << lane) - 1u));
           float r[3], u[3], jp[3];
-// @if FOREST
           for (int t = 0; t < 3; t++) r[t] = pos[t] - dO[h][t];
-// @else
-          for (int t = 0; t < 3; t++) r[t] = pos[t] - O[t];
-// @endif
           cross(dw[h], r, u);
           float sg = in2 ? 1.f : -1.f;
           for (int t = 0; t < 3; t++) jp[t] = sg * (dv[h][t] + u[t]);
           for (int dd = 0; dd < 3; dd++) s.con_J[c][dd][k] = dot3(fr + 3 * dd, jp);
-// @if FOREST
 #if HAS_CONDIM4  // the normal's angular row: sg (w_i . n), 0 for a slide
           s.con_J[c][3][k] = sg * dot3(fr, dw[h]);
 #endif
-// @endif
           s.con_dof[c][k] = (unsigned char)i;
         }
         base += __popc(bal);
@@ -1766,11 +1440,7 @@ __device__ void substep_pre(S& s, const float* ctrl, int lane, float* rec) {
       if (lane == 0) s.con_nd[c] = base;
     }
 #pragma unroll
-// @if FOREST
     for (int h = 0; h < CPL; h++)
-// @else
-    for (int h = 0; h < 2; h++)
-// @endif
       if (lane + 32 * h < ncon) s.con_mask[lane + 32 * h] = support_mask(am1[h] ^ am2[h]);  // (the ballots' bits)
   }
   PROF(3);
@@ -1790,13 +1460,8 @@ __device__ void substep_pre(S& s, const float* ctrl, int lane, float* rec) {
   for (int i0 = 0; i0 < NV; i0 += 32) {
     int i = min(i0 + lane, NV - 1);  // clamped so that the loads need no branch
     float dmin, dmax;
-// @if FOREST
     limit_dists(i, s.qpos[DQADR(i)], &dmin, &dmax);
     bool on = i0 + lane < NV && c_jlim[i] != 0.f && fminf(dmin, dmax) < 0.f;  // (free dofs: c_jlim 0)
-// @else
-    limit_dists(i, s.qpos[i + 1], &dmin, &dmax);
-    bool on = i0 + lane < NV && i >= 6 && c_jlim[i] != 0.f && fminf(dmin, dmax) < 0.f;
-// @endif
     unsigned bal = __ballot_sync(0xffffffffu, on);
     if (on) {
       int r = ndof + __popc(bal & below);
@@ -1805,7 +1470,6 @@ __device__ void substep_pre(S& s, const float* ctrl, int lane, float* rec) {
     ndof += __popc(bal);
   }
   con_jv(s, s.qvel, lane);  // contact J qvel for the contact rows' velocities (its __syncwarp also publishes the above)
-// @if FOREST
 #if OBJ_VEL
   for (int c = lane; c < ncon; c += 32)  // (forest_engine.terrain, OBJ_VEL) relative to the object slot's surface
     if (s.con_pair[c] >= NPAIR && s.con_elem[c] >= OBJ_E0) {
@@ -1821,35 +1485,23 @@ __device__ void substep_pre(S& s, const float* ctrl, int lane, float* rec) {
     }
   __syncwarp();
 #endif
-// @endif
   // then one lane per job, a dof row (job j < ndof) or a contact (c = j - ndof): impedance, D and aref of its rows;
   // contact c's first row is ndof + c + 3 * (the number of condim-3 contacts before c)
-// @if FOREST
   int ntri = 0, nquad = 0;
-// @else
-  int ntri = 0;
-// @endif
   for (int j0 = 0; j0 < ndof + ncon; j0 += 32) {
     int j = j0 + lane, c = j - ndof;
-// @if FOREST
     bool con = c >= 0 && c < ncon, tri = con && s.con_dim[c] >= 3;
-// @else
-    bool con = c >= 0 && c < ncon, tri = con && s.con_dim[c] == 3;
-// @endif
     unsigned b3 = __ballot_sync(0xffffffffu, tri);
     int r0 = ndof + c + 3 * (ntri + __popc(b3 & below));
     ntri += __popc(b3);
-// @if FOREST
 #if HAS_CONDIM4  // condim 4: two more rows (after its 4 pyramid rows)
     const bool quad = con && s.con_dim[c] == 4;
     const unsigned b4 = __ballot_sync(0xffffffffu, quad);
     r0 += 2 * (nquad + __popc(b4 & below));
     nquad += __popc(b4);
 #endif
-// @endif
     if (j < ndof + ncon) {
       const float *sref, *simp;
-// @if FOREST
 #if FEAT_WORLD_PARAMS
 #if FEAT_FLOSS_IMP
       float iw, pos = 0.f, mu = 0.f, fsi[5], fli[5];
@@ -1859,19 +1511,12 @@ __device__ void substep_pre(S& s, const float* ctrl, int lane, float* rec) {
 #else
       float iw, pos = 0.f, mu = 0.f;
 #endif
-// @else
-      float iw, pos = 0.f, mu = 0.f;
-// @endif
       int i = 0;
       if (!con) {  // dof row j: frictionloss (at 0) or limit
         i = s.efc_a[j];
         bool fl = s.efc_kind[j] == 0;
         float dmin, dmax;
-// @if FOREST
         limit_dists(i, s.qpos[DQADR(i)], &dmin, &dmax);
-// @else
-        limit_dists(i, s.qpos[i + 1], &dmin, &dmax);
-// @endif
         iw = c_dinvw[i];
         pos = fl ? 0.f : fminf(dmin, dmax);
         sref = fl ? c_dsolref : c_jsolref; simp = fl ? c_dsolimp : c_jsolimp;
@@ -1880,7 +1525,6 @@ __device__ void substep_pre(S& s, const float* ctrl, int lane, float* rec) {
         mu = s.con_mu[c];
         iw = contact_invw(pr, mu);
         pos = s.con_dist[c]; sref = PSOLREF(pr); simp = PSOLIMP(pr);
-// @if FOREST
 #if FEAT_WORLD_PARAMS
         if (PFOOT(pr)) {  // the world's foot-pair impedance (world_params)
           if (PW_SOLREF >= 0) sref = s.pw + (PW_SOLREF >= 0 ? PW_SOLREF : 0);
@@ -1891,9 +1535,7 @@ __device__ void substep_pre(S& s, const float* ctrl, int lane, float* rec) {
           }
         }
 #endif
-// @endif
       }
-// @if FOREST
 #if FEAT_FLOSS_IMP
       if (!con && s.efc_kind[j] == 0) {  // a frictionloss row: the world's impedance (forest_engine.floss)
         if (PW_FSREF >= 0) sref = s.pw + (PW_FSREF >= 0 ? PW_FSREF : 0);
@@ -1904,8 +1546,6 @@ __device__ void substep_pre(S& s, const float* ctrl, int lane, float* rec) {
         }
       }
 #endif
-// @endif
-// @if FOREST
 #if OBJ_MAT || TER_MAT
       float omsi[5];  // (forest_engine.terrain, OBJ_MAT / TER_MAT) an overriding material's impedance
       if (con) {
@@ -1918,11 +1558,9 @@ __device__ void substep_pre(S& s, const float* ctrl, int lane, float* rec) {
         }
       }
 #endif
-// @endif
       float k, bb, imp;
       kbimp(sref, simp, pos, h, &k, &bb, &imp);
       float D = efc_D(iw, imp);
-// @if FOREST
 #if OBJ_VEL
       if (con && s.con_pair[c] >= NPAIR && s.con_elem[c] >= OBJ_E0 && bb != 0.f) {  // (OBJ_VEL) the slot's acceleration
         const int e = s.con_elem[c] - OBJ_E0;
@@ -1936,30 +1574,19 @@ __device__ void substep_pre(S& s, const float* ctrl, int lane, float* rec) {
 #endif
       }
 #endif
-// @endif
       if (!con) {
         s.efc_D[j] = D; s.efc_aref[j] = -k * imp * pos - bb * (s.efc_b[j] * s.qvel[i]);
       } else {
-// @if FOREST
         int nr = max(0, min(tri ? (HAS_CONDIM4 && s.con_dim[c] == 4 ? 6 : 4) : 1, NEFC - r0));  // rows beyond NEFC: dropped
-// @else
-        int nr = max(0, min(tri ? 4 : 1, NEFC - r0));  // rows beyond NEFC are dropped
-// @endif
         s.con_row[c] = r0; s.con_nrow[c] = nr;
 #pragma unroll
-// @if FOREST
         for (int t = 0; t < 2 * CD - 2; t++) {
-// @else
-        for (int t = 0; t < 4; t++) {
-// @endif
           if (t >= nr) break;
           float sg = (t & 1) ? -1.f : 1.f;
           float vel = tri ? s.con_dot[c][0] + sg * mu * s.con_dot[c][1 + (t >> 1)] : s.con_dot[c][0];
-// @if FOREST
 #if HAS_CONDIM4
           if (t >= 4) vel = s.con_dot[c][0] + sg * PMUS(s.con_pair[c]) * s.con_dot[c][3];
 #endif
-// @endif
           s.efc_kind[r0 + t] = tri ? 2 : 3; s.efc_a[r0 + t] = c; s.efc_b[r0 + t] = t;
           s.efc_D[r0 + t] = D; s.efc_aref[r0 + t] = -k * imp * pos - bb * vel;
         }
@@ -1967,37 +1594,21 @@ __device__ void substep_pre(S& s, const float* ctrl, int lane, float* rec) {
     }
   }
   if (lane == 0) {
-// @if FOREST
     int need = ndof + ncon + 3 * ntri + 2 * nquad;
-// @else
-    int need = ndof + ncon + 3 * ntri;
-// @endif
     if (need > NEFC) s.unsupported |= 16;  // constraint rows beyond capacity are dropped
-// @if FOREST
 #if FEAT_CAPACITY_DIAG
     s.cap_con = max(s.cap_con, s.ncon);
     s.cap_rows = max(s.cap_rows, need + s.cap_xrows);
 #endif
-// @endif
     s.nefc = min(need, NEFC);
     s.nefc_dof = ndof;  // dof rows (frictionloss, limits) come first; contact rows follow
   }
   PROF(4);
-// @if FOREST
   if (rec)  // tape: the contact table in contact (= row) order, one entry pair | slot << 16 per word
     for (int i = lane; i < MAXCON; i += 32) {
       unsigned e = i < ncon ? (unsigned)s.con_pair[i] | (unsigned)s.con_slot[i] << 16 : TAPE_CON_NONE;
       __stcs(rec + OFF_CON + i, __uint_as_float(e));
-// @else
-  if (rec)  // tape: the contact table in contact (= row) order, two 16-bit entries pair | slot << 9 per word
-    for (int i = lane; i < (MAXCON + 1) / 2; i += 32) {
-      unsigned e0 = 2 * i < ncon ? (unsigned)s.con_pair[2 * i] | (unsigned)s.con_slot[2 * i] << 9 : TAPE_CON_NONE;
-      unsigned e1 = 2 * i + 1 < ncon ? (unsigned)s.con_pair[2 * i + 1] | (unsigned)s.con_slot[2 * i + 1] << 9
-                                     : TAPE_CON_NONE;
-      __stcs(rec + OFF_CON + i, __uint_as_float(e0 | e1 << 16));
-// @endif
     }
-// @if FOREST
 #if HAS_TERRAIN
   if (rec)  // tape (terrain): the contacts' terrain elements, 16 bits each
     for (int i = lane; i < (MAXCON + 1) / 2; i += 32) {
@@ -2023,24 +1634,17 @@ __device__ void substep_pre(S& s, const float* ctrl, int lane, float* rec) {
   }
 #endif
   }  // warp 1 (or the only warp)
-// @endif
 }
-// @if FOREST
 
 // @slot free_gyro_defs
 #if FEAT_NOSLIP
 template <class S> __device__ void noslip_pass(S& s, int lane, float* rec);  // (forest_engine.noslip)
 #endif
-// @endif
 
 template <class S>
 __device__ void substep_post(S& s, int iterations, int lane, int* niter_out, float* rec) {
   const float h = c_misc[0];
-// @if FOREST
   int ncon = uniform_int(min(s.ncon, MAXCON), CON_BITS);
-// @else
-  int ncon = uniform_int(min(s.ncon, MAXCON), 7);
-// @endif
   PROF_START();
   // Newton solver from the warm start (or qacc_smooth when that is cheaper)
   const float scale = 1.f / (c_sopt[1] * NV), tol = c_sopt[2];
@@ -2065,34 +1669,16 @@ __device__ void substep_post(S& s, int iterations, int lane, int* niter_out, flo
   // other body, so the dofs two of them share are their common ancestors' dofs, at the same positions in both supports,
   // and an entry of L they share comes from the same support pair (a, b), which is always on the same lane: no
   // __syncwarp() between them. The world contacts on one body have the same support and are summed in registers before
-// @if FOREST
   // one update of L (grp[q]: lane masks of the contacts 32 q .. 32 q + 31 on the same body). A contact between two
-// @else
-  // one update of L (grp0 / grp1: lane masks of the contacts 0-31 / 32-63 on the same body). A contact between two
-// @endif
   // bodies (support: the dofs on exactly one chain) is fenced on both sides.
-// @if FOREST
   static_assert(KDOF <= 32, "hess_columns fits 32 lanes");
   unsigned world[CPL], grp[CPL];
 #pragma unroll
   for (int q = 0; q < CPL; q++) {
     int c = 32 * q + lane, pr = c < ncon ? s.con_pair[c] : 0, b1 = c_gbody[PG1(pr)], b2 = c_gbody[PG2(pr)];
-// @else
-  static_assert(MAXCON <= 64 && KDOF <= 32, "contact bit masks; hess_columns fits 32 lanes");
-  unsigned long long world = 0ull;
-  unsigned grp0 = 0u, grp1 = 0u;
-  for (int c0 = 0; c0 < ncon; c0 += 32) {
-    int c = c0 + lane, pr = c < ncon ? s.con_pair[c] : 0, b1 = c_gbody[PG1(pr)], b2 = c_gbody[PG2(pr)];
-// @endif
     bool w = c < ncon && (b1 == 0 || b2 == 0);
-// @if FOREST
     world[q] = __ballot_sync(0xffffffffu, w);
     grp[q] = __match_any_sync(0xffffffffu, w ? b1 + b2 : -1 - lane);
-// @else
-    world |= (unsigned long long)__ballot_sync(0xffffffffu, w) << c0;
-    unsigned g = __match_any_sync(0xffffffffu, w ? b1 + b2 : -1 - lane);
-    if (c0 == 0) grp0 = g; else grp1 = g;
-// @endif
   }
   // tape (rec): L_H must be the Hessian factor at the final zones. The last factorization was assembled at the jar
   // before the last step; when that step moved a row to another zone (chg, tested where jar is updated), or no step was
@@ -2102,7 +1688,6 @@ __device__ void substep_post(S& s, int iterations, int lane, int* niter_out, flo
   int it = 0;
   bool conv = false, zchanged = rec && iterations <= 0, refact = zchanged, zsame = false;
   while (it < iterations || refact) {
-// @if FOREST
 #if FEAT_CHOL_BLK
 #ifndef NEWTON_REUSE_BLK  // (DK_FOREST_CHOL_BLK)
 #define NEWTON_REUSE_BLK 1
@@ -2116,32 +1701,19 @@ __device__ void substep_post(S& s, int iterations, int lane, int* niter_out, flo
 #endif
 #else
 #if NEWTON_REUSE || NEWTON_REUSE_WIDE
-// @else
-#if NEWTON_REUSE
-// @endif
     if (zsame && !refact) {  // no row changed its zone in the last step: H and its factor in s.L are the same
       for (int i = lane; i < NV; i += 32) s.p[i] = -s.grad[i];
       __syncwarp();
       chol_resolve(s.L, s.p, lane, s.cbuf);
     } else
 #endif
-// @if FOREST
 #endif
-// @endif
     {
-// @if FOREST
       hessian(s, ncon, world, grp, lane);
-// @else
-      hessian(s, ncon, world, grp0, grp1, lane);
-// @endif
       PROF(7);
       for (int i = lane; i < NV; i += 32) s.p[i] = -s.grad[i];
       __syncwarp();
-// @if FOREST
       CHOL_H_SOLVE(s.L, s.L, s.p, lane, s.cbuf);
-// @else
-      CHOL_SOLVE(s.L, s.L, s.p, lane, s.cbuf);
-// @endif
     }
     PROF(8);
     if (refact) break;  // the tape's re-factorization: no step
@@ -2191,7 +1763,6 @@ __device__ void substep_post(S& s, int iterations, int lane, int* niter_out, flo
     }
   }
   if (niter_out && lane == 0) *niter_out = it;
-// @if FOREST
   if (s.oforce) {  // the contacts' forces at the solution (the last substep): the rows' forces -s'(J a* - aref) on
     // their pieces, per contact in its frame (con_force: normal, t1, t2); recomputed here, as a re-assembly of H for
     // the tape reuses their memory
@@ -2211,10 +1782,7 @@ __device__ void substep_post(S& s, int iterations, int lane, int* niter_out, flo
     }
     __syncwarp();
   }
-// @endif
-// @if FOREST
 // @slot anchor_post_force
-// @endif
   if (rec) {  // tape: the final zones and their Hessian factor, before the implicitfast solve overwrites L
     unsigned z = zone_word(s, lane);
     if (lane < (NEFC + 31) / 32) __stcs(rec + OFF_ZONE + lane, __uint_as_float(z));
@@ -2232,26 +1800,18 @@ __device__ void substep_post(S& s, int iterations, int lane, int* niter_out, flo
   // implicitfast: (M + h kv) qacc' = M qacc; then qvel, qpos
   for (int e = lane; e < NTRI; e += 32) s.L[e] = s.M[e];
   __syncwarp();
-// @if FOREST
   for (int i = lane; i < NV; i += 32) {  // kv off at the actuator forcerange (substep_pre's kvoff), damping always
     const bool off = (s.kvoff[i >> 5] >> (i & 31)) & 1u;
     s.L[TRI(i, i)] += h * ((off ? 0.f : c_kv[i]) + c_damp[i]);
     s.tmp[i] = s.Ma[i];
   }
-// @else
-  for (int i = lane; i < NV; i += 32) { s.L[TRI(i, i)] += h * KVI(i); s.tmp[i] = s.Ma[i]; }
-// @endif
   __syncwarp();
-// @if FOREST
   CHOL_M_SOLVE(s.L, s.L, s.tmp, lane, s.cbuf);
 #if FEAT_FREE_GYRO
   __syncwarp();  // (forest_engine.free_gyro: a_adv of the standalone free bodies)
   for (int f = lane; f < NFG; f += 32) fg_solve(s, f, h);
   __syncwarp();
 #endif
-// @else
-  CHOL_SOLVE(s.L, s.L, s.tmp, lane, s.cbuf);
-// @endif
   if (rec) {  // tape: L_Q = chol(M + h kv), a* and a_adv (qvel' = qvel + h a_adv), header
     tape_put(rec + OFF_LQ, s.L, NTRI, REC_WORDS - OFF_LQ, lane);
     tape_put(rec + OFF_QACC, s.qacc, NV, NV, lane);
@@ -2263,11 +1823,7 @@ __device__ void substep_post(S& s, int iterations, int lane, int* niter_out, flo
 #ifdef DK_TAPE_VERIFY
       if (vdiff) fl |= TAPE_VERIFY_DIFF;
 #endif
-// @if FOREST
       unsigned hd = (unsigned)ncon | (unsigned)s.nefc << 8 | (unsigned)(s.nefc_dof - NFLOSS) << 18
-// @else
-      unsigned hd = (unsigned)ncon | (unsigned)s.nefc << 8 | (unsigned)(s.nefc_dof - NFLOSS) << 16
-// @endif
                     | (unsigned)min(it, 255) << 24;
       __stcs(rec + OFF_HDR, __uint_as_float(hd));
       __stcs(rec + OFF_FLAGS, __uint_as_float(fl));
@@ -2277,18 +1833,11 @@ __device__ void substep_post(S& s, int iterations, int lane, int* niter_out, flo
   }
   for (int i = lane; i < NV; i += 32) s.qvel[i] += h * s.tmp[i];
   __syncwarp();
-// @if FOREST
   for (int b = 1 + lane; b < NB; b += 32)  // free joints: integrate_root; hinge / slide: q += h qdot
     if (JT_OF(b) == JFREE) integrate_root(s.qpos + c_qadr[b], s.qvel + c_dadr[b], h);
     else s.qpos[c_qadr[b]] += h * s.qvel[c_dadr[b]];
-// @else
-  if (lane == 0) integrate_root(s.qpos, s.qvel, h);
-  for (int i = 6 + lane; i < NV; i += 32) s.qpos[i + 1] += h * s.qvel[i];
-// @endif
   __syncwarp();
-// @if FOREST
 // @slot anchor_post_update
-// @endif
   PROF(11);
 }
 
@@ -2299,41 +1848,21 @@ __device__ __forceinline__ void substep(S& s, const float* ctrl, int iterations,
   substep_post(s, iterations, lane, niter_out, rec);
 }
 
-// @if FOREST
 // The split forward (host.py: k_pre, k_post, dk_forward_split): substep_pre (SimP) and substep_post (SimN) run as
 // separate kernels communicating via per-world Hand in global memory. substep_post uses shared-memory SimNT<SPLIT_NCON,
 // SPLIT_NEFC> when a world's contacts/rows fit and falls back to global SimN otherwise.
 // Override via DK_FP32_DEFINES="CV_EPA_C=1 SPLIT_NCON=32 SPLIT_NEFC=128" if tighter shared memory is needed.
-// @else
-// The split forward (host.py: k_pre, k_post, dk_forward_split): substep_pre and substep_post as two kernels, each
-// with its own state (SimP, SimN: only what that half uses, so more worlds fit an SM, and each kernel's code is about
-// half of k_substep's). Their members have struct Sim's names, so the device code above runs unchanged on all three;
-// arrays that live in global memory are pointers there (struct Hand, one per world: what substep_pre hands to
-// substep_post).
-// substep_post runs on SimNT<SPLIT_NCON, SPLIT_NEFC> in shared memory when the world's contacts and rows fit (corpora:
-// at most 31 contacts and 122 rows), else on a full-capacity SimN in Hand (global memory, the same code).
-// @endif
 #ifndef SPLIT_NCON
-// @if FOREST
 #ifdef CON512
 #define SPLIT_NCON 128  // (con512): more contacts or rows: Hand::big
 #else
 #define SPLIT_NCON (MAXCON >= 64 ? MAXCON : MAXCON < 32 ? MAXCON : 32)  // k_post's shared-memory capacity: contacts
 #endif
-// @else
-#define SPLIT_NCON (MAXCON < 32 ? MAXCON : 32)  // k_post's shared-memory capacity: contacts
-// @endif
 #endif
 #ifndef SPLIT_NEFC
-// @if FOREST
 #ifdef CON512
 #define SPLIT_NEFC 512
 #else
 #define SPLIT_NEFC (MAXCON > 64 ? NEFC : MAXCON == 64 ? (NEFC < 256 ? NEFC : 256) : NEFC < 128 ? NEFC : 128)  // and rows
-// @else
-#define SPLIT_NEFC (NEFC < 128 ? NEFC : 128)  // and constraint rows
-// @endif
 #endif
-// @if FOREST
 #endif
-// @endif

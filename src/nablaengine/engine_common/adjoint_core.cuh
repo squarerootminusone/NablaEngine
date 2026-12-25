@@ -16,7 +16,6 @@ static_assert(DK_ADJ_CLAMP_KV >= 0 && DK_ADJ_CLAMP_KV <= 2, "DK_ADJ_CLAMP_KV: 0,
 #define ADJ_SOFT_PARAM
 #define ADJ_SOFT_ARG(x)
 #endif
-// @if FOREST
 static_assert(NFLOSS == 0, "the forest adjoint: no frictionloss rows yet");
 #ifndef DK_ADJ_CONTACTS
 #define DK_ADJ_CONTACTS 1  // the forest engine (hybrid gradients): 1 the contacts against the world's geoms (the table:
@@ -24,12 +23,8 @@ static_assert(NFLOSS == 0, "the forest adjoint: no frictionloss rows yet");
         // frozen flag: no pair type sets it now); 0 all frozen.
         // A frozen contact's rows stay in the Hessian solve, their geometry and impedance are not differentiated; the
         // record sets ADJ_ROWS_SKIPPED
-// @else
-static_assert(HAS_BOX == 0 && NFLOSS == 0, "the adjoint is for the mjlab model (no boxes, no frictionloss rows)");
-// @endif
 static_assert(DK_ADJ_STAGE >= 1 && DK_ADJ_STAGE <= 3, "DK_ADJ_STAGE: 1, 2 or 3");
 static_assert(NB <= 31, "the contact reduction: lanes 0 and 31 take two of the root rotation dofs");
-// @if FOREST
 #if OBJ_VEL
 #define CS_OV (HAS_CONDIM4 ? 33 : 24)  // (forest_engine.terrain, OBJ_VEL) the slot's motion cotangents (18 + 6)
 #define CS_N (CS_OV + 24)
@@ -37,9 +32,6 @@ static_assert(NB <= 31, "the contact reduction: lanes 0 and 31 take two of the r
 #define CS_N (HAS_CONDIM4 ? 33 : 24)  // per-contact words (condim 4: the spin rows' angular weights AW_v, AW_a,
                                       // AW_lam at 24-32) (A6, in registers of the contact's lane): W_v, W_a, W_lam (0-8), contact point
 #endif
-// @else
-#define CS_N 24  // per-contact words (A6, in registers of the contact's lane): W_v, W_a, W_lam (0-8), contact point
-// @endif
                  // (9-11), the pose cotangents from its geometry of body 1 (f bar 12-14, tau bar 15-17) and of body 2
                  // (18-23)
 
@@ -65,13 +57,8 @@ static_assert(NAPROF <= 32, "one profile counter per lane");
 // Per-world adjoint shared memory: live substep state plus two disjoint-lifetime unions (UA, UB), separated by
 // __syncwarp() between phases; per-contact words stay in lane registers via shuffles.
 //   UA: V, aadv (A0..A1) | L, y, abar (A1..A2, adj_solves) | cotangents b*, fb, tb (A4..A7)
-// @if FOREST
 //   UB: A, A2, Vl, Vy (A3..A4) | {gx, gq (A5..A6) | rb (A7)} + Pq, Pv (A5..A8)
 // Under -DDK_ADJ_DEBUG, A, Pq, Pv remain outside UB so debug passes can re-run adj_tree_down after adj_contacts.
-// @else
-//   UB: A, A2, Vl, Vy (A3..A4) | {gx, gq, zr (A5..A6) | rb (A7)} + Pq, Pv (A5..A8)
-// Under -DDK_ADJ_DEBUG, A, zr, Pq, Pv remain outside UB so debug passes can re-run adj_tree_down after adj_contacts.
-// @endif
 // @section pre_body_vjp
 
 
@@ -80,29 +67,19 @@ static_assert(NAPROF <= 32, "one profile counter per lane");
 // same recursion carries channel 2 (s = a~ at v = 0 without gravity: W = AL2, V = A2)
 __device__ __forceinline__ void adj_twist(int b, const float* Q, const float* z, const float* r, const float* Wp,
                                           const float* Vp, const float* s, float sb, float* W, float* V) {
-// @if FOREST
   const int jt = JT_OF(b);
   if (jt == JFREE) {
     const float* sr = s + c_dadr[b];
     qrot(Q, sr + 3, W);
     for (int k = 0; k < 3; k++) V[k] = sr[k];
-// @else
-  if (b == 1) {
-    qrot(Q, s + 3, W);
-    for (int k = 0; k < 3; k++) V[k] = s[k];
-// @endif
     return;
   }
   float u[3];
   cross(Wp, r, u);
-// @if FOREST
   if (jt == JSLIDE)  // W = W_p, V = V_p + W_p x r + z s
     for (int k = 0; k < 3; k++) { W[k] = Wp[k]; V[k] = Vp[k] + u[k] + z[k] * sb; }
   else
     for (int k = 0; k < 3; k++) { W[k] = Wp[k] + z[k] * sb; V[k] = Vp[k] + u[k]; }
-// @else
-  for (int k = 0; k < 3; k++) { W[k] = Wp[k] + z[k] * sb; V[k] = Vp[k] + u[k]; }
-// @endif
 }
 
 // @section mid_a
@@ -115,7 +92,6 @@ __device__ __forceinline__ void adj_twist(int b, const float* Q, const float* z,
 // version differed by an ulp in 30% of the bodies' quaternions)
 __device__ __forceinline__ void adj_poses(Adj& s, int lane) {
   const int b = lane, d = b < NB ? c_depth[b] : -1, p = b < NB ? c_parent[b] : 0;
-// @if FOREST
   if (lane == 0) {  // the world body, at rest, with gravity as its acceleration (the forward's substep_pre)
     s.Q[0][0] = 1.f; s.Q[0][1] = s.Q[0][2] = s.Q[0][3] = 0.f;
 #if FEAT_WORLD_FORCES && PW_GRAV >= 0
@@ -125,23 +101,15 @@ __device__ __forceinline__ void adj_poses(Adj& s, int lane) {
 #endif
   }
   __syncwarp();
-// @endif
   for (int L = 1; L <= MAXD; L++) {
-// @if FOREST
     if (d == L) {
       const float *Qp = s.Q[p], *Xp = s.X[p];
 #if NFIX
       if (c_fixb[b] >= 0) { Qp = s.fixq[c_fixb[b]]; Xp = s.fixx[c_fixb[b]]; }  // (a fixture's moving part)
 #endif
       fwd_body(b, Qp, Xp, s.W[p], s.V[p], s.AL[p], s.A[p], s.q, s.v, s.a, s.Q[b], s.X[b], s.W[b], s.V[b],
-// @else
-    if (d == L)
-      fwd_body(b, s.Q[p], s.X[p], s.W[p], s.V[p], s.AL[p], s.A[p], s.q, s.v, s.a, s.Q[b], s.X[b], s.W[b], s.V[b],
-// @endif
                s.AL[b], s.A[b]);
-// @if FOREST
     }
-// @endif
     __syncwarp();
   }
 }
@@ -155,23 +123,15 @@ __device__ __noinline__ void adj_tree_down(Adj& s, const float* lam, const float
   const int b = lane, d = b < NB ? c_depth[b] : -1, p = b < NB ? c_parent[b] : 0;
   // what does not depend on the parent's twists comes before the sweep (off the levels' chain): r_b and the three
   // seeds at the body's dof
-// @if FOREST
   const int i = b >= 1 && b < NB ? c_dadr[b] : 0;
   if (lane == 0)  // the world body's channel 2 and twists (the parent of the hinge / slide roots)
     for (int k = 0; k < 3; k++) s.AL2[0][k] = s.A2[0][k] = s.Wl[0][k] = s.Vl[0][k] = s.Wy[0][k] = s.Vy[0][k] = 0.f;
-// @else
-  const int i = b >= 2 && b < NB ? c_dadr[b] : 0;
-// @endif
   float r[3];
   for (int k = 0; k < 3; k++) r[k] = b < NB ? s.X[b][k] - s.X[p][k] : 0.f;
   const float sa = s.at[i], sl = lam[i], sy = ny[i];
   for (int L = 1; L <= MAXD; L++) {
     if (d == L) {
-// @if FOREST
       if (JT_OF(b) != JFREE) qrot(s.Q[b], c_axis + 3 * b, s.z[b]);
-// @else
-      if (b >= 2) qrot(s.Q[b], c_axis + 3 * b, s.z[b]);
-// @endif
       adj_twist(b, s.Q[b], s.z[b], r, s.AL2[p], s.A2[p], s.at, sa, s.AL2[b], s.A2[b]);
       adj_twist(b, s.Q[b], s.z[b], r, s.Wl[p], s.Vl[p], lam, sl, s.Wl[b], s.Vl[b]);
       adj_twist(b, s.Q[b], s.z[b], r, s.Wy[p], s.Vy[p], ny, sy, s.Wy[b], s.Vy[b]);
@@ -185,7 +145,6 @@ __device__ __noinline__ void adj_tree_down(Adj& s, const float* lam, const float
                    s.bW[b], s.bAL[b], s.bA[b], s.bAL2[b], s.bA2[b], s.bWl[b], s.bVl[b], s.bWy[b], s.bVy[b], s.tb[b]);
     for (int k = 0; k < 3; k++) s.fb[b][k] = 0.f;
   }
-// @if FOREST
 #if FEAT_WORLD_FORCES
   __syncwarp();
   {  // world_forces: the external wrenches' VJP and the cotangents of the wrenches and of gravity
@@ -227,7 +186,6 @@ __device__ __noinline__ void adj_tree_down(Adj& s, const float* lam, const float
 #endif
   }
 #endif
-// @endif
   __syncwarp();
   for (int i = lane; i < NV; i += 32) { s.Pq[i] = 0.f; s.Pv[i] = 0.f; }
   __syncwarp();
@@ -251,15 +209,10 @@ __device__ __noinline__ void adj_tree_up(Adj& s, const float* lam, const float* 
       }
       const float* Wb = s.W[b];
       for (int i = 0; i < c_nchild[b]; i++) {
-// @if FOREST
         const int c = c_child[NCH * b + i];
-// @else
-        const int c = c_child[3 * b + i];
-// @endif
         float r[3], zv[3], vc = s.v[c_dadr[c]];
         for (int k = 0; k < 3; k++) { r[k] = s.X[c][k] - s.X[b][k]; zv[k] = s.z[c][k] * vc; }
         const float *cW = s.bW[c], *cAL = s.bAL[c], *cA = s.bA[c];
-// @if FOREST
         // channel 1: W_c = W_b + z qd, AL_c = AL_b + z qdd + W_b x z qd, A_c = A_b + AL_b x r + W_b x (W_b x r);
         // a slide child: W_c = W_b, AL_c = AL_b, A_c = A_b + AL_b x r + W_b x (W_b x r) + 2 W_b x z qd + z qdd
         if (JT_OF(c) == JSLIDE) {
@@ -269,11 +222,6 @@ __device__ __noinline__ void adj_tree_up(Adj& s, const float* lam, const float* 
           cross(zv, cAL, t);
           for (int k = 0; k < 3; k++) bW[k] += cW[k] + t[k];
         }
-// @else
-        // channel 1: W_c = W_b + z qd, AL_c = AL_b + z qdd + W_b x z qd, A_c = A_b + AL_b x r + W_b x (W_b x r)
-        cross(zv, cAL, t);
-        for (int k = 0; k < 3; k++) bW[k] += cW[k] + t[k];
-// @endif
         cross(Wb, r, u);
         cross(u, cA, t);
         for (int k = 0; k < 3; k++) bW[k] += t[k];
@@ -293,18 +241,13 @@ __device__ __noinline__ void adj_tree_up(Adj& s, const float* lam, const float* 
         cross(r, s.fb[c], t);
         for (int k = 0; k < 3; k++) { F[k] += s.fb[c][k] - s.rb[c][k]; N[k] += s.tb[c][k] + t[k]; }
       }
-// @if FOREST
       const int jt = JT_OF(b);
       if (jt != JFREE) {
-// @else
-      if (b >= 2) {
-// @endif
         const int i = c_dadr[b];
         const float *z = s.z[b], *Wp = s.W[p];
         const float qd = s.v[i];
         float zb[3], rb[3];
         cross(Wp, z, t);
-// @if FOREST
         if (jt == JSLIDE) {  // qd in A only (2 W_p x z qd); z in A, A2, Vl, Vy
           s.Pv[i] += 2.f * dot3(bA, t);
           cross(bA, Wp, t);
@@ -316,12 +259,6 @@ __device__ __noinline__ void adj_tree_up(Adj& s, const float* lam, const float* 
           for (int k = 0; k < 3; k++)
             zb[k] = qd * (bW[k] + t[k]) + s.a[i] * bAL[k] + s.at[i] * bAL2[k] + lam[i] * bWl[k] + ny[i] * bWy[k];
         }
-// @else
-        s.Pv[i] += dot3(z, bW) + dot3(bAL, t);
-        cross(bAL, Wp, t);
-        for (int k = 0; k < 3; k++)
-          zb[k] = qd * (bW[k] + t[k]) + s.a[i] * bAL[k] + s.at[i] * bAL2[k] + lam[i] * bWl[k] + ny[i] * bWy[k];
-// @endif
         cross(bA, s.AL[p], rb);
         cross(bA, Wp, u);
         cross(u, Wp, t);
@@ -334,59 +271,27 @@ __device__ __noinline__ void adj_tree_up(Adj& s, const float* lam, const float* 
         for (int k = 0; k < 3; k++) rb[k] += t[k];
         cross(z, zb, t);  // z_b = R_b axis rotates with the body
         for (int k = 0; k < 3; k++) { N[k] += t[k]; F[k] += rb[k]; s.rb[b][k] = rb[k]; }
-// @if FOREST
         // slide: the subtree's translation along z (z . F), hinge: z . N, with explicit roundings: the contraction the
         // generic build (both products, then the select) compiled to, which the specialized one would not pick alone
         const float* zN = jt == JSLIDE ? F : N;
         s.Pq[i] += __fmaf_rn(z[2], zN[2], __fmaf_rn(z[1], zN[1], __fmul_rn(z[0], zN[0])));
       } else {  // free root: W = R w, AL = R a_w, AL2, Wl, Wy likewise; its A, A2, V's do not depend on the pose
-// @else
-        s.Pq[i] += dot3(z, N);
-      } else {  // root: W_1 = R_1 w, AL_1 = R_1 a_w, AL2_1, Wl_1, Wy_1 likewise; its A, A2, V's do not depend on the pose
-// @endif
         float l[3];
-// @if FOREST
         const int d0 = c_dadr[b];
         qrot_inv(s.Q[b], bW, l);
         for (int k = 0; k < 3; k++) s.Pv[d0 + 3 + k] += l[k];
         cross(s.W[b], bW, t);
-// @else
-        qrot_inv(s.Q[1], bW, l);
-        for (int k = 0; k < 3; k++) s.Pv[3 + k] += l[k];
-        cross(s.W[1], bW, t);
-// @endif
         for (int k = 0; k < 3; k++) N[k] += t[k];
-// @if FOREST
         cross(s.AL[b], bAL, t);
-// @else
-        cross(s.AL[1], bAL, t);
-// @endif
         for (int k = 0; k < 3; k++) N[k] += t[k];
-// @if FOREST
         cross(s.AL2[b], bAL2, t);
-// @else
-        cross(s.AL2[1], bAL2, t);
-// @endif
         for (int k = 0; k < 3; k++) N[k] += t[k];
-// @if FOREST
         cross(s.Wl[b], bWl, t);
-// @else
-        cross(s.Wl[1], bWl, t);
-// @endif
         for (int k = 0; k < 3; k++) N[k] += t[k];
-// @if FOREST
         cross(s.Wy[b], bWy, t);
-// @else
-        cross(s.Wy[1], bWy, t);
-// @endif
         for (int k = 0; k < 3; k++) N[k] += t[k];
-// @if FOREST
         qrot_inv(s.Q[b], N, l);
         for (int k = 0; k < 3; k++) { s.Pq[d0 + k] += F[k]; s.Pq[d0 + 3 + k] += l[k]; }
-// @else
-        qrot_inv(s.Q[1], N, l);
-        for (int k = 0; k < 3; k++) { s.Pq[k] += F[k]; s.Pq[3 + k] += l[k]; }
-// @endif
       }
       for (int k = 0; k < 3; k++) {  // publish for the parent
         s.bW[b][k] = bW[k]; s.bAL[b][k] = bAL[k]; s.bA[b][k] = bA[k]; s.bAL2[b][k] = bAL2[k]; s.bA2[b][k] = bA2[k];
@@ -403,7 +308,6 @@ __device__ __noinline__ void adj_tree_up(Adj& s, const float* lam, const float* 
 // abar = a_adv bar = h v' bar. w' = v'_rot rebuilt as the forward computes it (fmaf), bitwise the same
 __device__ void adj_integrator(Adj& s, int lane) {
   const float h = c_misc[0];
-// @if FOREST
 #ifdef JT_FREE_DOF  // (source.joint_header) the hinge / slide dofs one per lane, then the free bodies
   for (int i = lane; i < NV; i += 32)
     if (!JT_FREE_DOF(i)) s.vbar[i] += h * s.qbar[DQADR(i)];
@@ -419,119 +323,18 @@ __device__ void adj_integrator(Adj& s, int lane) {
     }
 #endif
     for (int k = 0; k < 3; k++) s.vbar[d0 + k] += h * s.qbar[qa + k];
-// @else
-  for (int i = lane; i < NV; i += 32) {
-    if (i < 3) s.vbar[i] += h * s.qbar[i];
-    else if (i >= 6) s.vbar[i] += h * s.qbar[i + 1];
-  }
-  if (lane == 0) {
-// @endif
     float w[3], qb[4], wb[3];
-// @if FOREST
     for (int k = 0; k < 3; k++) w[k] = fmaf(h, s.aadv[d0 + 3 + k], s.v[d0 + 3 + k]);
     quat_integrate_vjp(s.q + qa + 3, w, h, s.qbar + qa + 3, qb, wb);
     for (int k = 0; k < 4; k++) s.qbar[qa + 3 + k] = qb[k];
     for (int k = 0; k < 3; k++) s.vbar[d0 + 3 + k] += wb[k];
-// @else
-    for (int k = 0; k < 3; k++) w[k] = fmaf(h, s.aadv[3 + k], s.v[3 + k]);
-    quat_integrate_vjp(s.q + 3, w, h, s.qbar + 3, qb, wb);
-    for (int k = 0; k < 4; k++) s.qbar[3 + k] = qb[k];
-    for (int k = 0; k < 3; k++) s.vbar[3 + k] += wb[k];
-// @endif
   }
   __syncwarp();
   for (int i = lane; i < NV; i += 32) s.abar[i] = h * s.vbar[i];
   __syncwarp();
 }
 
-// @if FOREST
 #if FEAT_FREE_GYRO
-// @else
-// A1 / A2, from abar = a_adv bar: y = Q^-1 a_adv bar (L_Q), abar = a* bar = M y = a_adv bar - h kv y (Q = M + h
-// diag(kv) and Q y = a_adv bar; exact to rounding, unlike the product form L_Q (L_Q' y) - h kv y, whose float32 error
-// grows with cond(Q) ~ 4e3), ny = -y, lam = H^-1 a* bar (L_H). rec: the substep's record
-// (the factors, read once: streaming loads)
-__device__ __noinline__ void adj_solves(Adj& s, const float* rec, int lane) {
-  LANE_BOUND(lane);
-  const float h = c_misc[0];
-  for (int e = lane; e < NTRI; e += 32) s.L[e] = __ldcs(rec + OFF_LQ + e);
-  for (int i = lane; i < NV; i += 32) s.y[i] = s.abar[i];
-  tri_solve_packed(s.L, s.y, lane);
-  for (int i = lane; i < NV; i += 32) { s.abar[i] -= h * KVI(i) * s.y[i]; s.ny[i] = -s.y[i]; }
-  __syncwarp();
-  APROF(APROF_SOLVE_Q);
-#ifdef DK_ADJ_DEBUG
-  {  // |M a*| for the residual check's scale
-    tri_mul_llt(s.L, s.a, s.tmp, s.did, lane);
-    float acc = 0.f;
-    for (int i = lane; i < NV; i += 32) { float x = s.did[i] - h * KVI(i) * s.a[i]; acc += x * x; }
-    acc = warp_sum(acc);
-    if (lane == 0) s.ma_norm = sqrtf(acc);
-    __syncwarp();
-  }
-#endif
-  for (int e = lane; e < NTRI; e += 32) s.L[e] = __ldcs(rec + OFF_LH + e);
-  for (int i = lane; i < NV; i += 32) s.lam[i] = s.abar[i];
-  tri_solve_packed(s.L, s.lam, lane);
-}
-
-// lam on the dofs whose actuator force is not clamped (the record's mask; MuJoCo Warp's actuator_lam), 0 elsewhere
-__device__ __forceinline__ float lam_unclamped(const Adj& s, int i) {
-  return i >= 6 && !((s.clamp[i >> 5] >> (i & 31)) & 1u) ? s.lam[i] : 0.f;
-}
-
-#if DK_ADJ_CLAMP_KV == 2
-// the soft clamp's lam~ (DK_ADJ_CLAMP_KV=2): lam on an unclamped dof (lam_unclamped's value),
-// w lam on a clamped one (the record's mask), w = exp(-o / delta), o = max((|f| - tau_max) / tau_max, 0) the relative
-// overshoot of the unclamped PD force f = kp (u - q) - kv v at the substep's input (the forward's expression; the
-// model's clamp is per dof: jnt_actfrcrange of the dof's hinge, symmetric, one gear-1 actuator per hinge,
-// source.constants asserts it), delta = s.soft. A dof clamped by the tape whose recomputed f rounds to within its
-// bound gets o = 0, w = 1 (the derivative is continuous at the bound, so the FMA contraction of f does not matter as
-// it would for the mask). delta <= 0, or w underflowing to 0, gives 0: the build with DK_ADJ_CLAMP_KV=1 bitwise
-__device__ __forceinline__ float lam_soft(const Adj& s, int i) {
-  if (i < 6) return 0.f;
-  if (!((s.clamp[i >> 5] >> (i & 31)) & 1u)) return s.lam[i];
-  if (!(s.soft > 0.f)) return 0.f;
-  const float f = c_kp[i] * (s.u[i - 6] - s.q[i + 1]) - c_kv[i] * s.v[i], fmax = c_frclim[i];
-  const float w = expf(-fmaxf((fabsf(f) - fmax) / fmax, 0.f) / s.soft);
-  return w > 0.f ? w * s.lam[i] : 0.f;
-}
-#define LAM_ACT(s, i) lam_soft(s, i)
-#else
-#define LAM_ACT(s, i) lam_unclamped(s, i)
-#endif
-
-// A8: the actuator's part of P (P_q += kp lam~, P_v += kv lam (DK_ADJ_CLAMP_KV: kv lam~), u bar +=
-// kp lam~; DK_ADJ_CLAMP_KV=2: lam~ of lam_soft), then the substep's input cotangents q bar = q bar_dir -
-// dof_to_qpos(P_q; xi_k) (MuJoCo Warp's _dof_to_qpos: 2 xi (0, P_rot), xi not normalized) and v bar = v' bar - P_v
-__device__ void adj_compose(Adj& s, int lane) {
-  for (int i = 6 + lane; i < NV; i += 32) {
-    float lt = LAM_ACT(s, i), kl = c_kp[i] * lt;
-    s.Pq[i] += kl;
-    s.Pv[i] += c_kv[i] * (DK_ADJ_CLAMP_KV ? lt : s.lam[i]);
-    s.ubar[i - 6] += kl;
-  }
-  __syncwarp();
-  for (int i = lane; i < NV; i += 32) {
-    if (i < 3) s.qbar[i] -= s.Pq[i];
-    else if (i >= 6) s.qbar[i + 1] -= s.Pq[i];
-    s.vbar[i] -= s.Pv[i];
-  }
-  if (lane == 0) {
-    float g[4] = {0.f, s.Pq[3], s.Pq[4], s.Pq[5]}, t[4];
-    qmul(s.q + 3, g, t);
-    for (int k = 0; k < 4; k++) s.qbar[3 + k] -= 2.f * t[k];
-  }
-  __syncwarp();
-}
-
-#if DK_ADJ_STAGE >= 2
-// kbimp_d and efc_D_d of one row in a single non-inlined copy for the limit rows and the contacts (their solimp power
-// branch inlines powf): out = (k, b, imp, dimp, D, dD) of the row with impedance parameters solref, solimp at pos and
-// invweight invw, the forward's expressions (substep_pre). ADJ_SOLIMP_POWER (header(m): the model's rows share one
-// power, 2 for mjlab's G1) replaces solimp[4] by that constant, the same value: kbimp's and kbimp_d's branches on the
-// power fold at compile time and powf is not compiled for the powers 1 and 2 (1324 -> 310 SASS instructions)
-// @endif
 // @section mid_b_forest
 #endif
 // A1 / A2, from abar = a_adv bar: y = Q^-1 a_adv bar (L_Q), abar = a* bar = M y = a_adv bar - h kv y (Q = M + h
@@ -745,16 +548,10 @@ __device__ void adj_compose(Adj& s, int lane) {
 // primitive's VJP (adj_pair_geom with the cotangents) and geom_to_body_vjp of both geoms (the floor takes none). Writes
 // cs[CS_N] (the lane's registers): W_v, W_a, W_lam, p, the geometry's (f bar, tau bar) of body 1 and of body 2.
 // Returns the replayed distance. dbg (-DDK_ADJ_DEBUG, may be null): the contact's debug entries
-// @if FOREST
 // @slot noslip_psi
 // @slot world_params_partials
 // @slot surrogate_partials
 // @slot body_params_contact
-// @slot contact_vjp_dev
-#if FEAT_CONTACT_VJP
-template <bool CGPRE>
-#endif
-// @endif
 __device__ __forceinline__ float adj_contact_one(Adj& s, int c, int pair, int slot, unsigned zone, float* cs,
                                                  float* dbg) {
   const int g1 = PG1(pair), g2 = PG2(pair), b1 = c_gbody[g1], b2 = c_gbody[g2], dim = PDIM(pair);
@@ -767,39 +564,17 @@ __device__ __forceinline__ float adj_contact_one(Adj& s, int c, int pair, int sl
   float Vv[3] = {0.f, 0.f, 0.f}, Va[3] = {0.f, 0.f, 0.f}, Vl[3] = {0.f, 0.f, 0.f};
   float Ov[3] = {0.f, 0.f, 0.f}, Oa[3] = {0.f, 0.f, 0.f}, Ol[3] = {0.f, 0.f, 0.f};
   const unsigned m1 = c_ancmask[b1], m2 = c_ancmask[b2], sup = m1 ^ m2;  // body bits on exactly one chain
-// @if FOREST
   // the support's dofs, body by body in ascending order (the forest engine): a free body's translations (columns e_k)
   // and rotations (z = R e_k about its origin), a hinge's (z x (p - x)), a slide's (column z, no angular part)
   unsigned hb = sup & ~1u;  // (bit 0: the world)
-// @else
-  if ((sup >> 1) & 1u) {  // the root in the support (a floor contact): its translations, columns e_k
-    const float sg = (m2 >> 1) & 1u ? 1.f : -1.f;
-    for (int t = 0; t < 3; t++) { Vv[t] = sg * s.v[t]; Va[t] = sg * s.a[t]; Vl[t] = sg * s.lam[t]; }
-  }
-  // the support's rotational dofs in ascending order, the same terms in the same order as a loop over all dofs that
-  // skips the others (a lane runs only its own, about half of the 32): the root's rotations 3, 4, 5 if the root is
-  // in the support, then one hinge dof i = b + ADJ_HINGE_DOF0 per body bit b >= 2, lowest first (header(m) asserts it)
-  unsigned hb = sup & ~3u;  // the support's hinge bodies (bit 0: the world, 1: the root)
-  int i = (sup >> 1) & 1u ? 3 : (hb ? __ffs(hb) - 1 + ADJ_HINGE_DOF0 : NV);
-// @endif
 #pragma unroll 1
-// @if FOREST
   while (hb) {
     const int bi = __ffs(hb) - 1;
     hb &= hb - 1u;
     const float sg = (m2 >> bi) & 1u ? 1.f : -1.f;
     const int jt = JT_OF(bi), d0 = c_dadr[bi];
     float r[3];
-// @else
-  for (; i < NV; i = i < 5 ? i + 1 : (hb ? __ffs(hb) - 1 + ADJ_HINGE_DOF0 : NV)) {
-    const int bi = i < 6 ? 1 : i - ADJ_HINGE_DOF0;
-    if (i >= 6) hb &= hb - 1u;
-    const float sg = (m2 >> bi) & 1u ? 1.f : -1.f, vi = sg * s.v[i], ai = sg * s.a[i], li = sg * s.lam[i];
-    const float* z = i < 6 ? s.zr[i - 3] : s.z[bi];
-    float r[3], col[3];
-// @endif
     for (int t = 0; t < 3; t++) r[t] = p[t] - s.X[bi][t];
-// @if FOREST
     // one rotational dof i with axis z (the free body's R e_k, a hinge's z): column z x r, angular part z
     auto rot_dof = [&](int i, const float* z) {
       const float vi = sg * s.v[i], ai = sg * s.a[i], li = sg * s.lam[i];
@@ -824,15 +599,8 @@ __device__ __forceinline__ float adj_contact_one(Adj& s, int c, int pair, int sl
       for (int t = 0; t < 3; t++) { Vv[t] += vi * z[t]; Va[t] += ai * z[t]; Vl[t] += li * z[t]; }
     } else {
       rot_dof(d0, s.z[bi]);
-// @else
-    cross(z, r, col);
-    for (int t = 0; t < 3; t++) {
-      Vv[t] += vi * col[t]; Va[t] += ai * col[t]; Vl[t] += li * col[t];
-      Ov[t] += vi * z[t]; Oa[t] += ai * z[t]; Ol[t] += li * z[t];
-// @endif
     }
   }
-// @if FOREST
 #if OBJ_VEL
   const int oe = pair >= NPAIR && (slot >> 8) >= OBJ_E0 ? (slot >> 8) - OBJ_E0 : -1;  // (OBJ_VEL) its slot
   if (oe >= 0) {  // (forest_engine.terrain, OBJ_VEL) relative to the slot's surface
@@ -842,34 +610,14 @@ __device__ __forceinline__ float adj_contact_one(Adj& s, int c, int pair, int sl
     for (int t = 0; t < 3; t++) { Vv[t] -= u[t]; Ov[t] -= ov[3 + t]; Va[t] -= A[t]; Oa[t] -= ov[12 + t]; }
   }
 #endif
-// @endif
-// @if FOREST
-#if FEAT_CONTACT_VJP
-  float cg_fbe[4] = {0.f, 0.f, 0.f, 0.f}, cg_Ft[3] = {0.f, 0.f, 0.f}, cg_pb[3] = {0.f, 0.f, 0.f};
-  float cg_dmu = 0.f;  // (contact_vjp) the explicit friction derivative
-  const bool cgo = s.cgt || s.cgw;  // (contact_vjp) the substep has cotangents
-  if (cgo) cg_row(s, c, pair, dim, mu, fr, p, cg_fbe, cg_Ft, cg_pb);
-  if (CGPRE) {  // (contact_vjp) the pre-pass: w = -D sum_e fbe_e u_e and the contact point
-    cg_wa(fr, mu, dim, zone, D, cg_fbe, cs);
-    for (int t = 0; t < 3; t++) cs[3 + t] = p[t];
-    (void)br; (void)nu; (void)dimp; (void)dD;
-    return d;
-  }
-#endif
-// @endif
   float Wv[3], Wa[3], Wl[3], cot[13], fg[12];  // cot = (d bar, p bar, frame bar): adj_contact_geom's cotangent
-// @if FOREST
 #if HAS_CONDIM4
   float AWv[3], AWa[3], AWl[3];
   contact_psi_vjp(Vv, Va, Vl, fr, mu, dim, zone, d, D, dD, k, b, imp, dimp, Wv, Wa, Wl, cot, cot + 4, Ov, Oa, Ol,
                   dim == 4 ? PMUS(pair) : 0.f, AWv, AWa, AWl);
 #else
-// @endif
   contact_psi_vjp(Vv, Va, Vl, fr, mu, dim, zone, d, D, dD, k, b, imp, dimp, Wv, Wa, Wl, cot, cot + 4);
-// @if FOREST
 #endif
-// @endif
-// @if FOREST
 #if OBJ_VEL
   float og[24];  // (OBJ_VEL) the slot's motion cotangents (18), then the pose partials' contact parts (6)
 #pragma unroll
@@ -899,63 +647,28 @@ __device__ __forceinline__ float adj_contact_one(Adj& s, int c, int pair, int sl
     for (int t = 0; t < 3; t++) og[21 + t] -= x[t];
   }
 #endif
-// @endif
-// @if FOREST
 #if OBJ_MAT
   if (om_e >= 0 && zone)  // (OBJ_MAT) the slot material's partials (P sign)
     contact_param_vjp(Vv, Va, Vl, fr, mu, dim, zone, d, D, k, b, imp, contact_invw(pair, mu), sref, simp, mg
-#if FEAT_CONTACT_VJP
-                      , cg_fbe
-#endif
                       );
 #endif
-// @endif
   cot[1] = cot[2] = cot[3] = 0.f;
   contact_pbar_motion(Wv, Wa, Wl, Ov, Oa, Ol, cot + 1);
-// @if FOREST
-#if FEAT_CONTACT_VJP
-  if (cgo)  // (contact_vjp) the words' geometry, F's frame, the moments' arm
-    cg_dmu = cg_geom(s, c, pair, dim, mu, zone, fr, p, Vv, Va, d, D, k, b, imp, cg_Ft, cg_pb, cot, cgx);
-#if FEAT_CVJP_PP
-#if FEAT_CVJP_EMMU
-  if (PFOOT(pair) && zone && !em_mu) pp[6] -= cg_dmu;  // (contact_vjp: the frame forces' mu, world_params)
-#else
-  if (PFOOT(pair) && zone) pp[6] -= cg_dmu;  // (contact_vjp: the frame forces' mu, world_params)
-#endif
-#endif
-#if FEAT_CVJP_MG
-  if (om_e >= 0 && zone) mg[6] -= cg_dmu;  // (contact_vjp: the frame forces' mu, OBJ_MAT)
-#endif
-  (void)cg_dmu;
-#endif
-// @endif
   for (int t = 0; t < 12; t++) fg[t] = 0.f;
-// @if FOREST
   // @slot contact_pre_prim
   if (zone
 #if FEAT_SURROGATE
       || s.sur_mu > 0.f
-#elif FEAT_CONTACT_VJP
-      || cgo
 #endif
       ) {  // the primitive's VJP (it replays again) and the geoms' pose cotangents on their bodies
-// @else
-  if (zone) {  // the primitive's VJP (it replays again) and the geoms' pose cotangents on their bodies
-// @endif
     float d2, p2[3], fr2[9], nu2, gb[12];
-// @if FOREST
     // (NablaMimic 0024) ptxas/nvcc 12 codegen barrier before divergent adj_pair_geom VJP call (without it, converged
     // CCD crashed in heightfield scenes with an OOB SMEM read). Uses __activemask() because there is no cross-lane
     // data exchange here and replay_guard / contact_vjp can exit early per lane (a static pre-branch mask would deadlock).
-// @else
-    // (NablaMimic 0024) ptxas/nvcc 12 codegen barrier before divergent adj_pair_geom VJP call (no cross-lane exchange;
-    // replay_guard can return early per lane so a static pre-branch mask would deadlock).
-// @endif
     __syncwarp(__activemask());
     adj_pair_geom(pair, slot, s.gx, s.gq, &d2, p2, fr2, &nu2, cot, gb);
     if (b1) geom_to_body_vjp(s.gx[g1], s.X[b1], gb, gb + 3, fg, fg + 3);
     geom_to_body_vjp(s.gx[g2], s.X[b2], gb + 6, gb + 9, fg + 6, fg + 9);
-// @if FOREST
 #if FEAT_FOOT_OFFSET
     if (fo_C != 0.f) {  // (foot_offset) the x term on the foot's pose
       const float r[3] = {p[0] - s.X[b2][0], p[1] - s.X[b2][1], p[2] - s.X[b2][2]};
@@ -964,13 +677,11 @@ __device__ __forceinline__ float adj_contact_one(Adj& s, int c, int pair, int sl
       for (int t = 0; t < 3; t++) { fg[6 + t] -= fo_C * fo_aw[t]; fg[9 + t] += fo_C * u[t]; }
     }
 #endif
-// @endif
   }
   for (int t = 0; t < 3; t++) {
     cs[t] = Wv[t]; cs[3 + t] = Wa[t]; cs[6 + t] = Wl[t]; cs[9 + t] = p[t];
   }
   for (int t = 0; t < 12; t++) cs[12 + t] = fg[t];
-// @if FOREST
 #if OBJ_VEL
   if (oe >= 0) {  // (OBJ_VEL) the slot pose's partials without the robot geom's terms
     const float *ov = obj_vel(oe), *ob = dk_obj + 15 * oe;
@@ -986,12 +697,9 @@ __device__ __forceinline__ float adj_contact_one(Adj& s, int c, int pair, int sl
 #pragma unroll
   for (int t = 0; t < 24; t++) cs[CS_OV + t] = og[t];  // (OBJ_VEL)
 #endif
-// @endif
-// @if FOREST
 #if HAS_CONDIM4
   for (int t = 0; t < 3; t++) { cs[24 + t] = AWv[t]; cs[27 + t] = AWa[t]; cs[30 + t] = AWl[t]; }
 #endif
-// @endif
 #ifdef DK_ADJ_DEBUG
   if (dbg) {  // replay, cotangents, rows (x, kink, force) and the state groups' diagnostics (reference.adjoint_groups)
     dbg[DBG_CON_DIST + c] = d;
@@ -1046,11 +754,9 @@ __device__ __forceinline__ float adj_contact_one(Adj& s, int c, int pair, int sl
 // of its body. Adds to s.fb, s.tb (bodies) and s.Pv (dofs): a fixed order, independent of scheduling. DK_ADJ_STAGE 2:
 // plane contacts only (records with self contacts set ADJ_ROWS_SKIPPED). DBG: the debug build's pass by source, which
 // writes every contact's debug entries (also without a quadratic row) to dbg; production: <false> (see adj_limits)
-// @if FOREST
 #ifndef FEAT_ROOT_SPREAD
 #define FEAT_ROOT_SPREAD 0
 #endif
-// @endif
 template <bool DBG>
 __device__ __noinline__ void adj_contacts(Adj& s, int lane, float* dbg_in) {
   LANE_BOUND(lane);
@@ -1059,14 +765,9 @@ __device__ __noinline__ void adj_contacts(Adj& s, int lane, float* dbg_in) {
   // ncon through votes (uniform_int, step.py), and UNIFORM for the per-contact branches: the batch loops and the
   // shuffles in them are then uniform for the compiler (no divergence checks; see step.py UNIFORM). Without the votes
   // the shuffles cost 5% of k_adjoint (RTX 3090, at 6 worlds per SM)
-// @if FOREST
   const int ncon = uniform_int(s.hdr & 255, 8), nlim = ((unsigned)s.hdr >> 18) & 63;
-// @else
-  const int ncon = uniform_int(s.hdr & 255, 8), nlim = ((unsigned)s.hdr >> 16) & 255;
-// @endif
   for (int g = lane; g < NGEOMC; g += 32) {  // geom_poses (step.py)
     const int b = c_gbody[g];
-// @if FOREST
 #if NFIX
     if (c_fixg[g] >= 0) { geom_pose(g, s.fixq[c_fixg[g]], s.fixx[c_fixg[g]], s.gx[g], s.gq[g]); continue; }
 #endif
@@ -1075,13 +776,6 @@ __device__ __noinline__ void adj_contacts(Adj& s, int lane, float* dbg_in) {
 #else
     geom_pose(g, s.Q[b], s.X[b], s.gx[g], s.gq[g]);
 #endif
-// @else
-    geom_pose(g, s.Q[b], s.X[b], s.gx[g], s.gq[g]);
-  }
-  if (lane < 3) {
-    const float e[3] = {lane == 0 ? 1.f : 0.f, lane == 1 ? 1.f : 0.f, lane == 2 ? 1.f : 0.f};
-    qrot(s.Q[1], e, s.zr[lane]);
-// @endif
   }
 #ifdef DK_ADJ_DEBUG
   if (dbg) {
@@ -1101,7 +795,6 @@ __device__ __noinline__ void adj_contacts(Adj& s, int lane, float* dbg_in) {
   APROF_COUNT(APROF_COUNT_CONTACTS, ncon);
   APROF(APROF_CONTACT_SETUP);
   const unsigned below = (1u << lane) - 1u;
-// @if FOREST
   const bool body = lane >= 1 && lane < NB;
 #if FEAT_ROOT_SPREAD && DK_ADJ_SPREAD
   // (root_spread) the spare lanes 0, 31, 30, .. in pairs: rotation dofs 1, 2 of the free bodies ADJ_SPREAD_BODY(k)
@@ -1135,15 +828,9 @@ __device__ __noinline__ void adj_contacts(Adj& s, int lane, float* dbg_in) {
     for (int k = 0; k < 3; k++) zl[0][k] = s.z[rb][k];
 #endif
   int ntri = 0, nquad = 0;  // condim-3 / 4 contacts before the batch (condim 4: 6 rows)
-// @else
-  const bool body = lane >= 1 && lane < NB, rot = lane == 0 || lane == 31;
-  const int rb = body ? lane : 1, rk = lane == 0 ? 1 : (lane == 31 ? 2 : 0), di = rb >= 2 ? c_dadr[rb] : 3 + rk;
-  int ntri = 0;  // condim-3 contacts before the batch
-// @endif
   for (int c0 = 0; c0 < ncon; c0 += 32) {
     const int c = c0 + lane, nb = min(32, ncon - c0);
     const bool on = c < ncon;
-// @if FOREST
     const unsigned e = on ? s.con[c] : 0u;
 #if HAS_TERRAIN
     const unsigned x = on ? (s.telem[c >> 1] >> (16 * (c & 1))) & 0xFFFFu : 0u;  // (terrain: the element)
@@ -1152,14 +839,8 @@ __device__ __noinline__ void adj_contacts(Adj& s, int lane, float* dbg_in) {
     const int pair = e & 0xFFFFu, slot = e >> 16, dim = on ? PDIM(pair) : 0;
 #endif
     const unsigned b3 = __ballot_sync(0xffffffffu, dim >= 3);
-// @else
-    const unsigned e = on ? (s.con[c >> 1] >> (16 * (c & 1))) & 0xFFFFu : 0u;
-    const int pair = e & 511u, slot = e >> 9, dim = on ? PDIM(pair) : 0;
-    const unsigned b3 = __ballot_sync(0xffffffffu, dim == 3);
-// @endif
     const int r0 = nlim + c + 3 * (ntri + __popc(b3 & below));  // the contact's first row
     ntri += __popc(b3);
-// @if FOREST
 #if HAS_CONDIM4  // (condim 4: two more rows, the spin rows, shift the later contacts' rows)
     const unsigned b4 = __ballot_sync(0xffffffffu, dim == 4);
     const int r0x = r0 + 2 * (nquad + __popc(b4 & below));
@@ -1169,39 +850,21 @@ __device__ __noinline__ void adj_contacts(Adj& s, int lane, float* dbg_in) {
 #endif
     const bool use = on && DK_ADJ_CONTACTS && (DK_ADJ_STAGE >= 3 || c_gbody[PG1(pair)] == 0 || c_gbody[PG2(pair)] == 0)
                      && !PFROZEN(pair);  // (stage 2: a world geom on either side, e.g. a block on a box table)
-// @else
-    const bool use = on && (DK_ADJ_STAGE >= 3 || c_gbody[PG1(pair)] == 0);
-// @endif
     unsigned zone = 0u;
-// @if FOREST
     if (use && r0x < NEFC) {
       const int nr = min(dim >= 3 ? (dim == 4 ? 6 : 4) : 1, NEFC - r0x), w = r0x >> 5;
-// @else
-    if (use && r0 < NEFC) {
-      const int nr = min(dim == 3 ? 4 : 1, NEFC - r0), w = r0 >> 5;
-// @endif
       unsigned long long zz = s.zone[w];
       if (w + 1 < (NEFC + 31) / 32) zz |= (unsigned long long)s.zone[w + 1] << 32;
-// @if FOREST
       zone = (unsigned)(zz >> (r0x & 31)) & ((1u << nr) - 1u);
-// @else
-      zone = (unsigned)(zz >> (r0 & 31)) & ((1u << nr) - 1u);
-// @endif
     }
     bool bad = false;
     int cb = -1;  // body 1 | body 2 << 8 of a contact with a quadratic row, -1: nothing to add
     float cw[CS_N];  // the lane's contact (adj_contact_one), read by the body lanes by shuffles
 #pragma unroll
     for (int k = 0; k < CS_N; k++) cw[k] = 0.f;
-// @if FOREST
-#if FEAT_CONTACT_VJP
-    float cgx[CF_NFOOT ? 3 * CF_NFOOT : 1];  // (contact_vjp) the feet's origin cotangents
-    for (int k = 0; k < (CF_NFOOT ? 3 * CF_NFOOT : 1); k++) cgx[k] = 0.f;
-#endif
 #if OBJ_MAT
     float mg[7] = {0.f, 0.f, 0.f, 0.f, 0.f, 0.f, 0.f};  // (OBJ_MAT) its slot material's partials
 #endif
-// @endif
     if (use && (zone || dbg)) {  // a contact without a quadratic row adds nothing (MuJoCo Warp's _contact_any_active)
       bad = !(adj_contact_one(s, c, pair, slot, zone, cw, dbg) < 0.f);
       if (zone) cb = c_gbody[PG1(pair)] | c_gbody[PG2(pair)] << 8;
@@ -1211,10 +874,7 @@ __device__ __noinline__ void adj_contacts(Adj& s, int lane, float* dbg_in) {
     __syncwarp();
     APROF_COUNT(APROF_COUNT_CONTACTS_ACTIVE, __popc(__ballot_sync(0xffffffffu, cb >= 0)));
     APROF(APROF_CONTACT_ROWS);
-// @if FOREST
 // @slot terrain_mat_reduce
-// @endif
-// @if FOREST
 #if OBJ_VEL
     {  // (forest_engine.terrain, OBJ_VEL) the batch's object contacts' slot motion cotangents (after cb_coop)
       const int oe = cb >= 0 && pair >= NPAIR && (slot >> 8) >= OBJ_E0 ? (slot >> 8) - OBJ_E0 : -1;
@@ -1254,12 +914,7 @@ __device__ __noinline__ void adj_contacts(Adj& s, int lane, float* dbg_in) {
       }
     }
 #endif
-// @endif
-// @if FOREST
     float f[3] = {0.f, 0.f, 0.f}, t[3] = {0.f, 0.f, 0.f}, pt[3] = {0.f, 0.f, 0.f}, pv[3] = {0.f, 0.f, 0.f};
-// @else
-    float f[3] = {0.f, 0.f, 0.f}, t[3] = {0.f, 0.f, 0.f}, pt[3] = {0.f, 0.f, 0.f}, pv = 0.f;
-// @endif
 #pragma unroll 1
     for (int j = 0; j < nb; j++) {  // the batch in contact order
       const int cj = __shfl_sync(0xffffffffu, cb, j);
@@ -1268,14 +923,11 @@ __device__ __noinline__ void adj_contacts(Adj& s, int lane, float* dbg_in) {
       float w[CS_N];
 #pragma unroll
       for (int k = 0; k < 12; k++) w[k] = __shfl_sync(0xffffffffu, cw[k], j);
-// @if FOREST
 #if HAS_CONDIM4
 #pragma unroll
       for (int k = 24; k < 33; k++) w[k] = __shfl_sync(0xffffffffu, cw[k], j);
 #endif
-// @endif
       const unsigned i2 = (c_ancmask[c2] >> rb) & 1u, i1 = (c_ancmask[c1] >> rb) & 1u;
-// @if FOREST
 #if FEAT_ROOT_SPREAD && DK_ADJ_SPREAD
       if ((body || rot) && i1 != i2) {  // this lane's dofs in the support (contact_dof_vjp)
         const float sg = i2 ? 1.f : -1.f;
@@ -1313,18 +965,7 @@ __device__ __noinline__ void adj_contacts(Adj& s, int lane, float* dbg_in) {
             for (int k = 0; k < 3; k++) t[k] += u[k];
           }
 #endif
-// @else
-      if ((body || rot) && i1 != i2) {  // this lane's dof in the support (contact_dof_vjp)
-        const float sg = i2 ? 1.f : -1.f, vi = sg * s.v[di], ai = sg * s.a[di], li = sg * s.lam[di];
-        const float* z = rb >= 2 ? s.z[rb] : s.zr[rk];
-        float G[3], r[3], wv[3], col[3], u[3], x[3], y[3];
-        for (int k = 0; k < 3; k++) {
-          wv[k] = w[k];
-          G[k] = vi * wv[k] + ai * w[3 + k] + li * w[6 + k];
-          r[k] = w[9 + k] - s.X[rb][k];
-// @endif
         }
-// @if FOREST
 #if FEAT_ROOT_SPREAD && DK_ADJ_SPREAD
         if (jt == JFREE && body)
           for (int k = 0; k < 3; k++) pt[k] += sg * wv[k];  // the free body's translations: columns e_k, no pose term
@@ -1332,16 +973,6 @@ __device__ __noinline__ void adj_contacts(Adj& s, int lane, float* dbg_in) {
         if (jt == JFREE)
           for (int k = 0; k < 3; k++) pt[k] += sg * wv[k];  // the free body's translations: columns e_k, no pose term
 #endif
-// @else
-        cross(z, r, col);
-        pv += sg * dot3(col, wv);
-        cross(z, G, u);
-        cross(r, G, x);
-        cross(z, x, y);
-        for (int k = 0; k < 3; k++) { f[k] += u[k]; t[k] += y[k]; }
-        if (lane == 1)
-          for (int k = 0; k < 3; k++) pt[k] += sg * wv[k];  // the root translations: columns e_k, no pose term
-// @endif
       }
       if (UNIFORM(c1 != 0)) {  // the floor, body 0, takes no pose cotangent
 #pragma unroll
@@ -1354,7 +985,6 @@ __device__ __noinline__ void adj_contacts(Adj& s, int lane, float* dbg_in) {
       if (body && rb == c2)
         for (int k = 0; k < 3; k++) { f[k] += w[18 + k]; t[k] += w[21 + k]; }
     }
-// @if FOREST
 #if FEAT_ROOT_SPREAD && DK_ADJ_SPREAD
     {  // (root_spread) a spread free body's lane adds its helpers' f bar, tau bar (lanes l1: dof 1, l2: dof 2)
       const int k = __popc(ADJ_SPREAD & ((1u << lane) - 1u));
@@ -1367,83 +997,35 @@ __device__ __noinline__ void adj_contacts(Adj& s, int lane, float* dbg_in) {
       if (own)
         for (int q = 0; q < 3; q++) { f[q] += o1[q] + o2[q]; t[q] += o1[3 + q] + o2[3 + q]; }
     }
-// @else
-    float o[7] = {f[0], f[1], f[2], t[0], t[1], t[2], pv}, o0[7], o31[7];  // root rotations 4, 5: to lane 1
-    for (int k = 0; k < 7; k++) { o0[k] = __shfl_sync(0xffffffffu, o[k], 0); o31[k] = __shfl_sync(0xffffffffu, o[k], 31); }
-// @endif
     if (body) {
-// @if FOREST
       for (int k = 0; k < 3; k++) { s.fb[rb][k] += f[k]; s.tb[rb][k] += t[k]; }
       if (jt == JFREE)
-// @else
-      if (lane == 1) {
-// @endif
         for (int k = 0; k < 3; k++) {
-// @if FOREST
           s.Pv[di + k] += pt[k];
           if (k < nr) s.Pv[di + 3 + k] += pv[k];
-// @else
-          f[k] += o0[k] + o31[k]; t[k] += o0[3 + k] + o31[3 + k]; s.Pv[k] += pt[k];
-// @endif
         }
-// @if FOREST
       else
         s.Pv[di] += pv[0];
     } else if (rot)
       s.Pv[di + 3 + e0] += pv[0];
 #else
     if (body) {
-// @else
-        s.Pv[4] += o0[6];
-        s.Pv[5] += o31[6];
-      }
-// @endif
       for (int k = 0; k < 3; k++) { s.fb[rb][k] += f[k]; s.tb[rb][k] += t[k]; }
-// @if FOREST
       if (jt == JFREE)
         for (int k = 0; k < 3; k++) { s.Pv[di + k] += pt[k]; s.Pv[di + 3 + k] += pv[k]; }
       else
         s.Pv[di] += pv[0];
-// @else
-      s.Pv[di] += pv;
-// @endif
-    }
-// @if FOREST
-#endif
-// @endif
-// @if FOREST
-#if FEAT_CONTACT_VJP
-    __syncwarp();
-#if CF_NFOOT
-    if (s.cgw) {  // (contact_vjp) the feet's origin cotangents, summed over the batch (a fixed order)
-      for (int q = 0; q < 3 * CF_NFOOT; q++) {
-        const float v = warp_sum(cgx[q]);
-        if (lane == 0) s.fb[cg_foot(q / 3)][q % 3] += v;
-      }
     }
 #endif
-#endif
-// @endif
     __syncwarp();
     APROF(APROF_CONTACT_REDUCE);
   }
 }
-// @if FOREST
-// @slot contact_vjp_pre
 #else
-#if FEAT_CONTACT_VJP
-__device__ void cg_pre(Adj& s, int lane) {  // (contact_vjp; DK_ADJ_STAGE 1: no contacts)
-  for (int i = lane; i < NV; i += 32) s.cga[i] = 0.f;
-  __syncwarp();
-}
-#endif
-// @endif
 #endif
 
-// @if FOREST
 // (forest_engine.surrogate: adj_sur_hessian, generated for the build)
 // @slot surrogate_hessian
-// @endif
 #ifdef DK_ADJ_DEBUG
 // @section substep
 
@@ -1461,25 +1043,17 @@ __device__ void adj_jtf(Adj& s, const float* dbg, int lane) {
       acc = (q - c_jrange[2 * i] < c_jrange[2 * i + 1] - q ? 1.f : -1.f) * dbg[DBG_LIM_FORCE + i];
     }
     for (int c = 0; c < ncon; c++) {
-// @if FOREST
       const int pair = s.con[c] & 0xFFFFu;
-// @else
-      const int pair = (s.con[c >> 1] >> (16 * (c & 1))) & 511u;
-// @endif
       const unsigned m1 = c_ancmask[c_gbody[PG1(pair)]], m2 = c_ancmask[c_gbody[PG2(pair)]];
       if (!(((m1 ^ m2) >> bi) & 1u)) continue;
       const float sg = (m2 >> bi) & 1u ? 1.f : -1.f, *F = dbg + DBG_CON_FORCE + 3 * c, *p = dbg + DBG_CON_POS + 3 * c;
       if (i < 3) { acc += sg * F[i]; continue; }
-// @if FOREST
       float zl[3];
       if (i < 6) {
         const float e[3] = {i == 3 ? 1.f : 0.f, i == 4 ? 1.f : 0.f, i == 5 ? 1.f : 0.f};
         qrot(s.Q[bi], e, zl);
       }
       const float* z = i < 6 ? zl : s.z[bi];
-// @else
-      const float* z = i < 6 ? s.zr[i - 3] : s.z[bi];
-// @endif
       float r[3], col[3];
       for (int t = 0; t < 3; t++) r[t] = p[t] - s.X[bi][t];
       cross(z, r, col);
@@ -1504,33 +1078,24 @@ __device__ void adj_init(Adj& s, int lane) {
   }
 }
 
-// @if FOREST
 // @slot noslip_adj
-// @endif
 // one substep's VJP (A0-A8): s.qbar, s.vbar hold the cotangents of its output state and become those of its input;
 // s.ubar accumulates. rec: its tape record. dbg, ctrl: -DDK_ADJ_DEBUG (this world's debug record of the substep, the
 // world's ctrl); null otherwise
 __device__ void adj_substep(Adj& s, const float* rec, int lane, float* dbg, const float* ctrl) {
   // A0
-// @if FOREST
   {
-// @endif
   for (int i = lane; i < NQ; i += 32) s.q[i] = __ldcs(rec + OFF_QPOS + i);
   for (int i = lane; i < NV; i += 32) {
     float a = __ldcs(rec + OFF_QACC + i), aadv = __ldcs(rec + OFF_QADV + i);
     s.v[i] = __ldcs(rec + OFF_QVEL + i); s.a[i] = a; s.aadv[i] = aadv; s.at[i] = a - aadv;
   }
-// @if FOREST
   if (lane < (NV + 31) / 32) {
     s.clamp[lane] = __float_as_uint(__ldcs(rec + OFF_CLAMP + lane));
     s.kvoff[lane] = __float_as_uint(__ldcs(rec + OFF_KVOFF + lane));
     s.uclamp[lane] = __float_as_uint(__ldcs(rec + OFF_UCLAMP + lane));
   }
-// @else
-  if (lane < (NV + 31) / 32) s.clamp[lane] = __float_as_uint(__ldcs(rec + OFF_CLAMP + lane));
-// @endif
   if (lane < (NEFC + 31) / 32) s.zone[lane] = __float_as_uint(__ldcs(rec + OFF_ZONE + lane));
-// @if FOREST
 #if FEAT_NOSLIP
   for (int i = lane; i < NV; i += 32) {  // (noslip: a_ns kept, the main pass at the Newton a*; at = a_ns - a_adv)
     s.ns_an[i] = s.a[i]; s.ns_qn[i] = __ldcs(rec + OFF_NSQN + i); s.a[i] = s.ns_qn[i];
@@ -1546,14 +1111,10 @@ __device__ void adj_substep(Adj& s, const float* rec, int lane, float* dbg, cons
   for (int i = lane; i < MAXCON; i += 32) s.taux[i] = __float_as_uint(__ldcs(rec + OFF_TAUX + i));
 #endif
 #endif
-// @else
-  for (int i = lane; i < (MAXCON + 1) / 2; i += 32) s.con[i] = __float_as_uint(__ldcs(rec + OFF_CON + i));
-// @endif
   if (lane == 0) {
     unsigned hd = __float_as_uint(__ldcs(rec + OFF_HDR));
     s.hdr = (int)hd;
     s.flags |= (int)__float_as_uint(__ldcs(rec + OFF_FLAGS));
-// @if FOREST
 #if FEAT_NOSLIP
     if (__float_as_uint(__ldcs(rec + OFF_NSHDR)) & (NS_FLAG_NONCONV | NS_FLAG_OVERFLOW | NS_FLAG_SKIPPED))
       s.flags |= 16384;  // (noslip.ADJ_NOSLIP)
@@ -1561,19 +1122,11 @@ __device__ void adj_substep(Adj& s, const float* rec, int lane, float* dbg, cons
     if (DK_ADJ_STAGE < 2 && (hd & 0x3FFFFu)) s.flags |= ADJ_ROWS_SKIPPED;  // contacts (ncon) or rows (nefc)
     if (!DK_ADJ_CONTACTS && (hd & 0xFFu)) s.flags |= ADJ_ROWS_SKIPPED;  // contacts frozen (adj_contacts: per contact)
   }
-// @else
-    if (DK_ADJ_STAGE < 2 && (hd & 0xFFFFu)) s.flags |= ADJ_ROWS_SKIPPED;  // contacts (ncon) or rows (nefc)
-// @endif
   }
   __syncwarp();
   APROF(APROF_RECORD);
   adj_poses(s, lane);  // A3: poses and channel 1
   APROF(APROF_POSES);
-// @if FOREST
-#if FEAT_CONTACT_VJP
-  cg_pre(s, lane);  // (contact_vjp) the contacts' a* bar term
-#endif
-// @endif
 #ifdef DK_ADJ_DEBUG
   if (dbg) { dbg_put(dbg + DBG_G_QPOS_OUT, s.qbar, NQ, 1.f, lane); dbg_put(dbg + DBG_G_QVEL_OUT, s.vbar, NV, 1.f, lane); }
   __syncwarp();  // lane 0 of adj_integrator overwrites qbar[3..6], vbar[3..5] that other lanes just read
@@ -1634,32 +1187,25 @@ __device__ void adj_substep(Adj& s, const float* rec, int lane, float* dbg, cons
     __syncwarp();
   }
 #endif
-// @if FOREST
 #if FEAT_NOSLIP
   adj_noslip(s, rec, lane);
   for (int i = lane; i < NV; i += 32) s.lam[i] = s.ns_lN[i];
   if (lane == 0) s.ns_pass = 0;
   __syncwarp();
 #endif
-// @endif
   adj_tree_down(s, s.lam, s.ny, lane);  // A3 (channel 2, twists), A4
   APROF(APROF_TREE_DOWN);
 #if DK_ADJ_STAGE >= 2
   adj_limits<false>(s, lane, nullptr);  // A5, A6: P_q, P_v of the limit rows' dofs (marks limits)
-// @if FOREST
 #if DK_ADJ_CONTACTS
-// @endif
   adj_contacts<false>(s, lane, nullptr);  // A5, A6: the contacts' pose cotangents s.fb / s.tb, P_v of the support dofs
                                           // (marks contact_setup, then contact_rows and contact_reduce per batch)
-// @if FOREST
 #endif
-// @endif
 #endif
   adj_tree_up(s, s.lam, s.ny, lane);  // A7
   APROF(APROF_TREE_UP);
   adj_compose(s, lane);  // A8
   APROF(APROF_COMPOSE);
-// @if FOREST
 #if FEAT_NOSLIP
   // pass B (forest_engine.noslip): lam1' M(q) (a_ns - a*) as channel 2, contacts' -lam1' J' (f_ns - f*) and lam2' G (a_ns + b v)
   for (int i = lane; i < NV; i += 32) {
@@ -1686,7 +1232,6 @@ __device__ void adj_substep(Adj& s, const float* rec, int lane, float* dbg, cons
   __syncwarp();
   adj_compose(s, lane);
 #endif
-// @endif
 #ifdef DK_ADJ_DEBUG
   if (dbg) { dbg_put(dbg + DBG_GRAD_QPOS_IN, s.qbar, NQ, 1.f, lane); dbg_put(dbg + DBG_GRAD_QVEL_IN, s.vbar, NV, 1.f, lane); }
   __syncwarp();
@@ -1706,9 +1251,7 @@ __device__ unsigned long long g_aprof[NAPROF];
 // fric: the worlds' foot friction (the foot pairs' mu, as the forward). dbg, ctrl: -DDK_ADJ_DEBUG (nw * nsub records of
 // DBG_WORDS, ctrl for the residual check), may be null. DK_ADJ_CLAMP_KV=2: ctrl (nw * nu, the control step's) is
 // required, and clamp_soft (ADJ_SOFT_PARAM) is the soft clamp's delta
-// @if FOREST
 // @slot body_params_iw_grad
-// @endif
 __global__ void k_adjoint(int nw, int nsub, const float* tape, const float* fric, const float* com, const float* gq_out,
                           const float* gv_out, float* gq_in, float* gv_in, float* gctrl, int* info, float* dbg,
                           const float* ctrl ADJ_SOFT_PARAM) {
@@ -1716,23 +1259,18 @@ __global__ void k_adjoint(int nw, int nsub, const float* tape, const float* fric
   Adj& s = *reinterpret_cast<Adj*>(dk_smem);
   const int lane = threadIdx.x & 31, w = blockIdx.x;  // (& 31: see host.py k_substep)
   if (w >= nw) return;
-// @if FOREST
 #if FEAT_IW
   const int iw_nopg = (nsub >> 16) & 1;  // (body_params DK_IW_HOIST: no parameter cotangents wanted)
   nsub &= 0xFFFF;
 #endif
-// @endif
 #ifdef DK_PROFILE
   if (lane < NAPROF) s.aprof[lane] = 0;
 #endif
   APROF_START();
-// @if FOREST
   if (threadIdx.x < 32) {  // (one warp per block, so always true; kept: ptxas's code depends on it)
-// @endif
   adj_init(s, lane);
   for (int i = lane; i < NQ; i += 32) s.qbar[i] = gq_out[(size_t)w * NQ + i];
   for (int i = lane; i < NV; i += 32) s.vbar[i] = gv_out[(size_t)w * NV + i];
-// @if FOREST
 #if OBJ_VEL
   for (int i = lane; i < OBJ_VW * TERRAIN_NOBJ; i += 32) s.ovbar[i] = 0.f;  // (OBJ_VEL)
 #endif
@@ -1742,12 +1280,7 @@ __global__ void k_adjoint(int nw, int nsub, const float* tape, const float* fric
   for (int i = lane; i < NU; i += 32) s.ubar[i] = 0.f;
   if (lane < 3) s.com[lane] = com[(size_t)w * COM_WORDS + lane];
   load_fixtures(s, com, w, lane);
-// @else
-  for (int i = lane; i < NV - 6; i += 32) s.ubar[i] = 0.f;
-  if (lane < 3) s.com[lane] = com[w * 3 + lane];
-// @endif
   if (lane == 0) s.fric = fric ? fric[w] : 0.f;
-// @if FOREST
 #if FEAT_SURROGATE
   if (lane == 0) {  // the surrogates' parameters (surrogate.py): both off run the exact adjoint's code
     s.sur_mu = cone_mu;
@@ -1755,54 +1288,28 @@ __global__ void k_adjoint(int nw, int nsub, const float* tape, const float* fric
     s.sur_on = cone_mu > 0.f || impulse_clip < INFINITY;
   }
 #endif
-// @endif
 #if DK_ADJ_CLAMP_KV == 2
-// @if FOREST
   for (int i = lane; i < NU; i += 32) s.u[i] = ctrl[(size_t)w * NU + i];
-// @else
-  for (int i = lane; i < NV - 6; i += 32) s.u[i] = ctrl[(size_t)w * (NV - 6) + i];
-// @endif
   if (lane == 0) s.soft = clamp_soft;
 #endif
-// @if FOREST
   }
-// @endif
   __syncwarp();
-// @if FOREST
 #if FEAT_IW
   iw_load(tape + (size_t)w * nsub * REC_WORDS, lane, dk_biw, dk_diw);  /* (DK_IW_HOIST) */  // (body_params)
 #endif
-// @endif
   APROF(APROF_IO);
   for (int k = nsub - 1; k >= 0; k--) {
     const size_t r = (size_t)w * nsub + k;
-// @if FOREST
-#if FEAT_CONTACT_VJP
-    cg_set(s, gcon, w, k, nsub, lane);  // (contact_vjp)
-#endif
-// @endif
-// @if FOREST
 #if OBJ_VEL
     obj_advance(k, c_misc[0], lane);  // (forest_engine.terrain, OBJ_VEL) the slots at the substep
 #endif
-// @endif
     adj_substep(s, tape + r * REC_WORDS, lane, dbg ? dbg + r * DBG_WORDS : nullptr,
-// @if FOREST
                 ctrl ? ctrl + (size_t)w * NU : nullptr);
-// @else
-                ctrl ? ctrl + (size_t)w * (NV - 6) : nullptr);
-// @endif
   }
-// @if FOREST
   if (threadIdx.x >= 32) return;
-// @endif
   for (int i = lane; i < NQ; i += 32) gq_in[(size_t)w * NQ + i] = s.qbar[i];
   for (int i = lane; i < NV; i += 32) gv_in[(size_t)w * NV + i] = s.vbar[i];
-// @if FOREST
   for (int i = lane; i < NU; i += 32) gctrl[(size_t)w * NU + i] = s.ubar[i];
-// @else
-  for (int i = lane; i < NV - 6; i += 32) gctrl[(size_t)w * (NV - 6) + i] = s.ubar[i];
-// @endif
   if (lane == 0) info[w] = s.flags;
 #ifdef DK_PROFILE
   APROF(APROF_IO);

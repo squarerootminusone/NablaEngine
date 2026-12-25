@@ -38,10 +38,11 @@
 set -u
 cd "$(dirname "${BASH_SOURCE[0]}")/.." || exit 1
 QUICK=0
-ENGINE=${DK_ENGINE:-forest}
-if [ "${1:-}" = "--engine" ]; then ENGINE=${2:-}; shift 2; fi
-case "$ENGINE" in tree|g1) ENGINE=tree ;; forest|auto|"") ENGINE=forest ;; *) echo "--engine: tree or forest" >&2; exit 2 ;; esac
-export DK_ENGINE=$ENGINE
+if [ "${1:-}" = "--engine" ]; then
+  case "${2:-}" in forest|auto|"") ;; *) echo "--engine: only forest is supported (tree/g1_engine removed)" >&2; exit 2 ;; esac
+  shift 2
+fi
+export DK_ENGINE=forest
 if [ "${1:-}" = "--quick" ]; then QUICK=1; shift; fi
 O=${1:-runs/verify}
 mkdir -p "$O" || exit 1
@@ -63,52 +64,23 @@ check() {  # name command...: run it, log to OUTDIR/name.log, print PASS / FAIL
 }
 
 check env "$PY" scripts/env_check.py
-if [ "$ENGINE" = forest ]; then
-  if [ "$QUICK" = 1 ]; then
-    check step_mf_s0 "$PY" scripts/engine_step_check.py --engine forest --corpus mf_s0 --substeps 4 --nworld 256 \
-      --check 256 --select truth --reps 0 --gate --out "$O/step_mf_s0.json"
-    check gradient_G0 "$PY" scripts/gradient_check.py --engine forest --corpora mf_s0 --groups G0 \
-      --out "$O/gradient_G0.json"
-    check robots_apollo "$PY" scripts/robots/regress.py --robots apollo --grad 64 --python "$PY" \
-      --out "$O/robots_apollo.json"
-  else
-    for c in mf_s0 mf_s1; do
-      check "step_$c" "$PY" scripts/engine_step_check.py --engine forest --corpus "$c" --substeps 4 --check 4096 \
-        --reps 0 --gate --out "$O/step_$c.json"
-      check "step_truth_$c" "$PY" scripts/engine_step_check.py --engine forest --corpus "$c" --substeps 4 \
-        --nworld 256 --check 256 --select truth --reps 0 --gate --out "$O/step_truth_$c.json"
-      check "contacts_$c" "$PY" scripts/engine_step_check.py --engine forest --corpus "$c" --substeps 1 --check 4096 \
-        --reps 0 --gate --out "$O/contacts_$c.json"
-    done
-    check gradient "$PY" scripts/gradient_check.py --engine forest --corpora mf_s0,mf_s1 --out "$O/gradient.json"
-    check robots "$PY" scripts/robots/regress.py --grad 64 --python "$PY" --out "$O/robots.json"
-  fi
-elif [ "$QUICK" = 1 ]; then
-  check step_mf_s0 "$PY" scripts/engine_step_check.py --corpus mf_s0 --substeps 4 --nworld 256 --check 256 \
-    --select truth --reps 0 --gate --out "$O/step_mf_s0.json"
-  check gradient_G0 "$PY" scripts/gradient_check.py --corpora mf_s0 --groups G0 --out "$O/gradient_G0.json"
-  check ffi_bitwise "$PY" scripts/jax_ffi_check.py --sections bitwise --corpora mf_s0 --variants 0,3 \
-    --bitwise-iterations 50 --out "$O/ffi_bitwise.json"
+if [ "$QUICK" = 1 ]; then
+  check step_mf_s0 "$PY" scripts/engine_step_check.py --engine forest --corpus mf_s0 --substeps 4 --nworld 256 \
+    --check 256 --select truth --reps 0 --gate --out "$O/step_mf_s0.json"
+  check gradient_G0 "$PY" scripts/gradient_check.py --engine forest --corpora mf_s0 --groups G0 \
+    --out "$O/gradient_G0.json"
   check robots_apollo "$PY" scripts/robots/regress.py --robots apollo --grad 64 --python "$PY" \
     --out "$O/robots_apollo.json"
 else
   for c in mf_s0 mf_s1; do
-    check "step_$c" "$PY" scripts/engine_step_check.py --corpus "$c" --substeps 4 --check 4096 --reps 0 --tape \
-      --gate --out "$O/step_$c.json"
-    check "step_truth_$c" "$PY" scripts/engine_step_check.py --corpus "$c" --substeps 4 --nworld 256 --check 256 \
-      --select truth --reps 0 --gate --out "$O/step_truth_$c.json"
-    check "contacts_$c" "$PY" scripts/engine_step_check.py --corpus "$c" --substeps 1 --check 4096 --reps 0 --gate \
-      --out "$O/contacts_$c.json"
+    check "step_$c" "$PY" scripts/engine_step_check.py --engine forest --corpus "$c" --substeps 4 --check 4096 \
+      --reps 0 --gate --out "$O/step_$c.json"
+    check "step_truth_$c" "$PY" scripts/engine_step_check.py --engine forest --corpus "$c" --substeps 4 \
+      --nworld 256 --check 256 --select truth --reps 0 --gate --out "$O/step_truth_$c.json"
+    check "contacts_$c" "$PY" scripts/engine_step_check.py --engine forest --corpus "$c" --substeps 1 --check 4096 \
+      --reps 0 --gate --out "$O/contacts_$c.json"
   done
-  check gradient "$PY" scripts/gradient_check.py --corpora mf_s0,mf_s1 --out "$O/gradient.json"
-  check ffi "$PY" scripts/jax_ffi_check.py --corpora mf_s0,mf_s1 --out "$O/ffi.json"
-  check kinematics "$PY" scripts/kinematics_check.py --corpora mf_s0,mf_s1 --out "$O/kinematics.json"
-  for mode in analytic native; do
-    check "terrain_$mode" "$PY" scripts/terrain_check.py check --ref fixtures/mjlab/mjw317_terrain_feet.npz \
-      --scene fixtures/mjlab/g1_terrain_feet.mjb --api jax --mode "$mode" --gate --out "$O/terrain_$mode.json"
-  done
-  check terrain_replay "$PY" scripts/terrain_check.py replay --scene fixtures/mjlab/g1_terrain_feet.mjb \
-    --out "$O/terrain_replay.json"
+  check gradient "$PY" scripts/gradient_check.py --engine forest --corpora mf_s0,mf_s1 --out "$O/gradient.json"
   check robots "$PY" scripts/robots/regress.py --grad 64 --python "$PY" --out "$O/robots.json"
 fi
 check capability env JAX_PLATFORMS=cpu "$PY" scripts/capability_check.py --out "$O/capability.json"

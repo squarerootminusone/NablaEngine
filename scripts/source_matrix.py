@@ -117,14 +117,14 @@ def model_specs(root, quick):
     from nablaengine import engines, fixtures
     specs = []
 
-    def g1(tree):
+    def g1():
         def load():
             m, mt = fixtures.load_model()
-            (engines.prefer_tree if tree else engines.prefer_forest)(m)
-            return m, [int(p) for p in mt["foot_pairs"]], None if tree else "torso_link"
+            engines.prefer_forest(m)
+            return m, [int(p) for p in mt["foot_pairs"]], "torso_link"
         return load
 
-    specs += [("g1_tree", g1(True)), ("g1_forest", g1(False))]
+    specs += [("g1_forest", g1())]
     robots = sorted((root / "fixtures" / "robots").glob("*/*.xml"))
     if quick:
         robots = [p for p in robots if p.parent.name in ("go1", "microduck", "apollo")]
@@ -167,7 +167,7 @@ def option_cases(name):
     out += [("contact_forces", lambda m, fp: {"contact_forces": _cspec(m, True)}),
             ("contact_forces_substeps", lambda m, fp: {"contact_forces": _cspec(m, "substeps")}),
             ("contact_frame", lambda m, fp: {"contact_forces": _cspec(m, True, contact_frame=True)}),
-            ("contact_grad", k(contact_grad=True)), ("surrogate", k(surrogate=True)),
+            ("surrogate", k(surrogate=True)),
             ("capacity_diag", k(capacity_diag=True)), ("max_contacts_300", k(max_contacts=300)),
             ("max_rows_2000", k(max_rows=2000)), ("motor_g1", k(motor="unitree_g1")),
             ("terrain_analytic", k(terrain=T.TerrainConfig())),
@@ -178,7 +178,6 @@ def option_cases(name):
     out.append(("param_invweight0_world",
                 lambda m, fp: {"params": P.PhysicsParams(fields=("gravity",), invweight0="per_world")}))
     out.append(("param_gravity_kp_kv", lambda m, fp: {"params": _params(m, ("gravity", "actuator_kp", "actuator_kv"))}))
-    out.append(("bam", lambda m, fp: {"bam": "bam"}))
     out.append(("noslip_objects", lambda m, fp: {"noslip_pairs": _noslip(m, fp, "objects")}))
     # the step-1 features with every other option: a combination the matrix never builds is a conversion it cannot check
     for feat, kw in COMBINE:
@@ -297,19 +296,12 @@ def run_case(loader, opt_builder, env, target, pp_units=None, keep=None):
     try:
         m, fp, com = loader()
         kw = opt_builder(m, fp)
-        if kw.get("bam") == "bam":
-            from nablaengine import actuators, engines
-            forest = engines.is_forest(m)
-            spec = actuators.resolve(actuators.Bam(), None, "source_matrix")
-            m = actuators.prepare_model(spec, m)
-            (engines.prefer_forest if forest else engines.prefer_tree)(m)
-            kw["bam"] = spec.bam
         if "__lib" in kw:
             r = _other_library(kw["__lib"], m, fp, com, pp_units)
             raise _Done(r)
         plan = jax_ffi.build_plan(m, fp, target, kw.get("terrain"), com, kw.get("params"), kw.get("max_contacts"),
                                   kw.get("max_rows"), kw.get("motor"), kw.get("contact_forces", False),
-                                  **{x: kw[x] for x in ("bam", "surrogate", "contact_grad", "noslip_pairs",
+                                  **{x: kw[x] for x in ("surrogate", "noslip_pairs",
                                                         "capacity_diag") if x in kw})
         units = dict(plan["units"])
         ffi = units.pop("dk_ffi.cu", None)

@@ -45,7 +45,7 @@ from benchmarks.bench.accuracy import gradient as BG
 from benchmarks.bench.truth import store
 
 from nablaengine import fixtures, provenance
-from nablaengine.reference.adjoint_groups import qpos_tangent
+from benchmarks.bench._reference.adjoint_groups import qpos_tangent
 
 INPUTS = ("qpos", "qvel", "qacc_warmstart", "ctrl", "friction", "com")
 GROUPS = ("G0", "G4", "G5", "G6")

@@ -12,8 +12,8 @@ import numpy as np
 
 from nablaengine import cuda, provenance
 from nablaengine.cuda import compile_cuda
-from nablaengine.g1_engine import adjoint, step, tape
-from nablaengine.g1_engine.host import KERNEL, loader
+from nablaengine.forest_engine import adjoint, step, tape
+from nablaengine.forest_engine.host import KERNEL, loader
 from nablaengine import config
 
 CHECKOUT = Path(__file__).resolve().parents[2]

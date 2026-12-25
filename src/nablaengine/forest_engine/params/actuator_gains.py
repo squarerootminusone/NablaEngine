@@ -107,13 +107,11 @@ def check(m, params):
                          + (f"; ... ({len(bad)} actuators)" if len(bad) > 6 else ""))
 
 
-def check_build(params, motor=None, bam=None):
-    """ValueError for the build options the fields do not take: BAM, actuator torque-speed limits."""
+def check_build(params, motor=None):
+    """ValueError for the build options the fields do not take: actuator torque-speed limits."""
     if not active(params):
         return
     f = [x for x in params.fields if x in FIELDS]
-    if bam is not None:
-        raise ValueError(f"PhysicsParams {f}: not with the BAM servo model (actuator='bam')")
     if motor is not None:
         raise ValueError(f"PhysicsParams {f}: not with actuator torque-speed limits (actuator= / motor_limits=) yet")
 

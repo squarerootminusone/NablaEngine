@@ -419,14 +419,6 @@ def adj_struct(forest=False):
         + "  unsigned zone[(NEFC + 31) / 32];  // the record's quadratic-zone bits of the constraint rows (forward row order)\n"
         + con_line
         + "  int flags;  // union of the records' flags (tape.py), ADJ_ROWS_SKIPPED, ADJ_REPLAY_MISMATCH\n"
-        + (
-            "#if FEAT_CONTACT_VJP\n"
-            "  const float *cgt, *cgw;  // (contact_vjp) the substep's table / wrench cotangents (null: none)\n"
-            "  float cga[NV];  // (contact_vjp) the contacts' a* bar term (cg_pre)\n"
-            "  float gx[NGEOMC][3], gq[NGEOMC][4];  // world poses of the collision geoms (the forward's geom_poses)\n"
-            "#endif\n"
-            if forest else ""
-        )
         + "  // bodies, lane b = body b (body 0: the world, at rest). Forward quantities (A3) read up to A7:\n"
         "  float Q[NB][4], X[NB][3], z[NB][3];  // pose (X_b: origin = hinge anchor), hinge axis z_b = R_b axis_b (b >= 2)\n"
         "  float W[NB][3], AL[NB][3];  // channel 1 (fwd_body): angular velocity W of v, angular acceleration AL at a*\n"
@@ -460,15 +452,7 @@ def adj_struct(forest=False):
         "    struct {  // A5 .. A8\n"
         "      union {\n"
         "        struct {  // A5 / A6 (adj_contacts; a batch's per-contact words stay in the registers of the contacts' lanes)\n"
-        + (
-            "#if FEAT_CONTACT_VJP\n"
-            "          float cg_unused;  // (contact_vjp: gx, gq out of the union)\n"
-            "#else\n"
-            "          float gx[NGEOMC][3], gq[NGEOMC][4];  // world poses of the collision geoms (the forward's geom_poses)\n"
-            "#endif\n"
-            if forest else
-            "          float gx[NGEOMC][3], gq[NGEOMC][4];  // world poses of the collision geoms (the forward's geom_poses)\n"
-        )
+        "          float gx[NGEOMC][3], gq[NGEOMC][4];  // world poses of the collision geoms (the forward's geom_poses)\n"
         + zr_in
         + "        };\n"
         "        float rb[NB][3];  // A7: r bar_b of r_b = X_b - X_parent (the parent subtracts it from its F)\n"

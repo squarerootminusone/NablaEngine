@@ -6,7 +6,7 @@ from nablaengine import config, cuda, engines
 from nablaengine.engine_common.helpers import with_adj_bounds
 
 from .layout import (
-    _bam_tape_words, _gain_tape_words, _iw_hoist, _iw_tape_words, _muscle_build, _tag,
+    _gain_tape_words, _iw_hoist, _iw_tape_words, _muscle_build, _tag,
     adj_stage, adj_stage_default, capacity, con_words, contact_spec,
 )
 from .shims import (
@@ -20,65 +20,44 @@ _FOREST_ONLY_PARAMS = ("object_size", "gravity", "xfrc", "body_inertial", "sole_
                        "dof_frictionloss", "frictionloss_solref", "frictionloss_solimp", "actuator_kp", "actuator_kv")
 
 
-def _resolve_params(E, m, params, foot_pairs, com_body, terrain, motor, bam, surrogate, contact_grad):
-    body_params = foot_offset = object_size = None
-    if contact_grad and E.forest:
-        from nablaengine.forest_engine.features import dent as _dent
-        if _dent.active(m):
-            raise ValueError("forest_engine.dent: not with contact_grad (contact_vjp's own contact columns)")
-    if E.forest:
-        from nablaengine._optional import FOREST, load
-        world_params = load("nablaengine.forest_engine.params", FOREST, "world_params")
-        world_params.check(m, params, foot_pairs, com_body)
-        load("nablaengine.forest_engine.params", FOREST, "actuator_gains").check_build(params, motor, bam)
-        body_params = load("nablaengine.forest_engine.params", FOREST, "body_params")
-        body_params.check(m, params, foot_pairs, com_body, terrain, surrogate)
-        params = body_params.resolve(m, params, foot_pairs)
-        foot_offset = load("nablaengine.forest_engine.params", FOREST, "foot_offset")
-        if foot_offset.active(params):
-            from nablaengine import terrain as _tr
-            foot_offset.check(m, params, foot_pairs, (terrain, _tr.robot_terrain_geoms(m, foot_pairs, terrain.geoms))
-                              if terrain is not None else None, surrogate)
-        params = foot_offset.resolve(m, params)
-        if "object_size" in params.fields:
-            object_size = load("nablaengine.forest_engine.params", FOREST, "object_size")
-            object_size.check(m, params, com_body, terrain)
-            params = object_size.resolve(m, params, com_body)
-            m = object_size.bound_model(m, params)
-    else:
-        from nablaengine.engine_common import world_params
-        if (set(_FOREST_ONLY_PARAMS) & set(params.fields)) or getattr(params, "invweight0", "model") != "model":
-            bad = [f for f in params.fields if f in _FOREST_ONLY_PARAMS]
-            bad += [f"invweight0={params.invweight0!r}"] if params.invweight0 != "model" else []
-            raise ValueError(f"PhysicsParams {bad}: the forest engine only (this model goes to the G1 engine; route it "
-                             "with nablaengine.engines.prefer_forest)")
+def _resolve_params(E, m, params, foot_pairs, com_body, terrain, motor, surrogate):
+    from nablaengine.forest_engine.params import actuator_gains, body_params, foot_offset, object_size as _osz, world_params
+    object_size = None
+    world_params.check(m, params, foot_pairs, com_body)
+    actuator_gains.check_build(params, motor)
+    body_params.check(m, params, foot_pairs, com_body, terrain, surrogate)
+    params = body_params.resolve(m, params, foot_pairs)
+    if foot_offset.active(params):
+        from nablaengine import terrain as _tr
+        foot_offset.check(m, params, foot_pairs, (terrain, _tr.robot_terrain_geoms(m, foot_pairs, terrain.geoms))
+                          if terrain is not None else None, surrogate)
+    params = foot_offset.resolve(m, params)
+    if "object_size" in params.fields:
+        object_size = _osz
+        object_size.check(m, params, com_body, terrain)
+        params = object_size.resolve(m, params, com_body)
+        m = object_size.bound_model(m, params)
     return m, params, world_params, body_params, foot_offset, object_size
 
 
-def _resolve_terrain(E, m, foot_pairs, terrain, params, bam):
+def _resolve_terrain(E, m, foot_pairs, terrain, params):
     if terrain is None:
         return None
     from nablaengine import terrain as _terrain
-    for attr in ("terrain_material", "object_material", "object_velocity"):
-        if getattr(terrain, attr, False) and not E.forest:
-            raise ValueError(f"TerrainConfig.{attr}: the forest engine only (this model goes to the G1 engine; "
-                             "engines.prefer_forest or DK_ENGINE=forest)")
-        if getattr(terrain, attr, False) and bam is not None:
-            raise ValueError(f"TerrainConfig.{attr}: not with the BAM servo model")
-    if getattr(terrain, "terrain_sand", False) and not (E.forest and params and "foot_offset" in params.fields):
-        raise ValueError("TerrainConfig.terrain_sand: the forest engine with the foot_offset parameter "
+    if getattr(terrain, "terrain_sand", False) and not (params and "foot_offset" in params.fields):
+        raise ValueError("TerrainConfig.terrain_sand: needs the foot_offset parameter "
                          "(PhysicsParams((\"foot_offset\", ...)): the sand elements scale its offsets)")
     return (terrain, _terrain.robot_terrain_geoms(m, foot_pairs, terrain.geoms))
 
 
-def _assemble_ffi_unit(E, m, consts, mc, mr_in, ter, terrain, params, motor, bam, fp, forward_unit,
-                       act_hooks, act_n, cspec, contact_forces, pw_off, surrogate, _cvjp, _capd, body_params, units):
+def _assemble_ffi_unit(E, m, consts, mc, mr_in, ter, terrain, params, motor, fp, forward_unit,
+                       act_hooks, act_n, cspec, contact_forces, pw_off, surrogate, _capd, body_params, units):
     from nablaengine.engine_common import contact_forces as _cf
     adjoint, g1_step, g1_tape = E.adjoint, E.step, E.tape
     defs = [f"#define {k} {val}" for k, val in (
         ("NQ", m.nq), ("NV", m.nv), ("NU", m.nu), ("NB", m.nbody), ("MAXCON", mc),
         ("REC_WORDS", g1_tape.rec_words(m, mc, g1_tape.kind(ter), mr_in, **({"motor": True} if motor else {}))
-         + (_bam_tape_words(m) if bam is not None else 0) + _gain_tape_words(m, params) + _iw_tape_words(m, params)),
+         + _gain_tape_words(m, params) + _iw_tape_words(m, params)),
         ("OFF_FLAGS", g1_tape.layout(m)["flags"][0]), ("TAPE_REFACT", f"{g1_tape.FLAG_REFACT}u"),
         ("TAPE_NONCONV", f"{g1_tape.FLAG_NONCONV}u"), ("TAPE_SINGULAR", f"{g1_tape.FLAG_SINGULAR}u"),
         ("ADJ_REPLAY_MISMATCH", adjoint.ADJ_REPLAY_MISMATCH), ("NONFINITE_QPOS", NONFINITE_QPOS),
@@ -149,8 +128,6 @@ def _assemble_ffi_unit(E, m, consts, mc, mr_in, ter, terrain, params, motor, bam
         units["dk_ffi.cu"] = u
     if surrogate:
         surrogate_units(units)
-    if _cvjp is not None:
-        _cvjp.units(units, cspec, len(VARIANTS))
     if _capd is not None:
         units["dk_ffi.cu"] = _capd.ffi(units["dk_ffi.cu"])
     if E.forest and any("#define DK_ADJ_GEOM_POOL 1" in u for u in units.values()):  # ($DK_ADJ_GEOM_POOL=1)
@@ -168,25 +145,25 @@ def _assemble_ffi_unit(E, m, consts, mc, mr_in, ter, terrain, params, motor, bam
     if E.forest and _iw_hoist(m, params):  # ($DK_IW_HOIST=1: the parameter-cotangent flag in substeps' bit 16)
         units["dk_ffi.cu"] = body_params.hoist_ffi(units["dk_ffi.cu"])
     from nablaengine import ffi_cmdbuf
-    if ffi_cmdbuf.enabled(bam, act=act_hooks is not None):  # ($DK_FFI_CMDBUF=1: handlers XLA may record into CUDA graphs)
+    if ffi_cmdbuf.enabled(act=act_hooks is not None):  # ($DK_FFI_CMDBUF=1: handlers XLA may record into CUDA graphs)
         units["dk_ffi.cu"] = ffi_cmdbuf.ffi_unit(units["dk_ffi.cu"])
 
 
 def library_sources(m, foot_pairs, forward_unit=False, target=None, terrain=None, com_body=None, params=None,
-                    max_contacts=None, max_rows=None, motor=None, contact_forces=False, bam=None, surrogate=False,
-                    contact_grad=False, noslip_pairs=None, capacity_diag=False):
+                    max_contacts=None, max_rows=None, motor=None, contact_forces=False, surrogate=False,
+                    noslip_pairs=None, capacity_diag=False):
     """({file name: CUDA source} of the library's translation units, the packed constants, the per-unit -D options)."""
     from nablaengine.params import as_params
     from nablaengine.motor import as_motor
     params, motor = as_params(params), as_motor(motor)
     E = engines.modules(m)
     m, params, world_params, body_params, foot_offset, object_size = _resolve_params(
-        E, m, params, foot_pairs, com_body, terrain, motor, bam, surrogate, contact_grad)
+        E, m, params, foot_pairs, com_body, terrain, motor, surrogate)
     adjoint, host, model_hooks, g1_kin, g1_step = E.adjoint, E.host, E.model_hooks, E.kinematics, E.step
     cspec = contact_spec(m, contact_forces, terrain=terrain)
     if cspec is not None and cspec.terrain != (terrain is not None):
         raise ValueError("contact_forces: the Spec's terrain flag must match the build")
-    ter = _resolve_terrain(E, m, foot_pairs, terrain, params, bam)
+    ter = _resolve_terrain(E, m, foot_pairs, terrain, params)
     consts, lays, sizes = (adjoint.engine_constants(m, foot_pairs, com_body, **({"terrain": ter} if ter else {}))
                            if E.forest else adjoint.engine_constants(m, foot_pairs, ter, com_body))
     load = host.loader(lays, sizes)
@@ -198,8 +175,6 @@ def library_sources(m, foot_pairs, forward_unit=False, target=None, terrain=None
         kw["max_rows"] = mr_in
     if motor is not None:
         kw["motor"] = motor
-    if bam is not None:
-        kw["bam"] = bam
     if surrogate:
         if not E.forest:
             raise ValueError("contact_surrogate: the forest engine only (this model goes to the G1 engine)")
@@ -213,62 +188,38 @@ def library_sources(m, foot_pairs, forward_unit=False, target=None, terrain=None
         if not E.forest:
             raise ValueError("noslip_pairs: the forest engine only (this model goes to the G1 engine)")
         kw["noslip_pairs"] = noslip_pairs
-    if E.forest and params and int(m.opt.noslip_iterations) > 0:
-        from nablaengine._optional import FOREST, load as _ld
-        _ld("nablaengine.forest_engine.features", FOREST, "noslip").check_foot(m, params, foot_pairs, noslip_pairs)
+    if params and int(m.opt.noslip_iterations) > 0:
+        from nablaengine.forest_engine.features import noslip as _ns
+        _ns.check_foot(m, params, foot_pairs, noslip_pairs)
     engine = adjoint.cuda_source(m, mc_in, ter, **kw)
-    pw_off = (g1_step.com_words(m) if E.forest else 3) + (terrain.com_words() - 3 if terrain is not None else 0)
+    pw_off = g1_step.com_words(m) + (terrain.com_words() - 3 if terrain is not None else 0)
     assert engine.count("#include <cuda_runtime.h>\n") == 1 and engine.count("#include") == 1, \
         "the engine source may only include cuda_runtime.h (it is wrapped in a namespace)"
     engine = engine.replace("#include <cuda_runtime.h>\n", "")
     host_kernel = host.KERNEL
-    if E.forest:
-        from nablaengine._optional import FOREST, load as _load
-        host_kernel = _load("nablaengine.forest_engine.capacity", FOREST, "nv128").host(host_kernel, m)
-        host_kernel = _load("nablaengine.forest_engine.features", FOREST, "margin_convex").host(host_kernel, m)
-        host_kernel = _load("nablaengine.forest_engine", FOREST, "defer_cyl").host(host_kernel, m)
-        host_kernel = _load("nablaengine.forest_engine.features", FOREST, "dent").host(host_kernel, m)
+    from nablaengine.forest_engine import defer_cyl as _dcyl
+    from nablaengine.forest_engine.capacity import nv128 as _nv128
+    from nablaengine.forest_engine.features import dent as _dent, margin_convex as _mcx
+    host_kernel = _nv128.host(host_kernel, m)
+    host_kernel = _mcx.host(host_kernel, m)
+    host_kernel = _dcyl.host(host_kernel, m)
+    host_kernel = _dent.host(host_kernel, m)
     if cspec is not None:
-        from nablaengine.engine_common import contact_forces as _cf
-        if E.forest:
-            from nablaengine._optional import FOREST, load as _load
-            _fcf = _load("nablaengine.forest_engine.queries", FOREST, "contact_forces")
-            engine, host_kernel = _fcf.engine(engine, cspec), _fcf.host(host_kernel, cspec)
-            if cspec.foot_split:
-                if "foot_offset" not in params.fields:
-                    raise ValueError("foot_normal: needs the foot_offset parameter in the build (PhysicsParams; its "
-                                     "feet, heel / toe line and axis define the split)")
-                host_kernel = foot_offset.host_split(host_kernel, **({"sand": True} if cspec.foot_sand else {}))
-        else:
-            engine, host_kernel = _cf.engine(engine, cspec), _cf.host(host_kernel, cspec)
-    _cvjp = None
-    if contact_grad:
-        if not E.forest:
-            raise ValueError("contact_grad: the forest engine only (this model goes to the G1 engine; "
-                             "engines.prefer_forest or DK_ENGINE=forest)")
-        from nablaengine._optional import FOREST, load as _load
-        _cvjp = _load("nablaengine.forest_engine.queries", FOREST, "contact_vjp")
-        _cvjp.check(m, cspec, ter, surrogate, bam)
-        engine = _cvjp.engine(engine, cspec, m)
+        from nablaengine.forest_engine.queries import contact_forces as _fcf
+        engine, host_kernel = _fcf.engine(engine, cspec), _fcf.host(host_kernel, cspec)
         if cspec.foot_split:
-            engine = foot_offset.engine_split(engine)
+            if "foot_offset" not in params.fields:
+                raise ValueError("foot_normal: needs the foot_offset parameter in the build (PhysicsParams; its "
+                                 "feet, heel / toe line and axis define the split)")
+            host_kernel = foot_offset.host_split(host_kernel, **({"sand": True} if cspec.foot_sand else {}))
     act_hooks, act_n = None, None
-    if bam is not None:
-        from nablaengine._optional import BAM, load as _load_opt
-        act_hooks = _load_opt("nablaengine.forest_engine.features" if E.forest else "nablaengine.g1_engine", BAM, "bam_hooks")
-        act_n = m.nv
-        host_kernel = act_hooks.host(host_kernel)
-    elif E.forest and _muscle_build(m):
-        from nablaengine._optional import FOREST, load as _load
-        act_hooks, act_n = _load("nablaengine.forest_engine.features", FOREST, "muscle"), int(m.na)
+    if _muscle_build(m):
+        from nablaengine.forest_engine.features import muscle as _mus
+        act_hooks, act_n = _mus, int(m.na)
         host_kernel = act_hooks.host(host_kernel)
     _capd = None
     if capacity_diag:
-        if not E.forest:
-            raise ValueError("capacity_diag: the forest engine only (this model goes to the G1 engine; "
-                             "engines.prefer_forest or DK_ENGINE=forest)")
-        from nablaengine._optional import FOREST, load as _load
-        _capd = _load("nablaengine.forest_engine.queries", FOREST, "capacity_diag")
+        from nablaengine.forest_engine.queries import capacity_diag as _capd
         engine = _capd.engine(engine)
     units, defines = {}, {}
 
@@ -334,15 +285,14 @@ def library_sources(m, foot_pairs, forward_unit=False, target=None, terrain=None
             defines.setdefault(u, [])
             defines[u] += cuda.forest_hold_defines(target, units[u], defines[u])
 
-    _assemble_ffi_unit(E, m, consts, mc, mr_in, ter, terrain, params, motor, bam, fp, forward_unit,
-                       act_hooks, act_n, cspec, contact_forces, pw_off, surrogate, _cvjp, _capd, body_params, units)
+    _assemble_ffi_unit(E, m, consts, mc, mr_in, ter, terrain, params, motor, fp, forward_unit,
+                       act_hooks, act_n, cspec, contact_forces, pw_off, surrogate, _capd, body_params, units)
     defines["dk_ffi.cu"] = []
     return units, consts, defines
 
 
 def build_plan(m, foot_pairs, arch, terrain=None, com_body=None, params=None, max_contacts=None, max_rows=None,
-               motor=None, contact_forces=False, bam=None, surrogate=False, contact_grad=False, noslip_pairs=None,
-               capacity_diag=False):
+               motor=None, contact_forces=False, surrogate=False, noslip_pairs=None, capacity_diag=False):
     """How init() builds the library for build target arch."""
     fwd_flags = cuda.arch_flags("forward", arch)
     adj_flags = cuda.arch_flags(None, arch)
@@ -351,20 +301,14 @@ def build_plan(m, foot_pairs, arch, terrain=None, com_body=None, params=None, ma
            if v is not None}
     if contact_forces:
         cap["contact_forces"] = contact_forces
-    if bam is not None:
-        cap["bam"] = bam
     if surrogate:
         cap["surrogate"] = True
-    if contact_grad:
-        cap["contact_grad"] = True
     if noslip_pairs is not None:
         cap["noslip_pairs"] = noslip_pairs
     if capacity_diag:
         cap["capacity_diag"] = True
     from nablaengine.forest_engine.features import fp64 as _fp64
-    from nablaengine.forest_engine import defer_cyl as _dcyl
-    with (_fp64.wide_numpy() if _fp64.enabled() else contextlib.nullcontext()), \
-            (_dcyl.inline() if cap.get("bam") is not None else contextlib.nullcontext()):  # (BAM: no deferred pairs)
+    with (_fp64.wide_numpy() if _fp64.enabled() else contextlib.nullcontext()):
         units, consts, defines = library_sources(m, foot_pairs, forward_unit=split, target=arch, terrain=terrain,
                                                  com_body=com_body, **({"params": params} if params else {}), **cap)
     fu = FWD_UNIT if split else _tag(FWD_VARIANT)

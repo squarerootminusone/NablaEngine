@@ -253,16 +253,3 @@ def host_split(src, sand=False):
     i = src.index("__device__ __forceinline__ void cf_write(")
     j = src.index(_CFW_AT, i)
     return src[:j] + (_patch.sub(_CFW, *_CFW_SAND, 1, "cf_write (foot_sand)") if sand else _CFW) + src[j:]
-
-
-def engine_split(src):
-    """adj_contact_one's toe-weight word cotangent in the x term (a contact_grad build with foot_split; after
-    forest_engine.contact_vjp), before fop[4] takes the x term's C for the cooperative pass' contacts (a terrain
-    capsule-box contact's foot-pose term after cb_coop, _COOP_FIX: the full C, the toe weight's term included). (A
-    foot_sand build's sand word is a constant per element: no cotangent term.)"""
-    term = ("    if (fo_s >= 0 && s.cgt) fo_C -= s.cgt[(size_t)c * CON_WORDS + CF_FS + 1] * foff_dw(fo_x);"
-            "  // (foot_split: the toe weight word)\n")
-    fop4 = ("    fop[4] = fo_C;  // (a capsule-box terrain contact of the cooperative pass: its foot-pose term after "
-            "cb_coop)\n")
-    cot = "    for (int t = 0; t < 3; t++) cot[1 + t] += fo_C * fo_aw[t];\n"
-    return _patch.sub(src, fop4 + cot, term + fop4 + cot, 1, what="the x term (foot_split)")

@@ -115,9 +115,9 @@ def validate_soft(clamp_kv, clamp_soft, default_soft, err_fn, float32=False):
 
 def prepare_build(where, arch, model_dir=None, model=None, foot_pairs=None, terrain=None, com_body=None, params=None,
                   max_contacts=None, max_rows=None, motor_limits=None, contact_forces=False, actuator=None,
-                  contact_surrogate=False, foot_wrench=None, contact_frame=False, contact_grad=False,
+                  contact_surrogate=False, foot_wrench=None, contact_frame=False,
                   noslip_pairs=None, foot_normal=False, capacity_diag=False, *, resolved=None):
-    """Shared model/actuator/capacity/contact/build-plan preparation for jax_ffi._init and torch_ffi._build."""
+    """Shared model/actuator/capacity/contact/build-plan preparation for jax_ffi._init."""
     import nablaengine
     from nablaengine import actuators, config, engines, jax_ffi, sources
     from nablaengine.params import as_params
@@ -128,33 +128,20 @@ def prepare_build(where, arch, model_dir=None, model=None, foot_pairs=None, terr
     motor = act.motor if act is not None else None
     m, fp, com = jax_ffi._model(model_dir, model, foot_pairs, com_body)
     E = engines.modules(m)
-    actuators.check_engine(act, E.forest, where)
-    actuators.check_bam_build(act, where, terrain, params,
-                              contact_forces or foot_wrench not in (None, False) or contact_frame,
-                              surrogate=contact_surrogate)
-    m = actuators.prepare_model(act, m)
-    bam = act.bam if act is not None else None
     g1_kin, g1_step, g1_tape = E.kinematics, E.step, E.tape
     engines.require(m, fp, com, where)
     mc_in, mr_in, mc, nefc = sources.capacity(m, terrain, max_contacts, max_rows)
     mkey = motor.key(m) if motor is not None else None
     akey = act.key(m) if act is not None else None
     cspec = sources.contact_spec(m, contact_forces, foot_wrench, contact_frame, terrain, foot_normal)
-    if cspec is None and contact_grad:
-        from nablaengine.engine_common import contact_forces as _cf
-        cspec = _cf.as_spec("last", None, False, terrain is not None, m)
     if cspec is not None:
         contact_forces = cspec
     nsp = sources._noslip_pairs(m, fp, noslip_pairs)
     plan = sources.build_plan(m, fp, arch, terrain, com, params, mc_in, mr_in, motor, contact_forces,
-                              **({"bam": bam} if bam is not None else {}),
                               **({"surrogate": True} if contact_surrogate else {}),
-                              **({"contact_grad": True} if contact_grad else {}),
                               **({"noslip_pairs": nsp} if nsp is not None else {}),
                               **({"capacity_diag": True} if capacity_diag else {}))
     rec = g1_tape.rec_words(m, mc, g1_tape.kind(terrain), mr_in, **({"motor": True} if motor is not None else {}))
-    if bam is not None:
-        rec += sources._bam_tape_words(m)
     rec += sources._gain_tape_words(m, params) + sources._iw_tape_words(m, params)
     try:
         g1_kin.check_model(m)
@@ -176,10 +163,10 @@ def prepare_build(where, arch, model_dir=None, model=None, foot_pairs=None, terr
         params=params.key() if params else None, param_words=params.width(m.nv) if params else 0,
         obj_vel_words=terrain.velocity_words() if terrain is not None else 0,
         obj_mat_words=terrain.material_words() if terrain is not None else 0,
-        motor_limits=mkey, actuator=akey, **sources._act_info(m, bam),
+        motor_limits=mkey, actuator=akey, **sources._act_info(m),
         tree_chol=sources._tree_chol_info(E, m),
         con_words=sources.con_words(m, contact_forces), contact_forces=sources.contact_info(m, cspec),
-        contact_surrogate=bool(contact_surrogate), contact_grad=bool(contact_grad),
+        contact_surrogate=bool(contact_surrogate),
         noslip_pairs=list(nsp) if nsp is not None else None,
         capacity_diag=bool(capacity_diag), info_words=6 if capacity_diag else 4,
         variants=[list(v) for v in sources.VARIANTS], timestep=float(m.opt.timestep),
@@ -188,7 +175,7 @@ def prepare_build(where, arch, model_dir=None, model=None, foot_pairs=None, terr
         forward_unit=plan["forward_unit"],
         forward="fused" if "-DDK_SPLIT=0" in plan["forward_defines"] else "split",
     )
-    return dict(m=m, fp=fp, com=com, E=E, params=params, act=act, motor=motor, bam=bam,
+    return dict(m=m, fp=fp, com=com, E=E, params=params, act=act, motor=motor,
                 mc_in=mc_in, mr_in=mr_in, mc=mc, nefc=nefc, mkey=mkey, akey=akey,
                 cspec=cspec, contact_forces=contact_forces, nsp=nsp, plan=plan, rec=rec,
                 kin_error=kin_error, consts=consts, chash=chash, base_info=base_info)

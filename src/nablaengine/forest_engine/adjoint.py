@@ -63,7 +63,7 @@ def contact_row_line(src):
 
 
 def cuda_source(m, max_contacts=None, terrain=None, max_rows=None, params=None, motor=None, surrogate=False,
-                bam=None, noslip_pairs=None):
+                noslip_pairs=None):
     """The device code of the forward and the adjoint as one compilation unit, with k_adjoint's launch helpers
     (adj_launch_smem; no __global__ forward kernel, no host main). max_contacts, max_rows: the capacities per world
     (step.check_capacity; None: step.maxcon, step.nefc). An elliptic model gets forest_engine.elliptic's edits, a model
@@ -113,7 +113,7 @@ def cuda_source(m, max_contacts=None, terrain=None, max_rows=None, params=None, 
     from nablaengine.forest_engine.features import anchor as _anchor, noslip
     if noslip.enabled(m):
         noslip.check(m)
-        bad = [k for k, v in (("terrain", terrain), ("motor", motor), ("bam", bam),
+        bad = [k for k, v in (("terrain", terrain), ("motor", motor),
                               ("surrogate with params", surrogate and params),
                               ("DK_ANCHOR (friction anchors)", _anchor.enabled())) if v]
         if bad:
@@ -135,13 +135,6 @@ def cuda_source(m, max_contacts=None, terrain=None, max_rows=None, params=None, 
         src = _sur.apply(src, m, params)
         if noslip.enabled(m):
             src = noslip.surrogate_hooks(src)
-    if bam is not None:
-        if surrogate:
-            raise ValueError("BAM on the forest engine: not with contact_surrogate=True")
-        from nablaengine._optional import BAM, load
-        fbam = load("nablaengine.forest_engine.features", BAM, "bam_hooks")
-        fbam.check(m)
-        src = fbam.engine(src, bam, m.nv)
     from nablaengine.engine_common import exact_replay
     src = exact_replay.apply(src, m)
     from nablaengine.forest_engine import replay_guard

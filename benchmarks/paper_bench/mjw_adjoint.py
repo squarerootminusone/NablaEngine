@@ -31,7 +31,8 @@ def main(argv=None, ext=None):
     import warp as wp
     import mujoco_warp as mjw
     from nablaengine import fixtures, provenance
-    from nablaengine.reference.warp_physics import SUBSTEPS, _accum, _Sim
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+    from bench._reference.warp_physics import SUBSTEPS, _accum, _Sim
 
     res = C.Result(a.out, part=a.label, nworld=a.nworld, iterations=a.iterations, substeps=SUBSTEPS,
                    nconmax=a.nconmax, njmax=a.njmax,

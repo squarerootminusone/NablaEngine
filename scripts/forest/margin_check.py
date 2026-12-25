@@ -141,7 +141,7 @@ def main():
     a = ap.parse_args()
     m = load(a.model)
     res, ok = (cmd_fwd if a.cmd == "fwd" else cmd_fd)(a, m)
-    from nablaengine import provenance
+    from nablaengine.testing import provenance
     mp = Path(a.model).resolve()
     rep = dict(command=a.cmd, model=str(mp.relative_to(REPO)) if mp.is_relative_to(REPO) else mp.name,
                states=a.states, seed=a.seed, result=res, provenance=provenance.provenance())

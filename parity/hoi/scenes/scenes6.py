@@ -28,7 +28,7 @@ RAMP_HALF = (0.30, 0.25, 0.02)
 RAMP_TOP = np.array([0.0, 0.0, 0.10])   # centre of the ramp's top face; the ramp rises towards +x
 
 
-from nablaengine._shared import quat_mul as _qmul
+from nablaengine.codegen.shared import quat_mul as _qmul
 
 
 def _ramp():

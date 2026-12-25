@@ -76,7 +76,7 @@ def truth_path(corpus_name):
     p = truth_dir() / f"{corpus_name}.npz"
     if p.exists() or os.environ.get("DK_BENCH_DATA"):
         return p
-    from nablaengine import _assets
+    from nablaengine.data import assets as _assets
     return _assets.resolve(f"benchmarks/data/truth/{corpus_name}.npz", pack="benchmarks-data")
 
 

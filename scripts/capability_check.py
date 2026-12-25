@@ -56,7 +56,8 @@ os.environ.setdefault("JAX_PLATFORMS", "cpu")
 import mujoco
 import numpy as np
 
-from nablaengine import fixtures, provenance
+from nablaengine.data import fixtures
+from nablaengine.testing import provenance
 from nablaengine.g1_engine import kinematics
 from nablaengine.model import capability, fields
 
@@ -578,7 +579,7 @@ def section_limits(res):
         r["ok"] = bool(r["g1_class"] and t == wt and f.codes() == wf and not f.codes("warn"))
         res[f"nv{m.nv}_nb{m.nbody}"] = r
         ok &= r["ok"]
-    from nablaengine.forest_engine import step as _fst
+    from nablaengine.engine.forward import step as _fst
     for n1, n2, wf in ((10, 10, []), (16, 16, []), (17, 16, ["T11"])):
         m = mujoco.MjModel.from_xml_string(_branches(n1, n2))
         f = capability.check_forest(m)

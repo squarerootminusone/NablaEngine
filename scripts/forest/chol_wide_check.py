@@ -117,7 +117,7 @@ def spd(rng, nw, nv):
 
 
 def extract():
-    from nablaengine.forest_engine import source
+    from nablaengine.engine.assembly import source
     s = source.DEVICE
     i, j = s.index("#ifndef CHOL_INLINE\n"), s.index("\n// Broadcast variant (same contract")
     k, l = s.index("\n// Wide broadcast variant"), s.index("#ifndef CHOL_CB\n")
@@ -125,7 +125,7 @@ def extract():
 
 
 def cmd_unit(a, work):
-    from nablaengine.cuda import nvcc, arch
+    from nablaengine.codegen.cuda import nvcc, arch
     funcs = extract()
     target = a.arch or arch()
     res, ok = [], True
@@ -168,8 +168,8 @@ def cmd_engine(a, work):
     import mujoco
     import connect_check as cc
     from engine_step_check import forest_binary_source
-    from nablaengine.cuda import compile_cuda
-    from nablaengine.forest_engine.step import com_words
+    from nablaengine.codegen.cuda import compile_cuda
+    from nablaengine.engine.forward.step import com_words
     m = mujoco.MjModel.from_xml_string(wide_scene(("left", "right"), keep_box=True))
     nw = a.nworld
     q, v, u = cc.corpus(m, min(nw, 256), 0)

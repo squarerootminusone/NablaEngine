@@ -209,7 +209,7 @@ def main():
             print(json.dumps(r))
             return 0 if r["ok"] else 1
         results = [r]
-    from nablaengine import provenance
+    from nablaengine.testing import provenance
     for r in results:
         if "error" in r:
             print(f"{r['case']:9s} ERROR {r['error']}")

@@ -62,7 +62,7 @@ def main():
     for r in names:
         model, ref = root / r / f"{r}_flat", root / r / "ref.npz"
         if root.resolve() == (REPO / "fixtures" / "robots").resolve():
-            from nablaengine import _assets
+            from nablaengine.data import assets as _assets
             if not ref.exists():
                 ref = _assets.resolve(f"fixtures/robots/{r}/ref.npz", pack="fixtures-ref")
             if r in ("n1", "n1_full"):
@@ -106,7 +106,7 @@ def main():
         if why:
             failed.append(r)
     if a.record:
-        from nablaengine import provenance
+        from nablaengine.testing import provenance
         if failed:
             print(f"record: FAIL ({','.join(failed)}); nothing written")
             return 1

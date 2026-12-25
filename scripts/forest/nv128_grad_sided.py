@@ -179,7 +179,7 @@ def main():
     import connect_check as cc
     import connect_grad as cg
     import nv128_check as n
-    from nablaengine.forest_engine import tape as ftape
+    from nablaengine.engine.backward import tape as ftape
     m = n.load(a.scene)
     info = n.init(m)
     picked = None

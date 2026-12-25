@@ -60,7 +60,8 @@ FLOOR_FRAC = 1e-3
 def engine_model(scene, engine):
     """(model, foot_pairs, init() keyword arguments for the model) of a scene on an engine."""
     import mujoco
-    from nablaengine import engines, fixtures
+    from nablaengine import engines
+    from nablaengine.data import fixtures
     if scene == "multitree":
         m = mujoco.MjModel.from_xml_path(str(MULTITREE_SCENE))
         engines.prefer_forest(m)
@@ -103,7 +104,7 @@ def multitree_inputs(m, B, seed=0):
 
 def inputs(scene, B, params, m, fp):
     """(qpos, qvel, warm, ctrl, friction, com (with the per-world parameters), param values or None) float32."""
-    from nablaengine import fixtures
+    from nablaengine.data import fixtures
     if scene == "terrain":
         r = np.load(TERRAIN_REF)
         B = min(B, len(r["qpos"]))
@@ -256,7 +257,7 @@ def bitwise(ref, x, keys):
 
 def mj_setup(scene, params):
     import mujoco
-    from nablaengine import fixtures
+    from nablaengine.data import fixtures
     if scene == "multitree":
         mc = mujoco.MjModel.from_xml_path(str(MULTITREE_SCENE))
         m = mujoco.MjModel.from_xml_path(str(MULTITREE_SCENE))
@@ -473,7 +474,8 @@ def consistency(z):
     """Within the full build's dump: the per-substep tables and wrenches against the chained one-substep calls, the
     chained state against the control step's, each foot's normal-force maximum against the table, the force's
     decomposition into normal and the two tangents."""
-    from nablaengine import fixtures, terrain as T
+    from nablaengine.data import fixtures
+    from nablaengine import terrain as T
     from nablaengine.g1_engine import contact_forces as cf
     meta = z["meta"]
     info = dict(maxcon=meta["maxcon"], con_words=meta["con_words"], contact_forces=meta["contact_forces"])
@@ -583,7 +585,7 @@ def cmd_xengine(a):
     """The forest engine's full-build dumps against the tree engine's on the same inputs: per substep the contacts
     matched by geom pair and position (substep 0: the same input state; later substeps: each engine's own state, which
     differ at the forward-difference level) and the foot wrenches."""
-    from nablaengine import fixtures
+    from nablaengine.data import fixtures
     from nablaengine.g1_engine import contact_forces as cf
     m, mt = fixtures.load_model(fixtures.fixtures_dir(), check=None)
     pg = cf.pair_geoms(m, mt["foot_pairs"])

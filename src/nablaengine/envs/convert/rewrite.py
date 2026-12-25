@@ -250,7 +250,7 @@ def _keep_bounded_inertia(spec, m0):
 
 
 def _margin_ok(m, g1, g2, margin, gap):
-    from nablaengine.forest_engine.features import margin as mg
+    from nablaengine.contact.margin import margin as mg
     return margin >= 0 and gap >= 0 and mg.supported_types(m.geom_type[g1], m.geom_type[g2])
 
 
@@ -297,7 +297,7 @@ def _connect_sites(root, m0, notes):
 
 
 def _connect_invweights(m0, m, spec):
-    from nablaengine.forest_engine.features import equality
+    from nablaengine.components.equality import equality
     if m0.neq != m.neq:
         return False
     vals, need = np.full(m.neq, -1.0), False

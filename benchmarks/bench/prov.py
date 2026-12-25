@@ -323,7 +323,7 @@ def harness_commit():
 def nablaengine_provenance():
     """nablaengine.provenance.provenance() when nablaengine is importable here, else None."""
     try:
-        from nablaengine import provenance as dkp
+        from nablaengine.testing import provenance as dkp
         return dkp.provenance()
     except Exception:
         return None

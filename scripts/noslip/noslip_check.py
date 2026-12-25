@@ -22,7 +22,7 @@ except ImportError:
 def provenance():
     import subprocess
     import mujoco
-    from nablaengine import provenance as P
+    from nablaengine.testing import provenance as P
     out = dict(script="scripts/noslip/noslip_check.py", mujoco=mujoco.__version__,
                reference="MuJoCo C float64 (the noslip exception: MuJoCo Warp has no noslip solver)")
     try:
@@ -53,7 +53,8 @@ def scene(name, noslip, a):
 
 def _scene(name, noslip, a):
     import mujoco
-    from nablaengine import engines, fixtures
+    from nablaengine import engines
+    from nablaengine.data import fixtures
     if name == "grip":
         m = grip_model(noslip)
         sn = getattr(a, "state_noslip", None)
@@ -164,7 +165,7 @@ PAIRS = dict(spec=None, idx=None, ref_iters=None)
 def set_pairs(m, spec):
     """--pairs (None: MuJoCo's noslip, MuJoCo C the reference; else noslip_pairs, the float64 noslip_ref the
     reference: MuJoCo has no restricted noslip)."""
-    from nablaengine.forest_engine.features import noslip
+    from nablaengine.contact.friction import noslip
     PAIRS["spec"] = spec
     if spec is not None:
         idx = noslip.resolve_pairs(m, spec)
@@ -251,7 +252,7 @@ def cmd_fwd(a):
                same_rel_max=float(rs.max()) if len(rs) else None,
                info_unsupported=int(np.asarray(r[3])[:, 3].max()), provenance=provenance())
     if a.noslip:
-        from nablaengine.forest_engine import tape as T
+        from nablaengine.engine.backward import tape as T
         dec = T.decode(np.asarray(r[-1]), m)
         res["ns_sweeps"] = np.bincount(dec["ns_iter"].ravel()).tolist()
         res["ns_flags"] = sorted(set(int(x) for x in dec["ns_flags"].ravel()))

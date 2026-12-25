@@ -57,7 +57,7 @@ def _rewrite_actuators_and_pairs(spec, m0, pairs, params, gname, condim6_to, not
             a.biasprm[2] *= g * g
             a.forcerange = np.sort(np.asarray(a.forcerange) * g)
             a.gear = [1.0, 0, 0, 0, 0, 0]
-    from nablaengine.forest_engine.features import spatial as _sp
+    from nablaengine.components.tendons import spatial as _sp
     for t in spec.tendons:
         tid = mujoco.mj_name2id(m0, mujoco.mjtObj.mjOBJ_TENDON, t.name)
         if tid >= 0 and _sp.is_spatial(m0, tid):
@@ -204,7 +204,7 @@ def to_engine(xml, assets=None, keep=(), drop_types=(), cone="source", invweight
         notes.append(f"static bodies fused into their parents: {static_b} (their geoms and sites stay, on the parent)")
     m = spec.compile()
     if int(m.opt.cone) == int(mujoco.mjtCone.mjCONE_ELLIPTIC) and m.npair:
-        from nablaengine.engine_common import elliptic
+        from nablaengine.contact.friction import elliptic_common as elliptic
         ok, why = elliptic.supported(m)
         if not ok:
             notes.append(f"cone elliptic -> pyramidal ({why})")

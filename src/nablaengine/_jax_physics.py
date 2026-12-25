@@ -42,7 +42,7 @@ def check_model(mjm, foot_pairs=None, torso_id=None):
                 ter = None
             dt = _jf.real_dtype()
             if dt == np.float64:
-                from nablaengine.forest_engine.features import fp64 as _fp64
+                from nablaengine.engine.assembly import fp64 as _fp64
                 with _fp64.wide_numpy():
                     consts, lays, sizes = (E.adjoint.engine_constants(mjm, fp, com, **({"terrain": ter} if ter else {}))
                                            if E.forest else E.adjoint.engine_constants(mjm, fp, ter, com))

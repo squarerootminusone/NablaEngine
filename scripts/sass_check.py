@@ -29,7 +29,7 @@ def dump(a):
     sys.path.insert(0, str(HERE))
     os.environ.setdefault("DK_FP64", "0")
     import source_matrix as sm
-    from nablaengine import compiler, cuda
+    from nablaengine.codegen import compiler, cuda
     cuda._n7_applies = lambda target, nvcc_path: cuda.N7_VIRTUAL[target]  # (real flags: -arch=compute_90 -code=sm_120)
     cuda._maxnreg_ok = lambda nvcc_path, var: True
     cuda.nvcc = lambda: "/stub/nvcc"

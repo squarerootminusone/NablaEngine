@@ -147,7 +147,8 @@ def course_terrain(k="half"):
 
 
 def engine(build, foot_normal=False, contact_grad=False, api="jax", floor_k=None, max_rows=None):
-    from nablaengine import fixtures, terrain as T
+    from nablaengine.data import fixtures
+    from nablaengine import terrain as T
     from nablaengine.params import PhysicsParams
     m, mt = fixtures.load_model()
     fp = [int(p) for p in mt["foot_pairs"]]
@@ -182,7 +183,7 @@ def com_of(m, P, offs, B):
 
 
 def corpus(B, seed):
-    from nablaengine import fixtures
+    from nablaengine.data import fixtures
     z = fixtures.load_corpus("mf_s0")
     idx = np.random.default_rng(seed).permutation(len(z["qpos"]))[:B]
     return {k: np.asarray(z[k][idx]) for k in ("qpos", "qvel", "ctrl", "qacc_warmstart")}

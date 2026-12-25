@@ -1,0 +1,251 @@
+"""The G1 model and the reference corpora of the checks."""
+
+import json
+from pathlib import Path
+
+import mujoco
+import numpy as np
+
+from nablaengine.data import assets as _assets
+from nablaengine.data import paths as _paths
+from nablaengine import config
+
+CHECKOUT = _paths.CHECKOUT
+ROOT = CHECKOUT / "fixtures"
+DEFAULT = _paths.default_fixtures()
+BENCH_DATA = _paths.default_bench()
+BENCH_PATTERN = "mf_s*.npz"
+MJW_REFERENCE = "mjw317_{name}.npz"
+MAIN_CORPORA = ("mf_s0", "mf_s1")
+NCOT = 3
+
+
+def fixtures_dir():
+    """The fixtures directory: $DK_FIXTURES (relative to the current directory) when set and not empty, else DEFAULT."""
+    return Path(config.env.get("DK_FIXTURES") or DEFAULT)
+
+
+def bench_dir():
+    """The benchmark corpora's directory: $DK_BENCH_DATA when set and not empty, else BENCH_DATA."""
+    return Path(config.env.get("DK_BENCH_DATA") or BENCH_DATA)
+
+
+def bench_path(name):
+    p = bench_dir() / f"{name}.npz"
+    if p.exists() or config.env.get("DK_BENCH_DATA"):
+        return p
+    return _assets.resolve(f"benchmarks/data/{name}.npz", pack="benchmarks-data")
+
+
+def reference_path(name):
+    """The MuJoCo Warp reference of a benchmark corpus (it may not exist)."""
+    fname = MJW_REFERENCE.format(name=name)
+    p = fixtures_dir() / fname
+    if p.exists() or config.env.get("DK_FIXTURES"):
+        return p
+    return _assets.resolve(f"fixtures/mjlab/{fname}", pack="fixtures-ref")
+
+
+def truth_path(name):
+    p = bench_dir() / "truth" / f"{name}.npz"
+    if p.exists() or config.env.get("DK_BENCH_DATA"):
+        return p
+    return _assets.resolve(f"benchmarks/data/truth/{name}.npz", pack="benchmarks-data")
+
+
+def is_fixture(name):
+    """True for a corpus in the fixture format (<fixtures directory>/<name>_fwd.npz)."""
+    return (fixtures_dir() / f"{name}_fwd.npz").exists()
+
+
+def corpora():
+    """Names of the corpora: those of the fixtures directory (<name>_fwd.npz), then the benchmark corpora of the
+    mjlab G1 (<bench data>/mf_s*.npz)."""
+    names = sorted(p.name[:-len("_fwd.npz")] for p in fixtures_dir().glob("*_fwd.npz"))
+    found = {p.stem for p in bench_dir().glob(BENCH_PATTERN)}
+    if not config.env.get("DK_BENCH_DATA"):
+        for root in _assets.search_roots():
+            d = root / "benchmarks" / "data"
+            if d.is_dir():
+                found.update(p.stem for p in d.glob(BENCH_PATTERN))
+        if not found and (bench_dir() / "corpora.json").is_file():
+            meta_c = json.loads((bench_dir() / "corpora.json").read_text())
+            found.update(k for k in meta_c.get("corpora", meta_c) if k.startswith("mf_s"))
+    return names + sorted(n for n in found if n not in names)
+
+
+def meta(d=None):
+    path = Path(d or fixtures_dir()) / "g1_meta.json"
+    try:
+        return json.loads(path.read_text())
+    except FileNotFoundError:
+        raise FileNotFoundError(
+            f"no fixtures model at {path.parent} ({path.name} missing). The default is fixtures/mjlab of a source "
+            "checkout, else the copy packaged with the nablaengine wheel: set DK_FIXTURES=<checkout>/fixtures/mjlab "
+            "(or unset it to use the default), or give the JAX interface the model itself, "
+            "nablaengine.jax_ffi.init(model=<MjModel>, foot_pairs=<its foot-floor pair indices>)") from None
+
+
+def load_model(d=None, check="forward"):
+    """(MjModel, meta): the model of the fixtures directory d (default fixtures_dir()); the binary format needs the
+    MuJoCo version it was saved with. check: the capability scope it must pass (nablaengine.model.capability.require
+    with the meta's foot pairs and torso body; default "forward", the adjoint asserts the rest; "engine",
+    "kinematics", or None: no check), else UnsupportedModel: every script that loads the fixtures model checks it
+    this way."""
+    d = Path(d or fixtures_dir())
+    mt = meta(d)
+    if mujoco.__version__ != mt["mujoco_version"]:
+        raise RuntimeError(f"g1_train.mjb was saved by MuJoCo {mt['mujoco_version']}, this is {mujoco.__version__}: "
+                           f"pip install mujoco=={mt['mujoco_version']}")
+    m = mujoco.MjModel.from_binary_path(str(d / "g1_train.mjb"))
+    if check:
+        from nablaengine.model import capability
+        capability.require(m, mt["foot_pairs"], mt.get("torso_body", capability.COM_BODY), check,
+                           f"fixtures model {d.name}/g1_train.mjb")
+    return m, mt
+
+
+def torso_id(m, mt):
+    return mujoco.mj_name2id(m, mujoco.mjtObj.mjOBJ_BODY, mt["torso_body"])
+
+
+def default_corpus():
+    """The default corpus: the first of MAIN_CORPORA present, else the first fixture corpus with adjoint references,
+    else the first corpus."""
+    names = corpora()
+    if not names:
+        raise FileNotFoundError(f"no corpus: neither <name>_fwd.npz in {fixtures_dir()} nor {BENCH_PATTERN} in "
+                                f"{bench_dir()} (set DK_FIXTURES / DK_BENCH_DATA)")
+    for n in MAIN_CORPORA:
+        if n in names:
+            return n
+    with_adj = [n for n in names if (fixtures_dir() / f"{n}_adj.npz").exists()]
+    return (with_adj or names)[0]
+
+
+def _bench_corpus(name, adjoint):
+    path = bench_path(name)
+    if not path.exists():
+        raise FileNotFoundError(f"corpus {name!r}: neither {fixtures_dir() / (name + '_fwd.npz')} nor {path}")
+    with np.load(path, allow_pickle=False) as f:
+        raw = {k: f[k] for k in f.files}
+    z = {k: raw[k] for k in ("qpos", "qvel", "qacc_warmstart", "ctrl", "friction", "com")}
+    S = len(z["qpos"])
+    z["prefall"] = raw.get("label_prefall", np.zeros(S, bool))
+    z["rollout_step"] = raw.get("label_rollout_step", np.zeros(S, np.int32))
+    z["source"] = np.array(f"benchmark corpus {name}")
+    if adjoint:
+        if "cot_qpos" not in raw:
+            raise KeyError(f"corpus {name}: {path.name} has no stored cotangents (cot_qpos, cot_qvel)")
+        for c in range(NCOT):
+            z[f"cot{c}_qpos"] = np.ascontiguousarray(raw["cot_qpos"][:, c])
+            z[f"cot{c}_qvel"] = np.ascontiguousarray(raw["cot_qvel"][:, c])
+    ref = reference_path(name)
+    if ref.exists():
+        with np.load(ref, allow_pickle=False) as r:
+            if r["out_qpos"].shape[0] != S:
+                raise ValueError(f"{ref.name}: {r['out_qpos'].shape[0]} states, the corpus has {S}")
+            z.update(out_qpos=r["out_qpos"], out_qvel=r["out_qvel"], ncon=r["ncon"], nefc=r["nefc"],
+                     solver_niter=r["niter"], iterations=np.array(json.loads(str(r["meta"]))["iterations"]))
+    return z
+
+
+def load_corpus(name=None, adjoint=False):
+    """Dict of arrays: qpos, qvel, qacc_warmstart, ctrl, friction, com (inputs of one control step), prefall,
+    rollout_step; where a MuJoCo Warp reference exists out_qpos, out_qvel (50 iterations), ncon / nefc / solver_niter,
+    iterations; with adjoint=True also the cotangents cot{c}_qpos / qvel, c = 0..2, and for a fixture-format corpus
+    its reference gradients grad{c}_qpos / qvel / ctrl (module docstring)."""
+    d = fixtures_dir()
+    name = name or default_corpus()
+    if not is_fixture(name):
+        return _bench_corpus(name, adjoint)
+    z = dict(np.load(d / f"{name}_fwd.npz"))
+    if adjoint:
+        z.update(np.load(d / f"{name}_adj.npz"))
+    return z
+
+
+def has_contacts(name=None):
+    """Whether MuJoCo Warp's contacts at the corpus states exist (load_contacts)."""
+    name = name or default_corpus()
+    if (fixtures_dir() / f"mjw_contacts_{name}.npz").exists():
+        return True
+    p = reference_path(name)
+    if not p.exists():
+        return False
+    with np.load(p, allow_pickle=False) as r:
+        return "con" in r.files
+
+
+def load_contacts(name=None):
+    """con (nworld, maxcon, 8): MuJoCo Warp's active contacts at the corpus states, rows (pair, dist, pos[3], normal[3])
+    sorted by pair and dist, padded with pair -1; ncon (nworld,), which can exceed maxcon. From
+    mjw_contacts_<name>.npz in the fixtures directory, else from the corpus's MuJoCo Warp reference."""
+    name = name or default_corpus()
+    p = fixtures_dir() / f"mjw_contacts_{name}.npz"
+    if p.exists():
+        return dict(np.load(p))
+    with np.load(reference_path(name), allow_pickle=False) as r:
+        return dict(con=r["con"], ncon=r["con_count"].astype(np.int64))
+
+
+def load_truth(name=None):
+    """The MuJoCo C float64 truth of a benchmark corpus (<bench data>/truth/<name>.npz, benchmarks/bench/truth/store.py),
+    as a dict: index (N,) the sampled states, out (N, nq + nv) their forward truth (qpos' then qvel'), model_flags (S,)
+    (0: MuJoCo C and native MuJoCo Warp agree on the contacts, zones and frames of the state), labels (S,), the
+    gradient truth fd_vjp / fd_vjp_floor / bad / group_<G>, and meta (dict)."""
+    name = name or default_corpus()
+    with np.load(truth_path(name), allow_pickle=False) as t:
+        z = {k: t[k] for k in t.files}
+    z["meta"] = json.loads(str(z["meta"]))
+    return z
+
+
+def _segment_distance(p0, p1, q0, q1):
+    d1, d2, r = p1 - p0, q1 - q0, p0 - q0
+    a, e, f = d1 @ d1, d2 @ d2, d2 @ r
+    if a <= 1e-15 and e <= 1e-15:
+        return float(np.linalg.norm(r))
+    if a <= 1e-15:
+        s, t = 0.0, np.clip(f / e, 0.0, 1.0)
+    else:
+        c = d1 @ r
+        if e <= 1e-15:
+            s, t = np.clip(-c / a, 0.0, 1.0), 0.0
+        else:
+            b = d1 @ d2
+            den = a * e - b * b
+            s = np.clip((b * f - c * e) / den, 0.0, 1.0) if den > 1e-15 else 0.0
+            t = (b * s + f) / e
+            if t < 0.0:
+                s, t = np.clip(-c / a, 0.0, 1.0), 0.0
+            elif t > 1.0:
+                s, t = np.clip((b - c) / a, 0.0, 1.0), 1.0
+    return float(np.linalg.norm(p0 + d1 * s - (q0 + d2 * t)))
+
+
+def self_contact_axis_distance(m, qpos):
+    """Per state, the smallest distance between the axes (segments; a sphere is a point) of two robot geoms in contact
+    at qpos (MuJoCo C collision), inf without self contacts. Below a few millimetres the contact normal v / |v| of
+    capsule-capsule, sphere-capsule and sphere-sphere contacts has a derivative of order 1 / |v| that blows up
+    (crossed feet), so checks report those states separately."""
+    d = mujoco.MjData(m)
+    plane = m.geom_type == mujoco.mjtGeom.mjGEOM_PLANE
+    out = np.full(len(qpos), np.inf)
+    for i, q in enumerate(qpos):
+        d.qpos[:] = q
+        mujoco.mj_kinematics(m, d)
+        mujoco.mj_collision(m, d)
+        for c in d.contact[:d.ncon]:
+            g = (int(c.geom1), int(c.geom2))
+            if plane[g[0]] or plane[g[1]]:
+                continue
+            seg = []
+            for k in g:
+                ctr, ax = d.geom_xpos[k], d.geom_xmat[k].reshape(3, 3)[:, 2]
+                h = m.geom_size[k, 1] if m.geom_type[k] == mujoco.mjtGeom.mjGEOM_CAPSULE else 0.0
+                seg += [ctr - ax * h, ctr + ax * h]
+            out[i] = min(out[i], _segment_distance(*seg))
+    return out
+
+

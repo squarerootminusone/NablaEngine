@@ -114,7 +114,7 @@ def child(a):
         q, v, w, u = forest_states(mb, a.nworld, a.seed)
         fr, fp = np.ones(len(q)), []
     else:
-        from nablaengine import fixtures
+        from nablaengine.data import fixtures
         m, mt = fixtures.load_model(check=None)
         fp = mt["foot_pairs"]
         if a.cone == "elliptic":

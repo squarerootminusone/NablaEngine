@@ -34,7 +34,7 @@ def cmd_ref(a):
     import mujoco
     import warp as wp
     import mujoco_warp as mjw
-    from nablaengine import fixtures
+    from nablaengine.data import fixtures
     from nablaengine import terrain as T
     m = mujoco.MjModel.from_binary_path(str(a.scene))
     tnames = [m.geom(g).name for g in range(m.ngeom) if m.geom_bodyid[g] == 0]
@@ -88,7 +88,7 @@ def foot_terrain_friction(m, tnames):
     """The friction of the scene's foot-terrain pairs, which the reference simulated with: the per-world friction input
     the engine needs to match it (foot pairs take the friction input in place of the pair's)."""
     import mujoco
-    from nablaengine import fixtures
+    from nablaengine.data import fixtures
     g1 = mujoco.MjModel.from_binary_path(str(fixtures.fixtures_dir() / "g1_train.mjb"))
     meta = fixtures.meta()
     feet = {g1.geom(int(g)).name for p in meta["foot_pairs"] for g in (g1.pair_geom1[p], g1.pair_geom2[p])} - {"floor"}
@@ -203,7 +203,8 @@ def cmd_grad(a):
     qpos (not the root quaternion), qvel and ctrl with a random output cotangent: rel = |fd - an| / max(|fd|, |an|).
     --flat: the flat build on the corpus states (the finite differences' own noise on the floor)."""
     import torch
-    from nablaengine import fixtures, terrain as T, torch_ffi
+    from nablaengine.data import fixtures
+    from nablaengine import terrain as T, torch_ffi
     if a.flat:
         z = fixtures.load_corpus("mf_s0")
         B = a.nworld
@@ -340,7 +341,8 @@ def cmd_flathf(a):
     """The engine on the corpus states (one control step): --build flat (the floor plane) or a terrain build whose
     terrain is one flat heightfield at z = 0 (--mode analytic / native) without the floor; writes q1, v1, info."""
     import torch
-    from nablaengine import fixtures, terrain as T, torch_ffi
+    from nablaengine.data import fixtures
+    from nablaengine import terrain as T, torch_ffi
     z = fixtures.load_corpus("mf_s0")
     B = a.nworld
     if a.build == "flat":
@@ -679,7 +681,8 @@ def cmd_replay(a):
     import subprocess
     import tempfile
     import mujoco
-    from nablaengine import cuda, jax_ffi, terrain as T
+    from nablaengine.codegen import cuda
+    from nablaengine import jax_ffi, terrain as T
     if (a.scene is None) == (a.ref is None):
         sys.exit("replay: give --scene or --ref")
     ter = T.Terrain.from_model(mujoco.MjModel.from_binary_path(str(a.scene))) if a.scene else ref_terrain(a.ref)
@@ -833,7 +836,7 @@ def main():
     p.add_argument("other", nargs="+")
     a = ap.parse_args()
     if getattr(a, "ref", None) and not Path(a.ref).exists():
-        from nablaengine import _assets
+        from nablaengine.data import assets as _assets
         resolved = _assets.resolve(a.ref)
         if resolved.is_file():
             a.ref = str(resolved)

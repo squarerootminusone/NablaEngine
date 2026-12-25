@@ -11,9 +11,11 @@ from pathlib import Path
 import mujoco
 import numpy as np
 
-from nablaengine import fixtures
-from nablaengine._shared import quat_mul
-from nablaengine.sensors import cameras, raycore as rc, raygrad
+from nablaengine.data import fixtures
+from nablaengine.codegen.shared import quat_mul
+from nablaengine.sensors import cameras
+from nablaengine.sensors.rays import raycore as rc
+from nablaengine.sensors.gradients import raygrad
 from nablaengine.terrain import Terrain
 
 CATS = {0: "terrain_box", 1: "heightfield", 2: "floor", 3: "object", 4: "robot_mesh"}
@@ -227,7 +229,8 @@ def main():
     import jax
     import jax.numpy as jnp
     import torch
-    from nablaengine.sensors import g1, jax_rays, robot_mesh
+    from nablaengine.sensors import g1, robot_mesh
+    from nablaengine.sensors.rays import jax_rays
     from nablaengine.sensors.torch_rays import SceneRays
 
     rng = np.random.default_rng(a.seed)

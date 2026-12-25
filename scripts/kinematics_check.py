@@ -21,7 +21,8 @@ OUTS = ("qpos_n", "xpos", "xquat", "cvel", "subtree_com")
 GATES = dict(xpos=1e-5, subtree_com=1e-5, xquat=1e-6, cvel_median=1e-6, cvel_p99=1e-5, qpos_n_quat=1e-6,
              vjp_median=1e-5, vjp_p99=1e-4)
 
-from nablaengine import fixtures, provenance, workdir
+from nablaengine.data import fixtures
+from nablaengine.testing import provenance, workdir
 
 
 def same_bits(a, b):

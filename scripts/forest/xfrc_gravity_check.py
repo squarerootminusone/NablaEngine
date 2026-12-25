@@ -112,7 +112,7 @@ def g1_box_states(m, B, corpus=None):
     (nablaengine.fixtures.load_corpus; the scene's robot is the corpus model's, its coordinates first), the box upright
     on the floor (1 mm penetration) 1 m in front of the pelvis (world x), at rest."""
     import mujoco
-    from nablaengine import fixtures
+    from nablaengine.data import fixtures
     z = fixtures.load_corpus(corpus)
     idx = np.arange(B) % len(z["qpos"])
     nq0, nv0 = z["qpos"].shape[1], z["qvel"].shape[1]

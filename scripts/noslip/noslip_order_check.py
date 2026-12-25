@@ -25,7 +25,7 @@ A = ap.parse_args()
 import noslip_check as N
 from nablaengine import jax_ffi
 from nablaengine.params import PhysicsParams
-from nablaengine.forest_engine import tape as T
+from nablaengine.engine.backward import tape as T
 NS = A.noslip
 src = (HERE / "noslip_ref.py").read_text()
 anchor = "    niter = [0] * nisl\n"

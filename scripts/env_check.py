@@ -10,7 +10,9 @@ import sys
 
 import mujoco
 
-from nablaengine import cuda, fixtures, workdir
+from nablaengine.codegen import cuda
+from nablaengine.data import fixtures
+from nablaengine.testing import workdir
 
 KERNEL = r"""
 #include <cstdio>

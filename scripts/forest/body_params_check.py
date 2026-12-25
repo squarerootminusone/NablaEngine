@@ -137,13 +137,13 @@ def base_model():
     return O.base_model()
 
 
-from nablaengine._shared import quat_mul as _qmul
+from nablaengine.codegen.shared import quat_mul as _qmul
 
 
 def g1_states(n, corpus=None, min_height=0.65):
     """(qpos, qvel, ctrl) of n upright G1 states (root height >= min_height) of a G1 corpus
     (nablaengine.fixtures.load_corpus), cycled."""
-    from nablaengine import fixtures
+    from nablaengine.data import fixtures
     z = fixtures.load_corpus(corpus)
     idx = np.nonzero(z["qpos"][:, 2] >= min_height)[0]
     idx = idx[np.arange(n) % len(idx)]
@@ -383,7 +383,7 @@ def cmd_iwunit(a):
     values reads them) against float32(mj_setConst)."""
     import subprocess
     import tempfile
-    from nablaengine.forest_engine.params import body_params
+    from nablaengine.components.bodies import inertials as body_params
     m0 = base_model()
     res, d = {}, tempfile.mkdtemp()
     for v in list(range(len(VARIANTS))) + sorted(CROSS):
@@ -437,7 +437,7 @@ def cmd_iwgrad(a):
     import subprocess
     import tempfile
     import mujoco
-    from nablaengine.forest_engine.params import body_params
+    from nablaengine.components.bodies import inertials as body_params
     m0 = base_model()
     k = mujoco.mj_name2id(m0, 1, a.body)
     nb, nv = m0.nbody, m0.nv
@@ -518,7 +518,7 @@ def cmd_iwgrad(a):
 
 
 def cmd_iwtab(a):
-    from nablaengine.forest_engine.params import body_params
+    from nablaengine.components.bodies import inertials as body_params
     m0 = base_model()
     t = body_params.iw_tables(m0)
     res = {}

@@ -15,11 +15,14 @@ import numpy as np
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import _check_util as _cu
 
-from nablaengine import checks, cuda, engines, fixtures, provenance, workdir
-from nablaengine.cuda import compile_cuda
+from nablaengine.testing import checks, provenance, workdir
+from nablaengine.codegen import cuda
+from nablaengine import engines
+from nablaengine.data import fixtures
+from nablaengine.codegen.cuda import compile_cuda
 from nablaengine.g1_engine import source, step, tape
 from nablaengine.g1_engine.host import KERNEL, loader
-from nablaengine import _patch
+from nablaengine.codegen.text import patch as _patch
 
 GATES = dict(supported_share=1.0, mjw_qvel_median=5e-6, mjw_qvel_p99=5e-5, mjw_qpos_median=5e-7, mjw_qpos_p99=5e-6,
              truth_qvel_median=5e-6, truth_qvel_p99=5e-5, truth_qpos_median=5e-7, truth_qpos_p99=5e-6,
@@ -531,7 +534,7 @@ def forest_binary_source(m, foot_pairs, com_body):
     assert hst.count(pre) == 1 and hst.count("MAXCON * CON_WORDS") == 2
     hst = hst.replace(pre, pre + "#if CV_DEFER\n  cudaFuncSetAttribute(k_pre_a, cudaFuncAttributeMaxDynamicSharedMemorySize, "
                                  "(int)smem_pre);\n#endif\n")
-    from nablaengine.forest_engine.features import margin_convex
+    from nablaengine.contact.margin import margin_convex
     src = (fadj.cuda_source(m) + margin_convex.host(fhost.KERNEL, m)
            + hst.replace("LOAD_CONSTS", fhost.loader(lays, sizes)).replace("NCONST", str(len(consts))))
     return src, consts

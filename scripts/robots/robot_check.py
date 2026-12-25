@@ -190,7 +190,8 @@ def cmd_grad(a):
     the root quaternion), qvel and ctrl with a random output cotangent (as scripts/terrain_check.py grad); --g1: the
     G1 fixture on its corpus (the differences' noise level)."""
     import torch
-    from nablaengine import fixtures, torch_ffi
+    from nablaengine.data import fixtures
+    from nablaengine import torch_ffi
     if a.g1:
         z = fixtures.load_corpus("mf_s0")
         r = {k: z[k][:a.nworld] for k in ("qpos", "qvel", "ctrl", "qacc_warmstart", "friction", "com")}
@@ -240,7 +241,7 @@ def cmd_grad64(a):
     direction of qpos (not the root quaternion), qvel and ctrl per world with a random output cotangent; --g1: the G1
     fixture on its corpus."""
     import mujoco
-    from nablaengine import fixtures
+    from nablaengine.data import fixtures
     if a.g1:
         m, mt = fixtures.load_model()
         z = fixtures.load_corpus("mf_s0")
@@ -327,7 +328,7 @@ def cmd_adjdebug(a):
     (r = ID + armature a* - tau - J'f of the replayed rows: frictionloss, limits and contacts), at the float32
     rounding level when the adjoint's replay of the forward is complete."""
     import tempfile
-    from nablaengine import checks
+    from nablaengine.testing import checks
     from nablaengine.g1_engine import adjoint, tape
     m, meta = load(a.model)
     r = np.load(a.ref)
@@ -365,7 +366,8 @@ def cmd_time(a):
     """Time per control step at --nworld worlds (the reference's states tiled; --g1: the G1 fixture's corpus): the
     forward and the forward with the backward, CUDA events, median of --reps."""
     import torch
-    from nablaengine import fixtures, torch_ffi
+    from nablaengine.data import fixtures
+    from nablaengine import torch_ffi
     if a.g1:
         z = fixtures.load_corpus("mf_s0")
         r = {k: z[k] for k in ("qpos", "qvel", "ctrl", "qacc_warmstart", "friction", "com")}

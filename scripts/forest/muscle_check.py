@@ -211,8 +211,8 @@ def engine_step(m, info, q, v, u, a, substeps):
 def tape_forces(m, tape, substeps):
     """The first substep's actuator forces from the tape (the tendon actuators' gear x force / gear; the per-dof joint
     actuators: NaN)."""
-    from nablaengine.forest_engine import tape as T
-    from nablaengine.forest_engine.features import tendon
+    from nablaengine.engine.backward import tape as T
+    from nablaengine.components.tendons import fixed as tendon
     from nablaengine import jax_ffi
     info = jax_ffi.init()
     lay = T.layout(m, info["maxcon"])

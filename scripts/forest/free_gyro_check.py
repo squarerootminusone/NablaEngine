@@ -89,7 +89,7 @@ def init(m):
 
 
 def cmd_fwd(a, m):
-    from nablaengine.forest_engine.features import free_gyro
+    from nablaengine.components.bodies import free_gyro
     q, v = states(m, a.scene, a.states, a.seed)
     u = np.zeros((len(q), m.nu), np.float32)
     info = init(m)

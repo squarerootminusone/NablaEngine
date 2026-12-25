@@ -45,7 +45,7 @@ def load(model, condim4=None):
     that torsional friction (a reference made with ref --condim4; the build then has foot_torsional)."""
     import mujoco
     if model is None:
-        from nablaengine import fixtures
+        from nablaengine.data import fixtures
         m, mt = fixtures.load_model()
         z = fixtures.load_corpus("mf_s0")
         out = m, list(mt["foot_pairs"]), mt.get("torso_body", "torso_link"), 4, z

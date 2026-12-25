@@ -9,8 +9,9 @@ from pathlib import Path
 import mujoco
 import numpy as np
 
-from nablaengine import fixtures, provenance, workdir
-from nablaengine.cuda import compile_cuda
+from nablaengine.data import fixtures
+from nablaengine.testing import provenance, workdir
+from nablaengine.codegen.cuda import compile_cuda
 from nablaengine.g1_engine.source import CONST_LAYOUT, DEVICE, constants, header
 
 

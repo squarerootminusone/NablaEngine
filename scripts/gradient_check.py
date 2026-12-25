@@ -44,7 +44,8 @@ sys.path.insert(0, str(ROOT))
 from benchmarks.bench.accuracy import gradient as BG
 from benchmarks.bench.truth import store
 
-from nablaengine import fixtures, provenance
+from nablaengine.data import fixtures
+from nablaengine.testing import provenance
 from benchmarks.bench._reference.adjoint_groups import qpos_tangent
 
 INPUTS = ("qpos", "qvel", "qacc_warmstart", "ctrl", "friction", "com")

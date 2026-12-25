@@ -76,7 +76,8 @@ def kernel_resources(lib, cuobjdump):
 def ptxas_report(plan, arch, include, work):
     """Compile each unit to an object with -Xptxas -v (the build's own flags): {unit: {kernel: dict(reg, spill_st,
     spill_ld, stack, smem)}} parsed from ptxas's verbose output."""
-    from nablaengine import cuda, jax_ffi
+    from nablaengine.codegen import cuda
+    from nablaengine import jax_ffi
     from concurrent.futures import ThreadPoolExecutor
     nvcc = cuda.nvcc()
     rep = {}
@@ -166,7 +167,8 @@ def main():
     args = ap.parse_args()
 
     import jax
-    from nablaengine import cuda, identity, jax_ffi
+    from nablaengine.codegen import cuda
+    from nablaengine import identity, jax_ffi
     nvcc = cuda.nvcc()
     ver = subprocess.run([nvcc, "--version"], check=True, stdout=subprocess.PIPE, universal_newlines=True).stdout
     jax_ffi.ensure_jax_ffi()

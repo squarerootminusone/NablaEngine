@@ -202,7 +202,7 @@ def main():
                environment={k: (C.rel(v) if "/" in v else v) for k, v in os.environ.items()
                             if k in ENV_DOC or k.startswith("PAPER_BENCH_")})
     try:
-        from nablaengine import provenance
+        from nablaengine.testing import provenance
         job["provenance"] = provenance.provenance()
     except Exception as e:
         job["provenance"] = dict(error=repr(e)[:300])
@@ -226,7 +226,7 @@ def main():
             commit = r.stdout.strip() or None
         job.setdefault("trees", {})[k] = dict(path=C.rel(tp), commit=commit)
         try:
-            from nablaengine import provenance as pv
+            from nablaengine.testing import provenance as pv
             job["trees"][k]["tree_sha256"] = pv.tree_sha256(tp / "mujoco_warp") if (tp / "mujoco_warp").is_dir() else None
         except Exception:
             pass

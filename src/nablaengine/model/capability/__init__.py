@@ -10,7 +10,7 @@ import mujoco
 
 from nablaengine import config
 
-from .forest_rules import FOREST_RULES, check_forest
+from .rules import FOREST_RULES, check_forest
 from .types import (
     ADJOINT_TYPES, ALLOW_VAR, COM_BODY, CONTACTS_PER_PAIR, CTRLSPEC_OK, D, DISABLE_NOOP, DISABLE_OK,
     DISABLE_OK_NO_BOX, DISPATCHED, E, ENABLE_OK, FOREST_CONDIM, FOREST_TYPES, FORWARD_TYPES, G, GEOM_CODE, J,

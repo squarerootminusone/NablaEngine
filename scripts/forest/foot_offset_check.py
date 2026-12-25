@@ -47,7 +47,7 @@ SUB = 4
 
 
 def load():
-    from nablaengine import fixtures
+    from nablaengine.data import fixtures
     m, mt = fixtures.load_model()
     return m, [int(p) for p in mt["foot_pairs"]], fixtures.load_corpus("mf_s0")
 

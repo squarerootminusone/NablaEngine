@@ -5,12 +5,12 @@ or PyTorch (envs.env.Task; the models converted for the engine by envs.convert, 
 
 def tasks():
     """The task names make() takes."""
-    from nablaengine.envs import brax as brax_tasks, dmc
+    from nablaengine.envs.tasks import brax as brax_tasks, dmc
     return sorted(dmc.TASKS) + sorted(brax_tasks.TASKS)
 
 
 def spec(name):
-    from nablaengine.envs import brax as brax_tasks, dmc
+    from nablaengine.envs.tasks import brax as brax_tasks, dmc
     table = {**dmc.TASKS, **brax_tasks.TASKS}
     if name not in table:
         raise KeyError(f"unknown task {name!r}; one of {', '.join(sorted(table))}")

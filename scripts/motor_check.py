@@ -43,7 +43,7 @@ def act_params(m):
 
 def emulated_ctrl(m, table, q, v, u):
     """ctrl' (..., nu) whose MuJoCo actuator force is the motor-limited force at (q, v) (float64)."""
-    from nablaengine import motor
+    from nablaengine.components.actuators.torque_speed import motor
     kp, kv, fr = act_params(m)
     qh, vh = np.asarray(q, np.float64)[..., 7:], np.asarray(v, np.float64)[..., 6:]
     f = np.clip(kp * (np.asarray(u, np.float64) - qh) - kv * vh, -fr, fr)
@@ -64,7 +64,8 @@ def cmd_ref(a):
     import mujoco
     import mujoco_warp as mjw
     import warp as wp
-    from nablaengine import fixtures, motor
+    from nablaengine.data import fixtures
+    from nablaengine.components.actuators.torque_speed import motor
     m, mt = fixtures.load_model()
     fp, com_body, sub = list(mt["foot_pairs"]), mt.get("torso_body", "torso_link"), 4
     z = fixtures.load_corpus("mf_s0")
@@ -102,7 +103,8 @@ def cmd_ref(a):
 
 
 def _engine(a, motor_limits):
-    from nablaengine import fixtures, jax_ffi
+    from nablaengine.data import fixtures
+    from nablaengine import jax_ffi
     r = np.load(a.ref)
     m, _ = fixtures.load_model()
     jax_ffi.init(model=m, foot_pairs=[int(p) for p in r["foot_pairs"]], com_body=str(r["com_body"]),
@@ -112,7 +114,8 @@ def _engine(a, motor_limits):
 
 def cmd_check(a):
     import jax.numpy as jnp
-    from nablaengine import jax_ffi, motor
+    from nablaengine import jax_ffi
+    from nablaengine.components.actuators.torque_speed import motor
     lim = a.motor != "none"
     r, m = _engine(a, a.motor if lim else None)
     f = lambda k: jnp.asarray(np.ascontiguousarray(r[k], np.float32))
@@ -190,7 +193,8 @@ def cmd_grad64(a):
     import jax
     import jax.numpy as jnp
     import mujoco
-    from nablaengine import jax_ffi, motor
+    from nablaengine import jax_ffi
+    from nablaengine.components.actuators.torque_speed import motor
     lim = a.motor != "none"
     r, m = _engine(a, a.motor if lim else None)
     table = motor.as_motor(str(r["motor"])).table(m)
@@ -261,7 +265,7 @@ def cmd_grad64(a):
 def cmd_dump(a):
     """The forward outputs and the VJPs (clamp_kv 0, 1 and 2, a fixed random output cotangent) of the build with
     --motor through --backend (jax or torch), for compare."""
-    from nablaengine import fixtures
+    from nablaengine.data import fixtures
     r = np.load(a.ref)
     m, _ = fixtures.load_model()
     B, S, it = min(a.nworld, len(r["qpos"])), int(r["substeps"]), int(r["iterations"])

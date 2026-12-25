@@ -59,7 +59,7 @@ class Task:
         conv = convert.to_engine(xml, assets, **spec.convert_options())
         m = conv.model
         spec.adjust_model(m)
-        from nablaengine.forest_engine.features import dent
+        from nablaengine.components.bodies import deformable as dent
         dent.prepare(m)                   # (deformable objects' mode joints: zero axes; nothing without them)
         if integrator is not None:
             I = mujoco.mjtIntegrator

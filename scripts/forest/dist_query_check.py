@@ -106,7 +106,7 @@ def free_joints(m):
     return [j for j in range(m.njnt) if m.jnt_type[j] == mujoco.mjtJoint.mjJNT_FREE]
 
 
-from nablaengine._shared import quat_mul
+from nablaengine.codegen.shared import quat_mul
 
 
 def random_quat(rng):
@@ -231,9 +231,10 @@ def perturb(m, qpos, u, eps):
 def build(a):
     """(engine model, reference model, pairs, init kwargs, terrain or None, geom_map)."""
     import mujoco
-    from nablaengine import dist_query, engines
+    from nablaengine.queries import distance as dist_query
+    from nablaengine import engines
     if a.model == "g1":
-        from nablaengine import fixtures
+        from nablaengine.data import fixtures
         m, meta = fixtures.load_model(check=None)
         engines.prefer_forest(m)
         return m, m, G1_PAIRS, dict(foot_pairs=meta["foot_pairs"], com_body=meta.get("torso_body")), None, None
@@ -264,7 +265,8 @@ def main():
         ap.error(f"--model {a.model!r}: scene, g1 or terrain")
     import jax
     import jax.numpy as jnp
-    from nablaengine import dist_query, jax_ffi
+    from nablaengine.queries import distance as dist_query
+    from nablaengine import jax_ffi
     rng = np.random.default_rng(a.seed)
     m, m_ref, pairs, kw, ter, gmap = build(a)
     info = dist_query.init(m, pairs, max_distance=a.dmax, **kw)

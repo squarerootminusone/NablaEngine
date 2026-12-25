@@ -91,7 +91,7 @@ def joint_force(A, q, v, u):
 
 def limited(A, table, f, va):
     """motor.limit on the joint actuators' forces (the tendon actuators' unchanged, slope 0)."""
-    from nablaengine import motor
+    from nablaengine.components.actuators.torque_speed import motor
     fl, sl = motor.limit(table[A["dof"]], f, va)
     return np.where(A["jnt"], fl, f), np.where(A["jnt"], sl, 0.0)
 
@@ -104,7 +104,7 @@ def emulated_ctrl(A, table, q, v, u):
 
 
 def limits_of(m, names, rows):
-    from nablaengine import motor
+    from nablaengine.components.actuators.torque_speed import motor
     import re
     return motor.MotorLimits(curves=tuple((re.escape(n), motor.MotorCurve(*map(float, r))) for n, r in zip(names, rows)),
                              name="forest_check")
@@ -151,7 +151,7 @@ def cmd_ref(a):
     for k in np.flatnonzero(A["jnt"]):
         y1 = a.peak * np.quantile(np.abs(f[:, k]), 0.9)
         x2 = a.speed * max(np.quantile(np.abs(va[:, k]), 0.9), 1e-3)
-        from nablaengine import motor
+        from nablaengine.components.actuators.torque_speed import motor
         rows.append(motor.MotorCurve.unitree(y1, 1.3 * y1, 0.3 * x2, x2).row())
     rows = np.asarray(rows)
     table = limits_of(m, names, rows).table(m)
@@ -201,7 +201,8 @@ def _com(info, B):
 
 def cmd_check(a):
     import jax.numpy as jnp
-    from nablaengine import jax_ffi, motor
+    from nablaengine import jax_ffi
+    from nablaengine.components.actuators.torque_speed import motor
     r, m, ml = _load(a)
     use = a.motor != "none"
     info = _init(m, ml if use else None)
@@ -233,7 +234,8 @@ def cmd_grad64(a):
     import jax
     import jax.numpy as jnp
     import mujoco
-    from nablaengine import jax_ffi, motor
+    from nablaengine import jax_ffi
+    from nablaengine.components.actuators.torque_speed import motor
     r, m, ml = _load(a)
     use = a.motor != "none"
     info = _init(m, ml if use else None)

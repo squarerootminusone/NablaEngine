@@ -26,7 +26,7 @@ def main():
     import jax.numpy as jnp
     import numpy as np
     from nablaengine import jax_ffi as F
-    from nablaengine import provenance
+    from nablaengine.testing import provenance
 
     res = C.Result(a.out, part="ours", what="nablaengine.jax_ffi under jax.jit", nworld=a.nworld,
                    iterations=a.iterations, substeps=a.substeps, modes={k: dict(clamp_kv=v[0], normal=v[1])

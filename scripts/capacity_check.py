@@ -15,7 +15,7 @@ def load(model):
     """(MjModel, foot pairs, COM body, substeps, corpus dict or None)."""
     import mujoco
     if model is None:
-        from nablaengine import fixtures
+        from nablaengine.data import fixtures
         m, mt = fixtures.load_model()
         return m, list(mt["foot_pairs"]), mt.get("torso_body", "torso_link"), 4, fixtures.load_corpus("mf_s0")
     meta = json.loads(Path(model).with_suffix(".json").read_text())

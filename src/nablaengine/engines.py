@@ -65,7 +65,10 @@ def name(m):
 def modules(m):
     """SimpleNamespace(adjoint, host, kinematics, model_hooks, source, step, tape, forest, name) of the engine."""
     choice()
-    from nablaengine.forest_engine import adjoint, host, kinematics, model_hooks, source, step, tape
+    from nablaengine.engine.backward import adjoint, tape
+    from nablaengine.engine.forward import host, step
+    from nablaengine.components.bodies import kinematics
+    from nablaengine.engine.assembly import model_hooks, source
     return SimpleNamespace(adjoint=adjoint, host=host, kinematics=kinematics, model_hooks=model_hooks, source=source,
                            step=step, tape=tape, forest=True, name=FOREST)
 

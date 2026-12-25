@@ -13,7 +13,8 @@ import numpy as np
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
 
-from nablaengine import checks, fixtures, provenance, workdir
+from nablaengine.testing import checks, provenance, workdir
+from nablaengine.data import fixtures
 
 SECTIONS = ("bitwise", "jit", "window", "zeros", "nonfinite", "options", "api", "timing")
 CORPORA = list(fixtures.MAIN_CORPORA)

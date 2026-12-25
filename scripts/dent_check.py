@@ -105,7 +105,7 @@ def setup(xml):
     import jax.numpy as jnp
     from nablaengine import engines, jax_ffi
     from nablaengine.envs import convert
-    from nablaengine.forest_engine.features import dent
+    from nablaengine.components.bodies import deformable as dent
     m = convert.to_engine(xml, {}).model
     dent.prepare(m)
     engines.prefer_forest(m)

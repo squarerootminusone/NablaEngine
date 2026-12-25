@@ -10,19 +10,21 @@ import types
 import mujoco
 import numpy as np
 
-from nablaengine import cuda, fixtures, provenance
+from nablaengine.codegen import cuda
+from nablaengine.data import fixtures
+from nablaengine.testing import provenance
 from nablaengine.model import capability
 from nablaengine import engines
-from nablaengine.engine_common import kinematics as g1_kin
-from nablaengine import _ffi_common, compiler, sources
-from nablaengine.sources import (DIAG, FFI_SURROGATE, FFI_TERRAIN, FFI_UNIT, FOREST_FWD_ATTR,
+from nablaengine.components.bodies import kinematics_common as g1_kin
+from nablaengine.codegen import ffi_common as _ffi_common, compiler, sources
+from nablaengine.codegen.sources import (DIAG, FFI_SURROGATE, FFI_TERRAIN, FFI_UNIT, FOREST_FWD_ATTR,
     FWD_SHIM, FWD_UNIT, FWD_VARIANT, LAST, MAX_DEVICES, NONFINITE_COT,
     NONFINITE_CTRL, NONFINITE_QPOS, NONFINITE_QVEL, NONFINITE_SHIFT, NSLOT, OVERFLOW_CONTACTS, OVERFLOW_ROWS,
     UPLOAD_ERR_SMEM, VARIANTS, VARIANT_UNIT, _act_info, _anchor_words,
     _gain_tape_words, _iw_hoist, _iw_tape_words, _muscle_build, _noslip_pairs, _ns_dep, _tag, _tree_chol_info,
     _warn_rows, adj_stage, adj_stage_default, build_plan, capacity, com_layout, con_width, con_words, contact_info,
     contact_spec, library_sources, surrogate_units)  # noqa: F401 (re-exported)
-from nablaengine.compiler import (BUILD_JOB_GB, STATS, _build, _host_mem_available_gb, build_jobs, cache_dir,
+from nablaengine.codegen.compiler import (BUILD_JOB_GB, STATS, _build, _host_mem_available_gb, build_jobs, cache_dir,
     common_flags, real_dtype, unit_command)  # noqa: F401 (re-exported)
 from nablaengine import config
 
@@ -164,7 +166,7 @@ def _init(model_dir=None, model=None, foot_pairs=None, terrain=None, com_body=No
     """
     import jax
     from nablaengine.params import as_params
-    from nablaengine import actuators
+    from nablaengine.components.actuators.torque_speed import spec as actuators
     ensure_jax_ffi()
     params, act = as_params(params), actuators.resolve(actuator, motor_limits, "jax_ffi.init")
     motor = act.motor if act is not None else None
@@ -216,7 +218,7 @@ def _init(model_dir=None, model=None, foot_pairs=None, terrain=None, com_body=No
             assert tuple(row[2:9]) == (rec, m.nq, m.nv, mc, v[0], v[1], g1_tape.layout(m)["flags"][0]), (v, row)
         lib.dk_launch_info.argtypes = [ctypes.c_int, ctypes.c_void_p]
         lib.dk_last_slots.argtypes = [ctypes.c_void_p]
-        from nablaengine import ffi_cmdbuf
+        from nablaengine.codegen import ffi_cmdbuf
         cmdbuf = ffi_cmdbuf.enabled(act=E.forest and _muscle_build(m))
         if cmdbuf:  # the per-device upload now, outside any graph capture (ffi_cmdbuf)
             lib.dk_prepare.argtypes = [ctypes.c_int]
@@ -413,7 +415,7 @@ def _forest_kin():
     lib = _STATE["info"] or init()
     if lib["engine"] != "forest" or not lib["kinematics_error"]:
         return None
-    from nablaengine import dyn_query
+    from nablaengine.queries import dynamics as dyn_query
     lay = lib["com_layout"]
     if "fixtures" in lay:
         raise ValueError("nablaengine.jax_ffi: the kinematics outputs of a model with per-world fixture placements "

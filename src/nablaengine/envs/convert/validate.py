@@ -128,7 +128,7 @@ def _check_equalities(m0, m, notes, nstate=16, seed=0):
         assert e0.sum() == e1.sum(), "equality rows: the converted model's count differs"
         assert np.allclose(d0.efc_pos[e0], d.efc_pos[e1], rtol=1e-9, atol=1e-9), \
             f"equality rows: efc_pos {d0.efc_pos[e0]} -> {d.efc_pos[e1]}"
-    from nablaengine.forest_engine.features import equality
+    from nablaengine.components.equality import equality
     for e in range(m.neq):
         if int(m.eq_type[e]) == int(mujoco.mjtEq.mjEQ_CONNECT):
             a, b = equality.connect_invweight(m0, e), equality.connect_invweight(m, e)

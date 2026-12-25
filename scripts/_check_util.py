@@ -64,8 +64,9 @@ LOAD_CONSTS
 
 def run_sim_kernel(m, kernel_src, q, v, nout, work, *, kernel_name="k_rows", bin_name="rows", pass_nout=True):
     """Compile and run a standalone forest-engine CUDA probe kernel taking (nw, dq, dv, dout[, nout]) -> (len(q), nout)."""
-    from nablaengine import cuda
-    from nablaengine.forest_engine import adjoint, host
+    from nablaengine.codegen import cuda
+    from nablaengine.engine.backward import adjoint
+    from nablaengine.engine.forward import host
 
     consts, lays, sizes = adjoint.engine_constants(m, [])
     work = Path(work)
@@ -131,7 +132,7 @@ def run_forest_cli(script_file, doc, scenes, default_scene, cmds, run_one, *,
         if one is None:
             return 0
         rep, ok = one
-    from nablaengine import provenance
+    from nablaengine.testing import provenance
     rep["provenance"] = provenance.provenance()
     rep["pass"] = bool(ok)
     txt = json.dumps(rep, indent=1, default=str)

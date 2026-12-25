@@ -114,7 +114,8 @@ def knob_values():
 def model_specs(root, quick):
     """[(name, loader)] with loader() -> (MjModel, foot_pairs, com_body)."""
     import mujoco
-    from nablaengine import engines, fixtures
+    from nablaengine import engines
+    from nablaengine.data import fixtures
     specs = []
 
     def g1():
@@ -233,9 +234,9 @@ def _other_library(kind, m, fp, com, pp_units=None):
                                      "lib") for n in sorted(pp_units) if n in units}
         return r
     if kind == "dyn":
-        from nablaengine import dyn_query
+        from nablaengine.queries import dynamics as dyn_query
         return rec(*dyn_query.library_sources(m, com))
-    from nablaengine import dist_query
+    from nablaengine.queries import distance as dist_query
     geoms = [g for g in range(m.ngeom) if m.geom_contype[g] or m.geom_conaffinity[g]][:2]
     slots, _ = dist_query.resolve(m, [tuple(geoms)])
     units, consts, defines, qg = dist_query.library_sources(m, fp, com, slots)
@@ -255,7 +256,7 @@ def capture_key(jax_ffi, units, defines, arch, consts, unit_arch, prefix):
     """jax_ffi._build's cache-key inputs (kd) and library name, stopping before the compile: the source transforms
     (float64, DK_FP32_DEFINES, DK_CONTACT_ROLL, per-world step, anchors, ...) all happen before the key."""
     import subprocess
-    from nablaengine import cuda
+    from nablaengine.codegen import cuda
     real_cache = jax_ffi.cache_dir  # (assigning jax_ffi.cache_dir reaches compiler.cache_dir after the split)
     real_nvcc = cuda.nvcc
     real_run = subprocess.run
@@ -494,7 +495,7 @@ def cmd_run(a):
                 pass
     os.environ = saved
     import_read = set(rec.read)
-    from nablaengine import cuda
+    from nablaengine.codegen import cuda
     # no nvcc: the toolchain answers of a current CUDA 12.8+ (the virtual-architecture path on sm_120, __maxnreg__)
     cuda._n7_applies = lambda target, nvcc_path: True
     cuda._maxnreg_ok = lambda nvcc_path, var: True
@@ -600,7 +601,7 @@ def cmd_pp(a):
     sys.path.insert(0, str(src))
     os.environ.setdefault("DK_FP64", "0")
     import nablaengine  # noqa: F401
-    from nablaengine import cuda
+    from nablaengine.codegen import cuda
     cuda._n7_applies = lambda target, nvcc_path: True
     cuda._maxnreg_ok = lambda nvcc_path, var: True
     cuda.nvcc = lambda: "/stub/nvcc"

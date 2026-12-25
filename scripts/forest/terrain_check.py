@@ -35,7 +35,8 @@ def cmd_dump(a):
     import jax
     import jax.numpy as jnp
     import mujoco
-    from nablaengine import engines, fixtures, jax_ffi, terrain as T
+    from nablaengine import engines, jax_ffi, terrain as T
+    from nablaengine.data import fixtures
     if a.course:
         r = dict(np.load(a.ref))
         r.setdefault("iterations", np.int64(a.iterations))

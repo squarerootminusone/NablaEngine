@@ -171,7 +171,8 @@ def main():
     assert m.nq == mo.nq and m.nv == mo.nv and m.nu == mo.nu
     for x in (mo.geom_margin, mo.geom_gap, mo.pair_margin, mo.pair_gap, mo.jnt_margin):
         x[:] = 0
-    from nablaengine.forest_engine.features import equality, tendon
+    from nablaengine.components.equality import equality
+    from nablaengine.components.tendons import fixed as tendon
     rep = dict(model=str(Path(a.model).resolve().relative_to(Path(__file__).resolve().parents[2]))
                if str(Path(a.model).resolve()).startswith(str(Path(__file__).resolve().parents[2])) else Path(a.model).name,
                nv=int(m.nv), connects=len(equality.connects(m)), joint_eqs=len(equality.rows(m)),

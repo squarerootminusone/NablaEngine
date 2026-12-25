@@ -13,8 +13,9 @@ import numpy as np
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import sensor_grad_check as base
 
-from nablaengine import fixtures
-from nablaengine.sensors import cameras, raygrad
+from nablaengine.data import fixtures
+from nablaengine.sensors import cameras
+from nablaengine.sensors.gradients import raygrad
 
 
 def worlds(m, rng, B, K):
@@ -141,7 +142,8 @@ def main():
     import jax
     import jax.numpy as jnp
     import torch
-    from nablaengine.sensors import g1, jax_rays
+    from nablaengine.sensors import g1
+    from nablaengine.sensors.rays import jax_rays
     from nablaengine.sensors.torch_rays import SceneRays
     from nablaengine.sensors import robot_mesh
 

@@ -246,7 +246,7 @@ class PhysicsParams:
         body's body_mass, body_inertia and a zero COM offset, (k, 7); sole_thickness: 0; foot_offset: zeros;
         actuator_kp: gainprm[:, 0]; actuator_kv: -biasprm[:, 2])."""
         import mujoco
-        from nablaengine.engine_common import helpers as _ec_helpers
+        from nablaengine.engine.assembly import helpers as _ec_helpers
         fp = list(foot_pairs)
         if not fp and {"foot_solref", "foot_solimp", "foot_torsional"} & set(self.fields):
             raise ValueError("PhysicsParams.defaults: the foot fields need foot pairs")
@@ -305,7 +305,7 @@ class PhysicsParams:
         if "actuator_kv" in self.fields:
             out["actuator_kv"] = np.asarray(-m.actuator_biasprm[:, 2], np.float32)
         if "object_size" in self.fields:
-            from nablaengine.forest_engine.params import object_size
+            from nablaengine.contact.shapes import object_size
             if self.osize_multi():
                 gs = object_size.size_geoms(m, self, com_body)
                 out["object_size"] = np.concatenate([np.concatenate([m.geom_size[g], m.geom_pos[g], [1.0]])

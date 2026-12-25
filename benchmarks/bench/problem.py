@@ -312,7 +312,7 @@ def corpus_files(name):
     if bench.exists():
         return "bench", bench, None
     if not os.environ.get("DK_BENCH_DATA"):
-        from nablaengine import _assets
+        from nablaengine.data import assets as _assets
         resolved = _assets.resolve(f"benchmarks/data/{name}.npz", pack="benchmarks-data")
         if resolved.exists():
             return "bench", resolved, None

@@ -252,7 +252,7 @@ __global__ void k_rows(int nw, const float* qpos, const float* qvel, float* out,
 
 def engine_rows(m, q, v, work):
     """The engine's connect rows at the states: (B, nconnect, 3, [D, aref, J (KEQC), pos, vel, jdv]), support lists."""
-    from nablaengine.forest_engine.features import equality
+    from nablaengine.components.equality import equality
     cs = equality.connects(m)
     kc = max(len(c["dofs"]) for c in cs)
     per = 3 * (2 + kc + 3)
@@ -294,7 +294,7 @@ def main():
     a = ap.parse_args()
     cv = load(a.model, a.tendon_to_joint, a.no_fluid, a.uniform_limits, a.drop_spatial, a.condim6_to)
     m, mo = cv.model, cv.original
-    from nablaengine.forest_engine.features import equality
+    from nablaengine.components.equality import equality
     rep = dict(model=os.path.relpath(Path(a.model).resolve(), Path(__file__).resolve().parents[2]), nv=int(m.nv),
                nbody=int(m.nbody), neq=int(m.neq), connects=len(equality.connects(m)), joint_eqs=len(equality.rows(m)),
                notes=cv.notes, tendon_to_joint=a.tendon_to_joint, no_fluid=a.no_fluid, uniform_limits=a.uniform_limits, drop_spatial=a.drop_spatial, mujoco=mujoco.__version__, seed=a.seed)

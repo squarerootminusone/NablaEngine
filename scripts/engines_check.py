@@ -82,7 +82,7 @@ def arm():
 
 
 def g1():
-    from nablaengine import fixtures
+    from nablaengine.data import fixtures
     return fixtures.load_model(fixtures.fixtures_dir(), check=None)
 
 
@@ -391,7 +391,7 @@ def sec_forest():
         + "</tendon><actuator>" + "".join(f'<motor tendon="t{k}"/>' for k in range(1300)))
     res["tendon_storage"] = capability.check_forest(convert.to_engine(many, {}).model).codes()
     ok &= res["tendon_storage"] == ["H25"]
-    from nablaengine.forest_engine.features import spatial
+    from nablaengine.components.tendons import spatial
     pk = convert.to_engine(_packed_xml(u1), {}).model
     res["tendon_storage_packed"] = dict(codes=capability.check_forest(pk).codes(), packed=spatial.compact_on(pk),
                                         words=spatial.words(pk))
@@ -457,7 +457,7 @@ def sec_forest():
     rep = capability.check_forest(m)
     res["nb128_snake"] = dict(nv=int(m.nv), nbody=int(m.nbody), errors=rep.codes(), warnings=rep.codes("warn"))
     ok &= (m.nv, m.nbody) == (126, 112) and rep.codes() == [] and not rep.codes("warn")
-    from nablaengine.forest_engine import step as _fst
+    from nablaengine.engine.forward import step as _fst
     for name, (n1, n2, want) in {"support32": (10, 10, []), "support33": (11, 10, ["T11"])}.items():
         m = mujoco.MjModel.from_xml_string(_tips(n1, n2))
         res[name] = dict(support=int(_fst.max_support(m)), errors=capability.check_forest(m).codes())

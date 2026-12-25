@@ -26,7 +26,8 @@ def run(out, worlds):
     import jax
     import jax.numpy as jnp
     import nablaengine
-    from nablaengine import fixtures, jax_ffi
+    from nablaengine.data import fixtures
+    from nablaengine import jax_ffi
     import numpy as np
     dt = jax_ffi.real_dtype()  # float64 in a DK_FP64=1 process (the parity environment's default)
     if dt == np.float64:

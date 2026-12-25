@@ -57,7 +57,7 @@ __global__ void k_rows(int nw, const float* qpos, const float* qvel, float* out,
 def engine_rows(m, q, v, work):
     """The engine's tendon rows per state: [(kind, index, side, pos, D, aref)] (kind 8: tendon equality index; 7: the
     limited tendon's index and side +1 lower / -1 upper)."""
-    from nablaengine.forest_engine.features import tendon
+    from nablaengine.components.tendons import fixed as tendon
     nmax = tendon.nrows_max(m)
     nout = 1 + 6 * max(nmax, 1)
     o = _cu.run_sim_kernel(m, ROWS_KERNEL, q, v, nout, work)
@@ -67,7 +67,7 @@ def engine_rows(m, q, v, work):
 def c_rows(m, q, v):
     """MuJoCo C's tendon rows per state: [(kind, index, side, pos - margin, D, aref)] in the engine's order (tendon
     equalities in equality order, then the limit rows by (limited tendon, lower before upper))."""
-    from nablaengine.forest_engine.features import tendon
+    from nablaengine.components.tendons import fixed as tendon
     jac0 = int(m.opt.jacobian)
     m.opt.jacobian = mujoco.mjtJacobian.mjJAC_DENSE
     d = mujoco.MjData(m)
@@ -141,7 +141,8 @@ def main():
     a = ap.parse_args()
     cv = cc.load(a.model, None, a.no_fluid, a.uniform_limits, a.drop_spatial)
     m, mo = cv.model, cv.original
-    from nablaengine.forest_engine.features import equality, tendon
+    from nablaengine.components.equality import equality
+    from nablaengine.components.tendons import fixed as tendon
     S = a.substeps
     td = sorted({d for t in tendon.used(m) for d in tendon.coefs(m, t)})
     rep = dict(model=os.path.relpath(Path(a.model).resolve(), Path(__file__).resolve().parents[2]), nv=int(m.nv),

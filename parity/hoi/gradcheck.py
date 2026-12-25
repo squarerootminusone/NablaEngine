@@ -204,7 +204,7 @@ def run_scene(name, out, K=256, eps=None, seed=0):
         finite = bool(np.isfinite(bq).all() and np.isfinite(bv).all() and np.isfinite(bu).all())
         source = engine_source()
         try:   # the engine's noslip gate (forest_engine.noslip.ADJ_NOSLIP_DEPENDENT), where the engine has it
-            from nablaengine.forest_engine.features.noslip import ADJ_NOSLIP_DEPENDENT
+            from nablaengine.contact.friction.noslip import ADJ_NOSLIP_DEPENDENT
         except ImportError:
             ADJ_NOSLIP_DEPENDENT = None
         if ADJ_NOSLIP_DEPENDENT is not None and me.opt.noslip_iterations > 0:

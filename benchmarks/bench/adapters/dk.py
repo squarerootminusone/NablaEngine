@@ -44,7 +44,7 @@ def qpos_tangent_jnp(g, q):
 def expected_build(arch):
     """The default build of an architecture with every build switch unset: (arch flags of the forward and adjoint
     units, the forward unit's -D options), from nablaengine.cuda's tables (cuda.py's module docstring)."""
-    from nablaengine import cuda
+    from nablaengine.codegen import cuda
     virt = cuda.N7_VIRTUAL.get(arch)
     flags = [f"-arch={virt}", f"-code={arch}"] if virt else [f"-arch={arch}"]
     defines = [f"-D{c}" for c in cuda.REG_CAPS[arch][1]] if arch in cuda.REG_CAPS else []
@@ -54,7 +54,7 @@ def expected_build(arch):
 def build_record(info, device_arch=None):
     """provenance()['build'] from jax_ffi.init()'s info: the library and how it differs from the default build
     (device_arch: the GPU's architecture, default nablaengine.cuda.device_arch())."""
-    from nablaengine import cuda
+    from nablaengine.codegen import cuda
     switches = {k: os.environ[k] for k in BUILD_VARS if os.environ.get(k)}
     exp = expected_build(info["arch"])
     labels = []
@@ -413,7 +413,7 @@ class DkAdapter(base.Adapter):
     def check_env(cls):
         import jax
         gpus = jax.devices("gpu")
-        from nablaengine import cuda
+        from nablaengine.codegen import cuda
         return dict(jax=jax.__version__, gpu=gpus[0].device_kind, arch=cuda.device_arch(), nvcc=prov.nvcc())
 
 

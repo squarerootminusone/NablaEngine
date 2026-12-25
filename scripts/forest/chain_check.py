@@ -147,7 +147,7 @@ def c_steps(m, q, v, u, n):
 
 def support_hist(m, q):
     """The support sizes (dofs on exactly one chain) of the contacts MuJoCo C has at the states: {size: count}."""
-    from nablaengine.forest_engine import step
+    from nablaengine.engine.forward import step
     dofbody, mask = step.extra_constants(m)
     d = mujoco.MjData(m)
     h = {}
@@ -163,7 +163,7 @@ def support_hist(m, q):
 
 def cmd_fwd(a, cv):
     from spatial_check import mjw_steps
-    from nablaengine.forest_engine import step
+    from nablaengine.engine.forward import step
     m = cv.model
     q, v, u = corpus(cv.original, a.states, a.seed)
     info = cc.engine_init(m)

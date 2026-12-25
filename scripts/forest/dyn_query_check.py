@@ -266,7 +266,7 @@ def run_case(name, B, P, nvjp, timing_B, save):
     import jax
     import jax.numpy as jnp
     import mujoco
-    from nablaengine import dyn_query as dq
+    from nablaengine.queries import dynamics as dq
     m, fp, com_body, params = load_case(name)
     rng = np.random.default_rng(SEEDS[name])
     t0 = time.time()
@@ -495,7 +495,7 @@ def run_kin(name, B, nvjp, save):
     if name == "kin_g1_forest":
         z = np.load(save)
         assert np.array_equal(z["q"], q) and np.array_equal(z["com"], com)
-        from nablaengine import dyn_query
+        from nablaengine.queries import dynamics as dyn_query
         dyn_query.init(model=m, foot_pairs=fp, com_body=info["com_body"])
         gen = [np.asarray(x) for x in dyn_query.kinematics(q, v, com)]
         out["jax_ffi_vs_tree"] = {k: err(x, z[k].astype(np.float64)) for k, x in zip(KIN_OUT, res)}
@@ -507,7 +507,7 @@ def run_kin(name, B, nvjp, save):
     G = [rng.normal(size=x[:nw].shape).astype(np.float32) for x in res]
     kin = jax_ffi.kinematics
     if name == "kin_g1_forest":
-        from nablaengine import dyn_query
+        from nablaengine.queries import dynamics as dyn_query
         kin = dyn_query.kinematics
 
     def loss(qq, vv):
@@ -566,7 +566,8 @@ def run_terrain(name, B):
     build's com_layout) against MuJoCo, then dyn_query.dynamics on the same com rows (per-world gravity)."""
     import jax.numpy as jnp
     import mujoco
-    from nablaengine import dyn_query, jax_ffi, terrain as T
+    from nablaengine.queries import dynamics as dyn_query
+    from nablaengine import jax_ffi, terrain as T
     R = lambda x: jnp.asarray(x, jax_ffi.real_dtype())   # (float64 in a DK_FP64=1 process)
     from nablaengine.params import PhysicsParams
     rng = np.random.default_rng(20 if name == "terrain_g1" else 21)
@@ -640,7 +641,7 @@ def run_terrain(name, B):
 
 def run_torch(save):
     import torch
-    from nablaengine import dyn_query as dq
+    from nablaengine.queries import dynamics as dq
     m, fp, com_body, _ = load_case("torch")
     z = np.load(save)
     info = dq.torch_init(0, model=m, foot_pairs=fp, com_body=com_body)
@@ -817,7 +818,7 @@ def main():
         results.append(res)
         ok &= bool(res.get("pass"))
     import mujoco
-    from nablaengine import provenance
+    from nablaengine.testing import provenance
     commit, dirty = provenance.source_commit()
     doc = dict(check="scripts/forest/dyn_query_check.py", date=time.strftime("%Y-%m-%d"), mujoco=mujoco.__version__,
                provenance=dict(commit=commit, dirty=dirty), tolerance=dict(rel=TOL, vjp_rel=TOL_VJP),

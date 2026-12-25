@@ -28,7 +28,7 @@ def _data14_file(fname):
     p = HERE / fname
     if p.is_file():
         return p
-    from nablaengine import _assets
+    from nablaengine.data import assets as _assets
     return _assets.resolve(f"parity/data/data14/{fname}", pack="parity-data14")
 
 

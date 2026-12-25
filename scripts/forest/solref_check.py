@@ -148,7 +148,7 @@ def load_scene(name):
 def active_rows(m, q, v):
     """The constraint rows MuJoCo C builds at the states, by kind and solref form: {kind: {direct, standard}} (an
     equality row counts once per scalar row; a contact once)."""
-    from nablaengine.forest_engine.features import solref
+    from nablaengine.solver.newton import solref
     d = mujoco.MjData(m)
     T = mujoco.mjtConstraint
     kinds = {int(T.mjCNSTR_EQUALITY): "equality", int(T.mjCNSTR_FRICTION_DOF): "frictionloss",
@@ -207,7 +207,7 @@ def cmd_twinrun(a, cv):
 def cmd_fwd(a, cv):
     import tempfile
     import connect_check as cc
-    from nablaengine.forest_engine.features import solref
+    from nablaengine.solver.newton import solref
     out, ok = K.cmd_fwd(a, cv)
     q, v, u = K.corpus(cv.original, a.states, a.seed)
     info = cc.engine_init(cv.model)

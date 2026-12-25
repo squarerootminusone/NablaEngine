@@ -25,7 +25,9 @@ def main():
     a = ap.parse_args()
 
     import numpy as np
-    from nablaengine import checks, cuda, fixtures, provenance, workdir
+    from nablaengine.testing import checks, provenance, workdir
+    from nablaengine.codegen import cuda
+    from nablaengine.data import fixtures
 
     out = Path(a.out)
     raw = out.parent / "raw"

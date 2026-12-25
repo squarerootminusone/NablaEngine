@@ -62,7 +62,7 @@ def fingers():
 
 
 def law_of(table, r):
-    from nablaengine.forest_engine.features import dent
+    from nablaengine.components.bodies import deformable as dent
     return dent.law_of(table, r)
 
 
@@ -248,7 +248,7 @@ def setup(xml, contact_forces=False):
     import jax.numpy as jnp
     from nablaengine import engines, jax_ffi
     from nablaengine.envs import convert
-    from nablaengine.forest_engine.features import dent
+    from nablaengine.components.bodies import deformable as dent
     m = convert.to_engine(xml, {}).model
     dent.prepare(m)
     engines.prefer_forest(m)
@@ -298,7 +298,7 @@ def main():
                   f"max |v| {float(np.abs(np.asarray(v)).max()):.1e}", flush=True)
     qn, vn = np.asarray(q, np.float64), np.asarray(v, np.float64)
     if a.dump:
-        from nablaengine.forest_engine.step import pair_order
+        from nablaengine.engine.forward.step import pair_order
         _, _, _, ct = jf.step(q, v, w, jnp.asarray(U, RD), fr, com, iterations=a.iterations, substeps=1, contacts=True)
         ct = {k: np.asarray(x, np.float64) for k, x in jf.contact_table(ct).items()}
         Rm = qmat(ROLL_QUAT)

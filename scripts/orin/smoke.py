@@ -73,7 +73,8 @@ def versions(jax, dev):
     if tegra.exists():
         v["l4t"] = tegra.read_text().splitlines()[0].strip()
     try:
-        from nablaengine import cuda, provenance
+        from nablaengine.codegen import cuda
+        from nablaengine.testing import provenance
         nv = cuda.nvcc()
         out = subprocess.run([nv, "--version"], stdout=subprocess.PIPE, universal_newlines=True).stdout
         v["nvcc"] = nv
@@ -144,7 +145,8 @@ def main():
     import numpy as np
     import jax
     import jax.numpy as jnp
-    from nablaengine import fixtures, jax_ffi as F
+    from nablaengine.data import fixtures
+    from nablaengine import jax_ffi as F
 
     dev = jax.devices()[0]
     ver = versions(jax, dev)

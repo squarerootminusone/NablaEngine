@@ -86,7 +86,7 @@ def engine_init(scene, velocity=True):
         mu = 1.0
     else:
         os.environ["DK_ENGINE"] = "forest"
-        from nablaengine import fixtures
+        from nablaengine.data import fixtures
         m, meta = fixtures.load_model(check=None)
         cfg = T.TerrainConfig(geoms="feet", objects=1, object_velocity=velocity)
         info = jax_ffi.init(terrain=cfg)
@@ -212,7 +212,7 @@ def random_states(scene, B, seed, case):
         ctrl, warm, mu = np.zeros((B, 0)), np.zeros((B, 6)), 1.0
         sv, sw = np.r_[0.8, 0.8, 0.25], 0.3
     else:
-        from nablaengine import fixtures
+        from nablaengine.data import fixtures
         mr, mu = g1_reference()
         nq, nv, nu = mr.nq - 7, mr.nv - 6, mr.nu
         z = fixtures.load_corpus("mf_s0")
@@ -304,7 +304,7 @@ def cmd_mjw(a):
     dump(res, a.out)
 
 
-from nablaengine._shared import quat_mul as qmul
+from nablaengine.codegen.shared import quat_mul as qmul
 
 
 def tangent(g, q, nq):

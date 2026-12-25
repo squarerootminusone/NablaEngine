@@ -186,7 +186,7 @@ __global__ void k_kin(int nw, const float* qpos, const float* qvel, float* out) 
 
 def engine_kin(m, q, v, work):
     """The engine's (L (B, ntendon), J (B, ntendon, nv)) at the states (the used tendons; others NaN)."""
-    from nablaengine.forest_engine.features import tendon
+    from nablaengine.components.tendons import fixed as tendon
     ts = tendon.used(m)
     sup = [[d for d, _ in tendon.support_list(m, t)] for t in ts]
     kt = max(len(s) for s in sup)

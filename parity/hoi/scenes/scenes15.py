@@ -19,7 +19,7 @@ NOINL = ("-DDK_INL_MATVEC=__noinline__",)
 QZ180 = np.array([0.0, 0.0, 0.0, 1.0])   # 180 degrees about z (w x y z)
 
 
-from nablaengine._shared import quat_mul as _qmul
+from nablaengine.codegen.shared import quat_mul as _qmul
 
 
 def _clip(obj, B, T):

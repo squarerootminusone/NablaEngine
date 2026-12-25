@@ -7,7 +7,9 @@ from dataclasses import dataclass
 import mujoco
 import numpy as np
 
-from nablaengine.sensors import cameras, jax_rays, raycore, raygrad, robot_mesh
+from nablaengine.sensors import cameras, robot_mesh
+from nablaengine.sensors.rays import jax_rays, raycore
+from nablaengine.sensors.gradients import raygrad
 
 
 def _einsum(*args):
@@ -198,7 +200,7 @@ class G1Sensors:
     @staticmethod
     def _qmat(q):
         import jax.numpy as jnp
-        from nablaengine._shared import quat_matrix
+        from nablaengine.codegen.shared import quat_matrix
         return quat_matrix(jnp, q)
 
     @staticmethod

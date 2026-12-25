@@ -500,8 +500,8 @@ def cmd_refusals(a):
     import mujoco
     from nablaengine import engines, jax_ffi
     from nablaengine.params import PhysicsParams
-    from nablaengine.motor import MotorCurve, MotorLimits
-    from nablaengine.actuators import Bam
+    from nablaengine.components.actuators.torque_speed.motor import MotorCurve, MotorLimits
+    from nablaengine.components.actuators.torque_speed.spec import Bam
     P = lambda m: PhysicsParams(FIELDS, nu=m.nu)
 
     def arm(old=None, new=None, **opt):

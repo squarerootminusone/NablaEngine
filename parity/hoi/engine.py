@@ -84,7 +84,7 @@ def post_shared(sc, m=None):
     meta["ncand"] = n: the broad phase's candidate capacity per world (NCAND, default 2048, at most the model's pairs).
     meta["f32_flags"]: nvcc options for the float32 build only (the five-object phone: matvec not inlined, see
     scenes12)."""
-    from nablaengine.forest_engine import step as fstep
+    from nablaengine.engine.forward import step as fstep
     nc = sc.meta.get("ncand")
     if nc:
         fstep.NCAND = int(nc)
@@ -272,7 +272,7 @@ class Engine:
                         jnp.zeros((B, self.cw), R), iterations=int(self.m.opt.iterations),
                         substeps=self.substeps, tape=True, contacts=True)
         tp = np.asarray(r[5]).reshape(B, self.substeps, -1)
-        from nablaengine.forest_engine import tape as T
+        from nablaengine.engine.backward import tape as T
         me = ffi._STATE["m"]
         mc = next(c for c in (None, int(self.info["maxcon"])) if T.rec_words(me, c) == tp.shape[-1])
         rec = T.decode(tp, me, mc)

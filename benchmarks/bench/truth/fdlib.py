@@ -14,7 +14,7 @@ _C = {}
 
 
 def _worker_init(iterations, tolerance, ls_iterations):
-    from nablaengine import fixtures
+    from nablaengine.data import fixtures
     m, mt = fixtures.load_model()
     m.opt.iterations, m.opt.tolerance, m.opt.ls_iterations = iterations, tolerance, ls_iterations
     m.opt.disableflags |= int(mujoco.mjtDisableBit.mjDSBL_SENSOR)

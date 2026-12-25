@@ -52,10 +52,7 @@ __device__ void substep_post(S& s, int iterations, int lane, int* niter_out, flo
   bool conv = false, zchanged = rec && iterations <= 0, refact = zchanged, zsame = false;
   while (UNIFORM(it < iterations || refact)) {  // (every condition of this loop is the same on all lanes)
 #if FEAT_CHOL_BLK
-#ifndef NEWTON_REUSE_BLK  // (DK_FOREST_CHOL_BLK)
-#define NEWTON_REUSE_BLK 1
-#endif
-#if NEWTON_REUSE_BLK && !CHOL_COMPS
+#if !CHOL_COMPS
     if (UNIFORM(zsame && !refact)) {  // no row changed its zone in the last step: H and its factor in s.L are the same
       for (int i = lane; i < NV; i += 32) s.p[i] = -s.grad[i];
       __syncwarp();
@@ -96,19 +93,11 @@ __device__ void substep_post(S& s, int iterations, int lane, int* niter_out, flo
     // its piece (then it landed on the exact minimizer) is done by the next pass over the rows
 // @section finish
     PROF(9);
-#if DK_GRAD_COST
     PROF(10);
     const float2 gc = newton_grad(s, lane, false, g);  // gradient at the new point (the stopping test and the next
     const float gn = gc.x, newcost = gc.y;             // step), the new cost
     float improvement = scale * (cost - newcost);
     cost = newcost;
-#else
-    float newcost = warp_sum(g);
-    PROF(10);
-    float improvement = scale * (cost - newcost);
-    cost = newcost;
-    float gn = newton_grad(s, lane, false);  // gradient at the new point: the stopping test and the next step
-#endif
     PROF(6);
     it++;
     conv = UNIFORM(improvement < tol || scale * gn < tol);

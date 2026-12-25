@@ -3,13 +3,10 @@
 // prisms per cell under the geom's bounding box, from the surface triangle down to the heightfield bottom). Returns
 // one contact per penetrating prism (deepest point) in prism order, up to HF_MAXCON = 50 (mjMAXCONPAIR).
 // Contact types for the adjoint: HF_FACE (constant normal), HF_POINT (point-to-point normal from prism q), HF_DEEP
-// (penetrating prism core, resolved by GJK/EPA when HF_DEEP_CCD=1).
+// (penetrating prism core, resolved by GJK / EPA as in MuJoCo C).
 // Core, prism vertices, and hf_prism use explicit rounding (RMUL/RADD/RFMA) so forward and adjoint replay match bit-for-bit.
 #define HF_MAXCAND 24
 #define HF_MAXCON 50
-#ifndef HF_DEEP_CCD
-#define HF_DEEP_CCD 1  // (NablaMimic 0012) HF_DEEP by GJK and EPA, as MuJoCo C
-#endif
 #define HF_FACE 0
 #define HF_POINT 1
 #define HF_DEEP 2
@@ -111,56 +108,11 @@ __device__ __forceinline__ void hf_prism(const float (*v)[3], float zb, const fl
     if (t0 <= t1 && RMUL(RFMA(t0, hd[f], hA[f]), RFMA(t1, hd[f], hA[f])) < 0.f) hit = true;  // the core pierces f
   }
   if (hit) {  // minimum translation: axes fn (faces) and normalize(d x edge); push the core out along +u
-#if HF_DEEP_CCD
     {  // (NablaMimic 0012) MuJoCo C's contact for the deep case: GJK and EPA on the prism and the full shape
       float cd, cn[3], ct;
       if (hfc_deep(P, a, d, r, &cd, cn, &ct)) emit(HF_DEEP, cd, cn, ct, 11);
       return;
     }
-#else
-    const float dd = dot3_rn(d, d);
-    float best = 3.4e38f, bu[3] = {0.f, 0.f, 1.f};
-#pragma unroll
-    for (int ax = 0; ax < 14; ax++) {
-      float u[3];
-      if (ax < 5) {
-#pragma unroll
-        for (int k = 0; k < 3; k++) u[k] = fn[ax][k];
-      } else {
-        const float *q0 = P[ev[ax - 5][0]], *q1 = P[ev[ax - 5][1]];
-        const float e[3] = {RSUB(q1[0], q0[0]), RSUB(q1[1], q0[1]), RSUB(q1[2], q0[2])};
-        cross_rn(d, e, u);
-        const float l2 = dot3_rn(u, u);
-        if (l2 <= RMUL(RMUL(1e-12f, dd), dot3_rn(e, e)) || l2 <= 1e-30f) continue;
-        const float il = rsqrtf(l2);
-#pragma unroll
-        for (int k = 0; k < 3; k++) u[k] = RMUL(u[k], il);
-      }
-      float pmax = -3.4e38f, pmin = 3.4e38f;
-#pragma unroll
-      for (int i = 0; i < 6; i++) { const float x = dot3_rn(u, P[i]); pmax = fmaxf(pmax, x); pmin = fminf(pmin, x); }
-      const float sa = dot3_rn(u, a), sb = RADD(sa, dot3_rn(u, d)), smin = fminf(sa, sb), smax = fmaxf(sa, sb);
-      const float pp = RSUB(pmax, smin), pm = RSUB(smax, pmin);  // translation along +u, along -u
-      if (pp < best) { best = pp; for (int k = 0; k < 3; k++) bu[k] = u[k]; }
-      if (ax >= 5 && pm < best) { best = pm; for (int k = 0; k < 3; k++) bu[k] = -u[k]; }
-    }
-    const float ud = dot3_rn(bu, d), tol = RMUL(1e-7f, sqrtf(dd));
-    // (NablaMimic) the contact's point on the core: its deepest point along bu among the part inside the prism (t in
-    // [tin, tout], on the inner side of every face plane), as MuJoCo C's EPA witness; it was the deepest end of the
-    // whole core, which for a capsule nearly parallel to a side face (a foot standing in a bump) lies outside the
-    // prism, up to the capsule's length away (9 cm on the G1's foot against MuJoCo C, step 27)
-    float tin = 0.f, tout = 1.f;
-#pragma unroll
-    for (int f = 0; f < 5; f++) {
-      if (fabsf(hd[f]) <= 1e-20f) { if (hA[f] > 0.f) tout = -1.f; }
-      else if (hd[f] > 0.f) tout = fminf(tout, -hA[f] / hd[f]);
-      else tin = fmaxf(tin, -hA[f] / hd[f]);
-    }
-    float tdeep = ud > tol ? 0.f : (ud < -tol ? 1.f : 0.5f);
-    if (tin <= tout) tdeep = ud > tol ? tin : (ud < -tol ? tout : 0.5f * (tin + tout));
-    emit(HF_DEEP, RSUB(-best, r), bu, tdeep, 11);
-    return;
-#endif
   }
   // disjoint: the face-region ends in front of their face (exact distances), then the closest edge pair if it is closer
   float dmin = 3.4e38f;

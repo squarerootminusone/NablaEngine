@@ -142,14 +142,10 @@ SORT_DEVICE = _cu.section("terrain_forest.cuh", "sort")
 
 
 def device_text(src):
-    """The tree engine's TERRAIN_DEVICE with capbox_segs generated from the forest text src and the forest's
-    terrain_sort_contacts."""
-    g1 = _g1_step()
-    dev = g1.TERRAIN_DEVICE
-    a = dev.index("// permutation of a per-contact array: contact c (lanes c, c - 32) moves to rk[c / 32]")
-    b = dev.index("// the terrain's contacts of the robot geoms (virtual pairs NPAIR .. NPAIR + NTG - 1)")
+    """TERRAIN_DEVICE with capbox_segs generated from the forest text src and terrain_sort_contacts (SORT_DEVICE)."""
     from nablaengine.contact.terrain.capbox_dual import capbox_segs_source
-    dev = dev[:a] + SORT_DEVICE + dev[b:]
+    before = "// the terrain's contacts of the robot geoms (virtual pairs NPAIR .. NPAIR + NTG - 1)"
+    dev = _patch.sub(_g1_step().TERRAIN_DEVICE, before, SORT_DEVICE + before, what="terrain sort")
     return capbox_segs_source(src) + "\n" + dev.lstrip("\n") + "\n"
 
 

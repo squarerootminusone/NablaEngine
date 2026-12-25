@@ -1,9 +1,6 @@
 // Unified templated convex CCD (MuJoCo Warp 3.17 collision_convex.py + collision_gjk.py; Copyright 2025 The Newton
 // Developers, Apache License 2.0) over RF (cycr), D1/DN (cycd), and double (cycb), sharing ccd_tpl GJK/EPA/geometry.
 
-#ifndef CY_SMOOTH_IFT
-#define CY_SMOOTH_IFT 1
-#endif
 #ifndef CY_NPOLY
 #define CY_NPOLY 16
 #endif
@@ -28,9 +25,6 @@
 #ifndef CY_HAS_DOUBLE
 #define CY_HAS_DOUBLE 0
 #endif
-#ifndef CY_WS
-#define CY_WS 1
-#endif
 
 struct CyRec {
   int kind, n;
@@ -39,7 +33,6 @@ struct CyRec {
   float dist, pos[3], fr[9];
 };
 
-#if CY_WS
 __device__ unsigned char* g_cy_ws;
 __device__ unsigned int* g_cy_ws_used;
 __device__ int g_cy_ws_nsm, g_cy_ws_words;
@@ -72,7 +65,6 @@ struct CyWsSlot {
   }
   __device__ ~CyWsSlot() { __threadfence(); atomicAnd(word, ~bit); }
 };
-#endif
 
 #if CY_HAS_DOUBLE
 #ifndef DK_CCD_DOUBLE_MATH

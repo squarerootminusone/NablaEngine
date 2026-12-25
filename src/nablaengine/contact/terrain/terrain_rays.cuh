@@ -1,4 +1,4 @@
-// ---- height scan (torch_ffi.raycast): rays against the terrain, MuJoCo Warp's ray_box / ray_hfield (ray.py) ----
+// ---- height scan (jax_ffi.raycast): rays against the terrain, MuJoCo Warp's ray_box / ray_hfield (ray.py) ----
 #define TR_MINVAL 1e-15f  // mjMINVAL
 @@RAY_PRIMS@@
 

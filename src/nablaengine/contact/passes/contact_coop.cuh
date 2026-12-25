@@ -10,10 +10,8 @@
 #define CY_COOP_ON 0
 #endif
 #define CT_COOP_ON (BB_COOP_ON || CY_COOP_ON)
-#ifndef CY_PRE
-#define CY_PRE 1  // cy_pre: a batch's cylinder-pair passes before adj_contact_one, which takes their values (no replay)
-#endif
-#define CY_PRE_ON (CY_COOP_ON && CY_PRE)
+// cy_pre: a batch's cylinder-pair passes before adj_contact_one, which takes their values (no replay)
+#define CY_PRE_ON CY_COOP_ON
 #ifndef CY_POOL
 #define CY_POOL 0  // (1 with CY_NT >= 2: cy_pre's jobs pooled over all worlds and substeps before k_adjoint, cy_pool below)
 #endif

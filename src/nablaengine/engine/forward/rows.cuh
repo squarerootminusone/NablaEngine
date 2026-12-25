@@ -53,7 +53,6 @@ __device__ __forceinline__ void con_force(const S& s, const float* f, int c, flo
 template <class S>
 __device__ void rows_jtf(S& s, const float* f, float* out, int lane) {
   int ncon = uniform_int(min(s.ncon, MAXCON), CON_BITS);
-#if DK_JTF_GATHER
   // per dof in registers (lane l: dofs l and l + 32): the dof rows, then the contacts in contact order (the sums of the
   // scatter below, bitwise). Lane i of a block of 32 contacts holds contact c0 + i's forces and support mask
   // (con_mask), shuffled to all lanes per contact; dof d is in contact c's support when bit d of the mask is set, at
@@ -162,31 +161,6 @@ __device__ void rows_jtf(S& s, const float* f, float* out, int lane) {
   for (int t = 0; t < 2; t++)
     if (lane + 32 * t < NV) out[lane + 32 * t] = acc[t];
   __syncwarp();
-#else
-  for (int c = lane; c < ncon; c += 32) con_force(s, f, c, s.con_f[c]);
-  __syncwarp();
-  SUBPROF(21);
-  for (int i = lane; i < NV; i += 32) {
-    float acc = 0.f;
-    for (int r = 0; r < s.nefc_dof; r++) {
-      if (s.efc_a[r] != i) continue;
-      acc += r < NFLOSS ? f[r] : s.efc_b[r] * f[r];  // frictionloss rows (kind 0) first, then limits (kind 1)
-    }
-    out[i] = acc;
-  }
-  __syncwarp();
-  SUBPROF(22);
-  for (int c = 0; c < ncon; c++) {  // scatter each contact over its support (one dof per lane)
-    if (lane < s.con_nd[c])
-      out[s.con_dof[c][lane]] += s.con_f[c][0] * s.con_J[c][0][lane] + s.con_f[c][1] * s.con_J[c][1][lane]
-                                 + s.con_f[c][2] * s.con_J[c][2][lane]
-#if HAS_CONDIM4
-                                 + s.con_f[c][3] * s.con_J[c][3][lane]
-#endif
-          ;
-    __syncwarp();
-  }
-#endif
   SUBPROF(23);
 }
 

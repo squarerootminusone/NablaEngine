@@ -47,7 +47,7 @@ __device__ void con_jv(S& s, const float* v, int lane) {
     const float* J = s.con_J[c][q % @@CD@@];
     const unsigned char* dof = s.con_dof[c];
     float a0 = 0.f, a1 = 0.f;  // even / odd support entries (unrolled and predicated: the loads are independent)
-#if DK_JV_VEC && KDOF == 16
+#if KDOF == 16
     if constexpr (dk_is_ptr<decltype(s.con_J)>::value) {
       const uint4 dw = *reinterpret_cast<const uint4*>(dof);  // the KDOF support dofs, 4 per word
       const unsigned dws[4] = {dw.x, dw.y, dw.z, dw.w};
@@ -132,11 +132,7 @@ __device__ __noinline__ void tape_put(float* dst, const float* src, int n, int e
 
 // constraint forces at the current jar, J^T f into tmp and grad = M qacc - qfrc_smooth - J^T f; returns |grad|
 template <class S>
-#if DK_GRAD_COST
 __device__ DK_INL_GRAD float2 newton_grad(S& s, int lane, bool forces = true, float extra = 0.f) {
-#else
-__device__ DK_INL_GRAD float newton_grad(S& s, int lane, bool forces = true) {
-#endif
   if (forces)
     for (int r = lane; r < s.nefc; r += 32) {
       float ds, dd, c;
@@ -149,15 +145,11 @@ __device__ DK_INL_GRAD float newton_grad(S& s, int lane, bool forces = true) {
   float gn = 0.f;
   for (int i = lane; i < NV; i += 32) { float g = s.Ma[i] - s.qsm[i] - s.tmp[i]; s.grad[i] = g; gn += g * g; }
   __syncwarp();
-#if DK_GRAD_COST
   for (int o = 16; o > 0; o >>= 1) {  // warp_sum of both (the same sums, interleaved)
     gn += __shfl_xor_sync(0xffffffffu, gn, o);
     extra += __shfl_xor_sync(0xffffffffu, extra, o);
   }
   return make_float2(sqrtf(gn), extra);
-#else
-  return sqrtf(warp_sum(gn));
-#endif
 }
 
 // out = A v for a symmetric shared NV x NV matrix stored as its packed lower triangle

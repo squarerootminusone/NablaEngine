@@ -127,6 +127,7 @@ Setting one to anything but the value of the code that was kept makes `init()` r
 | `DK_CY_POOL=0` | cylinder pairs' dual passes inside `k_adjoint` (now pooled before it whenever `DK_CCD_NT` >= 2, bitwise the same) |
 | `DK_DEFER_CYL=0` | cylinder pairs on their world's lanes in `k_pre` (now in the split forward's `k_ccd` queue, except in BAM builds, which have no queue) |
 | `DK_IW_HOIST=0` | per-world inverse weights recomputed on every step's path (now once per call, cached) |
+| `-DDK_UNIFORM=0`, `-DDK_JTF_GATHER=0`, `-DDK_JV_VEC=0`, `-DDK_HESS_DOFPAR=0`, `-DDK_GRAD_COST=0` | the slower side of five forward A / B switches (now always on; same results) |
 
 ## Build options
 
@@ -152,7 +153,6 @@ curve; `"bam"` changes the step signature (state `act`) and every result. For ve
 | `SPLIT_PRE_MINB`, `SPLIT_POST_MINB`, `SPLIT_POST_MAXNREG` | `12`, `12`, undefined | forward register caps | no at the defaults and 16 / 128 |
 | `SPLIT_NCON`, `SPLIT_NEFC`, `DK_SPLIT_ALL_BIG` | `min(MAXCON, 32)`, `min(NEFC, 128)` (64 and `min(NEFC, 384)` at `MAXCON` 64), undefined | `k_post` shared-memory capacity; debug: all worlds in global memory | no |
 | `DK_PDL` | `1` on `sm_90`/`sm_90a` (`nvcc >= 12.4`), else `0` | programmatic dependent launches overlapping `k_pre` with `k_ccd` and `k_agp_bb`/`k_agp_cb` with `k_adjoint` | no |
-| `DK_UNIFORM`, `DK_JTF_GATHER`, `DK_JV_VEC`, `DK_HESS_DOFPAR`, `DK_GRAD_COST` | `1` | optimization toggles | no |
 | `NEWTON_REUSE` | on for 33-35 dofs | reuse the Cholesky factor when no row changed zone | rounding |
 | `CHOL_BCAST`, `CHOL_COMPACT`, `CHOL_INLINE` | model / architecture dependent | Cholesky variant and inlining | rounding |
 | `CHOL_SMALL`, `CHOL_TREES`, `CHOL_COMPS`, `CB` | model dependent | forest Cholesky variants (small, per tree, per component) | rounding |

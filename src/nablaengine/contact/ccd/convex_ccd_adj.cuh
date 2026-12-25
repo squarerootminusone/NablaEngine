@@ -28,9 +28,7 @@ __device__ __forceinline__ void cy_pair(CGeom g1, CGeom g2, Sink& o, CyRec* rec,
 }  // namespace cycb
 #endif
 
-#if CY_WS
 #define CY_WS_SLOT_BYTES ((((sizeof(cycd::Polytope) + 255) & ~(size_t)255) + sizeof(cycd::CyBuf) + 255) & ~(size_t)255)
-#endif
 
 #ifndef CSINK_DEFINED
 #define CSINK_DEFINED
@@ -285,9 +283,7 @@ __device__ __noinline__ int cyc_adj(int t1, const float* p1, const float* q1, co
   const bool use = rec->kind > 0;
   float nbar[3], R1[9], R2[9];
   make_frame_vjp(fr, cot + 4, nbar);
-#if CY_SMOOTH_IFT
   if (!use && sp_ift(t1, p1, q1, s1, t2, p2, q2, s2, *dist, pos, fr, cot, nbar, gb)) return 0;
-#endif
   quat2mat(q1, R1);
   quat2mat(q2, R2);
 #if CY_NT > 1

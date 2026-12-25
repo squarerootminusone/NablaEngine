@@ -30,25 +30,11 @@ __device__ __forceinline__ void hessian(S& s, int ncon, const unsigned (&world)[
       unsigned e = c_hcol[(3 * k + t) * 32 + lane];
       ha[k][t] = e & 255; hb[k] = (e >> 8) & 255; hthr[k][t] = e >> 16;
     }
-#ifndef DK_FOREST_HESS_UNROLL  // forest hessian(): unrolled contact-mask loops (nablaengine.forest_engine.step; 0 on the
-#define DK_FOREST_HESS_UNROLL 1  // build targets sm_90 / sm_90a by default: nablaengine.cuda.forest_hold_defines)
-#endif
-#ifndef DK_HESS_UNROLLED
-#define DK_HESS_UNROLLED DK_FOREST_HESS_UNROLL
-#endif
-#if DK_HESS_UNROLLED
   unsigned act[CPL];  // contacts with a quadratic row
 #pragma unroll
   for (int q = 0; q < CPL; q++) {
     const int c0 = 32 * q;
     int c = c0 + lane;
-#else
-  unsigned act[CPL];  // contacts with a quadratic row
-#pragma unroll
-  for (int q = 0; q < CPL; q++) act[q] = 0u;
-  for (int c0 = 0; c0 < ncon; c0 += 32) {
-    int c = c0 + lane;
-#endif
     bool on = false;
     if (c < ncon) {
       int r0 = s.con_row[c], nr = s.con_nrow[c];
@@ -72,21 +58,12 @@ __device__ __forceinline__ void hessian(S& s, int ncon, const unsigned (&world)[
 #endif
       on = s.con_C[c][0] != 0.f;  // C_nn is the sum of the curvatures
     }
-#if DK_HESS_UNROLLED
     act[q] = __ballot_sync(0xffffffffu, on);
   }
-#else
-    unsigned b = __ballot_sync(0xffffffffu, on);
-#pragma unroll
-    for (int q = 0; q < CPL; q++)
-      if (c0 >> 5 == q) act[q] = b;
-  }
-#endif
   SUBPROF(27);
 #pragma unroll
   for (int k = 0; k < (NTRI + 31) / 32; k++) if (lane + 32 * k < NTRI) s.L[lane + 32 * k] = mv[k];
   const int ndof = uniform_int(s.nefc_dof, 8);
-#if DK_HESS_DOFPAR
   if (NFLOSS == 0) {  // limit rows only: one per dof, distinct diagonal entries, each added by its row's lane
     __syncwarp();     // (after the copy)
     for (int r = lane; r < ndof; r += 32) {
@@ -95,7 +72,6 @@ __device__ __forceinline__ void hessian(S& s, int ncon, const unsigned (&world)[
       s.L[TRI(s.efc_a[r], s.efc_a[r])] += dd;
     }
   } else
-#endif
   for (int r0 = 0; r0 < ndof; r0 += 32) {  // dof rows on the diagonal: frictionloss (quadratic zone) and limits, each
     int r = r0 + lane, e = 0;              // added in row order by the lane that copied its entry
     float dd = 0.f;
@@ -117,11 +93,7 @@ __device__ __forceinline__ void hessian(S& s, int ncon, const unsigned (&world)[
   // pairs (a, b) of one column b, H_ab = J_a' G_b with G_b = C J_b once per contact, summed over the group before the
   // update of L
   for (int pass = 0; pass < 2; pass++)  // the world contacts (all of them), then the others
-#if DK_HESS_UNROLLED
 #pragma unroll
-#else
-#pragma unroll 1
-#endif
   for (int q = 0; q < CPL; q++)
   for (unsigned m = act[q] & (pass ? ~world[q] : world[q]); m;) {
     const bool w = pass == 0;

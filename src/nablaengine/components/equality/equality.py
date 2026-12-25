@@ -359,8 +359,6 @@ def _shared_hooks():
         ("  SUBPROF(21);\n  SUBPROF(22);\n",
          "#pragma unroll\n  for (int t = 0; t < 2; t++)\n    if (lane + 32 * t < NV) eq_jtf(s, f, lane + 32 * t, acc[t]);\n"
          "  SUBPROF(21);\n  SUBPROF(22);\n"),
-        ("    out[i] = acc;\n  }\n  __syncwarp();\n  SUBPROF(22);\n",
-         "    eq_jtf(s, f, i, acc);\n    out[i] = acc;\n  }\n  __syncwarp();\n  SUBPROF(22);\n"),
         ("  __syncwarp();\n  SUBPROF(28);\n",
          "  __syncwarp();\n  eq_hessian(s, lane);  // the equality rows (forest_engine.equality)\n  __syncwarp();\n"
          "  SUBPROF(28);\n"),

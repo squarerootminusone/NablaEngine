@@ -700,7 +700,6 @@ struct CyCcd {
   }
 
   static __device__ void cy_pair_body(CGeom g1, CGeom g2, Sink& o, CyRec* rec, bool use) {
-#if CY_WS
     if constexpr (UseWs) {
       CyWsSlot ws_;
       Polytope& pt = *reinterpret_cast<Polytope*>(ws_.p);
@@ -708,7 +707,6 @@ struct CyCcd {
       cy_pair_core(g1, g2, o, rec, use, pt, mb);
       return;
     }
-#endif
     Polytope pt;
     CyBuf mb;
     cy_pair_core(g1, g2, o, rec, use, pt, mb);

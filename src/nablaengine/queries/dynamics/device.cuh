@@ -1,7 +1,4 @@
 
-#ifndef KQ_RENORM
-#define KQ_RENORM 1
-#endif
 struct KQ {  // one world's tree state (shared memory)
   float Q[NB][4], X[NB][3], W[NB][3], V[NB][3], AL[NB][3], A[NB][3], F[NB][3], N[NB][3], J[NB][10];
   float qpos[NQ], qvel[NV], zero[NV], bias[NV], gtan[NV];
@@ -43,10 +40,8 @@ __device__ __forceinline__ void kq_tree_down(S& s, int lane) {
           Xp[k] = s.X[p][k]; Wp[k] = s.W[p][k]; Vp[k] = s.V[p][k]; ALp[k] = s.AL[p][k]; Ap[k] = s.A[p][k];
         }
         fwd_body(b, Qp, Xp, Wp, Vp, ALp, Ap, s.qpos, s.qvel, s.zero, Qb, Xb, Wb, Vb, ALb, Ab);
-#if KQ_RENORM  // the body's quaternion renormalized, as MuJoCo's mj_kinematics does (the step's forward does not)
         const float rn = 1.f / sqrtf(Qb[0] * Qb[0] + Qb[1] * Qb[1] + Qb[2] * Qb[2] + Qb[3] * Qb[3]);
         for (int k = 0; k < 4; k++) Qb[k] *= rn;
-#endif
         for (int k = 0; k < 4; k++) s.Q[b][k] = Qb[k];
         for (int k = 0; k < 3; k++) {
           s.X[b][k] = Xb[k]; s.W[b][k] = Wb[k]; s.V[b][k] = Vb[k]; s.AL[b][k] = ALb[k]; s.A[b][k] = Ab[k];

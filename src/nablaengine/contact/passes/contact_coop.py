@@ -208,12 +208,7 @@ def pool(src):
     src = one(src, ADJ_STATE, ADJ_STATE_NEW)
     src = one(src, ADJ_SET, ADJ_SET_NEW)
     src = one(src, ADJ_TOP, ADJ_TOP_NEW)
-    # the pre pass's early return goes ahead of the line before the substep loop (the warps' sync)
-    a = src.index(ADJ_LOOP)
-    b = src.rindex("\n", 0, a - 1) + 1
-    if src.count(ADJ_LOOP) != 1:
-        raise RuntimeError("contact_coop.pool: k_adjoint's substep loop")
-    src = src[:b] + ADJ_PRE + src[b:]
+    src = one(src, ADJ_LOOP, ADJ_PRE + ADJ_LOOP)  # (right before the loop, outside the #if FEAT_IW block above it)
     return one(src, "__global__ void k_adjoint(", pre + "__global__ void k_adjoint(")
 
 

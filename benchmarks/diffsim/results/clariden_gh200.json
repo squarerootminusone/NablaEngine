@@ -1720,6 +1720,158 @@
     "jax": "0.12.2",
     "engine_commit": "73d32df"
    }
+  },
+  {
+   "sim": "NablaEngine",
+   "mode": "fwd",
+   "worlds": 1024,
+   "steps_per_s": 3231452.3683727193,
+   "s_per_call": 0.005070166022051126,
+   "reps": 500,
+   "gpu_mem_mb": 644.0,
+   "finite": true,
+   "tool_z_end_median": 0.03788853995501995,
+   "tool_moved_1cm": 0.0,
+   "iterations": 10,
+   "clamp_kv": 0,
+   "switches": {
+    "DK_RF_DIV_OOL": "1",
+    "DK_ADJ_GEOM_POOL": "1",
+    "DK_CCD_NT": "2",
+    "DK_FP64": "0",
+    "DK_DEFER_BOX": "1"
+   },
+   "first_result_s": 14.78,
+   "versions": {
+    "jax": "0.12.2",
+    "engine_commit": "7bed7a7"
+   }
+  },
+  {
+   "sim": "NablaEngine",
+   "mode": "fwd",
+   "worlds": 4096,
+   "steps_per_s": 5099483.539639477,
+   "s_per_call": 0.01285149750765413,
+   "reps": 390,
+   "gpu_mem_mb": 860.0,
+   "finite": true,
+   "tool_z_end_median": 0.03788964822888374,
+   "tool_moved_1cm": 0.0,
+   "iterations": 10,
+   "clamp_kv": 0,
+   "switches": {
+    "DK_RF_DIV_OOL": "1",
+    "DK_ADJ_GEOM_POOL": "1",
+    "DK_CCD_NT": "2",
+    "DK_FP64": "0",
+    "DK_DEFER_BOX": "1"
+   },
+   "first_result_s": 1.17,
+   "versions": {
+    "jax": "0.12.2",
+    "engine_commit": "7bed7a7"
+   }
+  },
+  {
+   "sim": "NablaEngine",
+   "mode": "grad",
+   "worlds": 1024,
+   "steps_per_s": 2146586.147282506,
+   "s_per_call": 0.00763258442748338,
+   "reps": 500,
+   "gpu_mem_mb": 1140.0,
+   "finite": true,
+   "grad_abs_mean": 0.0034376229159533978,
+   "iterations": 10,
+   "clamp_kv": 0,
+   "switches": {
+    "DK_RF_DIV_OOL": "1",
+    "DK_ADJ_GEOM_POOL": "1",
+    "DK_CCD_NT": "2",
+    "DK_FP64": "0",
+    "DK_DEFER_BOX": "1"
+   },
+   "first_result_s": 1.3,
+   "versions": {
+    "jax": "0.12.2",
+    "engine_commit": "7bed7a7"
+   }
+  },
+  {
+   "sim": "NablaEngine",
+   "mode": "grad",
+   "worlds": 4096,
+   "steps_per_s": 3157004.0133255585,
+   "s_per_call": 0.020758921978995204,
+   "reps": 241,
+   "gpu_mem_mb": 2052.0,
+   "finite": true,
+   "grad_abs_mean": 0.003714826190844178,
+   "iterations": 10,
+   "clamp_kv": 0,
+   "switches": {
+    "DK_RF_DIV_OOL": "1",
+    "DK_ADJ_GEOM_POOL": "1",
+    "DK_CCD_NT": "2",
+    "DK_FP64": "0",
+    "DK_DEFER_BOX": "1"
+   },
+   "first_result_s": 1.32,
+   "versions": {
+    "jax": "0.12.2",
+    "engine_commit": "7bed7a7"
+   }
+  },
+  {
+   "sim": "NablaEngine",
+   "mode": "grad",
+   "worlds": 1024,
+   "steps_per_s": 2153656.7783735455,
+   "s_per_call": 0.007607526029460132,
+   "reps": 500,
+   "gpu_mem_mb": 948.0,
+   "finite": true,
+   "grad_abs_mean": 0.004303706809878349,
+   "iterations": 10,
+   "clamp_kv": 1,
+   "switches": {
+    "DK_RF_DIV_OOL": "1",
+    "DK_ADJ_GEOM_POOL": "1",
+    "DK_CCD_NT": "2",
+    "DK_FP64": "0",
+    "DK_DEFER_BOX": "1"
+   },
+   "first_result_s": 12.84,
+   "versions": {
+    "jax": "0.12.2",
+    "engine_commit": "7bed7a7"
+   }
+  },
+  {
+   "sim": "NablaEngine",
+   "mode": "grad",
+   "worlds": 4096,
+   "steps_per_s": 3162045.0393673065,
+   "s_per_call": 0.020725827489513904,
+   "reps": 242,
+   "gpu_mem_mb": 1828.0,
+   "finite": true,
+   "grad_abs_mean": 0.004552640952169895,
+   "iterations": 10,
+   "clamp_kv": 1,
+   "switches": {
+    "DK_RF_DIV_OOL": "1",
+    "DK_ADJ_GEOM_POOL": "1",
+    "DK_CCD_NT": "2",
+    "DK_FP64": "0",
+    "DK_DEFER_BOX": "1"
+   },
+   "first_result_s": 1.25,
+   "versions": {
+    "jax": "0.12.2",
+    "engine_commit": "7bed7a7"
+   }
   }
  ],
  "cold_start": [

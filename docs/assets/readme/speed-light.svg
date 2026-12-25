@@ -2,40 +2,40 @@
 <text x="0.0" y="46.0" font-size="13.5" fill="#6b675f" text-anchor="start">Physics steps per second, forward and backward through 16 steps of a hand holding a tool, on one GH200.</text>
 <line x1="196.0" y1="70.0" x2="196.0" y2="384.0" stroke="#6b675f" stroke-width="1.0"/>
 <text x="182.0" y="87.0" font-size="14.5" fill="#2b2a26" text-anchor="end" font-weight="700">Our NablaEngine</text>
-<text x="182.0" y="103.0" font-size="12.5" fill="#6b675f" text-anchor="end">m30, exact gradients</text>
-<path d="M196.0 74.0h301.2a4.0 4.0 0 0 1 4.0 4.0v7.0a4.0 4.0 0 0 1 -4.0 4.0h-301.2z" fill="#6fb89e"><title>Our NablaEngine, 1,024 worlds: 1,695,409 steps per second</title></path>
-<text x="509.2" y="86.0" font-size="13" fill="#2b2a26" text-anchor="start" font-weight="700">1.70 M<tspan dx="7" font-weight="400" fill="#6b675f">1,024 worlds</tspan></text>
-<path d="M196.0 91.0h462.4a4.0 4.0 0 0 1 4.0 4.0v7.0a4.0 4.0 0 0 1 -4.0 4.0h-462.4z" fill="#00825c"><title>Our NablaEngine, 4,096 worlds: 2,591,253 steps per second</title></path>
-<text x="670.4" y="103.0" font-size="13" fill="#2b2a26" text-anchor="start" font-weight="700">2.59 M<tspan dx="7" font-weight="400" fill="#6b675f">4,096 worlds</tspan></text>
+<text x="182.0" y="103.0" font-size="12.5" fill="#6b675f" text-anchor="end">m33, exact gradients</text>
+<path d="M196.0 74.0h328.3a4.0 4.0 0 0 1 4.0 4.0v7.0a4.0 4.0 0 0 1 -4.0 4.0h-328.3z" fill="#6fb89e"><title>Our NablaEngine, 1,024 worlds: 2,153,657 steps per second</title></path>
+<text x="536.3" y="86.0" font-size="13" fill="#2b2a26" text-anchor="start" font-weight="700">2.15 M<tspan dx="7" font-weight="400" fill="#6b675f">1,024 worlds</tspan></text>
+<path d="M196.0 91.0h483.9a4.0 4.0 0 0 1 4.0 4.0v7.0a4.0 4.0 0 0 1 -4.0 4.0h-483.9z" fill="#00825c"><title>Our NablaEngine, 4,096 worlds: 3,162,045 steps per second</title></path>
+<text x="691.9" y="103.0" font-size="13" fill="#2b2a26" text-anchor="start" font-weight="700">3.16 M<tspan dx="7" font-weight="400" fill="#6b675f">4,096 worlds</tspan></text>
 <text x="182.0" y="133.0" font-size="14.5" fill="#2b2a26" text-anchor="end" font-weight="700">NablaEngine 1.0.5</text>
 <text x="182.0" y="149.0" font-size="12.5" fill="#6b675f" text-anchor="end">the original</text>
-<path d="M196.0 120.0h175.0a4.0 4.0 0 0 1 4.0 4.0v7.0a4.0 4.0 0 0 1 -4.0 4.0h-175.0z" fill="#e6ab7d"><title>NablaEngine 1.0.5, 1,024 worlds: 994,325 steps per second</title></path>
-<text x="383.0" y="132.0" font-size="13" fill="#2b2a26" text-anchor="start" font-weight="700">0.99 M</text>
+<path d="M196.0 120.0h149.4a4.0 4.0 0 0 1 4.0 4.0v7.0a4.0 4.0 0 0 1 -4.0 4.0h-149.4z" fill="#e6ab7d"><title>NablaEngine 1.0.5, 1,024 worlds: 994,325 steps per second</title></path>
+<text x="357.4" y="132.0" font-size="13" fill="#2b2a26" text-anchor="start" font-weight="700">0.99 M</text>
 <text x="204.0" y="149.0" font-size="12.5" fill="#6b675f" text-anchor="start">not measured at 4,096 worlds</text>
 <text x="182.0" y="179.0" font-size="14.5" fill="#2b2a26" text-anchor="end" font-weight="700">MuJoCo Warp</text>
 <text x="182.0" y="195.0" font-size="12.5" fill="#6b675f" text-anchor="end">pull request 1535</text>
-<path d="M196.0 166.0h57.5a4.0 4.0 0 0 1 4.0 4.0v7.0a4.0 4.0 0 0 1 -4.0 4.0h-57.5z" fill="#e6ab7d"><title>MuJoCo Warp, 1,024 worlds: 341,557 steps per second</title></path>
-<text x="265.5" y="178.0" font-size="13" fill="#2b2a26" text-anchor="start" font-weight="700">342k</text>
-<path d="M196.0 183.0h131.5a4.0 4.0 0 0 1 4.0 4.0v7.0a4.0 4.0 0 0 1 -4.0 4.0h-131.5z" fill="#cf6a1f"><title>MuJoCo Warp, 4,096 worlds: 753,055 steps per second</title></path>
-<text x="339.5" y="195.0" font-size="13" fill="#2b2a26" text-anchor="start" font-weight="700">753k</text>
+<path d="M196.0 166.0h48.7a4.0 4.0 0 0 1 4.0 4.0v7.0a4.0 4.0 0 0 1 -4.0 4.0h-48.7z" fill="#e6ab7d"><title>MuJoCo Warp, 1,024 worlds: 341,557 steps per second</title></path>
+<text x="256.7" y="178.0" font-size="13" fill="#2b2a26" text-anchor="start" font-weight="700">342k</text>
+<path d="M196.0 183.0h112.2a4.0 4.0 0 0 1 4.0 4.0v7.0a4.0 4.0 0 0 1 -4.0 4.0h-112.2z" fill="#cf6a1f"><title>MuJoCo Warp, 4,096 worlds: 753,055 steps per second</title></path>
+<text x="320.2" y="195.0" font-size="13" fill="#2b2a26" text-anchor="start" font-weight="700">753k</text>
 <text x="182.0" y="225.0" font-size="14.5" fill="#2b2a26" text-anchor="end" font-weight="700">MuJoCo C</text>
 <text x="182.0" y="241.0" font-size="12.5" fill="#6b675f" text-anchor="end">finite differences, 288 CPU cores</text>
-<path d="M196.0 212.0h7.0a4.0 4.0 0 0 1 4.0 4.0v7.0a4.0 4.0 0 0 1 -4.0 4.0h-7.0z" fill="#e6ab7d"><title>MuJoCo C, 1,024 worlds: 61,366 steps per second</title></path>
-<text x="215.0" y="224.0" font-size="13" fill="#2b2a26" text-anchor="start" font-weight="700">61k</text>
-<path d="M196.0 229.0h9.2a4.0 4.0 0 0 1 4.0 4.0v7.0a4.0 4.0 0 0 1 -4.0 4.0h-9.2z" fill="#cf6a1f"><title>MuJoCo C, 4,096 worlds: 73,089 steps per second</title></path>
-<text x="217.2" y="241.0" font-size="13" fill="#2b2a26" text-anchor="start" font-weight="700">73k</text>
+<path d="M196.0 212.0h5.5a4.0 4.0 0 0 1 4.0 4.0v7.0a4.0 4.0 0 0 1 -4.0 4.0h-5.5z" fill="#e6ab7d"><title>MuJoCo C, 1,024 worlds: 61,366 steps per second</title></path>
+<text x="213.5" y="224.0" font-size="13" fill="#2b2a26" text-anchor="start" font-weight="700">61k</text>
+<path d="M196.0 229.0h7.3a4.0 4.0 0 0 1 4.0 4.0v7.0a4.0 4.0 0 0 1 -4.0 4.0h-7.3z" fill="#cf6a1f"><title>MuJoCo C, 4,096 worlds: 73,089 steps per second</title></path>
+<text x="215.3" y="241.0" font-size="13" fill="#2b2a26" text-anchor="start" font-weight="700">73k</text>
 <text x="182.0" y="271.0" font-size="14.5" fill="#2b2a26" text-anchor="end" font-weight="700">Genesis</text>
 <text x="182.0" y="287.0" font-size="12.5" fill="#6b675f" text-anchor="end">1.7</text>
 <path d="M196.0 258.0h1.0a1.0 1.0 0 0 1 1.0 1.0v13.0a1.0 1.0 0 0 1 -1.0 1.0h-1.0z" fill="#e6ab7d"><title>Genesis, 1,024 worlds: 8,757 steps per second</title></path>
 <text x="206.0" y="270.0" font-size="13" fill="#2b2a26" text-anchor="start" font-weight="700">9k</text>
-<path d="M196.0 275.0h2.8a2.8 2.8 0 0 1 2.8 2.8v9.4a2.8 2.8 0 0 1 -2.8 2.8h-2.8z" fill="#cf6a1f"><title>Genesis, 4,096 worlds: 31,029 steps per second</title></path>
-<text x="209.6" y="287.0" font-size="13" fill="#2b2a26" text-anchor="start" font-weight="700">31k</text>
+<path d="M196.0 275.0h2.4a2.4 2.4 0 0 1 2.4 2.4v10.2a2.4 2.4 0 0 1 -2.4 2.4h-2.4z" fill="#cf6a1f"><title>Genesis, 4,096 worlds: 31,029 steps per second</title></path>
+<text x="208.8" y="287.0" font-size="13" fill="#2b2a26" text-anchor="start" font-weight="700">31k</text>
 <text x="182.0" y="317.0" font-size="14.5" fill="#2b2a26" text-anchor="end" font-weight="700">MJX</text>
 <text x="182.0" y="333.0" font-size="12.5" fill="#6b675f" text-anchor="end">MuJoCo 4.2</text>
-<path d="M196.0 304.0h1.2a1.2 1.2 0 0 1 1.2 1.2v12.5a1.2 1.2 0 0 1 -1.2 1.2h-1.2z" fill="#e6ab7d"><title>MJX, 1,024 worlds: 13,678 steps per second</title></path>
-<text x="206.5" y="316.0" font-size="13" fill="#2b2a26" text-anchor="start" font-weight="700">14k</text>
-<path d="M196.0 321.0h1.6a1.6 1.6 0 0 1 1.6 1.6v11.7a1.6 1.6 0 0 1 -1.6 1.6h-1.6z" fill="#cf6a1f"><title>MJX, 4,096 worlds: 18,253 steps per second</title></path>
-<text x="207.3" y="333.0" font-size="13" fill="#2b2a26" text-anchor="start" font-weight="700">18k</text>
+<path d="M196.0 304.0h1.1a1.1 1.1 0 0 1 1.1 1.1v12.9a1.1 1.1 0 0 1 -1.1 1.1h-1.1z" fill="#e6ab7d"><title>MJX, 1,024 worlds: 13,678 steps per second</title></path>
+<text x="206.1" y="316.0" font-size="13" fill="#2b2a26" text-anchor="start" font-weight="700">14k</text>
+<path d="M196.0 321.0h1.4a1.4 1.4 0 0 1 1.4 1.4v12.2a1.4 1.4 0 0 1 -1.4 1.4h-1.4z" fill="#cf6a1f"><title>MJX, 4,096 worlds: 18,253 steps per second</title></path>
+<text x="206.8" y="333.0" font-size="13" fill="#2b2a26" text-anchor="start" font-weight="700">18k</text>
 <text x="182.0" y="363.0" font-size="14.5" fill="#2b2a26" text-anchor="end" font-weight="700">DiffMJX</text>
 <text x="182.0" y="379.0" font-size="12.5" fill="#6b675f" text-anchor="end">fork of MJX</text>
 <path d="M196.0 350.0h1.0a1.0 1.0 0 0 1 1.0 1.0v13.0a1.0 1.0 0 0 1 -1.0 1.0h-1.0z" fill="#e6ab7d"><title>DiffMJX, 1,024 worlds: 8,414 steps per second</title></path>

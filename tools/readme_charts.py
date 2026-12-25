@@ -93,9 +93,9 @@ def speed(theme):
     def run(sim, n, **kw):
         hit = [r["steps_per_s"] for r in BENCH if r["sim"] == sim and r["mode"] == "grad" and r["worlds"] == n
                and "steps_per_s" in r and all(r.get(k) == v for k, v in kw.items())]
-        return hit[-1 if sim == "NablaEngine" else 0] if hit else None     # NablaEngine: the newest run, m30
+        return hit[-1 if sim == "NablaEngine" else 0] if hit else None     # NablaEngine: the newest run, m33
     mjw = dict(cone="pyramidal", scene=None)
-    rows = [("Our NablaEngine", "m30, exact gradients", "NablaEngine", dict(clamp_kv=1), None),
+    rows = [("Our NablaEngine", "m33, exact gradients", "NablaEngine", dict(clamp_kv=1), None),
             ("NablaEngine 1.0.5", "the original", "NablaEngine 1.0.5 (upstream)", dict(clamp_kv=1), "not measured"),
             ("MuJoCo Warp", "pull request 1535", "MuJoCo Warp #1535", mjw, None),
             ("MuJoCo C", "finite differences, 288 CPU cores", "MuJoCo C (CPU, FD)", {}, None),
@@ -105,7 +105,7 @@ def speed(theme):
     s = Svg(theme)
     s.head("Simulation with gradients",
            "Physics steps per second, forward and backward through 16 steps of a hand holding a tool, on one GH200.")
-    x0, k, y, rh = 196, 540 / 3e6, 70, 46
+    x0, k, y, rh = 196, 540 / 3.5e6, 70, 46
     s.line(x0, y, x0, y + rh * len(rows) - 8, "soft")
     fmt = lambda v: f"{v / 1e6:.2f} M" if v >= 1e5 * 9.5 else f"{v / 1e3:.0f}k"
     for i, (name, detail, sim, kw, note) in enumerate(rows):

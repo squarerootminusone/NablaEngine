@@ -15,7 +15,7 @@ change on `main` is checked against MuJoCo C first. Results per scene, speed and
 
 <p align="center"><img src="docs/assets/readme/scenes.webp" alt="Nine scenes: a baseball dented under the fingertips in a recorded grasp; a Sharpa hand on a KUKA arm holding a screwdriver, with the contact points and forces drawn; a toilet roll squeezed flat under a plate; a KUKA arm with the hand putting a peg into a socket; two hands with a hammer and a stapler; a hand dragging a cabinet; the G1 carrying a box over bumps; a hand lifting a mug off pebbles; the G1 holding a ball in both hands" width="880"></p>
 
-- **Exact gradients through contact, fast**: 1.7 M steps/s with gradients at 1,024 worlds (2.6 M at 4,096) on one GH200, 120×–140× MJX on the same scene.
+- **Exact gradients through contact, fast**: 2.15 M steps/s with gradients at 1,024 worlds (3.16 M at 4,096) on one GH200, 160×–170× MJX on the same scene.
 - **MuJoCo's physics, checked against MuJoCo C on every merge** in float64, from one object on a table to two hands and
   the G1 among furniture.
 - **Policies trained through its gradients**: tool use and assembly with a hand on an arm (a hammer, a peg with 0.5 mm
@@ -23,7 +23,7 @@ change on `main` is checked against MuJoCo C first. Results per scene, speed and
 - **Deformable objects**: a squash ball and a toilet roll that dent and change shape under contact, at nearly the speed
   of rigid ones.
 
-<p align="center"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/speed-dark.svg"><img src="docs/assets/readme/speed-light.svg" alt="Physics steps per second with gradients on one GH200, at 1,024 and 4,096 worlds: our NablaEngine m30 1.70 M and 2.59 M; the original NablaEngine 1.0.5 0.99 M at 1,024; MuJoCo Warp with pull request 1535 342k and 753k; MuJoCo C with finite differences on 288 CPU cores 61k and 73k; Genesis 9k and 31k; MJX 14k and 18k; DiffMJX 8k, and over 7 minutes per call at 4,096" width="880"></picture></p>
+<p align="center"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/speed-dark.svg"><img src="docs/assets/readme/speed-light.svg" alt="Physics steps per second with gradients on one GH200, at 1,024 and 4,096 worlds: our NablaEngine m33 2.15 M and 3.16 M; the original NablaEngine 1.0.5 0.99 M at 1,024; MuJoCo Warp with pull request 1535 342k and 753k; MuJoCo C with finite differences on 288 CPU cores 61k and 73k; Genesis 9k and 31k; MJX 14k and 18k; DiffMJX 8k, and over 7 minutes per call at 4,096" width="880"></picture></p>
 
 Benchmarked on [Play2Perfect](https://arxiv.org/abs/2606.26428) with a 6.67 ms physics step (float32 on one GH200 each; MuJoCo C in float64 on 288 CPU cores). On [∇Mimic](https://github.com/sailab-ai/NablaMimic) it matches the performance of the original NablaEngine 1.0.5 ([`benchmarks/mimic`](benchmarks/mimic/README.md)).
 

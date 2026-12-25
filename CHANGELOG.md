@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased: this fork (squarerootminusone/NablaEngine), m0 to m32
+## Unreleased: this fork (squarerootminusone/NablaEngine), m0 to m33
 
 Changes on top of 1.0.5. Each merge on `main` has a tag (`m0`, `m1`, ...) and was checked against MuJoCo C in float64
 (`parity/`) before it was merged; the [status board](https://paulm.ist/NablaEngine/) lists each one's results.
@@ -37,6 +37,10 @@ Bigger models:
 - m19: up to 16 child bodies per body.
 
 Fixes:
+- m33: split hinge/slide integration and `__noinline__ integrate_root` across `__syncwarp()` at the end of
+  `substep_post` (`engine/forward/step_core.cuh`), working around a `ptxas 12.9` `sm_90` uniform-register miscompile
+  triggered on plain G1 (`g1_train.mjb`) in `m32` where `integrate_root` clobbered `UR4` (`&s`) before sibling lanes
+  read `s.qvel` (0 `compute-sanitizer` errors; bitwise identical to `m31`).
 - m7: gradients of ellipsoid contacts are right in every direction (were 98.8%); models of 55 to 64 joints fit in
   fast memory in double precision.
 - m8: no gradient crash with converged collision. m11: gradient checks of large mesh scenes start and run.
@@ -58,6 +62,27 @@ Fixes:
   and removed dangling `del equality, tendon` in `components/bodies/inertials.py`.
 
 Faster, with bitwise the same results:
+- m33: GH200 (`sm_90`) Tier 2 bitwise CUDA optimizations (100% `uint32` bitwise identical to `m31` on P2P and plain
+  G1, 0 `compute-sanitizer` errors, zero new user knobs):
+  - Fast `k_pre_a` Phase 1 (`engine/assembly/source.cuh`, `engine/forward/{step_core,engine_host}.cuh`,
+    `engine/capacity/nb64.py`, `contact/passes/defer_cyl.py`): pose-only `fwd_body_pos` (all `NB <= 128`), skip dead
+    global `s.M` / `s.zero` clears and `s.qvel` load, and `#if !CV_DEFER` guard on `cv_defer`/`cv_defer_cyl` so dead
+    narrow-phase code compiles out (`k_pre_a` `106r -> 64r`, 0 local spills).
+  - Collision & pooled-adjoint spill elimination (`contact/shapes/{prim_collide,box_box}.cuh`,
+    `engine/assembly/contact_hooks.py`, `contact/passes/adj_geom_pool.{cuh,py}`, `step_core.cuh`): inline `box_pair`,
+    `cb_segs_t`, `agp_cb_run`, `agp_bb_run`; branchless `dk_sel3` + unrolled face/inner loops in `sphere_box` /
+    `capsule_box` (`k_agp_cb` `142r -> 125r`, `-97.6%` local spills); unrolled `3x3` edge-cross loop and `bb_clip` /
+    `bb_slot_t` inlining in dedicated collision kernels (`k_ccd` `RF`, `k_agp_bb` `D1` when `DK_ADJ_GEOM_POOL=1`)
+    while preserving out-of-line `bb_slot_t` / `bb_clip_ool` inside `k_adjoint` when `DK_ADJ_GEOM_POOL=0`.
+  - Warp-uniform loop conditions (`UNIFORM()` in Newton and adjoint substep loops), direct 6×6 `L_Q` solve for
+    arbitrary standalone free bodies (`components/bodies/free_gyro.{cuh,py}`), Programmatic Dependent Launch overlap
+    (`DK_PDL=1` on `sm_90`/`sm_90a`, `nvcc >= 12.4`) for `k_pre`+`k_ccd` (with aligned shared-memory carveout at
+    small batch sizes) and `k_agp_bb`+`k_agp_cb`+`k_adjoint`, counter zeroing without tiny `cudaMemsetAsync` calls,
+    and warp-parallel finite checks in `k_diag_bwd`.
+  - Combined on GH200 (vs `m32`): P2P fwd+bwd **`-13.9%` @ 1k (`1.454 -> 1.253 ms`)**, **`-9.4%` @ 2k (`2.195 ->
+    1.988 ms`)**, **`-10.5%` @ 4k (`4.207 -> 3.765 ms`)**; SuperPlay E2E training **`113.0 -> 105.9 ms/upd` (`-6.3%`,
+    `~+11.7%` total over `m31`)**; plain G1 **`-3.0%` (`0.791 -> 0.767 ms`)**; G1+box **`-10.6%` (`1.351 -> 1.208 ms`)**;
+    `boxstack` / `S3` (65 DOF) / `S1` (113 DOF): forward `1.6%–4.5%` faster, 0 regressions.
 - m32: GH200 (`sm_90`) Tier 1 bitwise CUDA optimizations (verified 100% `uint32` bitwise identical forward + backward on
   `p2p_tools` `NV=36, MAXCON=64, NEFC=320`):
   - Compile out `Hand::big` fallback in `post_world` (`engine/forward/engine_host.cuh`) when `SimN` covers full

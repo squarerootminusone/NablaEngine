@@ -457,6 +457,20 @@ __device__ void substep_pre(S& s, const float* ctrl, int lane, float* rec) {
     }
     ndof += __popc(bal);
   }
+#if FEAT_CONNECT
+  for (int e = lane; e < NEQR; e += 32) {  // the equality rows after the dof rows: joint
+    const int r = ndof + e, c = (e - NEQJ) / 3;  // (kind 5), then 3 per connect (kind 6, efc_b the row)
+    if (e < NEQJ) { s.efc_kind[r] = 5; s.efc_a[r] = e; s.efc_b[r] = 0; }
+    else { s.efc_kind[r] = 6; s.efc_a[r] = c; s.efc_b[r] = e - NEQJ - 3 * c; }
+  }
+  ndof += NEQR;  // (jobs j in [ndof - NEQR, ndof): equality row j - ndof + NEQR; s.nefc_dof below: the dof rows only)
+#elif FEAT_EQUALITY
+  for (int e = lane; e < NEQR; e += 32) {  // the equality rows (kind 5) after the dof rows
+    const int r = ndof + e;
+    s.efc_kind[r] = 5; s.efc_a[r] = e; s.efc_b[r] = 0;
+  }
+  ndof += NEQR;  // (jobs j in [ndof - NEQR, ndof): equality j - ndof + NEQR; s.nefc_dof below: the dof rows only)
+#endif
   con_jv(s, s.qvel, lane);  // contact J qvel for the contact rows' velocities (its __syncwarp also publishes the above)
 #if OBJ_VEL
   for (int c = lane; c < ncon; c += 32)  // (forest_engine.terrain, OBJ_VEL) relative to the object slot's surface
@@ -500,6 +514,37 @@ __device__ void substep_pre(S& s, const float* ctrl, int lane, float* rec) {
       float iw, pos = 0.f, mu = 0.f;
 #endif
       int i = 0;
+#if FEAT_CONNECT
+      const bool eqr = !con && j >= ndof - NEQR;  // an equality row
+      float eqvel = 0.f, eqpos = 0.f, eqjd = 0.f;
+      if (eqr) {
+        const int e = j - (ndof - NEQR);
+        if (e < NEQJ) {  // joint
+          pos = eq_pos(s.qpos, e); eqpos = pos;
+          eqvel = eq_jv(s.qpos, e, s.qvel);
+          iw = eq_invw(e);
+          sref = c_eqsolref + 2 * e; simp = c_eqsolimp + 5 * e;
+        } else {  // connect c's row r: J row r into ec_J, the impedance at |pos|
+          const int c = (e - NEQJ) / 3, r = e - NEQJ - 3 * c;
+          float p3[3], v3[3], jd3[3];
+          ec_eval<float>(c, s.Q, s.X, s.qvel, p3, v3, jd3, ec_J(s) + (3 * c + r) * KEQC, r);
+          pos = __fsqrt_rn(RFMA(p3[2], p3[2], RFMA(p3[1], p3[1], RMUL(p3[0], p3[0]))));
+          eqpos = p3[r]; eqvel = v3[r]; eqjd = jd3[r];
+          iw = c_ecinvw[c];
+          sref = c_ecsolref + 2 * c; simp = c_ecsolimp + 5 * c;
+        }
+      } else
+#elif FEAT_EQUALITY
+      const bool eqr = !con && j >= ndof - NEQR;  // an equality row
+      float eqvel = 0.f;
+      if (eqr) {
+        const int e = j - (ndof - NEQR);
+        pos = eq_pos(s.qpos, e);
+        eqvel = eq_jv(s.qpos, e, s.qvel);
+        iw = eq_invw(e);
+        sref = c_eqsolref + 2 * e; simp = c_eqsolimp + 5 * e;
+      } else
+#endif
       if (!con) {  // dof row j: frictionloss (at 0) or limit
         i = s.efc_a[j];
         bool fl = s.efc_kind[j] == 0;
@@ -563,7 +608,14 @@ __device__ void substep_pre(S& s, const float* ctrl, int lane, float* rec) {
       }
 #endif
       if (!con) {
+#if FEAT_CONNECT
+        s.efc_D[j] = D; s.efc_aref[j] = eqr ? -k * imp * eqpos - bb * eqvel - eqjd
+                                            : -k * imp * pos - bb * (s.efc_b[j] * s.qvel[i]);
+#elif FEAT_EQUALITY
+        s.efc_D[j] = D; s.efc_aref[j] = -k * imp * pos - bb * (eqr ? eqvel : s.efc_b[j] * s.qvel[i]);
+#else
         s.efc_D[j] = D; s.efc_aref[j] = -k * imp * pos - bb * (s.efc_b[j] * s.qvel[i]);
+#endif
       } else {
         int nr = max(0, min(tri ? (HAS_CONDIM4 && s.con_dim[c] == 4 ? 6 : 4) : 1, NEFC - r0));  // rows beyond NEFC: dropped
         s.con_row[c] = r0; s.con_nrow[c] = nr;
@@ -589,7 +641,11 @@ __device__ void substep_pre(S& s, const float* ctrl, int lane, float* rec) {
     s.cap_rows = max(s.cap_rows, need + s.cap_xrows);
 #endif
     s.nefc = min(need, NEFC);
+#if FEAT_EQUALITY
+    s.nefc_dof = ndof - NEQR;  // dof rows (frictionloss, limits) come first, then the equality rows, then the contacts
+#else
     s.nefc_dof = ndof;  // dof rows (frictionloss, limits) come first; contact rows follow
+#endif
   }
   PROF(4);
   if (rec)  // tape: the contact table in contact (= row) order, one entry pair | slot << 16 per word

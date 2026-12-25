@@ -123,6 +123,9 @@ __device__ void adj_substep(Adj& s, const float* rec, int lane, float* dbg, cons
     for (int i = lane; i < NV; i += 32) { s.Pq[i] = 0.f; s.Pv[i] = 0.f; }
     __syncwarp();
     adj_limits<true>(s, lane, dbg);
+#if FEAT_EQUALITY
+    adj_equality(s, lane, false);  // (in the limit group)
+#endif
     dbg_qpos(dbg + DBG_RES_QPOS_LIMIT, s.Pq, s.q, 1.f, lane); dbg_put(dbg + DBG_RES_QVEL_LIMIT, s.Pv, NV, 1.f, lane);
     __syncwarp();
     for (int i = lane; i < NV; i += 32) { s.Pq[i] = 0.f; s.Pv[i] = 0.f; }
@@ -133,6 +136,11 @@ __device__ void adj_substep(Adj& s, const float* rec, int lane, float* dbg, cons
     dbg_put(dbg + DBG_RES_QVEL_CONTACT, s.Pv, NV, 1.f, lane);
     __syncwarp();
     adj_jtf(s, dbg, lane);
+#if FEAT_EQUALITY
+    for (int i = lane; i < NV; i += 32) { s.Pq[i] = 0.f; s.Pv[i] = 0.f; }
+    __syncwarp();
+    adj_equality(s, lane, true);  // (the equality rows' J'f)
+#endif
     for (int i = lane; i < NV; i += 32) { s.Pq[i] = 0.f; s.Pv[i] = 0.f; }
     __syncwarp();
 #endif
@@ -168,6 +176,9 @@ __device__ void adj_substep(Adj& s, const float* rec, int lane, float* dbg, cons
   APROF(APROF_TREE_DOWN);
 #if DK_ADJ_STAGE >= 2
   adj_limits<false>(s, lane, nullptr);  // A5, A6: P_q, P_v of the limit rows' dofs (marks limits)
+#if FEAT_EQUALITY
+  adj_equality(s, lane, false);  // A5, A6: the equality rows
+#endif
 #if DK_ADJ_CONTACTS
   DK_WAIT_PREV();  // (the pooled contact passes, adj_geom_pool)
   adj_contacts<false>(s, lane, nullptr);  // A5, A6: the contacts' pose cotangents s.fb / s.tb, P_v of the support dofs

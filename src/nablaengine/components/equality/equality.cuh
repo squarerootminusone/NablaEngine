@@ -1,78 +1,6 @@
 // @section dev
-// joint equality e (forest_engine.equality; MuJoCo Warp's _equality_joint): the coefficient J_2 of dof d2 in its row
-// J = e_d1 + J_2 e_d2 (J_2 = -P'(q2); 0 without joint2), from qpos
-__device__ __forceinline__ float eq_j2(const float* qpos, int e) {
-  const float* c = c_eqpoly + 5 * e;
-  if (c_eqd2[e] < 0) return 0.f;
-#if EQ_LINEAR
-  (void)qpos;
-  return -c[1];
-#else
-  const float x = qpos[c_dqadr[c_eqd2[e]]];
-  return -RFMA(x, RFMA(x, RFMA(x, RMUL(4.f, c[4]), RMUL(3.f, c[3])), RMUL(2.f, c[2])), c[1]);
-#endif
-}
-// its dJ_2 / dq2 = -P''(q2) (the adjoint)
-__device__ __forceinline__ float eq_j2d(const float* qpos, int e) {
-#if EQ_LINEAR
-  (void)qpos; (void)e;
-  return 0.f;
-#else
-  const float* c = c_eqpoly + 5 * e;
-  if (c_eqd2[e] < 0) return 0.f;
-  const float x = qpos[c_dqadr[c_eqd2[e]]];
-  return -RFMA(x, RFMA(x, RMUL(12.f, c[4]), RMUL(6.f, c[3])), RMUL(2.f, c[2]));
-#endif
-}
-// its position pos = q1 - P(q2) (qpos0 = 0: capability T3); explicit roundings: the adjoint replays it bitwise
-__device__ __forceinline__ float eq_pos(const float* qpos, int e) {
-  const float* c = c_eqpoly + 5 * e;
-  const float q1 = qpos[c_dqadr[c_eqd1[e]]];
-  if (c_eqd2[e] < 0) return RSUB(q1, c[0]);
-  const float x = qpos[c_dqadr[c_eqd2[e]]];
-#if EQ_LINEAR
-  return RSUB(q1, RFMA(x, c[1], c[0]));
-#else
-  return RSUB(q1, RFMA(x, RFMA(x, RFMA(x, RFMA(x, c[4], c[3]), c[2]), c[1]), c[0]));
-#endif
-}
-// its invweight: dof_invweight0[d1] + dof_invweight0[d2]
-__device__ __forceinline__ float eq_invw(int e) {
-  return c_eqd2[e] < 0 ? c_dinvw[c_eqd1[e]] : RADD(c_dinvw[c_eqd1[e]], c_dinvw[c_eqd2[e]]);
-}
-// J v of equality e's row (v an NV vector)
-__device__ __forceinline__ float eq_jv(const float* qpos, int e, const float* v) {
-  const int d2 = c_eqd2[e];
-  return d2 < 0 ? v[c_eqd1[e]] : v[c_eqd1[e]] + eq_j2(qpos, e) * v[d2];
-}
-// J' f of the equality rows on dof i, added to acc in equality order (f per row; rows from nefc_dof)
-template <class S>
-__device__ __forceinline__ void eq_jtf(const S& s, const float* f, int i, float& acc) {
-#pragma unroll
-  for (int e = 0; e < NEQR; e++) {
-    const float fe = f[s.nefc_dof + e];
-    if (c_eqd1[e] == i) acc += fe;
-    if (c_eqd2[e] == i) acc += eq_j2(s.qpos, e) * fe;
-  }
-}
-// H += J' D J of the equality rows (lane 0, in equality order: rows may share entries; the caller fences)
-template <class S>
-__device__ __forceinline__ void eq_hessian(S& s, int lane) {
-  if (lane == 0)
-    for (int e = 0; e < NEQR; e++) {
-      const int d1 = c_eqd1[e], d2 = c_eqd2[e];
-      const float D = s.efc_D[s.nefc_dof + e];
-      s.L[TRI(d1, d1)] += D;
-      if (d2 >= 0) {
-        const float j2 = eq_j2(s.qpos, e), dj = D * j2;
-        s.L[TRI(d2, d2)] += dj * j2;
-        s.L[d1 > d2 ? TRI(d1, d2) : TRI(d2, d1)] += dj;
-      }
-    }
-}
-
-// @section ec_dev
-// connect equalities (forest_engine.equality; MuJoCo C 3.17's mjEQ_CONNECT rows, Jdot v at the current velocities)
+#if FEAT_CONNECT
+// connect equalities (MuJoCo C 3.17's mjEQ_CONNECT rows, Jdot v at the current velocities)
 // explicitly rounded scalar operations (D1 has its own; the adjoint replays ec_eval over D1)
 __device__ __forceinline__ float ec_m(float a, float b) { return __fmul_rn(a, b); }
 __device__ __forceinline__ float ec_a(float a, float b) { return __fadd_rn(a, b); }
@@ -196,41 +124,109 @@ __device__ __forceinline__ float ec_jv(const S& s, int c, int r, const float* v)
   for (int k = 0; k < c_ecnd[c]; k++) acc += J[k] * v[dof[k]];
   return acc;
 }
+#endif  // FEAT_CONNECT
+
+// joint equality e (MuJoCo Warp's _equality_joint): the coefficient J_2 of dof d2 in its row
+// J = e_d1 + J_2 e_d2 (J_2 = -P'(q2); 0 without joint2), from qpos
+__device__ __forceinline__ float eq_j2(const float* qpos, int e) {
+  const float* c = c_eqpoly + 5 * e;
+  if (c_eqd2[e] < 0) return 0.f;
+#if EQ_LINEAR
+  (void)qpos;
+  return -c[1];
+#else
+  const float x = qpos[c_dqadr[c_eqd2[e]]];
+  return -RFMA(x, RFMA(x, RFMA(x, RMUL(4.f, c[4]), RMUL(3.f, c[3])), RMUL(2.f, c[2])), c[1]);
+#endif
+}
+// its dJ_2 / dq2 = -P''(q2) (the adjoint)
+__device__ __forceinline__ float eq_j2d(const float* qpos, int e) {
+#if EQ_LINEAR
+  (void)qpos; (void)e;
+  return 0.f;
+#else
+  const float* c = c_eqpoly + 5 * e;
+  if (c_eqd2[e] < 0) return 0.f;
+  const float x = qpos[c_dqadr[c_eqd2[e]]];
+  return -RFMA(x, RFMA(x, RMUL(12.f, c[4]), RMUL(6.f, c[3])), RMUL(2.f, c[2]));
+#endif
+}
+// its position pos = q1 - P(q2) (qpos0 = 0: capability T3); explicit roundings: the adjoint replays it bitwise
+__device__ __forceinline__ float eq_pos(const float* qpos, int e) {
+  const float* c = c_eqpoly + 5 * e;
+  const float q1 = qpos[c_dqadr[c_eqd1[e]]];
+  if (c_eqd2[e] < 0) return RSUB(q1, c[0]);
+  const float x = qpos[c_dqadr[c_eqd2[e]]];
+#if EQ_LINEAR
+  return RSUB(q1, RFMA(x, c[1], c[0]));
+#else
+  return RSUB(q1, RFMA(x, RFMA(x, RFMA(x, RFMA(x, c[4], c[3]), c[2]), c[1]), c[0]));
+#endif
+}
+// its invweight: dof_invweight0[d1] + dof_invweight0[d2]
+__device__ __forceinline__ float eq_invw(int e) {
+  return c_eqd2[e] < 0 ? c_dinvw[c_eqd1[e]] : RADD(c_dinvw[c_eqd1[e]], c_dinvw[c_eqd2[e]]);
+}
+// J v of equality e's row (v an NV vector)
+__device__ __forceinline__ float eq_jv(const float* qpos, int e, const float* v) {
+  const int d2 = c_eqd2[e];
+  return d2 < 0 ? v[c_eqd1[e]] : v[c_eqd1[e]] + eq_j2(qpos, e) * v[d2];
+}
+// J' f of the equality rows on dof i, added to acc in equality order (f per row; rows from nefc_dof)
+template <class S>
+__device__ __forceinline__ void eq_jtf(const S& s, const float* f, int i, float& acc) {
+#pragma unroll
+  for (int e = 0; e < NEQJ; e++) {
+    const float fe = f[s.nefc_dof + e];
+    if (c_eqd1[e] == i) acc += fe;
+    if (c_eqd2[e] == i) acc += eq_j2(s.qpos, e) * fe;
+  }
+#if FEAT_CONNECT
+  const float* EJ = ec_J(s);  // then the connect rows, in connect order
+  for (int c = 0; c < NEQC; c++) {
+    const int k = c_ecpos[NV * c + i];
+    if (k >= 0) {
+      const int r0 = s.nefc_dof + NEQJ + 3 * c;
+      const float* J = EJ + 3 * c * KEQC;
+      acc += J[k] * f[r0] + J[KEQC + k] * f[r0 + 1] + J[2 * KEQC + k] * f[r0 + 2];
+    }
+  }
+#endif
+}
+// H += J' D J of the equality rows (lane 0, in equality order: rows may share entries; the caller fences)
+template <class S>
+__device__ __forceinline__ void eq_hessian(S& s, int lane) {
+  if (lane == 0)
+    for (int e = 0; e < NEQJ; e++) {
+      const int d1 = c_eqd1[e], d2 = c_eqd2[e];
+      const float D = s.efc_D[s.nefc_dof + e];
+      s.L[TRI(d1, d1)] += D;
+      if (d2 >= 0) {
+        const float j2 = eq_j2(s.qpos, e), dj = D * j2;
+        s.L[TRI(d2, d2)] += dj * j2;
+        s.L[d1 > d2 ? TRI(d1, d2) : TRI(d2, d1)] += dj;
+      }
+    }
+#if FEAT_CONNECT
+  __syncwarp();
+  for (int c = 0; c < NEQC; c++) {  // the connect rows: lane a adds the entries (a, b <= a) of its support (distinct per
+    const int r0 = s.nefc_dof + NEQJ + 3 * c, nd = c_ecnd[c];  // lane), the connects one after another
+    const float* J = ec_J(s) + 3 * c * KEQC;
+    const unsigned char* dof = c_ecdof + KEQC * c;
+    if (lane < nd) {
+      const int da = dof[lane];
+      const float g0 = s.efc_D[r0] * J[lane], g1 = s.efc_D[r0 + 1] * J[KEQC + lane],
+                  g2 = s.efc_D[r0 + 2] * J[2 * KEQC + lane];
+      for (int b = 0; b <= lane; b++) s.L[TRI(da, dof[b])] += g0 * J[b] + g1 * J[KEQC + b] + g2 * J[2 * KEQC + b];
+    }
+    __syncwarp();
+  }
+#endif
+}
 
 // @section adj
-
-// A5 / A6, joint equalities (forest_engine.equality): every row is on its quadratic piece (no zone bit needed); lane 0
-// in equality order (rows may share dofs: deterministic, no atomics). P_q, P_v of the row's dofs; jtf (debug build):
-// also the rows' J' f into s.jtf
-__device__ __noinline__ void adj_equality(Adj& s, int lane, bool jtf) {
-  if (lane == 0)
-    for (int e = 0; e < NEQR; e++) {
-      const int d1 = c_eqd1[e], d2 = c_eqd2[e];
-      const float pos = eq_pos(s.q, e), j2 = eq_j2(s.q, e), j2d = eq_j2d(s.q, e);  // the forward's pos, bitwise
-      float ri[6];
-      adj_row_impedance(c_eqsolref + 2 * e, c_eqsolimp + 5 * e, pos, eq_invw(e), ri);
-      const float k = ri[0], b = ri[1], imp = ri[2], dimp = ri[3], D = ri[4], dD = ri[5];
-      float ja = s.a[d1], jv = s.v[d1], jl = s.lam[d1];
-      if (d2 >= 0) { ja += j2 * s.a[d2]; jv += j2 * s.v[d2]; jl += j2 * s.lam[d2]; }
-      const float x = ja + k * imp * pos + b * jv;
-      const float sp = jl * (dD * x + D * (k * (imp + dimp * pos))), pv = D * b * jl;
-      s.Pq[d1] += sp;
-      s.Pv[d1] += pv;
-      if (d2 >= 0) {
-        s.Pq[d2] += sp * j2 + j2d * (D * ((s.a[d2] + b * s.v[d2]) * jl + x * s.lam[d2]));
-        s.Pv[d2] += pv * j2;
-      }
-#ifdef DK_ADJ_DEBUG
-      if (jtf) { s.jtf[d1] += -D * x; if (d2 >= 0) s.jtf[d2] += -D * x * j2; }
-#else
-      (void)jtf;
-#endif
-    }
-  __syncwarp();
-}
-// @section adj_ec
-
-// A5 / A6, connect equalities (forest_engine.equality): Psi_c = sum over the 3 rows of D(|pos|) x_r (J lam)_r with
+#if FEAT_CONNECT
+// A5 / A6, connect equalities: Psi_c = sum over the 3 rows of D(|pos|) x_r (J lam)_r with
 // x = J a* + k imp pos + b J v + Jdot v (a*, lam fixed), differentiated exactly by forward-mode replays of the forward's
 // ec_eval over D1: support lane k replays it once with the pose tangent of dof k (the bodies of its subtree, c_ecsub,
 // turn about its axis or translate along it: dX_b = w x (X_b - x_k) + t, dQ_b = (0, w) Q_b / 2; the axes and anchors
@@ -312,4 +308,38 @@ __device__ __noinline__ void adj_connect(Adj& s, int lane, bool jtf) {
     __syncwarp();
   }
   (void)jtf;
+}
+#endif  // FEAT_CONNECT
+
+// A5 / A6, joint equalities: every row is on its quadratic piece (no zone bit needed); lane 0
+// in equality order (rows may share dofs: deterministic, no atomics). P_q, P_v of the row's dofs; jtf (debug build):
+// also the rows' J' f into s.jtf
+__device__ __noinline__ void adj_equality(Adj& s, int lane, bool jtf) {
+  if (lane == 0)
+    for (int e = 0; e < NEQJ; e++) {
+      const int d1 = c_eqd1[e], d2 = c_eqd2[e];
+      const float pos = eq_pos(s.q, e), j2 = eq_j2(s.q, e), j2d = eq_j2d(s.q, e);  // the forward's pos, bitwise
+      float ri[6];
+      adj_row_impedance(c_eqsolref + 2 * e, c_eqsolimp + 5 * e, pos, eq_invw(e), ri);
+      const float k = ri[0], b = ri[1], imp = ri[2], dimp = ri[3], D = ri[4], dD = ri[5];
+      float ja = s.a[d1], jv = s.v[d1], jl = s.lam[d1];
+      if (d2 >= 0) { ja += j2 * s.a[d2]; jv += j2 * s.v[d2]; jl += j2 * s.lam[d2]; }
+      const float x = ja + k * imp * pos + b * jv;
+      const float sp = jl * (dD * x + D * (k * (imp + dimp * pos))), pv = D * b * jl;
+      s.Pq[d1] += sp;
+      s.Pv[d1] += pv;
+      if (d2 >= 0) {
+        s.Pq[d2] += sp * j2 + j2d * (D * ((s.a[d2] + b * s.v[d2]) * jl + x * s.lam[d2]));
+        s.Pv[d2] += pv * j2;
+      }
+#ifdef DK_ADJ_DEBUG
+      if (jtf) { s.jtf[d1] += -D * x; if (d2 >= 0) s.jtf[d2] += -D * x * j2; }
+#else
+      (void)jtf;
+#endif
+    }
+  __syncwarp();
+#if FEAT_CONNECT
+  adj_connect(s, lane, jtf);
+#endif
 }

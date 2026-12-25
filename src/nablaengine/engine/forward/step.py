@@ -456,6 +456,7 @@ __device__ const unsigned c_hcol[{len(hcol or [0])}] = {{{", ".join(map(str, hco
 #define EFC_BITS (NEFC > 255 ? 10 : 8)
 #define CON_WORDS 12  // the forward's contact table per contact: pair, dist, pos 3, normal 3, force 3 (world), normal force
 #define DOF_BODY_ROOT6 {int(dof_body_root6(m))}  // step.dof_body_root6 (support_mask in closed form)
+// @slot equality_tables
 #define NFLOSS {int((m.dof_frictionloss > 0).sum())}  // dofs with a frictionloss row (the first rows)
 #define SOLIMP_POW2 {int(solimp_pow2(m))}  // every solimp power of the model is 2 (kbimp without the general powers)
 #define NPROF {len(PROF_PHASES)}

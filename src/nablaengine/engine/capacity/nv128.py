@@ -393,10 +393,7 @@ def apply(src, m):
     src = _patch.apply(src, FORWARD)
     src = _dense_swap(src, m.nv)
     a = "  for (int t = 0; t < 2; t++)\n    if (lane + 32 * t < NV) "
-    want = 2 if "eq_jtf(s, f, lane + 32 * t, acc[t])" in src else 1
-    if src.count(a) != want:
-        raise RuntimeError(f"nv128: rows_jtf's per-dof loops found {src.count(a)} times, expected {want}")
-    src = src.replace(a, "  for (int t = 0; t < NDL; t++)  // (nv128)\n    if (lane + 32 * t < NV) ")
+    src = _patch.sub(src, a, "  for (int t = 0; t < NDL; t++)  // (nv128)\n    if (lane + 32 * t < NV) ", 2, "rows_jtf's per-dof loops")
     if "__global__ void k_adjoint(" in src:
         if src.count(TRI_START) != 1:
             raise RuntimeError("nv128: tri_solve_packed (two entries per lane) not found once")

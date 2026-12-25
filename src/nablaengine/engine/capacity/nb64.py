@@ -24,10 +24,10 @@ def ancmask_packed(m, mask):
 
 FORWARD = (
     ("DKC unsigned int c_ancmask[NB];\n", "DKC unsigned long long c_ancmask[NB];" + NOTE + "\n", 1),
-    ("    if (d == L) {\n      float Qp[4], Xp[3], Wp[3], Vp[3], ALp[3], Ap[3], Qb[4], Xb[3], Wb[3], Vb[3], ALb[3], Ab[3];\n",
+    ("    if (d == L) {\n      if constexpr (PHASE == 1) {\n",
      "    for (int b = lane; b < NB; b += 32) if (c_depth[b] == L) {  // (nb64: NB > 32, bodies lane and lane + 32)\n"
      "      const int p = c_parent[b];\n"
-     "      float Qp[4], Xp[3], Wp[3], Vp[3], ALp[3], Ap[3], Qb[4], Xb[3], Wb[3], Vb[3], ALb[3], Ab[3];\n", 1),
+     "      if constexpr (PHASE == 1) {\n", 1),
     ("  const int rt = (b >= 1 && b < NB) ? c_root[b] : 1;  // the body's tree root, whose origin is the tree's point O\n"
      "  const float O[3] = {s.X[rt][0], s.X[rt][1], s.X[rt][2]};\n"
      "  if (b >= 1 && b < NB) {\n",

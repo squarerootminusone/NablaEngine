@@ -44,6 +44,32 @@ __device__ __forceinline__ void fwd_body(int b, const float* Qp, const float* Xp
   fwd_hinge_rest(q0, ha, c_axis + 3 * b, qd, qdd, Xp, Wp, Vp, ALp, Ap, Q, X, W, V, AL, A);
 }
 
+// Pose-only forward kinematics (bitwise identical Q, X to fwd_body; skips W, V, AL, A for k_pre_a PHASE 1)
+__device__ __forceinline__ void fwd_body_pos(int b, const float* Qp, const float* Xp, const float* qpos,
+                                             float* Q, float* X) {
+  const int jt = JT_OF(b);
+  if (jt == JFREE) {
+    const float* qp = qpos + c_qadr[b];
+    float n = rsqrtf(RFMA(qp[6], qp[6], RFMA(qp[5], qp[5], RFMA(qp[3], qp[3], RMUL(qp[4], qp[4])))));
+    for (int k = 0; k < 4; k++) Q[k] = RMUL(qp[3 + k], n);
+    for (int k = 0; k < 3; k++) X[k] = qp[k];
+    return;
+  }
+  float q0[4];
+  fwd_hinge_pos(Qp, Xp, c_quat + 4 * b, c_pos + 3 * b, q0, X);
+  float qj = qpos[c_qadr[b]];
+  if (jt == JSLIDE) {
+    float aw[3];
+    for (int k = 0; k < 4; k++) Q[k] = q0[k];
+    qrot_rn(Q, c_axis + 3 * b, aw);
+    for (int k = 0; k < 3; k++) X[k] = RFMA(aw[k], qj, X[k]);
+    return;
+  }
+  float ha[4];
+  fwd_hinge_rot(qj, c_axis + 3 * b, ha);
+  qmul_rn(q0, ha, Q);
+}
+
 // @section torques
 __device__ __forceinline__ void torques(int b, const float* Q, const float* F, const float* N, float* qfrc) {
   const int jt = JT_OF(b);

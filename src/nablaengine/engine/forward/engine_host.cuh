@@ -129,7 +129,9 @@ __global__ void k_substep(int nw, const float* qpos, const float* qvel, const fl
 #define CVQ_PER_WORLD 64  // the queue's capacity per world (beyond: the pairs dropped, unsupported bit 4)
 #endif
 __device__ __forceinline__ bool cv_defer(SimP& s, int pair) {
+#if !CV_DEFER
   if (!s.cvq) return false;
+#endif
   const int i = atomicAdd(s.cvn, 1);
   if (i < s.cvcap) s.cvq[i] = make_int2(s.world, pair);
   else atomicOr(&s.unsupported, 4);
@@ -325,8 +327,8 @@ __global__ void SPLIT_PRE_BOUNDS k_pre_a(int nw, const float* qpos, const float*
   const int lane = threadIdx.x & 31, w = blockIdx.x;
   if (w >= nw) return;
   Hand& g = work[w];
+  (void)qvel;
   for (int i = lane; i < NQ; i += 32) s.qpos[i] = qpos[(size_t)w * NQ + i];
-  for (int i = lane; i < NV; i += 32) s.qvel[i] = qvel[(size_t)w * NV + i];
   if (lane < 3) s.com[lane] = com[(size_t)w * COM_WORDS + lane];
   load_fixtures(s, com, w, lane);
 #if OBJ_VEL

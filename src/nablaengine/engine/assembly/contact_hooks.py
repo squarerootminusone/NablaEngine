@@ -45,14 +45,21 @@ def capbox_source():
     body = re.sub(r"\bsphere_box\(", "cb_sphere_box_t(", body)
     body = re.sub(r"\bcapbox_segs\(", "cb_segs_t(", body)
     body = re.sub(r"__device__ (__noinline__ )?(void|int) ", r"template <class T>\n__device__ \1\2 ", body)
+    body = body.replace(
+        "template <class T>\n__device__ __noinline__ int cb_segs_t(",
+        "template <class T>\n__device__ __forceinline__ int cb_segs_t(",
+        1,
+    )
     if "add_contact" in body or "atomic" in body:
         raise RuntimeError("capbox_source: unexpected side effects in the generated text")
-    for loop in ("  for (int i = -1; i < 2; i += 2) {  // a capsule end closest to a face\n",
-                 "  for (int i = 0; i < 8; i++)  // a box edge closest\n",
-                 "    for (int j = 0; j < 3; j++) {\n      if (i & (1 << j)) continue;\n"):
-        if body.count(loop) != 1:  # (DK_CONTACT_ROLL, boxbox.ROLL_DEVICE: the candidate search's loops rolled)
+    for loop, prag in (
+        ("  for (int i = -1; i < 2; i += 2) {  // a capsule end closest to a face\n", "  DK_ROLL\n"),
+        ("  for (int i = 0; i < 8; i++)  // a box edge closest\n", "  DK_ROLL\n"),
+        ("    for (int j = 0; j < 3; j++) {\n      if (i & (1 << j)) continue;\n", "#pragma unroll\n"),
+    ):
+        if body.count(loop) != 1:  # (DK_CONTACT_ROLL, boxbox.ROLL_DEVICE: outer loops rolled, inner j<3 unrolled)
             raise RuntimeError(f"capbox_source: {loop[:50]!r}")
-        body = body.replace(loop, loop[:len(loop) - len(loop.lstrip())] + "DK_ROLL\n" + loop)
+        body = body.replace(loop, prag + loop)
     rf = "#ifndef DK_RF_DEVICE\n#define DK_RF_DEVICE\n" + RF_DEVICE + "#endif\n"
     return ("// sphere-box and capsule-box contacts over a scalar type (model_hooks.capbox_source: step.py's sphere_box"
             " and\n// capsule_box's candidate search, generated from their text)\n" + DUAL_DEVICE + rf + ROLL_DEVICE + body + r"""

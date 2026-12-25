@@ -390,9 +390,9 @@ __device__ __forceinline__ void capsule_end(const float* p, const float* axis, f
 }
 
 #if HAS_BOX
-// capsule-box (t1 2) or box-box (t1 3) into o: one non-template function (the fused and the split forward's k_ccd)
-__device__ __noinline__ void box_pair(int g1, int t1, const float* p1, const float* q1, int g2, const float* p2,
-                                      const float* q2, CSink& o) {
+// capsule-box (t1 2) or box-box (t1 3) into o: inlined into k_ccd to eliminate ABI spills
+__device__ __forceinline__ void box_pair(int g1, int t1, const float* p1, const float* q1, int g2, const float* p2,
+                                         const float* q2, CSink& o) {
   o.n = 0; o.unsupported = 0;
   float R2[9];
   quat2mat(q2, R2);
@@ -1106,29 +1106,46 @@ __device__ void substep_pre(S& s, const float* ctrl, int lane, float* rec) {
       s.min_nu_bits = 0x7f800000;  // +inf
     }
   }
-  for (int i = lane; i < NV; i += 32) s.zero[i] = 0.f;
-  for (int i = lane; i < NTRI; i += 32) s.M[i] = 0.f;
+  if constexpr (PHASE != 1) {
+    for (int i = lane; i < NV; i += 32) s.zero[i] = 0.f;
+    for (int i = lane; i < NTRI; i += 32) s.M[i] = 0.f;
+  }
   PROF_START();
   // The tree passes below read what they need from shared memory into registers before they store anything: the
   // compiler cannot tell a body's arrays from its parent's or children's (same arrays, variable indices), so a load
   // after a store would wait for it (one shared-memory latency per element). The arithmetic is unchanged
   for (int L = 1; L <= MAXD; L++) {  // kinematics and velocities (zero acceleration: RNE gives the bias forces)
     if (d == L) {
-      float Qp[4], Xp[3], Wp[3], Vp[3], ALp[3], Ap[3], Qb[4], Xb[3], Wb[3], Vb[3], ALb[3], Ab[3];
-      for (int k = 0; k < 4; k++) Qp[k] = s.Q[p][k];
-      for (int k = 0; k < 3; k++) {
-        Xp[k] = s.X[p][k]; Wp[k] = s.W[p][k]; Vp[k] = s.V[p][k]; ALp[k] = s.AL[p][k]; Ap[k] = s.A[p][k];
-      }
+      if constexpr (PHASE == 1) {
+        float Qp[4], Xp[3], Qb[4], Xb[3];
+        for (int k = 0; k < 4; k++) Qp[k] = s.Q[p][k];
+        for (int k = 0; k < 3; k++) Xp[k] = s.X[p][k];
 #if NFIX
-      if (c_fixb[b] >= 0) {  // a fixture's moving part: its parent frame is the fixture's placement (at rest)
-        for (int k = 0; k < 4; k++) Qp[k] = s.fixq[c_fixb[b]][k];
-        for (int k = 0; k < 3; k++) Xp[k] = s.fixx[c_fixb[b]][k];
-      }
+        if (c_fixb[b] >= 0) {
+          for (int k = 0; k < 4; k++) Qp[k] = s.fixq[c_fixb[b]][k];
+          for (int k = 0; k < 3; k++) Xp[k] = s.fixx[c_fixb[b]][k];
+        }
 #endif
-      fwd_body(b, Qp, Xp, Wp, Vp, ALp, Ap, s.qpos, s.qvel, s.zero, Qb, Xb, Wb, Vb, ALb, Ab);
-      for (int k = 0; k < 4; k++) s.Q[b][k] = Qb[k];
-      for (int k = 0; k < 3; k++) {
-        s.X[b][k] = Xb[k]; s.W[b][k] = Wb[k]; s.V[b][k] = Vb[k]; s.AL[b][k] = ALb[k]; s.A[b][k] = Ab[k];
+        fwd_body_pos(b, Qp, Xp, s.qpos, Qb, Xb);
+        for (int k = 0; k < 4; k++) s.Q[b][k] = Qb[k];
+        for (int k = 0; k < 3; k++) s.X[b][k] = Xb[k];
+      } else {
+        float Qp[4], Xp[3], Wp[3], Vp[3], ALp[3], Ap[3], Qb[4], Xb[3], Wb[3], Vb[3], ALb[3], Ab[3];
+        for (int k = 0; k < 4; k++) Qp[k] = s.Q[p][k];
+        for (int k = 0; k < 3; k++) {
+          Xp[k] = s.X[p][k]; Wp[k] = s.W[p][k]; Vp[k] = s.V[p][k]; ALp[k] = s.AL[p][k]; Ap[k] = s.A[p][k];
+        }
+#if NFIX
+        if (c_fixb[b] >= 0) {  // a fixture's moving part: its parent frame is the fixture's placement (at rest)
+          for (int k = 0; k < 4; k++) Qp[k] = s.fixq[c_fixb[b]][k];
+          for (int k = 0; k < 3; k++) Xp[k] = s.fixx[c_fixb[b]][k];
+        }
+#endif
+        fwd_body(b, Qp, Xp, Wp, Vp, ALp, Ap, s.qpos, s.qvel, s.zero, Qb, Xb, Wb, Vb, ALb, Ab);
+        for (int k = 0; k < 4; k++) s.Q[b][k] = Qb[k];
+        for (int k = 0; k < 3; k++) {
+          s.X[b][k] = Xb[k]; s.W[b][k] = Wb[k]; s.V[b][k] = Vb[k]; s.AL[b][k] = ALb[k]; s.A[b][k] = Ab[k];
+        }
       }
     }
     __syncwarp();

@@ -51,7 +51,7 @@ struct AgpS {  // (forest_engine.adj_geom_pool: world parameters pointer for obj
 };
 
 #if AGP_BB_ON
-__device__ __noinline__ void agp_bb_run(AgpS& s, int tid) {
+__device__ __forceinline__ void agp_bb_run(AgpS& s, int tid) {
   (void)s;
   const int ci = tid / 12, j = tid - 12 * ci;
   const int* J = g_agp.job_bb + 4 * (size_t)ci;
@@ -125,7 +125,7 @@ __global__ void __launch_bounds__(64) k_agp_bb(int nsub, const float* com) {
 #endif
 
 #if AGP_CB_ON
-__device__ __noinline__ void agp_cb_run(AgpS& s, int tid) {
+__device__ __forceinline__ void agp_cb_run(AgpS& s, int tid) {
   (void)s;
   const int ci = tid / 12, j = tid - 12 * ci;
   const int* J = g_agp.job_cb + 4 * (size_t)ci;

@@ -82,6 +82,9 @@ def apply(src, m, terrain=None, surrogate=False, noslip=False):
     row_zone = src[rz_start:rz_end]
 
     # 2. Insert HEAD macros before adj_contact_geom (and before BB_COOP_ON / CB_COOP_ON checks)
+    if bb and "// MuJoCo Warp's box_box (" in src:
+        anchor_bb = "// MuJoCo Warp's box_box ("
+        src = src.replace(anchor_bb, "#if !BOX_BOX_CCD\n#define DK_AGP_BB_INLINE 1\n#endif\n" + anchor_bb, 1)
     head = HEAD.replace("@BB@", str(int(bb))).replace("@CB@", str(int(cb)))
     geom_decl = "__device__ __noinline__ int adj_contact_geom("
     # Put HEAD right before the earliest of CYC_FN / CB_COOP_ON / BB_COOP_ON / adj_contact_geom

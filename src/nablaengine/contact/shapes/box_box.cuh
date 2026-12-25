@@ -51,6 +51,20 @@ struct dk_roll<RF> { static const int n = DK_CONTACT_ROLL >= 2 ? 1 : 0; };
 #define BB_MAXVAL 1e10f    // mjMAXVAL
 #define BB_MINVAL 1e-15f   // mjMINVAL
 
+// Inline bb_clip and bb_slot_t in dedicated collision kernels (forward RF in k_ccd, and D1 in k_agp_bb when
+// DK_ADJ_GEOM_POOL=1 lifts box-box duals out of k_adjoint). When D1 stays inside k_adjoint (DK_ADJ_GEOM_POOL=0),
+// keep bb_clip_ool and __noinline__ bb_slot_t so k_adjoint stays within L1 I-cache.
+#if defined(DK_AGP_BB_INLINE) && !defined(DK_ADJ_DEBUG)
+#define DK_BB_SLOT_ATTR __forceinline__
+template <class T> struct bb_inline_clip { static const bool v = true; };
+#else
+#define DK_BB_SLOT_ATTR __noinline__
+template <class T> struct bb_inline_clip { static const bool v = false; };
+#if defined(DK_RF_DEVICE)
+template <> struct bb_inline_clip<RF> { static const bool v = true; };
+#endif
+#endif
+
 template <class T>
 __device__ __forceinline__ T bb_clamp(T x, float lo, float hi) { return t_fmin(t_fmax(x, lo), hi); }
 
@@ -127,9 +141,9 @@ __device__ int bb_box_box_t(const T* p1, const T* R1, const float* s1, const T* 
   }
   const T sep_face = sep_best;
   const int code_face = code;
-  DK_ROLL
+#pragma unroll
   for (int i = 0; i < 3; i++)  // edge-cross axes: axis i of box 1 x axis j of box 2
-    DK_ROLL
+#pragma unroll
     for (int j = 0; j < 3; j++) {
       const int i1 = (i + 1) % 3, i2 = (i + 2) % 3;
       T ax1 = -rot[i2][j], ax2 = rot[i1][j];
@@ -262,7 +276,7 @@ __device__ int bb_box_box_t(const T* p1, const T* R1, const float* s1, const T* 
     for (int r = 0; r < 3; r++) poly[k][r] = cx[r] + su * du[r] + sv * dv[r];
   }
   int nvert = 4;
-  if constexpr (dk_roll<T>::n == 1) {
+  if constexpr (dk_roll<T>::n == 1 && !bb_inline_clip<T>::v) {
     nvert = bb_clip_ool(nvert, poly, 0, 1.f, sref[ax]);
     nvert = bb_clip_ool(nvert, poly, 0, -1.f, sref[ax]);
     nvert = bb_clip_ool(nvert, poly, 1, 1.f, sref[ay]);
@@ -305,8 +319,8 @@ __device__ int bb_box_box_t(const T* p1, const T* R1, const float* s1, const T* 
 
 // one contact (slot) of bb_box_box_t: 1 when it exists (dist < 0), its distance, position and normal
 template <class T>
-__device__ __noinline__ int bb_slot_t(const T* p1, const T* R1, const float* s1, const T* p2, const T* R2,
-                                      const float* s2, int slot, T* dist, T* pos, T* nrm) {
+__device__ DK_BB_SLOT_ATTR int bb_slot_t(const T* p1, const T* R1, const float* s1, const T* p2, const T* R2,
+                                         const float* s2, int slot, T* dist, T* pos, T* nrm) {
   T cd[BB_MAXVERT], cp[BB_MAXVERT][3];
   const int n = bb_box_box_t(p1, R1, s1, p2, R2, s2, 0.f, cd, cp, nrm);
   if (slot < 0 || slot >= n || !(cd[slot] < 0.f)) return 0;

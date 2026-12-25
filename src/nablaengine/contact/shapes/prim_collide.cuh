@@ -93,6 +93,11 @@ __device__ __forceinline__ void mmt3(const float* A, const float* B, float* C) {
     for (int j = 0; j < 3; j++) C[3 * i + j] = A[3 * i] * B[3 * j] + A[3 * i + 1] * B[3 * j + 1] + A[3 * i + 2] * B[3 * j + 2];
 }
 __device__ __forceinline__ float safe_div(float x, float y) { return x / (y != 0.f ? y : 1e-15f); }
+#ifndef DK_SEL3_DEFINED
+#define DK_SEL3_DEFINED
+template <class U>
+__device__ __forceinline__ U dk_sel3(const U* a, int i) { return i == 0 ? a[0] : (i == 1 ? a[1] : a[2]); }
+#endif
 
 // sphere-box (MuJoCo Warp's sphere_box): distance, position, normal (from the sphere towards the box)
 __device__ void sphere_box(const float* sp, float r, const float* bp, const float* R, const float* bs, float* dist,
@@ -104,11 +109,16 @@ __device__ void sphere_box(const float* sp, float r, const float* bp, const floa
   if (dd <= 1e-15f) {
     float closest = 2.f * (bs[0] + bs[1] + bs[2]);
     int kk = 0;
+#pragma unroll
     for (int i = 0; i < 6; i++) {
       float fd = fabsf(((i % 2) ? 1.f : -1.f) * bs[i / 2] - c[i / 2]);
       if (closest > fd) { closest = fd; kk = i; }
     }
-    nl[kk / 2] = (kk % 2) ? -1.f : 1.f;
+    const int ka = kk >> 1;
+    float sg = (kk & 1) ? -1.f : 1.f;
+    nl[0] = ka == 0 ? sg : float(0.f);
+    nl[1] = ka == 1 ? sg : float(0.f);
+    nl[2] = ka == 2 ? sg : float(0.f);
     for (int k = 0; k < 3; k++) pl[k] = c[k] + nl[k] * (r - closest) / 2.f;
     *dist = -closest - r;
   } else {
@@ -183,11 +193,13 @@ __device__ void capsule_box(S& s, int pair, const float* cp, const float* axisw,
       if (c1 == 1 || c1 == 2 || c1 == 4) mul = 1; else { mul = -1; c1 = 7 - c1; }
       if (c1 == 1) { ax = 0; ax1 = 1; ax2 = 2; } else if (c1 == 2) { ax = 1; ax1 = 2; ax2 = 0; }
       else if (c1 == 4) { ax = 2; ax1 = 0; ax2 = 1; }
-      if (axis[ax] * axis[ax] > 0.5f) {
-        float m = 2.f * safe_div(bs[ax], fabsf(ha[ax]));
+      float axis_ax = dk_sel3(axis, ax);
+      if (axis_ax * axis_ax > 0.5f) {
+        float m = 2.f * safe_div(dk_sel3(bs, ax), fabsf(dk_sel3(ha, ax)));
         second = fminf(1.f - float(mul) * bestseg, m);
       } else {
-        float m = 2.f * fminf(safe_div(bs[ax1], fabsf(ha[ax1])), safe_div(bs[ax2], fabsf(ha[ax2])));
+        float m = 2.f * fminf(safe_div(dk_sel3(bs, ax1), fabsf(dk_sel3(ha, ax1))),
+                              safe_div(dk_sel3(bs, ax2), fabsf(dk_sel3(ha, ax2))));
         second = -fminf(1.f + float(mul) * bestseg, m);
       }
       second *= float(mul);
@@ -199,13 +211,13 @@ __device__ void capsule_box(S& s, int pair, const float* cp, const float* axisw,
       if (cledge == 0) { ax1 = 1; ax2 = 2; }
       if (cledge == 1) { ax1 = 2; ax2 = 0; }
       if (cledge == 2) { ax1 = 0; ax2 = 1; }
-      if (fabsf(axis[ax1]) > fabsf(axis[ax2])) ax1 = ax2;
+      if (fabsf(dk_sel3(axis, ax1)) > fabsf(dk_sel3(axis, ax2))) ax1 = ax2;
       ax2 = 3 - ax - ax1;
       if (c1 & (1 << ax2)) { mul = 1; second = 1.f - bestseg; } else { mul = -1; second = 1.f + bestseg; }
-      float e1 = 2.f * safe_div(bs[ax2], fabsf(ha[ax2]));
+      float e1 = 2.f * safe_div(dk_sel3(bs, ax2), fabsf(dk_sel3(ha, ax2)));
       second = fminf(e1, second);
       float e2 = (((axisdir & (1 << ax)) != 0) == ((c1 & (1 << ax2)) != 0)) ? 1.f - bestbox : 1.f + bestbox;
-      e1 = bs[ax] * safe_div(e2, fabsf(ha[ax]));
+      e1 = dk_sel3(bs, ax) * safe_div(e2, fabsf(dk_sel3(ha, ax)));
       second = fminf(e1, second);
       second *= float(mul);
     }
@@ -214,6 +226,7 @@ __device__ void capsule_box(S& s, int pair, const float* cp, const float* axisw,
     second = 2.f;
     float t1[3];
     for (int k = 0; k < 3; k++) t1[k] = pos[k] - ha[k] * float(mul);
+#pragma unroll
     for (int i = 0; i < 3; i++) {
       if (i == clface) continue;
       float har = safe_div(float(mul), ha[i]);

@@ -120,6 +120,7 @@ __device__ __noinline__ void adj_row_impedance(const float* solref, const float*
   efc_D_d(invw, out[2], out[3], out + 4, out + 5);
 }
 
+// @slot equality_adj
 // A5 / A6, joint limits, one lane per dof: replay forward limit_dists test and accumulate Pq, Pv on active rows
 template <bool DBG>
 __device__ __noinline__ void adj_limits(Adj& s, int lane, float* dbg_in) {

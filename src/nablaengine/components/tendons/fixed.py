@@ -402,39 +402,46 @@ JOB_TL = """      const bool tlr = !con && j >= ndof - ntl;  // a tendon limit r
 """
 
 
+EQ_JOB = """      const bool eqr = !con && j >= ndof - NEQR;  // an equality row
+      float eqvel = 0.f, eqpos = 0.f, eqjd = 0.f;
+      if (eqr) {
+        const int e = j - (ndof - NEQR);
+        if (e < NEQJ) {  // joint
+"""
+EQ_LAST_ROW = """    else { s.efc_kind[r] = 6; s.efc_a[r] = c; s.efc_b[r] = e - NEQJ - 3 * c; }
+  }
+  ndof += NEQR;  // (jobs j in [ndof - NEQR, ndof): equality row j - ndof + NEQR; s.nefc_dof below: the dof rows only)
+"""
+TEN_LAST_ROW = """    else if (e < NEQJ + 3 * NEQC) { s.efc_kind[r] = 6; s.efc_a[r] = c; s.efc_b[r] = e - NEQJ - 3 * c; }
+    else { s.efc_kind[r] = 8; s.efc_a[r] = e - NEQJ - 3 * NEQC; s.efc_b[r] = 0; }  // tendon
+  }
+  ndof += NEQR;  // (jobs j in [ndof - NEQR, ndof): equality row j - ndof + NEQR; s.nefc_dof below: the dof rows only)
+"""
+TABLES_AT = "// @slot equality_tables\n"
+DEV_AT = "template <class T> struct dk_is_ptr { static constexpr bool value = false; };\n"
+CONJ_AT = "#endif  // (ec_Jrows)\n"  # (struct Sim and struct Hand)
+
+
 def hooks(m):
-    """The forward's edits for a tendon build: forest_engine.equality's connect-build hooks (NEQC possibly 0) with the
-    tendon rows, then the passive force, the armature and the implicit damping."""
-    base = list(EQ.hooks_connect(m, extra_rows=len(tendon_eqs(m))))
-    out = []
-    for a, b in base:
-        if a == "#define NFLOSS ":
-            b = b.replace("#define NFLOSS ", header(m) + "#define NFLOSS ")
-        elif a.startswith("template <class T> struct dk_is_ptr"):
-            b = b.replace("template <class T> struct dk_is_ptr", DEVICE + "template <class T> struct dk_is_ptr", 1)
-        elif "eq_jtf(s, f, lane + 32 * t, acc[t]);" in b:
-            b = _patch.sub(b, "eq_jtf(s, f, lane + 32 * t, acc[t]);", "{ eq_jtf(s, f, lane + 32 * t, acc[t]); ten_jtf(s, f, lane + 32 * t, acc[t]); }")
-        elif "    eq_jtf(s, f, i, acc);\n" in b:
-            b = _patch.sub(b, "    eq_jtf(s, f, i, acc);\n", "    eq_jtf(s, f, i, acc);\n    ten_jtf(s, f, i, acc);\n")
-        elif "eq_hessian(s, lane);" in b:
-            b = _patch.sub(b, "  __syncwarp();\n  SUBPROF(28);\n", "  __syncwarp();\n  ten_hessian(s, lane);  // the tendon rows (forest_engine.tendon)\n"
-                     "  SUBPROF(28);\n")
-        elif "s.nefc_dof = ndof - NEQR;" in b:
-            b = _patch.sub(b, "s.nefc_dof = ndof - NEQR;", "s.nefc_dof = ndof - NEQR - ntl;")
-        elif a == "    if (kind == 0) val = v[a];\n":
-            b = ("    if (kind == 7) val = b * ten_jv(v, c_tlt[a]);  // tendon limit row (forest_engine.tendon)\n"
-                 "    else if (kind == 8) val = et_jv(s.qpos, a, v);  // tendon equality row\n    else " + b.lstrip())
-        elif a == EQ.ROWS_INSERT_AT:
-            b = _patch.sub(b, "    else { s.efc_kind[r] = 6; s.efc_a[r] = c; s.efc_b[r] = e - NEQJ - 3 * c; }\n", "    else if (e < NEQJ + 3 * NEQC) { s.efc_kind[r] = 6; s.efc_a[r] = c; s.efc_b[r] = e - NEQJ - 3 * c; }\n"
-                     "    else { s.efc_kind[r] = 8; s.efc_a[r] = e - NEQJ - 3 * NEQC; s.efc_b[r] = 0; }  // tendon\n")
-            i = b.index(EQ.ROWS_INSERT_AT)
-            b = b[:i] + TL_ROWS + b[i:]
-        elif a == EQ.JOB_OLD:
-            head = ("      const bool eqr = !con && j >= ndof - NEQR;  // an equality row (forest_engine.equality)\n"
-                    "      float eqvel = 0.f, eqpos = 0.f, eqjd = 0.f;\n      if (eqr) {\n"
-                    "        const int e = j - (ndof - NEQR);\n        if (e < NEQJ) {  // joint\n")
-            b = _patch.sub(b, head, JOB_TL)
-        out.append((a, b))
+    """The forward's edits for a tendon build, on the text with the equality rows switched on (EQ.enable, connect
+    build): the tendon rows, then the passive force, the armature and the implicit damping."""
+    out = [
+        (TABLES_AT, header(m) + TABLES_AT),
+        (DEV_AT, DEVICE + DEV_AT),
+        (CONJ_AT, CONJ_AT),  # (spatial.transform adds its storage here)
+        ("eq_jtf(s, f, lane + 32 * t, acc[t]);",
+         "{ eq_jtf(s, f, lane + 32 * t, acc[t]); ten_jtf(s, f, lane + 32 * t, acc[t]); }"),
+        ("  eq_hessian(s, lane);  // the equality rows\n  __syncwarp();\n",
+         "  eq_hessian(s, lane);  // the equality rows\n  __syncwarp();\n"
+         "  ten_hessian(s, lane);  // the tendon rows (forest_engine.tendon)\n"),
+        ("s.nefc_dof = ndof - NEQR;", "s.nefc_dof = ndof - NEQR - ntl;"),
+        ("    if (kind == 6) val = ec_jv(s, a, b, v);",
+         "    if (kind == 7) val = b * ten_jv(v, c_tlt[a]);  // tendon limit row (forest_engine.tendon)\n"
+         "    else if (kind == 8) val = et_jv(s.qpos, a, v);  // tendon equality row\n"
+         "    else if (kind == 6) val = ec_jv(s, a, b, v);"),
+        (EQ_LAST_ROW, TEN_LAST_ROW + TL_ROWS),
+        (EQ_JOB, JOB_TL),
+    ]
     from nablaengine.model import topology
     implicit = topology.integrator(m) == "implicitfast"
     if actuators(m):
@@ -463,18 +470,13 @@ def hooks(m):
     return out
 
 
-def adj_hooks(m, src):
+def adj_hooks(m):
     """The adjoint's edits: equality's (with adj_tendon after adj_connect, the contacts' first row after the tendon limit
     rows), the implicit tendon damping and actuator kv in A1, the passive force and the tendon actuators in
     adj_compose."""
-    out = []
-    for a, b in EQ.adj_hooks_connect(m, src):
-        if a.startswith("template <bool DBG>\n__device__ __noinline__ void adj_limits("):
-            b = _patch.sub(b, "  adj_connect(s, lane, jtf);\n}\n", "  adj_connect(s, lane, jtf);\n  adj_tendon(s, lane, jtf);\n}\n")
-            b = ADJ_DEVICE + b
-        elif "nlim + NEQR + c + " in b:
-            b = _patch.sub(b, "nlim + NEQR + c + ", "nlim + NEQR + tl_rows(s.q) + c + ")
-        out.append((a, b))
+    eq, call = EQ.adj_device(m, True), "  adj_connect(s, lane, jtf);\n#endif\n"
+    out = [(eq, ADJ_DEVICE + _patch.sub(eq, call, call + "  adj_tendon(s, lane, jtf);\n")),
+           ("nlim + NEQR + c + ", "nlim + NEQR + tl_rows(s.q) + c + ")]
     from nablaengine.model import topology
     implicit = topology.integrator(m) == "implicitfast"
     damp = implicit and any(damping(m, t) > 0 for t in passive(m))
@@ -546,7 +548,6 @@ def solimp_powers(m):
             + [float(np.float32(m.tendon_solimp_lim[t, 4])) for t in limited(m)])
 
 
-DEV_AT = "template <class T> struct dk_is_ptr { static constexpr bool value = false; };\n"
 SP_CONJ = ("  float ts_store[TS_WORDS];  // the tendons' L, J and actuator forces (forest_engine.spatial ts_base: right "
            "after ec_Jrows)\n")
 
@@ -558,19 +559,12 @@ def apply(src, m, nefc_rows):
     if bad:
         raise ValueError(f"tendons / equality constraints the forest engine does not support: {bad[:4]}")
     EQ.check_rows(m, nefc_rows, extra=nrows_max(m))
-    has_adj = "__device__ __noinline__ void adj_limits(" in src
-    pairs = hooks(m) + (adj_hooks(m, src) if has_adj else [])
+    src = EQ.enable(src, m, connect=True, extra_rows=len(tendon_eqs(m)))
+    pairs = hooks(m) + adj_hooks(m)
     if spatial_build(m):
         from nablaengine.components.tendons import spatial
-        pairs = spatial.transform(m, pairs, EQ.EC_CONJ, SP_CONJ, DEV_AT) + (spatial.adj_extra() if has_adj else [])
-    for a, b in pairs:
-        k = src.count(a)
-        if a == EQ.EC_CONJ and k == 2:
-            src = src.replace(a, b)
-            continue
-        if k != 1:
-            raise RuntimeError(f"forest tendon: anchor found {k} times, expected 1: {a[:100]!r}")
-        src = src.replace(a, b)
+        pairs = spatial.transform(m, pairs, CONJ_AT, SP_CONJ, DEV_AT) + spatial.adj_extra()
+    src = _patch.apply(src, [(a, b, 2 if a == CONJ_AT else 1) for a, b in pairs], "forest tendon")
     from nablaengine.components.actuators import muscle
     if muscle.applies(m):
         src = muscle.apply(src, m)

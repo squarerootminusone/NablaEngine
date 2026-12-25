@@ -87,6 +87,10 @@ __device__ __forceinline__ void hessian(S& s, int ncon, const unsigned (&world)[
     }
   }
   __syncwarp();
+#if FEAT_EQUALITY
+  eq_hessian(s, lane);  // the equality rows
+  __syncwarp();
+#endif
   SUBPROF(28);
   // the contacts on the lower triangles of their supports (dofs ascending: dof[a] >= dof[b]): first the world
   // contacts, a group (one body, one support) at a time, then each contact between two bodies. Per lane and set: the

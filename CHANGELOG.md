@@ -42,6 +42,7 @@ Code layout (the compiled code is unchanged):
   `convex_ccd` (`convex_ccd{,_defs,_adj}`), `terrain_device` (`terrain_{device,native,rays}`), `noslip` (`noslip_{fwd,adj,ell}`).
 - Removed: the slower side of A / B switches nothing set (`DK_UNIFORM`, `DK_JTF_GATHER`, `DK_JV_VEC`, `DK_HESS_DOFPAR`,
   `DK_GRAD_COST`, `HF_DEEP_CCD`, ...) and the tree engine's terrain contact sort, which every build replaced.
+- The equality rows are in the engine's text under `#if FEAT_EQUALITY` / `FEAT_CONNECT` instead of string edits in `equality.py`.
 
 Fixes:
 - `jax_ffi.VARIANTS` overrides (`codegen/sources/__init__.py`, `codegen/sources/units.py`): forward attribute

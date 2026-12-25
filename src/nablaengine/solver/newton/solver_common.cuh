@@ -35,6 +35,7 @@ __device__ __forceinline__ void limit_dists(int i, float q, float* dmin, float* 
 // a row's D = 1 / max(R, 1e-15), R = invw (1 - imp) / imp
 __device__ __forceinline__ float efc_D(float iw, float imp) { return 1.f / fmaxf(RMUL(iw, RSUB(1.f, imp)) / imp, 1e-15f); }
 
+// @slot equality_dev
 template <class T> struct dk_is_ptr { static constexpr bool value = false; };
 template <class T> struct dk_is_ptr<T*> { static constexpr bool value = true; };
 
@@ -80,6 +81,9 @@ __device__ void con_jv(S& s, const float* v, int lane) {
 // The piece of row r's cost at x (0 inactive, 1 quadratic, 2 / 3 the linear frictionloss pieces), with the cost
 // derivative s'(x) and the curvature (D on the quadratic piece, else 0); D the row's, F its frictionloss bound.
 __device__ __forceinline__ int row_piece(int r, float x, float D, float F, float* ds, float* dd) {
+#if FEAT_EQUALITY
+  if (F < 0.f) { *ds = D * x; *dd = D; return 1; }  // an equality row (row_floss -1): always quadratic
+#endif
   if (NFLOSS > 0 && r < NFLOSS) {
     float R = 1.f / D;
     if (x <= -R * F) { *ds = -F; *dd = 0.f; return 2; }
@@ -95,6 +99,9 @@ __device__ __forceinline__ float row_cost(int z, float x, float D, float F) {  /
 }
 template <class S>
 __device__ __forceinline__ float row_floss(const S& s, int r) {  // frictionloss bound of row r (0 for the others)
+#if FEAT_EQUALITY
+  if ((unsigned)(r - s.nefc_dof) < (unsigned)NEQR) return -1.f;  // equality rows: row_piece's quadratic piece
+#endif
   return NFLOSS > 0 && r < NFLOSS ? c_floss[s.efc_a[r]] : 0.f;
 }
 

@@ -18,6 +18,14 @@ __device__ DK_INL_ROWSJV void rows_jv(S& s, const float* v, float* out, int lane
   for (int r = lane; r < s.nefc; r += 32) {
     int kind = s.efc_kind[r], a = s.efc_a[r], b = s.efc_b[r];
     float val;
+#if FEAT_CONNECT
+    if (kind == 6) val = ec_jv(s, a, b, v);  // connect row
+    else
+#endif
+#if FEAT_EQUALITY
+    if (kind == 5) val = eq_jv(s.qpos, a, v);  // joint equality row
+    else
+#endif
     if (kind == 0) val = v[a];
     else if (kind == 1) val = b * v[a];
     else if (kind == 2) {
@@ -68,6 +76,11 @@ __device__ void rows_jtf(S& s, const float* f, float* out, int lane) {
         acc[t] += r < NFLOSS ? f[r] : s.efc_b[r] * f[r];  // frictionloss rows (kind 0) first, then limits (kind 1)
       }
   }
+#if FEAT_EQUALITY
+#pragma unroll
+  for (int t = 0; t < 2; t++)
+    if (lane + 32 * t < NV) eq_jtf(s, f, lane + 32 * t, acc[t]);
+#endif
   SUBPROF(21);
   SUBPROF(22);
   const unsigned below = (1u << lane) - 1u;

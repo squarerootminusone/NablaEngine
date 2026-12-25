@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased: this fork (squarerootminusone/NablaEngine), m0 to m31
+## Unreleased: this fork (squarerootminusone/NablaEngine), m0 to m32
 
 Changes on top of 1.0.5. Each merge on `main` has a tag (`m0`, `m1`, ...) and was checked against MuJoCo C in float64
 (`parity/`) before it was merged; the [status board](https://paulm.ist/NablaEngine/) lists each one's results.
@@ -58,7 +58,7 @@ Fixes:
   and removed dangling `del equality, tendon` in `components/bodies/inertials.py`.
 
 Faster, with bitwise the same results:
-- GH200 (`sm_90`) Tier 1 bitwise CUDA optimizations (verified 100% `uint32` bitwise identical forward + backward on
+- m32: GH200 (`sm_90`) Tier 1 bitwise CUDA optimizations (verified 100% `uint32` bitwise identical forward + backward on
   `p2p_tools` `NV=36, MAXCON=64, NEFC=320`):
   - Compile out `Hand::big` fallback in `post_world` (`engine/forward/engine_host.cuh`) when `SimN` covers full
     capacity (`SPLIT_NCON >= MAXCON && SPLIT_NEFC >= NEFC`) and raise `SPLIT_NEFC` cap for `MAXCON == 64` from 256 to

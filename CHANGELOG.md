@@ -37,6 +37,10 @@ Bigger models:
 - m19: up to 16 child bodies per body.
 
 Fixes:
+- `jax_ffi.VARIANTS` overrides (`codegen/sources/__init__.py`, `codegen/sources/units.py`): forward attribute
+  assignments on `codegen.sources` into `shims` and read `_shims.VARIANTS` dynamically in `units.py`, fixing a heap
+  overflow / `AssertionError` in `dk_sizes` when callers (such as `benchmarks/diffsim/bench_nabla.py`) shrink
+  `jax_ffi.VARIANTS` after the `codegen/sources` split.
 - m34: gradients of models with convex cylinder pairs crashed the GPU in m32 and m33 (invalid reads in `k_adjoint`): the
   cylinder job pool's pre pass returned early only in builds with per-world inverse weights, the others ran on into the
   adjoint and read outside the tape (`contact/passes/contact_coop.py`).

@@ -11,10 +11,11 @@ from .layout import (
     _gain_tape_words, _iw_hoist, _iw_tape_words, _muscle_build, _tag,
     adj_stage, capacity, con_words, contact_spec,
 )
+from . import shims as _shims
 from .shims import (
     DIAG, FFI_TERRAIN, FFI_UNIT, FOREST_FWD_ATTR, FWD_SHIM, FWD_UNIT, FWD_VARIANT, LAST,
     MAX_DEVICES, NONFINITE_COT, NONFINITE_CTRL, NONFINITE_QPOS, NONFINITE_QVEL, NONFINITE_SHIFT,
-    NSLOT, OVERFLOW_CONTACTS, OVERFLOW_ROWS, UPLOAD_ERR_SMEM, VARIANTS, VARIANT_UNIT,
+    NSLOT, OVERFLOW_CONTACTS, OVERFLOW_ROWS, UPLOAD_ERR_SMEM, VARIANT_UNIT,
     _ns_dep, surrogate_units,
 )
 
@@ -240,7 +241,7 @@ def _apply_unit_defines(ctx, target):
     agp_on = any("#define DK_ADJ_GEOM_POOL 1" in u for u in ctx.units.values())
     has_terrain = ctx.terrain_pair is not None
 
-    for variant in VARIANTS:
+    for variant in _shims.VARIANTS:
         name = f"{_tag(variant)}.cu"
         caps = cuda.adjoint_defines(target, ctx.defines[name], light=light)
         caps += cuda.tree_adj_cap_defines(
@@ -283,7 +284,7 @@ def _ffi_macro_defs(ctx):
         ("NONFINITE_COT", NONFINITE_COT),
         ("NONFINITE_SHIFT", NONFINITE_SHIFT),
         ("NCONST", len(ctx.consts)),
-        ("NVARIANT", len(VARIANTS)),
+        ("NVARIANT", len(_shims.VARIANTS)),
         ("NDIAG", len(DIAG)),
         ("MAX_DEVICES", MAX_DEVICES),
         ("NSLOT", NSLOT),
@@ -300,8 +301,9 @@ def _ffi_macro_defs(ctx):
 def _ffi_extern_decls(ctx):
     """Build `extern "C"` declarations and dispatch tables for `dk_ffi.cu`."""
     fp = ctx.fwd_prefix
+    variants = _shims.VARIANTS
     decls = []
-    for variant in VARIANTS:
+    for variant in variants:
         tag = _tag(variant)
         decls += [
             f'extern "C" int {tag}_upload(const float*, cudaStream_t);',
@@ -325,7 +327,7 @@ def _ffi_extern_decls(ctx):
         f"static const KinVjpFn kKinVjp = {fp}_kinematics_vjp;",
     ]
 
-    upload = [f"{_tag(v)}_upload" for v in VARIANTS]
+    upload = [f"{_tag(v)}_upload" for v in variants]
     if ctx.forward_unit:
         tag = _tag(FWD_VARIANT)
         decls += [
@@ -333,17 +335,17 @@ def _ffi_extern_decls(ctx):
             f"static int {tag}_upload_fwd(const float* p, cudaStream_t st) {{ const int rc = {tag}_upload(p, st); "
             f"return rc ? rc : {FWD_UNIT}_upload(p, st); }}",
         ]
-        upload[VARIANTS.index(FWD_VARIANT)] = f"{tag}_upload_fwd"
+        upload[variants.index(FWD_VARIANT)] = f"{tag}_upload_fwd"
 
     adj_table = [
-        [f"{_tag((kv, n))}_adjoint" if (kv, n) in VARIANTS else "nullptr" for n in range(4)]
+        [f"{_tag((kv, n))}_adjoint" if (kv, n) in variants else "nullptr" for n in range(4)]
         for kv in range(3)
     ]
     decls += [
         "static const UploadFn kUpload[NVARIANT] = {" + ", ".join(upload) + "};",
         "typedef void (*SizesFn)(long long*);",
-        "static const SizesFn kSizes[NVARIANT] = {" + ", ".join(f"{_tag(v)}_sizes" for v in VARIANTS) + "};",
-        "static const LaunchFn kLaunch[NVARIANT] = {" + ", ".join(f"{_tag(v)}_launch" for v in VARIANTS) + "};",
+        "static const SizesFn kSizes[NVARIANT] = {" + ", ".join(f"{_tag(v)}_sizes" for v in variants) + "};",
+        "static const LaunchFn kLaunch[NVARIANT] = {" + ", ".join(f"{_tag(v)}_launch" for v in variants) + "};",
         "static const AdjointFn kAdjoint[3][4] = {" + ", ".join("{" + ", ".join(r) + "}" for r in adj_table) + "};",
         f"static const ForwardFn kForward = {fp}_forward;",
         f"static long long (*const kWorkBytes)(int) = {fp}_work_bytes;",
@@ -486,7 +488,7 @@ def library_sources(
         body_params=body_params, world_params=world_params, object_size=object_size,
     )
 
-    for variant in VARIANTS:
+    for variant in _shims.VARIANTS:
         _emit_variant_unit(ctx, variant, variant == FWD_VARIANT and not forward_unit, _tag(variant))
     if forward_unit:
         _emit_variant_unit(ctx, FWD_VARIANT, True, FWD_UNIT)

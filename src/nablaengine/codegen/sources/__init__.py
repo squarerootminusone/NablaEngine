@@ -6,6 +6,10 @@ Package layout:
 - layout.py:     com/contact/capacity/tape layout helpers and adjoint stage resolution
 - units.py:      library_sources() and build_plan() translation-unit assembly
 """
+import sys
+import types
+
+from . import layout as _layout, shims as _shims, units as _units
 from .layout import (
     _act_info, _anchor_words, _gain_tape_words, _iw_hoist, _iw_tape_words,
     _muscle_build, _noslip_pairs, _tag, _warn_rows, adj_stage, adj_stage_default,
@@ -28,3 +32,16 @@ __all__ = ("VARIANTS", "FWD_VARIANT", "FWD_UNIT", "NONFINITE_QPOS", "NONFINITE_Q
            "capacity", "_warn_rows", "library_sources", "_muscle_build", "_act_info", "_gain_tape_words",
            "_iw_tape_words", "_iw_hoist", "_noslip_pairs", "build_plan", "_anchor_words",
            "diag_kernels_source")
+
+
+class _Module(types.ModuleType):
+    """Forward runtime overrides (e.g. `jax_ffi.VARIANTS = ...`) into the owning submodule."""
+
+    def __setattr__(self, name, value):
+        super().__setattr__(name, value)
+        for mod in (_shims, _layout, _units):
+            if hasattr(mod, name):
+                setattr(mod, name, value)
+
+
+sys.modules[__name__].__class__ = _Module

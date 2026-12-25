@@ -61,7 +61,7 @@ def _vel_derivative_constant(m, a):
 
 def check(m):
     """[(actuator name, reason)] of the general actuators the forest engine does not support (empty: all)."""
-    from nablaengine.model import topology as model_hooks
+    from nablaengine.model import topology
     bad = []
     implicit = int(m.opt.integrator) == int(mujoco.mjtIntegrator.mjINT_IMPLICITFAST)
     for a in general(m):
@@ -96,7 +96,7 @@ def check(m):
                 bad.append((nm, "a tendon through a joint with actuatorfrcrange"))
         elif trn == int(Trn.mjTRN_JOINT) and 0 <= j < m.njnt and m.jnt_actfrclimited[j]:
             bad.append((nm, "a joint with actuatorfrcrange (MuJoCo clamps the summed actuator force)"))
-    if model_hooks.integrator(m) not in ("implicitfast", "euler", "explicit"):
+    if topology.integrator(m) not in ("implicitfast", "euler", "explicit"):
         bad.append(("integrator", "general actuators need Euler or implicitfast"))
     return bad
 

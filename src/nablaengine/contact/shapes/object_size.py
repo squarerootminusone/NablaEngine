@@ -28,9 +28,9 @@ def size_geoms(m, params, com_body=None):
     if not multi(params):
         return [size_geom(m, params, com_body)]
     import mujoco
-    from nablaengine.model import topology as step
+    from nablaengine.model import topology
     ok = (int(mujoco.mjtGeom.mjGEOM_BOX), int(mujoco.mjtGeom.mjGEOM_CYLINDER), int(mujoco.mjtGeom.mjGEOM_CAPSULE))
-    cg = step.collision_geoms(m)
+    cg = topology.collision_geoms(m)
     out = []
     for g in params.size_geom:
         gid = int(g) if not isinstance(g, str) else mujoco.mj_name2id(m, mujoco.mjtObj.mjOBJ_GEOM, g)
@@ -52,11 +52,11 @@ def size_geom(m, params, com_body=None):
     """The object geom's model id: PhysicsParams.size_geom (a geom name or id), else com_body's single box collision
     geom. ValueError where it is not a box collision geom on a moving body."""
     import mujoco
-    from nablaengine.model import topology as step
+    from nablaengine.model import topology
     if multi(params):
         raise ValueError("object_size with several geoms: size_geoms() names them (this use takes one geom)")
     box = int(mujoco.mjtGeom.mjGEOM_BOX)
-    cg = step.collision_geoms(m)
+    cg = topology.collision_geoms(m)
     g = params.size_geom
     if g is None:
         b = mujoco.mj_name2id(m, mujoco.mjtObj.mjOBJ_BODY, com_body) if com_body else -1
@@ -140,10 +140,10 @@ def bound_model(m, params):
 def defines(m, params):
     """#defines of the object geom: OSZ_G (its index in the engine's geom table), GSZ, and (in world_params' header)
     PW_OSIZE."""
-    from nablaengine.model import topology as step
+    from nablaengine.model import topology
     if multi(params):
         from nablaengine.params import OSZ_STRIDE
-        cg = step.collision_geoms(m)
+        cg = topology.collision_geoms(m)
         rows = [cg.index(g) for g in size_geoms(m, params)]
         sz = " : ".join(f"(g) == {r} ? osz + {OSZ_STRIDE * k}" for k, r in enumerate(rows))
         ps = " : ".join(f"(g) == {r} ? osz + {OSZ_STRIDE * k + 3}" for k, r in enumerate(rows))
@@ -154,7 +154,7 @@ def defines(m, params):
                 f"#define GPS(g) ({ps} : c_gpos + 3 * (g))  // a geom's centre in its body (object_size)\n"
                 f"#define GON(g) ({on} : true)  // the geom takes part in this world (object_size)\n"
                 f"#define GIX(p) ({ix} : (int)((p) - c_gsize) / 3)  // the geom of a size pointer (object_size)\n")
-    g = step.collision_geoms(m).index(size_geom(m, params))
+    g = topology.collision_geoms(m).index(size_geom(m, params))
     return (f"#define OSZ_G {g}  // the object geom (forest_engine.object_size: its size per world, osz)\n"
             "#define GSZ(g) ((g) == OSZ_G ? osz : c_gsize + 3 * (g))  // a geom's size (object_size)\n"
             "#define GIX(p) ((p) == osz ? OSZ_G : (int)((p) - c_gsize) / 3)  // the geom of a size pointer (object_size)\n")

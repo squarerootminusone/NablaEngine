@@ -9,16 +9,16 @@ with forest-specific condim-4 support and MuJoCo C's 1e-6 plane-capsule fallback
 import mujoco
 
 from nablaengine.codegen.text import cuh as _cuh
-from nablaengine.model import topology as step
+from nablaengine.model import topology
 _cu = _cuh.here(__file__)
 
 
 def check_model(m):
     """Collision geoms are supported types and planes sit on the world body."""
-    types = {int(m.geom_type[g]) for g in step.collision_geoms(m)}
-    assert {step.GEOM_TYPE[t] for t in types} <= {0, 1, 2, 3, 4, 5, 7}, \
+    types = {int(m.geom_type[g]) for g in topology.collision_geoms(m)}
+    assert {topology.GEOM_TYPE[t] for t in types} <= {0, 1, 2, 3, 4, 5, 7}, \
         "collision geoms other than plane / sphere / capsule / box / mesh / cylinder / ellipsoid"
-    planes = [g for g in step.collision_geoms(m) if int(m.geom_type[g]) == int(mujoco.mjtGeom.mjGEOM_PLANE)]
+    planes = [g for g in topology.collision_geoms(m) if int(m.geom_type[g]) == int(mujoco.mjtGeom.mjGEOM_PLANE)]
     assert all(int(m.geom_bodyid[g]) == 0 for g in planes), "a plane not on the world body (it gets no cotangent)"
 
 

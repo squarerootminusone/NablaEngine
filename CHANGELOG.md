@@ -116,6 +116,12 @@ Tooling:
     `model/shared.py` (`loader(..., async_stream=True)`).
   - Rewrote `codegen/sources/units.py` with a structured `_BuildCtx` dataclass and clean build stages; renamed the
     inverted CCD pair (`contact/ccd/{ccd,cylccd}` -> `box_box_ccd` / `convex_ccd`); updated `AGENTS.md`.
+  - Dropped dead `forest=False` branches across `engine/assembly/`, `solver/linalg/`, and `codegen/cuda.py`; split
+    contact/CCD hooks out of `engine/assembly/model_hooks.py` into `engine/assembly/contact_hooks.py` (deleting 4 dead
+    tree-engine patch tables); removed misleading `topology as step/model_hooks` aliases; extracted shared ray
+    primitives (`tr_div`/`tr_quad`/`tr_box`/`tr_tri`) into `contact/terrain/ray_prims.cuh`; fixed stale `g1_engine` /
+    `_optional` imports across `scripts/` and `benchmarks/bench/adapters/dk.py`; replaced star-import compat shims to
+    keep CI `pyflakes` clean.
 - Cluster scripts take paths from `$SCRATCH` and `$USER`; recorded results write them as `$SCRATCH` and `$HOME`.
 - Python check & benchmark cleanup: shared CLI / stats / CUDA probe harness (`scripts/_check_util.py`), unified NumPy
   `quat_mul` (`nablaengine._shared` and `benchmarks.bench.adapters.base`), generalized heightfield `drop_shapes()`

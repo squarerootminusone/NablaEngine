@@ -1,11 +1,12 @@
-"""CUDA device code fragments shared verbatim by both g1_engine and forest_engine."""
+"""Core math and primitive narrow-phase collision CUDA device fragments."""
 from nablaengine.codegen.text import cuh as _cuh
+from nablaengine.codegen.text import patch as _patch
 _cu = _cuh.here(__file__)
 
 MATH_DEVICE = _cu.load("math_prim.cuh")
 
-# Shared primitive narrow-phase collisions (segment_point, capcap_*, sphere_box, capsule_box, box_box core),
-# used verbatim by g1_engine.step and with 3 MuJoCo C parity refinements by forest_engine.step.
+# Primitive narrow-phase collisions (segment_point, capcap_*, sphere_box, capsule_box, box_box core),
+# with 3 MuJoCo C parity refinements applied to prim_collide.cuh.
 PRIM_COLLIDE_DEVICE = _cu.load("contact/shapes/prim_collide.cuh")
 
 _FOREST_PRIM_EDITS = (
@@ -18,8 +19,5 @@ _FOREST_PRIM_EDITS = (
 )
 
 
-def prim_collide_device(forest=False):
-    if not forest:
-        return PRIM_COLLIDE_DEVICE
-    from nablaengine.codegen.text import patch as _patch
+def prim_collide_device():
     return _patch.apply(PRIM_COLLIDE_DEVICE, _FOREST_PRIM_EDITS, what="forest prim_collide")

@@ -352,12 +352,12 @@ class DkAdapter(base.Adapter):
 
     @staticmethod
     def _flag(name):
-        from nablaengine.g1_engine import tape as g1_tape
-        return getattr(g1_tape, name)
+        from nablaengine.engine.backward import tape as _tape
+        return getattr(_tape, name)
 
     def _records(self, tape):
-        from nablaengine.g1_engine import tape as g1_tape
-        lay = g1_tape.layout(self.m)
+        from nablaengine.engine.backward import tape as _tape
+        lay = _tape.layout(self.m)
         u = np.ascontiguousarray(tape, np.float32).view(np.uint32).reshape(self.nworld, self.sub, -1)
         hdr = u[..., lay["hdr"][0]].astype(np.int64)
         flags = u[..., lay["flags"][0]].astype(np.int64)

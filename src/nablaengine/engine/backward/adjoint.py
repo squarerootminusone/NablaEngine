@@ -49,8 +49,8 @@ def header(m):
 
 from nablaengine.codegen.text.patch import contact_row_line  # noqa: F401 (re-exported)
 
-ADJ_DEVICE = _build_adj_device(_cu, forest=True)
-ADJ_KERNEL = _cu.render("adjoint_core.cuh", "kernel", FOREST=True)
+ADJ_DEVICE = _build_adj_device(_cu)
+ADJ_KERNEL = _cu.section("adjoint_core.cuh", "kernel")
 
 
 def cuda_source(m, max_contacts=None, terrain=None, max_rows=None, params=None, motor=None, surrogate=False,

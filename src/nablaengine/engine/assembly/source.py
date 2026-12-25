@@ -342,12 +342,12 @@ _cu = _cuh.here(__file__)
 
 DEVICE = (
     _MATH_DEVICE + "\n" + _cu.section("source.cuh", "fwd_body")
-    + _rb.body_force_device(gravcomp=True) + "\n" + _rb.ACCUMULATE_DEVICE + "\n"
+    + _rb.body_force_device() + "\n" + _rb.ACCUMULATE_DEVICE + "\n"
     + _cu.section("source.cuh", "torques")
     + _rb.BODY_INERTIA_DEVICE + "\n"
     + _cu.section("source.cuh", "dof_motion")
     + _rb.BODY_IPOS_DEVICE + "\n" + _linalg.CHOL_WARP_REG_COMPACT + "\n"
-    + _linalg.chol_bcast_device(forest=True) + "\n"
+    + _linalg.chol_bcast_device() + "\n"
     + _cu.section("source.cuh", "cholesky")
     + _linalg.CHOL_SOLVE_WARP
 )

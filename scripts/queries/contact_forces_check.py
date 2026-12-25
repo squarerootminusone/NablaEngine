@@ -239,7 +239,7 @@ def cmd_time(a):
 
 def dec(con, info, substeps):
     """g1_engine.contact_forces.decode with the pair ids as integers."""
-    from nablaengine.g1_engine import contact_forces as cf
+    from nablaengine.queries import contact_forces as cf
     out = cf.decode(con, info, substeps)
     out["pair"] = out["pair"].astype(np.int64)
     return out
@@ -373,7 +373,7 @@ stats = _cu.stats
 def ref_compare(z, scene, params, nmax, stepped):
     """The engine's per-substep contact forces and foot wrenches (the "full" build's dump z) against MuJoCo C."""
     import mujoco
-    from nablaengine.g1_engine import contact_forces as cf
+    from nablaengine.queries import contact_forces as cf
     from nablaengine import terrain as T
     mc, m, mt, foot_pairs_scene, torso = mj_setup(scene, params)
     meta = z["meta"]
@@ -476,7 +476,7 @@ def consistency(z):
     decomposition into normal and the two tangents."""
     from nablaengine.data import fixtures
     from nablaengine import terrain as T
-    from nablaengine.g1_engine import contact_forces as cf
+    from nablaengine.queries import contact_forces as cf
     meta = z["meta"]
     info = dict(maxcon=meta["maxcon"], con_words=meta["con_words"], contact_forces=meta["contact_forces"])
     S = meta["substeps"]
@@ -533,7 +533,7 @@ def cmd_compare(a):
                 res["bitwise"][f"{name}_vs_jax"] = dict(bt, all=all(bt.values()))
         if meta["build"] in ("last", "feet", "sub") and f"full_{name.split('_', 1)[1]}" in dumps:
             fz = dumps[f"full_{name.split('_', 1)[1]}"]
-            from nablaengine.g1_engine import contact_forces as cf
+            from nablaengine.queries import contact_forces as cf
             S = meta["substeps"]
             mine = dec(z["con"], dict(maxcon=meta["maxcon"], con_words=meta["con_words"],
                                             contact_forces=meta["contact_forces"]), S)
@@ -586,7 +586,7 @@ def cmd_xengine(a):
     matched by geom pair and position (substep 0: the same input state; later substeps: each engine's own state, which
     differ at the forward-difference level) and the foot wrenches."""
     from nablaengine.data import fixtures
-    from nablaengine.g1_engine import contact_forces as cf
+    from nablaengine.queries import contact_forces as cf
     m, mt = fixtures.load_model(fixtures.fixtures_dir(), check=None)
     pg = cf.pair_geoms(m, mt["foot_pairs"])
     names = [(m.geom(int(x)).name, m.geom(int(y)).name) for x, y in pg]

@@ -12,7 +12,7 @@ import numpy as np
 from nablaengine.data import fixtures
 from nablaengine.testing import provenance, workdir
 from nablaengine.codegen.cuda import compile_cuda
-from nablaengine.g1_engine.source import CONST_LAYOUT, DEVICE, constants, header
+from nablaengine.engine.assembly.source import CONST_LAYOUT, DEVICE, constants, header
 
 
 KERNEL = r"""

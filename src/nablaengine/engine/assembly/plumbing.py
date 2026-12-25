@@ -110,25 +110,25 @@ def adj_header(lay, nw, hinge_dof0_line, pw):
     return "\n" + "\n".join(lines) + "\n"
 
 
-def build_adj_device(cu, forest=False):
-    """Assemble ADJ_DEVICE from engine_common/adjoint_core.cuh and shared device fragments."""
+def build_adj_device(cu):
+    """Assemble ADJ_DEVICE from adjoint_core.cuh and shared device fragments."""
     mid_b = (cu.load("components/bodies/free_gyro.cuh")
-             + cu.section("engine/backward/adjoint_core.cuh", "mid_b_forest")) if forest else ""
+             + cu.section("engine/backward/adjoint_core.cuh", "mid_b_forest"))
     return (
-        cu.render("engine/backward/adjoint_core.cuh", "head", FOREST=forest)
-        + _structs.adj_struct(forest=forest)
+        cu.section("engine/backward/adjoint_core.cuh", "head")
+        + _structs.adj_struct()
         + "\n"
-        + _linalg.adj_tri_device(forest=forest)
+        + _linalg.adj_tri_device()
         + "\n"
         + _rb.ADJ_MATH_DEVICE
-        + cu.render("engine/backward/adjoint_core.cuh", "pre_body_vjp", FOREST=forest)
-        + _rb.body_local_vjp_device(gravcomp=forest)
-        + cu.render("engine/backward/adjoint_core.cuh", "mid_a", FOREST=forest)
+        + cu.section("engine/backward/adjoint_core.cuh", "pre_body_vjp")
+        + _rb.body_local_vjp_device()
+        + cu.section("engine/backward/adjoint_core.cuh", "mid_a")
         + mid_b
-        + _rb.adj_limits_device(forest=forest)
-        + cu.render("engine/backward/adjoint_core.cuh", "contacts", FOREST=forest)
-        + _rb.adj_debug_device(forest=forest)
-        + cu.render("engine/backward/adjoint_core.cuh", "substep", FOREST=forest)
+        + _rb.adj_limits_device()
+        + cu.section("engine/backward/adjoint_core.cuh", "contacts")
+        + _rb.adj_debug_device()
+        + cu.section("engine/backward/adjoint_core.cuh", "substep")
     )
 
 
@@ -207,31 +207,30 @@ def extra_constants(m, *, allow_wide=False):
     return dofbody, np.asarray(mask, np.int64)
 
 
-def build_step_device(cu, forest=False, *, obb_device="", convex_device=""):
-    """Assemble STEP_DEVICE from engine_common/step_core.cuh and shared device fragments."""
+def build_step_device(cu, *, obb_device="", convex_device=""):
+    """Assemble STEP_DEVICE from step_core.cuh and shared device fragments."""
     src = (
-        cu.render("engine/forward/step_core.cuh", "dev_head", FOREST=forest)
-        + _structs.sim_struct(forest=forest)
-        + cu.render("engine/forward/step_core.cuh", "dev_collide", FOREST=forest)
+        cu.section("engine/forward/step_core.cuh", "dev_head")
+        + _structs.sim_struct()
+        + cu.section("engine/forward/step_core.cuh", "dev_collide")
         + _rb.STEP_IMPEDANCE_DEVICE
-        + cu.render("engine/forward/step_core.cuh", "dev_pre_conjv", FOREST=forest)
-        + _rb.con_jv_device(forest=forest)
-        + cu.render("engine/forward/step_core.cuh", "dev_pre_roweval", FOREST=forest)
+        + cu.section("engine/forward/step_core.cuh", "dev_pre_conjv")
+        + _rb.con_jv_device()
+        + cu.section("engine/forward/step_core.cuh", "dev_pre_roweval")
         + _rb.ROW_EVAL_DEVICE
-        + cu.render("engine/forward/step_core.cuh", "dev_hess", FOREST=forest)
-        + _rb.newton_common_device(forest=forest)
-        + cu.render("engine/forward/step_core.cuh", "dev_tail", FOREST=forest)
+        + cu.section("engine/forward/step_core.cuh", "dev_hess")
+        + _rb.newton_common_device()
+        + cu.section("engine/forward/step_core.cuh", "dev_tail")
     )
-    if forest:
-        src = src.replace("@@OBB_DEVICE@@", obb_device).replace("@@CONVEX_DEVICE@@", convex_device)
-    return src.replace("@@PRIM_COLLIDE_DEVICE@@", _prim_collide_device(forest=forest))
+    src = src.replace("@@OBB_DEVICE@@", obb_device).replace("@@CONVEX_DEVICE@@", convex_device)
+    return src.replace("@@PRIM_COLLIDE_DEVICE@@", _prim_collide_device())
 
 
-def build_step_kernel(cu, forest=False):
-    """Assemble STEP_KERNEL from engine_common/step_core.cuh, newton_ls.cuh, and split_structs."""
+def build_step_kernel(cu):
+    """Assemble STEP_KERNEL from step_core.cuh, newton_ls.cuh, and split_structs."""
     return (
-        cu.render("engine/forward/step_core.cuh", "kern_pre", FOREST=forest)
+        cu.section("engine/forward/step_core.cuh", "kern_pre")
         + cu.load("solver/newton/newton_ls.cuh")
-        + cu.render("engine/forward/step_core.cuh", "kern_post", FOREST=forest)
-        + _structs.split_structs(forest=forest)
+        + cu.section("engine/forward/step_core.cuh", "kern_post")
+        + _structs.split_structs()
     )

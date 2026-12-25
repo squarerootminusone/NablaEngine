@@ -257,11 +257,11 @@ def check(m, terrain=None, surrogate=False, noslip=False):
                              "contacts' impulse and the object bounce on its supports; use about 5x that (the modes' "
                              "inertia c / armature times stay far below the step at any such value)")
     if mg:   # the modes' springs are stiff against their armature: implicit (DK_SOFT_JOINT's soft dofs) or they blow up
-        from nablaengine.model import topology as model_hooks
+        from nablaengine.model import topology
         js = [j for _, j_ in mg.values() for j in j_]
-        k3, eta = model_hooks.soft_joint_constants(m)
+        k3, eta = topology.soft_joint_constants(m)
         dofs = [int(m.jnt_dofadr[j]) for j in js]
-        if not model_hooks.soft_joint(m) or any(k3[d] == 0 and eta[d] == 0 for d in dofs):
+        if not topology.soft_joint(m) or any(k3[d] == 0 and eta[d] == 0 for d in dofs):
             raise ValueError("forest_engine.dent: the mode joints need implicit springs: DK_SOFT_JOINT=1 and user words "
                              "k3 or eta > 0 on each (k3 = 1e-6 is enough)")
     laws = pair_laws(m)
@@ -284,8 +284,8 @@ def constants(m):
     """([c_gdent, c_gdentn, c_bdent, c_dentk, c_dentg, c_plaw] as float32, their layout entries), None when off."""
     if not active(m):
         return None
-    from nablaengine.model import topology as step
-    geoms = step.collision_geoms(m)
+    from nablaengine.model import topology
+    geoms = topology.collision_geoms(m)
     gid = {g: i for i, g in enumerate(geoms)}
     ng = max(len(geoms), 1)
     gdent, gdentn, gdentb = np.full(ng, -1.0), np.zeros(ng), np.zeros(ng)

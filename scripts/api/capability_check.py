@@ -58,7 +58,7 @@ import numpy as np
 
 from nablaengine.data import fixtures
 from nablaengine.testing import provenance
-from nablaengine.g1_engine import kinematics
+from nablaengine.components.bodies import kinematics
 from nablaengine.model import capability, fields
 
 ROOT = Path(__file__).resolve().parents[2]

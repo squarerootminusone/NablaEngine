@@ -496,7 +496,7 @@ def sec_nonfinite(args):
     import jax
     import jax.numpy as jnp
     from nablaengine import jax_ffi as F
-    from nablaengine.g1_engine import tape
+    from nablaengine.engine.backward import tape
     m, _ = fixtures.load_model()
     res, ok = dict(corpus={}), True
     F.read_diagnostics(reset=True)

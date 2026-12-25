@@ -2,7 +2,7 @@
 from nablaengine.codegen.text import cuh as _cuh
 _cu = _cuh.here(__file__)
 
-TERRAIN_DEVICE = _cu.load("terrain_device.cuh")
+TERRAIN_DEVICE = _cu.load("terrain_device.cuh").replace("@@RAY_PRIMS@@\n", _cu.load("ray_prims.cuh"), 1)
 
 
 def _hf_ccd_text():

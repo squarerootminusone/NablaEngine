@@ -1,4 +1,4 @@
-"""Shared Cholesky and packed-triangular linear-algebra CUDA primitives for forest_engine and g1_engine."""
+"""Cholesky and packed-triangular linear-algebra CUDA primitives."""
 from nablaengine.codegen.text import cuh as _cuh
 _cu = _cuh.here(__file__)
 
@@ -12,9 +12,9 @@ CHOL_WARP_REG_COMPACT = _cu.section("linalg_chol.cuh", "warp_reg_compact")
 CHOL_SOLVE_WARP = _cu.section("linalg_chol.cuh", "solve_warp")
 
 
-def chol_bcast_device(forest=False):
+def chol_bcast_device():
     """Broadcast Cholesky factor+solve (32 < NV <= 35) and blocked resolve (chol_back32, chol_solve_bcast,
-    chol_resolve). When forest=True, enables the CHOL_BCAST_WIDE guards for 36 <= NV <= 48."""
+    chol_resolve), including the CHOL_BCAST_WIDE guards for 36 <= NV <= 48."""
     head = (
         "// Broadcast variant (same contract, plus cb: 72 floats of 16-byte aligned shared scratch), for 32 < NV <= 35.\n"
         "// CHOL_BCAST_WIDE: chol_solve_bcast_wide (below) for 36 <= NV <= 48; with it chol_back32 / chol_resolve (NEWTON_REUSE_WIDE)\n"
@@ -26,29 +26,24 @@ def chol_bcast_device(forest=False):
         "#endif\n"
         "#endif\n"
         "#if NV > 32 && NV <= 35 || CHOL_BCAST_WIDE\n"
-    ) if forest else (
-        "// Broadcast variant (same contract, plus cb: 72 floats of 16-byte aligned shared scratch), for 32 < NV <= 35.\n"
-        "#if NV > 32 && NV <= 35\n"
     )
-    bcast_open = "#if NV <= 35\n" if forest else ""
-    bcast_close = "#endif  // NV <= 35\n" if forest else ""
     resolve_sig = (
         "#if CHOL_BCAST_WIDE\n"
         "__device__ __forceinline__ void chol_resolve(const float* L, float* b, int lane, float* cb) {\n"
         "#else\n"
         "__device__ __noinline__ void chol_resolve(const float* L, float* b, int lane, float* cb) {\n"
         "#endif\n"
-    ) if forest else "__device__ __noinline__ void chol_resolve(const float* L, float* b, int lane, float* cb) {\n"
+    )
     return (
         _cu.load("linalg_bcast.cuh")
         .replace("@@HEAD@@", head, 1)
-        .replace("@@BCAST_OPEN@@", bcast_open, 1)
-        .replace("@@BCAST_CLOSE@@", bcast_close, 1)
+        .replace("@@BCAST_OPEN@@", "#if NV <= 35\n", 1)
+        .replace("@@BCAST_CLOSE@@", "#endif  // NV <= 35\n", 1)
         .replace("@@RESOLVE_SIG@@", resolve_sig, 1)
     )
 
 
-def adj_tri_device(forest=False):
+def adj_tri_device():
     """Adjoint packed-triangular solver (LANE_BOUND, rcp_step, div_fast, tri_solve_packed, tri_mul_llt)."""
     wide_guard = (
         "#ifndef DK_ADJ_TRI_BLOCKED_WIDE\n"
@@ -60,8 +55,5 @@ def adj_tri_device(forest=False):
         "#else\n"
         'static_assert(NV > 32 && NV <= 35, "rows 0..31 on the lanes, a tail of 1..3 rows on every lane");\n'
         "#endif\n"
-    ) if forest else (
-        "#if DK_ADJ_TRI_BLOCKED\n"
-        'static_assert(NV > 32 && NV <= 35, "rows 0..31 on the lanes, a tail of 1..3 rows on every lane");\n'
     )
     return _cu.load("linalg_adj_tri.cuh").replace("@@WIDE_GUARD@@", wide_guard, 1)

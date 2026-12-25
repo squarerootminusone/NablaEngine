@@ -95,7 +95,7 @@ def sec_f64(args):
     import jax
     import jax.numpy as jnp
     assert jax.config.jax_enable_x64, "run with JAX_ENABLE_X64=1"
-    from nablaengine.g1_engine import kinematics as K
+    from nablaengine.components.bodies import kinematics as K
     m, _ = fixtures.load_model()
     fk = mjx_kinematics()
 
@@ -199,7 +199,7 @@ def sec_vjp(args):
     import jax
     import jax.numpy as jnp
     from nablaengine import jax_ffi as F
-    from nablaengine.g1_engine import kinematics as K
+    from nablaengine.components.bodies import kinematics as K
     m, _ = fixtures.load_model()
     F.init()
     fk = mjx_kinematics()

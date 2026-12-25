@@ -20,8 +20,10 @@ from nablaengine.codegen import cuda
 from nablaengine import engines
 from nablaengine.data import fixtures
 from nablaengine.codegen.cuda import compile_cuda
-from nablaengine.g1_engine import source, step, tape
-from nablaengine.g1_engine.host import KERNEL, loader
+from nablaengine.engine.assembly import source
+from nablaengine.engine.backward import tape
+from nablaengine.engine.forward import step
+from nablaengine.engine.forward.host import KERNEL, loader
 from nablaengine.codegen.text import patch as _patch
 
 GATES = dict(supported_share=1.0, mjw_qvel_median=5e-6, mjw_qvel_p99=5e-5, mjw_qpos_median=5e-7, mjw_qpos_p99=5e-6,
@@ -515,9 +517,10 @@ def tape_checks(args, m, mt, arr, run, main, K):
 
 
 def forest_modules():
-    """(host, step, tape, adjoint) of the forest engine (nablaengine.forest_engine; NotInRelease in a public package)."""
-    from nablaengine._optional import FOREST, load
-    return load("nablaengine.forest_engine", FOREST, "host", "step", "tape", "adjoint")
+    """(host, step, tape, adjoint) of the engine."""
+    from nablaengine.engine.backward import adjoint, tape as ftape
+    from nablaengine.engine.forward import host as fhost, step as fstep
+    return fhost, fstep, ftape, adjoint
 
 
 def forest_binary_source(m, foot_pairs, com_body):

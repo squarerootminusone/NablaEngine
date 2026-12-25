@@ -234,7 +234,7 @@ def _apply_unit_defines(ctx, target):
             ctx.units[name] = ctx.muscle_hooks.adj_unit(ctx.units[name])
 
     fwd_name = f"{ctx.fwd_prefix}.cu"
-    ctx.defines[fwd_name] += cuda.unit_defines("forward", target, ctx.defines[fwd_name], forest=True)
+    ctx.defines[fwd_name] += cuda.unit_defines("forward", target, ctx.defines[fwd_name])
 
     light = cuda.forest_adj_light(ctx.model)
     agp_on = any("#define DK_ADJ_GEOM_POOL 1" in u for u in ctx.units.values())
@@ -242,14 +242,14 @@ def _apply_unit_defines(ctx, target):
 
     for variant in VARIANTS:
         name = f"{_tag(variant)}.cu"
-        caps = cuda.adjoint_defines(target, ctx.defines[name], forest=True, light=light)
+        caps = cuda.adjoint_defines(target, ctx.defines[name], light=light)
         caps += cuda.tree_adj_cap_defines(
-            target, ctx.defines[name] + caps, forest=True, terrain=has_terrain, adj_pool=agp_on
+            target, ctx.defines[name] + caps, terrain=has_terrain, adj_pool=agp_on
         )
         if caps:
             ctx.units[name] = with_adj_bounds(ctx.units[name])
             ctx.defines[name] += caps
-        ctx.defines[name] += cuda.capbox_coop_defines(target, ctx.units[name], ctx.defines[name], forest=True)
+        ctx.defines[name] += cuda.capbox_coop_defines(target, ctx.units[name], ctx.defines[name])
 
     for name in ctx.units:
         ctx.defines.setdefault(name, [])

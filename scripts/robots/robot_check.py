@@ -329,7 +329,7 @@ def cmd_adjdebug(a):
     rounding level when the adjoint's replay of the forward is complete."""
     import tempfile
     from nablaengine.testing import checks
-    from nablaengine.g1_engine import adjoint, tape
+    from nablaengine.engine.backward import adjoint, tape
     m, meta = load(a.model)
     r = np.load(a.ref)
     nw, nsub = min(a.nworld, len(r["qpos"])), meta["substeps_per_control_step"]

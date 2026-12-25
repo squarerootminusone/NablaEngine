@@ -289,8 +289,8 @@ def header(m):
         pat += [0] * (kt - len(ds))
     lsp = [x for t in ts for x in (m.tendon_lengthspring[t] if t < m.ntendon else (0.0, 0.0))]
     etd = [x for r in es for x in r["dofs"] + [0] * (ke - len(r["dofs"]))]
-    from nablaengine.model import topology as model_hooks
-    implicit = model_hooks.integrator(m) == "implicitfast"
+    from nablaengine.model import topology
+    implicit = topology.integrator(m) == "implicitfast"
     nd = sum(1 for t in ps if damping(m, t) > 0)
     return (f"#define NTEN {nt}  // fixed tendons the engine reads (forest_engine.tendon)\n"
             f"#define KTEN {kt}  // the largest tendon support (dofs)\n"
@@ -435,8 +435,8 @@ def hooks(m):
                     "        const int e = j - (ndof - NEQR);\n        if (e < NEQJ) {  // joint\n")
             b = _patch.sub(b, head, JOB_TL)
         out.append((a, b))
-    from nablaengine.model import topology as model_hooks
-    implicit = model_hooks.integrator(m) == "implicitfast"
+    from nablaengine.model import topology
+    implicit = topology.integrator(m) == "implicitfast"
     if actuators(m):
         out.append(("      s.qsm[i] = act - c_damp[i] * s.qvel[i]",
                     "      act += tact_qfrc(s.qpos, s.qvel, ctrl, i, &aclamp, &uclamp, &clamp);  // the tendon actuators "
@@ -475,8 +475,8 @@ def adj_hooks(m, src):
         elif "nlim + NEQR + c + " in b:
             b = _patch.sub(b, "nlim + NEQR + c + ", "nlim + NEQR + tl_rows(s.q) + c + ")
         out.append((a, b))
-    from nablaengine.model import topology as model_hooks
-    implicit = model_hooks.integrator(m) == "implicitfast"
+    from nablaengine.model import topology
+    implicit = topology.integrator(m) == "implicitfast"
     damp = implicit and any(damping(m, t) > 0 for t in passive(m))
     if damp or (implicit and actuators(m)):
         out.append(("    s.ny[i] = -s.y[i];\n  }\n  __syncwarp();\n  APROF(APROF_SOLVE_Q);\n",

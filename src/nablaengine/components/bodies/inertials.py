@@ -74,8 +74,8 @@ def sole_ids(m, params, foot_pairs):
     """The sole geoms' model ids: PhysicsParams.sole_geoms, else the geoms on moving bodies of the foot pairs (ValueError
     where one is not a collision geom on a moving body, or there is none)."""
     import mujoco
-    from nablaengine.model import topology as step
-    cg = set(step.collision_geoms(m))
+    from nablaengine.model import topology
+    cg = set(topology.collision_geoms(m))
     if params.sole_geoms:
         out = []
         for g in params.sole_geoms:
@@ -157,8 +157,8 @@ def check(m, params, foot_pairs, com_body, terrain=None, surrogate=False):
 
 
 def step_geoms(m):
-    from nablaengine.model import topology as step
-    return step.collision_geoms(m)
+    from nablaengine.model import topology
+    return topology.collision_geoms(m)
 
 
 def resolve(m, params, foot_pairs):
@@ -185,8 +185,8 @@ def defines(m, params, foot_pairs=()):
         if "torso_mass" not in lay and "torso_inertia" not in lay:
             out += "#define PW_TMASS -1\n#define PW_TINERT -1\n"
     if sole_active(params):
-        from nablaengine.model import topology as step
-        cg = step.collision_geoms(m)
+        from nablaengine.model import topology
+        cg = topology.collision_geoms(m)
         ids = [cg.index(g) for g in sole_ids(m, params, foot_pairs)]
         slot = "".join(f"(g) == {g} ? {k} : " for k, g in enumerate(ids)) + "-1"
         n = ", ".join(f"{x!r}f" for x in [float(np.float32(v)) for v in params.sole_normal] * len(ids))

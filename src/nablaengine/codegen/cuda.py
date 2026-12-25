@@ -23,7 +23,6 @@ REG_CAPS = {"sm_90": ("DK_SM90_REG_CAPS", SM90_CAPS, False),
             "sm_90a": ("DK_SM90_REG_CAPS", SM90_CAPS, False),
             "sm_120": ("DK_SM120_PRE_CAP", ("SPLIT_PRE_MINB=16",), True),
             "sm_103": ("DK_SM103_REG_CAPS", SM90_CAPS, False)}
-ADJ_CAPS = {"sm_103": ("DK_SM103_REG_CAPS", ("ADJ_MAXNREG=120",))}
 FOREST_ADJ_CAPS = {"sm_103": ("DK_SM103_REG_CAPS", ("ADJ_MAXNREG=128",))}
 FOREST_POST_VAR = "DK_FOREST_POST_CAP"
 FOREST_ADJ_VAR = "DK_SM103_FOREST_ADJ_CAP"
@@ -278,21 +277,20 @@ def forest_post_cap(target=None):
     return v == "1"
 
 
-def unit_defines(unit=None, target=None, options=(), nvcc_path=None, forest=False):
+def unit_defines(unit=None, target=None, options=(), nvcc_path=None):
     """The -D options a compilation unit gets for its build target besides the caller's nvcc options: unit 'forward'
-    (the split forward kernels' unit) gets the target's register caps (REG_CAPS: sm_90 /
-    sm_90a and sm_103 ['-DSPLIT_PRE_MINB=16', '-DSPLIT_POST_MAXNREG=128'], sm_120 with the NVVM 7 forward
-    ['-DSPLIT_PRE_MINB=16'])
-    where its switch is 1 (the default), each unless `options` already bound that kernel; every other unit and target:
-    none. forest: a forest-engine unit, which gets no SPLIT_POST_MAXNREG where forest_post_cap(target) is False (by
-    default on sm_90 / sm_90a to avoid a ptxas miscompile)."""
+    (the split forward kernels' unit) gets the target's register caps (REG_CAPS: sm_90 / sm_90a and sm_103
+    ['-DSPLIT_PRE_MINB=16', '-DSPLIT_POST_MAXNREG=128'], sm_120 with the NVVM 7 forward ['-DSPLIT_PRE_MINB=16']) where
+    its switch is 1 (the default), each unless `options` already bound that kernel; every other unit and target: none.
+    Drops SPLIT_POST_MAXNREG where forest_post_cap(target) is False (default on sm_90 / sm_90a to avoid a ptxas
+    miscompile)."""
     if unit != "forward":
         return []
     target = target or arch()
     if not reg_caps(target):
         return []
     var, caps, needs_n7 = REG_CAPS[target]
-    if forest and not forest_post_cap(target):
+    if not forest_post_cap(target):
         caps = tuple(c for c in caps if not c.startswith("SPLIT_POST_MAXNREG="))
     if needs_n7 and not forward_virtual_arch(target, nvcc_path):
         return []
@@ -319,15 +317,12 @@ def forest_hold_defines(target=None, text="", options=()):
     return out
 
 
-def capbox_coop_defines(target=None, text="", options=(), forest=False):
-    """['-DDK_CAPBOX_COOP=0'] for a tree-engine unit whose text has the cooperative box contact VJP pass (the macro
-    DK_CAPBOX_COOP in text), or a forest-engine unit of a terrain build with it (cbter_dir_vjp in text: the terrain
-    capsule-box contacts' pass), on a build target of CAPBOX_COOP_OFF (sm_90 / sm_90a) where $DK_SM90_CAPBOX_COOP is 0
-    (the default), unless `options` already define DK_CAPBOX_COOP; else [] (forest units without terrain, other
-    targets, texts without the pass, the switch at 1). Bitwise unchanged: both paths give the same gradients (module
-    docstring)."""
+def capbox_coop_defines(target=None, text="", options=()):
+    """['-DDK_CAPBOX_COOP=0'] for a terrain build unit with the cooperative terrain capsule-box VJP pass
+    (DK_CAPBOX_COOP and cbter_dir_vjp in text) on CAPBOX_COOP_OFF (sm_90 / sm_90a) where $DK_SM90_CAPBOX_COOP is 0
+    (the default), unless `options` already define DK_CAPBOX_COOP; else []. Bitwise unchanged."""
     target = target or arch()
-    if target not in CAPBOX_COOP_OFF or "DK_CAPBOX_COOP" not in text or (forest and "cbter_dir_vjp(" not in text):
+    if target not in CAPBOX_COOP_OFF or "DK_CAPBOX_COOP" not in text or "cbter_dir_vjp(" not in text:
         return []
     v = (config.env.get(CAPBOX_COOP_VAR) or "0").strip()
     if v not in ("0", "1"):
@@ -354,23 +349,18 @@ def tree_adj_cap():
     return _parse_reg_cap(TREE_ADJ_VAR)
 
 
-def tree_adj_cap_defines(target=None, options=(), nvcc_path=None, forest=False, terrain=False, adj_pool=False):
-    """The tree engine's k_adjoint register cap on sm_90 / sm_90a (TREE_ADJ_CAPS: ['-DADJ_MAXNREG=168']) for a unit that
-    launches k_adjoint of a terrain build (terrain) where $DK_SM90_ADJ_CAP is 1 (the default); ['-DADJ_MAXNREG=N'] on
-    every tree-engine such unit with N. Forest units (forest): the same for a terrain build's units (the tree engine's
-    terrain VJP device code) or a pooled-geometry build (adj_pool, $DK_ADJ_GEOM_POOL=1) only where
-    $DK_SM90_FOREST_ADJ_CAP is 1 (default 0: no cap until verified on sm_90), none without terrain or adj_pool. None
-    with 0, for other targets, a caller's own -DADJ_MAXNREG, or an nvcc older than 12.4. The unit's text needs
-    with_adj_bounds (g1_engine.adjoint). Register allocation only (bitwise unchanged; module docstring)."""
+def tree_adj_cap_defines(target=None, options=(), nvcc_path=None, terrain=False, adj_pool=False):
+    """k_adjoint register cap on sm_90 / sm_90a (TREE_ADJ_CAPS: ['-DADJ_MAXNREG=168']) for a terrain build or a
+    pooled-geometry build (adj_pool, $DK_ADJ_GEOM_POOL=1) when $DK_SM90_FOREST_ADJ_CAP is 1 (default 0). Register
+    allocation only (bitwise unchanged)."""
     target = target or arch()
-    if target not in TREE_ADJ_CAPS or (forest and not terrain and not adj_pool):
+    if target not in TREE_ADJ_CAPS or (not terrain and not adj_pool):
         return []
-    if forest:
-        v = (config.env.get(FOREST_TER_CAP_VAR) or "0").strip()
-        if v not in ("0", "1"):
-            raise ValueError(f"${FOREST_TER_CAP_VAR}={v!r}: must be 0 or 1")
-        if v == "0":
-            return []
+    v = (config.env.get(FOREST_TER_CAP_VAR) or "0").strip()
+    if v not in ("0", "1"):
+        raise ValueError(f"${FOREST_TER_CAP_VAR}={v!r}: must be 0 or 1")
+    if v == "0":
+        return []
     n = tree_adj_cap()
     if n == 0 or (n is None and not terrain):
         return []
@@ -399,24 +389,19 @@ def forest_adj_light(m):
     return all(int(m.geom_type[g]) in light for g in list(m.pair_geom1) + list(m.pair_geom2))
 
 
-def adjoint_defines(target=None, options=(), nvcc_path=None, forest=False, light=True):
-    """The -D options of a unit that launches k_adjoint (the FFI library's adjoint variant units, the adjoint check
-    binary) for its build target (ADJ_CAPS: sm_103 ['-DADJ_MAXNREG=120'] where $DK_SM103_REG_CAPS is 1, the default),
-    unless `options` already bound k_adjoint; every other target: none. forest: a forest-engine unit (FOREST_ADJ_CAPS:
-    sm_103 ['-DADJ_MAXNREG=128'] where `light` (forest_adj_light of the model) and $DK_SM103_FOREST_ADJ_CAP is 1, the
-    default; none with 0; ['-DADJ_MAXNREG=N'] for every forest model with N). Register allocation only (bitwise
-    unchanged)."""
+def adjoint_defines(target=None, options=(), nvcc_path=None, light=True):
+    """The -D options of a unit that launches k_adjoint for its build target (FOREST_ADJ_CAPS: sm_103
+    ['-DADJ_MAXNREG=128'] where `light` and $DK_SM103_FOREST_ADJ_CAP is 1, or ['-DADJ_MAXNREG=N'] for every model
+    with N), unless `options` already bound k_adjoint. Register allocation only (bitwise unchanged)."""
     target = target or arch()
-    table = FOREST_ADJ_CAPS if forest else ADJ_CAPS
-    if target not in table or not reg_caps(target):
+    if target not in FOREST_ADJ_CAPS or not reg_caps(target):
         return []
-    var, caps = table[target]
-    if forest:
-        n = forest_adj_cap()
-        if n == 0 or (n is None and not light):
-            return []
-        if n is not None:
-            caps = (f"ADJ_MAXNREG={n}",)
+    var, caps = FOREST_ADJ_CAPS[target]
+    n = forest_adj_cap()
+    if n == 0 or (n is None and not light):
+        return []
+    if n is not None:
+        caps = (f"ADJ_MAXNREG={n}",)
     if not _maxnreg_ok(nvcc_path or nvcc(), var):
         return []
     return reg_caps_defines(options, caps)

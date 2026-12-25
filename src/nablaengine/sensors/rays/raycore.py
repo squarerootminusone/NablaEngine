@@ -28,7 +28,9 @@ ID_MASK = (1 << 24) - 1
 from nablaengine.codegen.text import cuh as _cuh
 _cu = _cuh.here(__file__)
 
-SOURCE = _cu.section("raycore.cuh", "source")
+SOURCE = _cu.section("raycore.cuh", "source").replace(
+    "@@RAY_PRIMS@@\n", _cu.load("contact/terrain/ray_prims.cuh"), 1
+)
 
 
 FFI_SOURCE = _cu.section("raycore.cuh", "ffi")

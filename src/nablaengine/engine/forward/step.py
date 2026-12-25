@@ -461,8 +461,8 @@ DKC float c_binvw[NB], c_dinvw[NV], c_floss[NV], c_jrange[NV * 2], c_jlim[NV], c
 {_invw.header(m, collision_geoms(m))}"""
 
 
-STEP_DEVICE = _build_step_device(_cu, forest=True, obb_device=convex.COMMON, convex_device=convex.DEVICE)
-STEP_KERNEL = _build_step_kernel(_cu, forest=True)
+STEP_DEVICE = _build_step_device(_cu, obb_device=convex.COMMON, convex_device=convex.DEVICE)
+STEP_KERNEL = _build_step_kernel(_cu)
 
 
 def extra_constants(m):

@@ -8,15 +8,15 @@ from nablaengine.codegen.text import patch as _patch
 
 
 def _pairs(m):
-    from nablaengine.model import topology as step
-    geoms = step.collision_geoms(m)
+    from nablaengine.model import topology
+    geoms = topology.collision_geoms(m)
     gid = {g: i for i, g in enumerate(geoms)}
     out = []
     for p in range(m.npair):
         mg = float(m.pair_margin[p])
         if mg == 0 or _margin.pair_types(m, p) not in _margin.CONVEX:
             continue
-        g1, g2 = step.pair_order(m, int(m.pair_geom1[p]), int(m.pair_geom2[p]))
+        g1, g2 = topology.pair_order(m, int(m.pair_geom1[p]), int(m.pair_geom2[p]))
         out.append((p, gid[g1], gid[g2], mg))
     return out
 
@@ -33,7 +33,7 @@ def problems(m):
         return []
     out = []
     G = mujoco.mjtGeom
-    from nablaengine.model import topology as model_hooks
+    from nablaengine.model import topology
     bb = (int(G.mjGEOM_BOX), int(G.mjGEOM_BOX))
     sbb = None
     seen = {}
@@ -46,7 +46,7 @@ def problems(m):
         seen[key] = np.float32(mg)
         if mg != 0 and _margin.pair_types(m, p) == bb and not (m.opt.disableflags & mujoco.mjtDisableBit.mjDSBL_NATIVECCD):
             if sbb is None:
-                sbb = model_hooks.sbb_boxbox(m)
+                sbb = topology.sbb_boxbox(m)
             if sbb:
                 out.append((name, "box-box margin on a G1-class model (nablaengine.ccd's box-box path: no margin)"))
     return out
@@ -56,8 +56,8 @@ def constants(m):
     """([c_cvmk, c_cvmv] as float32 arrays, their layout entries) or None without convex-pair margins."""
     if not active(m):
         return None
-    from nablaengine.model import topology as step
-    ng = len(step.collision_geoms(m))
+    from nablaengine.model import topology
+    ng = len(topology.collision_geoms(m))
     kv = {}
     for _, g1, g2, mg in _pairs(m):
         for a, b in ((g1, g2), (g2, g1)):
@@ -79,8 +79,8 @@ def _pmesh_max(m):
 
 def decl(m):
     """The declarations and cvm_margin (inserted after forest_engine.margin's)."""
-    from nablaengine.model import topology as step
-    ng = len(step.collision_geoms(m))
+    from nablaengine.model import topology
+    ng = len(topology.collision_geoms(m))
     n = 2 * len(_pairs(m))
     pm = f"{np.float32(_pmesh_max(m)):.9g}"
     pm = pm if ("." in pm or "e" in pm) else pm + ".0"

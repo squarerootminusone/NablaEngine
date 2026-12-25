@@ -38,8 +38,8 @@ def active(m, terrain=None, surrogate=False, noslip=False):
     """True when DK_ADJ_GEOM_POOL=1 applies to forest model m."""
     if not enabled() or terrain is not None or surrogate or noslip or m.nv > 64:
         return False
-    from nablaengine.model import topology as model_hooks
-    return bool(model_hooks.box_prim(m) or model_hooks.has_sphere_box(m) or model_hooks.has_capsule_box(m))
+    from nablaengine.model import topology
+    return bool(topology.box_prim(m) or topology.has_sphere_box(m) or topology.has_capsule_box(m))
 
 
 HEAD = _cu.section("adj_geom_pool.cuh", "head")
@@ -63,9 +63,9 @@ def apply(src, m, terrain=None, surrogate=False, noslip=False):
     (placed after elliptic / equality / world_params / body_params and BEFORE object_size / rows4095 / con512)."""
     if not active(m, terrain=terrain, surrogate=surrogate, noslip=noslip):
         return src
-    from nablaengine.model import topology as model_hooks
-    bb = bool(model_hooks.box_prim(m))
-    cb = bool(model_hooks.has_sphere_box(m) or model_hooks.has_capsule_box(m))
+    from nablaengine.model import topology
+    bb = bool(topology.box_prim(m))
+    cb = bool(topology.has_sphere_box(m) or topology.has_capsule_box(m))
 
     # 1. Extract exact geom_poses and contact row/zone calculation from adj_contacts (already edited by elliptic/equality)
     adj_fn = "template <bool DBG>\n__device__ __noinline__ void adj_contacts(Adj& s, int lane, float* dbg_in) {\n"

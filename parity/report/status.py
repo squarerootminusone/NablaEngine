@@ -223,9 +223,12 @@ OPEN = [
      "the matrix factorization in the Newton solve, a third of the solver's time"),
     ("Backward kernel size", "264 KB", "of machine code in P2P's backward kernel", "open",
      "move more of the contact and solver code into kernels of their own"),
+    ("Gradients of cylinder contacts", "crash", "on the GPU in m32 and m33, in scenes with convex cylinder contacts "
+     "(m31 is fine)", "open",
+     "the fix is tested (gradients as accurate as m31's) and waits to be merged"),
     ("Backward pass with touching boxes", "63%", "of the backward kernel's samples wait for its code to load, with a "
      "stack of three boxes (14% in P2P)", "open",
-     "compute these contacts' gradients in a separate kernel for all worlds at once, as P2P's contacts already are"),
+     "merge the tested fix: 2.7× faster with the three boxes, same results"),
     ("Contact order", "12%", "faster P2P updates with the hand's box contacts batched across worlds", "open",
      "m26 adds the fixed order (opt-in) and P2P uses it; next, make it the default for every scene"),
     ("Flat plate along a deformable roll", "0.96×", "the roll's plate force at 12 mm (53 N) against the finite-element "

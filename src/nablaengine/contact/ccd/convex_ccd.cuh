@@ -49,15 +49,20 @@ struct CyWsSlot {
   unsigned int* word;
   unsigned int bit;
   unsigned char* p;
+  // Each warp starts at a word of its own and each lane at its own bit, so that a warp gets its 32 slots at once and its
+  // lanes stay together. (All lanes trying the lowest free bit got theirs one after the other and ran on alone from
+  // there: 1 of 32 lanes active, the backward pass of cyl_ccd.xml 12 times slower, S1's 3.5 times)
   __device__ CyWsSlot() {
-    unsigned int sm;
+    unsigned int sm, wp;
     asm volatile("mov.u32 %0, %%smid;" : "=r"(sm));
+    asm volatile("mov.u32 %0, %%warpid;" : "=r"(wp));
     sm %= (unsigned int)g_cy_ws_nsm;
     unsigned int* u = g_cy_ws_used + (size_t)sm * g_cy_ws_words;
-    for (int i = 0;; i = i + 1 < g_cy_ws_words ? i + 1 : 0) {
+    const int lane = threadIdx.x & 31;
+    for (int i = wp % g_cy_ws_words;; i = i + 1 < g_cy_ws_words ? i + 1 : 0) {
       const unsigned int w = *(volatile unsigned int*)&u[i];
       if (w == 0xffffffffu) continue;
-      const int b = __ffs(~w) - 1;
+      const int b = (w >> lane) & 1u ? __ffs(~w) - 1 : lane;
       if (!(atomicOr(&u[i], 1u << b) & (1u << b))) {
         __threadfence();
         word = &u[i]; bit = 1u << b;

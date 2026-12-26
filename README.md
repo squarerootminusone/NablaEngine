@@ -169,7 +169,8 @@ Upstream's full README: [`docs/upstream-README.md`](docs/upstream-README.md).
 - 507 of 524 validation scenes match MuJoCo C or stay within its tolerance, and 466 pass the gradient check (last
   validated at `m26`, on a quarter of the steps). Open cases include piles of objects with nearly tied contacts and
   curved shapes on bumpy terrain.
-- Gradients grow over long rollouts through contact: the median error is 0.1 over 10 steps, but unusable over 150.
+- Gradients can become unusable over long rollouts through contact. With one hand holding a tool, the median error is
+  0.03% over 10 steps and 7% over 150; on two-hand scenes, an older check found it growing without bound past 10 steps.
 - Some hand scenes with stiff contacts differ from MuJoCo C in float32 and match in float64.
 - On the G1, the gradient is 8% slower than upstream 1.0.5.
 

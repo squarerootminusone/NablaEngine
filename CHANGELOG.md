@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased: this fork (squarerootminusone/NablaEngine), m0 to m37
+## Unreleased: this fork (squarerootminusone/NablaEngine), m0 to m36
 
 Changes on top of 1.0.5. Each merge on `main` has a tag (`m0`, `m1`, ...) and was checked against MuJoCo C in float64
 (`parity/`) before it was merged; the [status board](https://paulm.ist/NablaEngine/) lists each one's results.
@@ -51,7 +51,7 @@ Code layout (the compiled code is unchanged):
 - The equality rows are in the engine's text under `#if FEAT_EQUALITY` / `FEAT_CONNECT` instead of string edits in `equality.py`.
 
 Fixes:
-- m37: gradients are exact by default for servos at their force limit (`clamp_kv=1`; the default was 0, MuJoCo Warp's
+- 26 Dec 2026, no new version: gradients are exact by default for servos at their force limit (`clamp_kv=1`; the default was 0, MuJoCo Warp's
   rule, which keeps the servo's damping term there and was off by up to 197% on hands). `clamp_kv=0` gives the old
   gradients. `jax_ffi.FWD_VARIANT` is now `(1, 3)`. The forward step is unchanged.
 - Rays against a robot's visual meshes (depth camera, LiDAR) could miss a hit on unevenly spaced meshes: the mesh's

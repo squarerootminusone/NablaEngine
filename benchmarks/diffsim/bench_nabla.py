@@ -3,7 +3,7 @@ lax.scan; the gradient through the engine's own adjoint (its custom VJP). The MJ
 (nablaengine.envs.convert.to_engine: the arm's base and the hand welded to link 7 fused into their parents, the
 contype / conaffinity contacts written as explicit pairs; the same physics, the same joint and actuator order). Run
 with DK_FP64=0. NABLA_CLAMP_KV=0: the adjoint that keeps the -kv term of servos at their force limit, as MuJoCo Warp's
-does (the default up to m36), built as a second variant; the default, clamp_kv=1, is exact there (docs/api.md)."""
+does (the default until 26 Dec 2026), built as a second variant; the default, clamp_kv=1, is exact there (docs/api.md)."""
 import os
 import sys
 import time

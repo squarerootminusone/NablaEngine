@@ -141,6 +141,8 @@ Tooling:
 - `jax_ffi.OVERFLOW_CONTACTS`, `OVERFLOW_ROWS` and `NONFINITE_*` are back in `jax_ffi` (an earlier cleanup dropped them); `jax64.model` and
   six scripts read names that no longer existed (`scripts/{api,components/actuators,engine,orin,queries}`).
 - The code timeline draws imports to folders and outlines subfolders; files directly in `src/nablaengine/` are their own area.
+- `nablaengine.solver` is now `nablaengine.engine.solver` (only the engine uses it); a built wheel holds every `.cuh`
+  (`sensors/rays/optix/optix_rays.cuh` was missing).
 - `source_check.py` runs again (it looked for `source_matrix.py` in its old folder) and says IDENTICAL when no text changed.
 - `source_matrix.py` finds `docs/configuration.md` again (since the scripts moved it tried every switch at `1` only).
 - `examples/hand_grasp.py`: a hand on an arm closed on a tool, with the gradient checked against finite differences.

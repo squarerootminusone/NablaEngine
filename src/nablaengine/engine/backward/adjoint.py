@@ -152,7 +152,7 @@ def cuda_source(m, max_contacts=None, terrain=None, max_rows=None, params=None, 
     if terrain is not None:
         src = _ter.velocity_grad_out(src, terrain)
         src = _ter.material_engine(src, m, terrain)
-    from nablaengine.solver.newton import solref
+    from nablaengine.engine.solver.newton import solref
     src = solref.apply(src, m)
     from nablaengine.components.bodies import free_gyro
     src = free_gyro.apply(src, m)

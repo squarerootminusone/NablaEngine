@@ -139,7 +139,7 @@
     "src/nablaengine/contact/terrain": "Heightfield & box-tile terrain collision, materials, capbox duals, and foot_offset/sand.",
     "src/nablaengine/contact/passes": "Cooperative and pooled contact/CCD dispatch passes (contact_coop, ccd_coop, adj_geom_pool, defer_cyl).",
     "src/nablaengine/contact/gradients": "Contact adjoint, exact replay, replay guard, and backward contact-gradient surrogates.",
-    "src/nablaengine/solver": "Constraint solver: Newton line search, solref/solimp, and warp-level Cholesky linear algebra.",
+    "src/nablaengine/engine/solver": "Constraint solver: Newton line search, solref/solimp, and warp-level Cholesky linear algebra.",
     "src/nablaengine/engine": "Core kernel assembly: forward step, analytic adjoint backward, codegen hooks, capacity scaling, and per-world params.",
     "src/nablaengine/engine/forward": "Forward physics step kernels (collide, rows, hessian, substep_pre, substep_post) and host launch dispatch.",
     "src/nablaengine/engine/backward": "Analytic adjoint kernels (adj_*.cuh) and forward tape layout.",

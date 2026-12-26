@@ -5,7 +5,7 @@ import math
 import numpy as np
 
 from nablaengine.engine.assembly.cuda_shared import prim_collide_device as _prim_collide_device
-from nablaengine.solver.linalg import linalg as _linalg
+from nablaengine.engine.solver.linalg import linalg as _linalg
 from nablaengine.engine.assembly import rigid_body as _rb
 from nablaengine.engine.assembly import structs as _structs
 from nablaengine.model.topology import collision_geoms
@@ -231,7 +231,7 @@ def build_step_kernel(cu):
         cu.load("engine/forward/hessian.cuh")
         + cu.load("engine/forward/substep_pre.cuh")
         + cu.section("engine/forward/substep_post.cuh", "newton")
-        + cu.load("solver/newton/newton_ls.cuh")
+        + cu.load("engine/solver/newton/newton_ls.cuh")
         + cu.section("engine/forward/substep_post.cuh", "finish")
         + _structs.split_structs()
     )

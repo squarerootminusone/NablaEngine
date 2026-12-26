@@ -301,8 +301,9 @@ def enable(src, m, connect, extra_rows=0):
     src = _patch.slot(src, "equality_tables", header_connect(m, extra_rows) if connect else header(m))
     src = _patch.slot(src, "equality_dev", DEVICE)
     src = _patch.slot(src, "equality_adj", adj_device(m, connect))
-    # (a text edit: other passes copy this line, so it stays one line without #if)
-    return _patch.sub(src, "nlim + c + ", "nlim + NEQR + c + ", what="the adjoint's contact row offset")
+    # (a text edit: other passes copy this line, so it stays one line without #if; cy_pool's pre pass already has)
+    return _patch.sub(src, "nlim + c + ", "nlim + NEQR + c + ", n=2 if "void cyp_pre(" in src else 1,
+                      what="the adjoint's contact row offset")
 
 
 def apply(src, m, nefc_rows):

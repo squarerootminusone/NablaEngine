@@ -130,10 +130,12 @@ def _check_equalities(m0, m, notes, nstate=16, seed=0):
             f"equality rows: efc_pos {d0.efc_pos[e0]} -> {d.efc_pos[e1]}"
     from nablaengine.components.equality import equality
     for e in range(m.neq):
-        if int(m.eq_type[e]) == int(mujoco.mjtEq.mjEQ_CONNECT):
-            a, b = equality.connect_invweight(m0, e), equality.connect_invweight(m, e)
-            if not np.isclose(a, b, rtol=1e-6, atol=0.0):
-                notes.append(f"equality {e}: connect invweight (body_invweight0 sum) {a:.6g} -> {b:.6g}")
+        if int(m.eq_type[e]) in equality._TRIPLES:
+            for rot in range(equality._TRIPLES[int(m.eq_type[e])]):
+                a, b = equality.connect_invweight(m0, e, rot), equality.connect_invweight(m, e, rot)
+                if not np.isclose(a, b, rtol=1e-6, atol=0.0):
+                    notes.append(f"equality {e}: {('connect', 'weld rotation')[rot]} invweight (body_invweight0 sum) "
+                                 f"{a:.6g} -> {b:.6g}")
             continue
         if int(m.eq_type[e]) != int(mujoco.mjtEq.mjEQ_JOINT):
             continue

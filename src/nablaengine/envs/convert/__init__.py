@@ -13,6 +13,7 @@ from dataclasses import dataclass, field
 import mujoco
 import numpy as np
 
+from .mocap import mocap_to_free
 from .rewrite import (
     J, TINY, _connect_invweights, _connect_sites, _inline_includes, _is_general,
     _keep_bounded_inertia, _margin_ok, _name_all, _split_bodies, _zero_refs, mixed,
@@ -189,7 +190,7 @@ def to_engine(xml, assets=None, keep=(), drop_types=(), cone="source", invweight
     if mocap:
         notes.append(f"mocap bodies frozen at their model pose (static, fused into their parents): {mocap} (the "
                      "source's dynamics while mocap_pos / mocap_quat stay at the body pose; the engine has no mocap "
-                     "input)")
+                     "input; mocap_to_free first: poses in qpos)")
     if spec.compiler.boundmass > 0 or spec.compiler.boundinertia > 0:
         _keep_bounded_inertia(spec, m0)
     static_b = [b.name for b in spec.bodies[1:] if not b.joints and b.name]
@@ -260,7 +261,7 @@ def to_engine(xml, assets=None, keep=(), drop_types=(), cone="source", invweight
         nb = m.nbody
         m = spec.compile()
         assert m.nbody == nb
-        notes.append("connect equalities on fused bodies: the source's invweights (custom numeric "
+        notes.append("connect / weld equalities on fused bodies: the source's invweights (custom numeric "
                      "nablaengine_eq_invweight; the engine reads it, MuJoCo C / MuJoCo Warp do not)")
 
     names = lambda mm, obj, n: [mujoco.mj_id2name(mm, obj, i) for i in range(n)]
@@ -280,4 +281,4 @@ def to_engine(xml, assets=None, keep=(), drop_types=(), cone="source", invweight
     return Converted(m, m0, spec.to_xml(), body_map, notes, fused, ginvw)
 
 
-__all__ = ("Converted", "D", "J", "TINY", "mixed", "to_engine")
+__all__ = ("Converted", "D", "J", "TINY", "mixed", "mocap_to_free", "to_engine")

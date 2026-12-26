@@ -1,4 +1,4 @@
-"""Connect equalities in the forest engine's forward (forest_engine.equality), against float64 MuJoCo C (the arbiter)
+"""Connect and weld equalities in the forest engine's forward (forest_engine.equality), against float64 MuJoCo C (the arbiter)
 and MuJoCo Warp (dense Jacobian, primed: its Jdot v at the current velocities):"""
 import argparse
 import json
@@ -129,25 +129,58 @@ def connect_eqs(m):
     return [e for e in range(m.neq) if int(m.eq_type[e]) == int(mujoco.mjtEq.mjEQ_CONNECT) and m.eq_active0[e]]
 
 
+def triples(m):
+    """The row triples in the engine's order: (equality, 0: a connect's or a weld's translation, 1: its rotation)."""
+    W = int(mujoco.mjtEq.mjEQ_WELD)
+    return [(e, r) for e in range(m.neq) if m.eq_active0[e] and int(m.eq_type[e]) in (int(mujoco.mjtEq.mjEQ_CONNECT), W)
+            for r in range(1 + (int(m.eq_type[e]) == W))]
+
+
+def weld_rot(m, d, e):
+    """Weld e's rotation rows from their definition: pos and Jdot v (3 each)."""
+    if int(m.eq_objtype[e]) == int(mujoco.mjtObj.mjOBJ_SITE):
+        s = [int(m.eq_obj1id[e]), int(m.eq_obj2id[e])]
+        b, R = [int(m.site_bodyid[x]) for x in s], [m.site_quat[x] for x in s]
+    else:
+        b, R = [int(m.eq_obj1id[e]), max(int(m.eq_obj2id[e]), 0)], [m.eq_data[e, 6:10], np.array([1.0, 0, 0, 0])]
+
+    def mul(x, y):
+        o = np.zeros(4)
+        mujoco.mju_mulQuat(o, np.asarray(x, float), np.asarray(y, float))
+        return o
+    q1, q2 = (mul(d.xquat[k], r) for k, r in zip(b, R))
+    q2c, w, dw = q2 * [1, -1, -1, -1], [], []
+    for k in b:
+        jr, jd = np.zeros((3, m.nv)), np.zeros((3, m.nv))
+        mujoco.mj_jacBody(m, d, None, jr, k)
+        mujoco.mj_jacDot(m, d, None, jd, d.xpos[k], k)
+        w.append(jr @ d.qvel); dw.append(jd @ d.qvel)
+    r, ts = w[0] - w[1], float(m.eq_data[e, 10])
+    mid = np.r_[-0.5 * r @ r, dw[0] - dw[1] + np.cross(w[0], w[1])]
+    return ts * mul(q2c, q1)[1:], 0.5 * ts * mul(mul(q2c, mid), q1)[1:]
+
+
 def points(m, d, e):
-    """(p1, b1, p2, b2) of connect e (MuJoCo C kinematics in d)."""
+    """(p1, b1, p2, b2) of connect or weld e (MuJoCo C kinematics in d)."""
     if int(m.eq_objtype[e]) == int(mujoco.mjtObj.mjOBJ_SITE):
         s1, s2 = int(m.eq_obj1id[e]), int(m.eq_obj2id[e])
         return d.site_xpos[s1].copy(), int(m.site_bodyid[s1]), d.site_xpos[s2].copy(), int(m.site_bodyid[s2])
     b1, b2 = int(m.eq_obj1id[e]), max(int(m.eq_obj2id[e]), 0)
-    p1 = d.xpos[b1] + d.xmat[b1].reshape(3, 3) @ m.eq_data[e, 0:3]
-    p2 = d.xpos[b2] + d.xmat[b2].reshape(3, 3) @ m.eq_data[e, 3:6]
+    i, j = (3, 0) if int(m.eq_type[e]) == int(mujoco.mjtEq.mjEQ_WELD) else (0, 3)
+    p1 = d.xpos[b1] + d.xmat[b1].reshape(3, 3) @ m.eq_data[e, i:i + 3]
+    p2 = d.xpos[b2] + d.xmat[b2].reshape(3, 3) @ m.eq_data[e, j:j + 3]
     return p1, b1, p2, b2
 
 
 def residual(m, d, q):
     d.qpos[:] = q
     mujoco.mj_kinematics(m, d)
-    return [float(np.linalg.norm(np.subtract(*points(m, d, e)[::2]))) for e in connect_eqs(m)]
+    mujoco.mj_comPos(m, d)
+    return [float(np.linalg.norm(weld_rot(m, d, e)[0] if r else np.subtract(*points(m, d, e)[::2]))) for e, r in triples(m)]
 
 
 def c_rows(m, q, v):
-    """MuJoCo C's connect rows at each state: pos, D, aref (3 each), J (3, nv) and Jdot v (3), per connect."""
+    """MuJoCo C's connect and weld rows at each state: pos, D, aref (3 each), J (3, nv) and Jdot v (3), per triple."""
     jac0 = int(m.opt.jacobian)
     m.opt.jacobian = mujoco.mjtJacobian.mjJAC_DENSE
     d = mujoco.MjData(m)
@@ -158,8 +191,8 @@ def c_rows(m, q, v):
             mujoco.mj_forward(m, d)
             J = d.efc_J.reshape(d.nefc, m.nv)
             rows = []
-            for e in connect_eqs(m):
-                r = np.nonzero((d.efc_type == mujoco.mjtConstraint.mjCNSTR_EQUALITY) & (d.efc_id == e))[0]
+            for e, rot in triples(m):
+                r = np.nonzero((d.efc_type == mujoco.mjtConstraint.mjCNSTR_EQUALITY) & (d.efc_id == e))[0][3 * rot:][:3]
                 assert len(r) == 3
                 p1, b1, p2, b2 = points(m, d, e)
                 jd = np.zeros(3)
@@ -167,6 +200,8 @@ def c_rows(m, q, v):
                     jp = np.zeros((3, m.nv))
                     mujoco.mj_jacDot(m, d, jp, None, p, b)
                     jd += sg * jp @ d.qvel
+                if rot:
+                    jd = weld_rot(m, d, e)[1]
                 rows.append(dict(pos=d.efc_pos[r].copy(), D=d.efc_D[r].copy(), aref=d.efc_aref[r].copy(),
                                  J=J[r].copy(), vel=J[r] @ d.qvel, jdv=jd))
             out.append(rows)
@@ -360,7 +395,7 @@ def main():
     warm = jnp.zeros((nd_, m.nv), jnp.float32)
     qq, vv = jnp.asarray(qd), jnp.asarray(vd)
     de = mujoco.MjData(mo)
-    res_e = np.zeros((nd_, len(connect_eqs(mo))))
+    res_e = np.zeros((nd_, len(triples(mo))))
     finite = True
     for k in range(a.drift_steps // 10):
         qq, vv, warm = engine_step(m, info, qq, vv, jnp.asarray(ud), substeps=10, warm=warm)

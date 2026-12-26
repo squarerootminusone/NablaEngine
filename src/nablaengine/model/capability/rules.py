@@ -159,7 +159,7 @@ def _check_options_and_constraints(ctx, add):
     tbad = tendon.check(m)
     spatial = [t for t, why in tbad if why.startswith("spatial")]
     add("H25", not spatial and m.nmocap == 0 and m.nflex == 0 and m.nplugin == 0,
-        "no mocap bodies, flexes or plugins; spatial tendons (site paths, pulleys, sphere / cylinder wrapping with side "
+        "no mocap bodies (envs.convert.mocap_to_free turns them into state), flexes or plugins; spatial tendons (site paths, pulleys, sphere / cylinder wrapping with side "
         "sites: forest_engine.spatial) with a Jacobian support of at most 32 dofs, path bodies with one joint each, "
         "no armature (fixed tendons: H25t; equality constraints: H25e)",
         dict(spatial_tendons=spatial[:8], nmocap=int(m.nmocap), nflex=int(m.nflex), nplugin=int(m.nplugin)))
@@ -170,9 +170,9 @@ def _check_options_and_constraints(ctx, add):
         "actuators: T5)", dict(ntendon=int(m.ntendon), bad=[b for b in tbad if not b[1].startswith("spatial")][:8]))
     eqbad = _eq.check(m)
     add("H25e", not eqbad, "equality constraints: joint equalities (mjEQ_JOINT) between hinge / slide joints with ref 0, "
-        "connect equalities (mjEQ_CONNECT, body or site objects, active at build, at most 32 dofs on their chains) and "
-        "tendon equalities on fixed tendons (mjEQ_TENDON, active at build) "
-        "(forest_engine.equality, forest_engine.tendon; no weld or flex equalities yet)",
+        "connect equalities and welds (mjEQ_CONNECT, mjEQ_WELD; body or site objects, active at build, at most 32 dofs "
+        "on their chains) and tendon equalities on fixed tendons (mjEQ_TENDON, active at build) "
+        "(forest_engine.equality, forest_engine.tendon; no flex equalities)",
         dict(neq=int(m.neq), bad=eqbad[:8]))
     srbad = _sr.problems(m)
     add("T13", not srbad, "solref in MuJoCo's standard (time constant, damping ratio: both > 0) or direct (-stiffness, "

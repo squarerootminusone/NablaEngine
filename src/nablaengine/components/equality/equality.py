@@ -1,5 +1,5 @@
-"""Equality constraints in the forest engine: joint equalities (mjEQ_JOINT) and connect equalities (mjEQ_CONNECT),
-forward rows and their adjoint."""
+"""Equality constraints in the forest engine: joint equalities (mjEQ_JOINT), connect equalities (mjEQ_CONNECT) and
+welds (mjEQ_WELD: two row triples of the connect tables, translation and rotation), forward rows and their adjoint."""
 import mujoco
 import numpy as np
 from nablaengine.codegen.text import cuh as _cuh
@@ -24,7 +24,7 @@ def check(m):
     for e in range(m.neq):
         name = mujoco.mj_id2name(m, mujoco.mjtObj.mjOBJ_EQUALITY, e) or str(e)
         t = int(m.eq_type[e])
-        if t == int(mujoco.mjtEq.mjEQ_CONNECT):
+        if t in _TRIPLES:
             bad += [(name, why) for why in _check_connect(m, e)]
             continue
         if t == int(mujoco.mjtEq.mjEQ_TENDON):
@@ -47,31 +47,49 @@ def check(m):
     return bad
 
 
+_TRIPLES = {int(mujoco.mjtEq.mjEQ_CONNECT): 1, int(mujoco.mjtEq.mjEQ_WELD): 2}  # row triples per equality
+
+
+def is_weld(m, e):
+    return int(m.eq_type[e]) == int(mujoco.mjtEq.mjEQ_WELD)
+
+
 def _connect_bodies(m, e):
+    """(body 1, body 2, the anchor in each body's frame) of connect or weld e."""
     if int(m.eq_objtype[e]) == int(mujoco.mjtObj.mjOBJ_SITE):
         s1, s2 = int(m.eq_obj1id[e]), int(m.eq_obj2id[e])
         return (int(m.site_bodyid[s1]), int(m.site_bodyid[s2]), np.array(m.site_pos[s1], float),
                 np.array(m.site_pos[s2], float))
-    return (int(m.eq_obj1id[e]), max(int(m.eq_obj2id[e]), 0), np.array(m.eq_data[e, 0:3], float),
-            np.array(m.eq_data[e, 3:6], float))
+    first, second = (slice(3, 6), slice(0, 3)) if is_weld(m, e) else (slice(0, 3), slice(3, 6))
+    return (int(m.eq_obj1id[e]), max(int(m.eq_obj2id[e]), 0), np.array(m.eq_data[e, first], float),
+            np.array(m.eq_data[e, second], float))
+
+
+def _weld_quats(m, e):
+    """The constant rotations of weld e's frames in body 1 and body 2 (8,): the sites' quats, or relpose and none."""
+    if int(m.eq_objtype[e]) == int(mujoco.mjtObj.mjOBJ_SITE):
+        q = [np.array(m.site_quat[int(s)], float) for s in (m.eq_obj1id[e], m.eq_obj2id[e])]
+    else:
+        q = [np.array(m.eq_data[e, 6:10], float), np.array([1.0, 0.0, 0.0, 0.0])]
+    return np.concatenate([x / np.linalg.norm(x) for x in q])
 
 
 from nablaengine.model.topology import chain_dofs as _chain_dofs
 
 
 def _check_connect(m, e):
-    why = []
+    why, kind = [], "weld" if is_weld(m, e) else "connect"
     if int(m.eq_objtype[e]) not in (int(mujoco.mjtObj.mjOBJ_BODY), int(mujoco.mjtObj.mjOBJ_XBODY),
                                     int(mujoco.mjtObj.mjOBJ_SITE)):
-        return ["connect: objects other than bodies / sites"]
+        return [f"{kind}: objects other than bodies / sites"]
     if not m.eq_active0[e]:
-        why.append("connect inactive at build (eq_active0 = 0)")
+        why.append(f"{kind} inactive at build (eq_active0 = 0)")
     b1, b2, _, _ = _connect_bodies(m, e)
     if b1 == b2:
-        why.append("connect: both objects on one body")
+        why.append(f"{kind}: both objects on one body")
     nd = len(set(_chain_dofs(m, b1)) | set(_chain_dofs(m, b2)))
     if nd > 32:
-        why.append(f"connect: {nd} dofs on its chains (at most 32)")
+        why.append(f"{kind}: {nd} dofs on its chains (at most 32)")
     return why
 
 
@@ -91,39 +109,42 @@ def rows(m):
 
 
 INVW_NUMERIC = "nablaengine_eq_invweight"
+INVW_ROT_NUMERIC = "nablaengine_eq_invweight_rot"
 
 
-def _invw_override(m):
-    i = mujoco.mj_name2id(m, mujoco.mjtObj.mjOBJ_NUMERIC, INVW_NUMERIC)
+def _invw_override(m, numeric=INVW_NUMERIC):
+    i = mujoco.mj_name2id(m, mujoco.mjtObj.mjOBJ_NUMERIC, numeric)
     if i < 0:
         return None
     adr, n = int(m.numeric_adr[i]), int(m.numeric_size[i])
     if n != m.neq:
-        raise ValueError(f"custom numeric {INVW_NUMERIC}: size {n}, the model has {m.neq} equalities")
+        raise ValueError(f"custom numeric {numeric}: size {n}, the model has {m.neq} equalities")
     return np.array(m.numeric_data[adr:adr + n], np.float64)
 
 
-def connect_invweight(m, e):
-    """Connect e's invweight: body_invweight0[b1, 0] + body_invweight0[b2, 0] (MuJoCo C: the bodies themselves, also
-    for a site's body), or the custom numeric INVW_NUMERIC's value."""
-    ov = _invw_override(m)
+def connect_invweight(m, e, rot=0):
+    """Connect or weld e's invweight: body_invweight0[b1, rot] + body_invweight0[b2, rot] (MuJoCo C: the bodies
+    themselves, also for a site's body; rot 1: a weld's rotation rows), or the value of the custom numeric INVW_NUMERIC
+    (rotation: INVW_ROT_NUMERIC)."""
+    ov = _invw_override(m, INVW_ROT_NUMERIC if rot else INVW_NUMERIC)
     if ov is not None and ov[e] >= 0:
         return float(ov[e])
     b1, b2, _, _ = _connect_bodies(m, e)
-    return float(m.body_invweight0[b1, 0] + m.body_invweight0[b2, 0])
+    return float(m.body_invweight0[b1, rot] + m.body_invweight0[b2, rot])
 
 
 def connects(m):
-    """The connect equalities that get rows, in equality order (none for a model whose flags disable equalities):
+    """The row triples of the connect and weld equalities, in equality order: one per connect, two per weld (none for a model whose flags disable equalities):
     [dict(e, b1, b2, a1, a2, solref, solimp, invw, dofs (the support: both chains' dofs, ascending), side (bit 0: on
     chain 1, bit 1: on chain 2), par (support index of each dof's parent dof, -1: none), tw (support index of the twist
     whose cross product gives dS/dt: the parent's, a free root's rotations the root's last dof; -1: dS/dt = 0), k1, k2
-    (support index of the twist of body 1 / 2: its last dof; -1: the world))]."""
+    (support index of the twist of body 1 / 2: its last dof; -1: the world), weld (0: a connect, 1: a weld's translation,
+    2: its rotation), rq (a weld: _weld_quats), ts (its torquescale))]."""
     if m.neq == 0 or disabled(m):
         return []
     out = []
     for e in range(m.neq):
-        if not m.eq_active0[e] or int(m.eq_type[e]) != int(mujoco.mjtEq.mjEQ_CONNECT):
+        if not m.eq_active0[e] or int(m.eq_type[e]) not in _TRIPLES:
             continue
         b1, b2, a1, a2 = _connect_bodies(m, e)
         c1, c2 = set(_chain_dofs(m, b1)), set(_chain_dofs(m, b2))
@@ -141,14 +162,19 @@ def connects(m):
             else:
                 tw.append(par[-1])
         last = lambda b: pos[int(m.body_dofadr[b]) + int(m.body_dofnum[b]) - 1] if b > 0 else -1
-        out.append(dict(e=e, b1=b1, b2=b2, a1=a1, a2=a2, solref=np.array(m.eq_solref[e]),
-                        solimp=np.array(m.eq_solimp[e]), invw=connect_invweight(m, e), dofs=dofs, side=side, par=par,
-                        tw=tw, k1=last(b1), k2=last(b2)))
+        row = dict(e=e, b1=b1, b2=b2, a1=a1, a2=a2, solref=np.array(m.eq_solref[e]), solimp=np.array(m.eq_solimp[e]),
+                   invw=connect_invweight(m, e), dofs=dofs, side=side, par=par, tw=tw, k1=last(b1), k2=last(b2), weld=0,
+                   rq=np.array([1.0, 0, 0, 0] * 2), ts=1.0)
+        if is_weld(m, e):
+            row.update(weld=1, rq=_weld_quats(m, e), ts=float(m.eq_data[e, 10]))
+            out += [row, dict(row, weld=2, invw=connect_invweight(m, e, rot=1))]
+        else:
+            out.append(row)
     return out
 
 
 def nrows(m):
-    """The equality rows of the model: 1 per joint equality, 3 per connect."""
+    """The equality rows of the model: 1 per joint equality, 3 per connect, 6 per weld."""
     return len(rows(m)) + 3 * len(connects(m))
 
 
@@ -244,7 +270,12 @@ def header_connect(m, extra_rows=0):
                   "anchors in the bodies' frames")
             + tab("float", "c_ecinvw", c1, _floats(c["invw"] for c in cs))
             + tab("float", "c_ecsolref", 2 * c1, _floats(x for c in cs for x in c["solref"]))
-            + tab("float", "c_ecsolimp", 5 * c1, _floats(x for c in cs for x in c["solimp"])))
+            + tab("float", "c_ecsolimp", 5 * c1, _floats(x for c in cs for x in c["solimp"]))
+            + ("" if not any(c["weld"] for c in cs) else
+               tab("int", "c_ecw", c1, _ints(c["weld"] for c in cs), "0 connect, 1 a weld's translation, 2 its rotation")
+               + tab("float", "c_ecrq", 8 * c1, _floats(x for c in cs for x in c["rq"]),
+                     "the weld frames' constant rotations in bodies 1, 2")
+               + tab("float", "c_ects", c1, _floats(c["ts"] for c in cs), "torquescale")))
 
 
 DEVICE = _cu.section("equality.cuh", "dev")
@@ -298,6 +329,8 @@ def enable(src, m, connect, extra_rows=0):
     src = _patch.feature(src, "EQUALITY")
     if connect:
         src = _patch.feature(src, "CONNECT")
+        if any(c["weld"] for c in connects(m)):
+            src = _patch.feature(src, "WELD")
     src = _patch.slot(src, "equality_tables", header_connect(m, extra_rows) if connect else header(m))
     src = _patch.slot(src, "equality_dev", DEVICE)
     src = _patch.slot(src, "equality_adj", adj_device(m, connect))

@@ -28,6 +28,7 @@
   "module_roots": ["src/", "parity/", ""],
   "pkg_roots": ["src/", "parity/"],
   "cuh_dirs": ["src/nablaengine", "src/nablaengine/cuda_src"],
+  "imports_to": "folders",
   "default_tags": [
     "v0.1.0", "v0.2.0", "v1.0.0", "v1.0.5", "mimic-v1",
     "m0", "m1", "m2", "m3", "m4", "m5", "m6", "m7", "m8", "m9",

@@ -160,26 +160,45 @@ __device__ __forceinline__ void cyf_tangent(int c, const float* p1, const float*
   }
   for (int k = 0; k < 3; k++) dp[k] = q[k] + (c ? -0.5f : 0.5f) * (*dd * n[k] + dist * dn[k]);
 }
-// the rule's tangents in a dual pass's contacts (directions j0 .. j0 + CY_NT - 1); their values stay
+// the pair's contacts by the forward's own search (its precision: a single precision replay lands on other points of the
+// rim), with the rule's tangents along directions j0 .. j0 + CY_NT - 1; false, d untouched, where the rule does not apply
 #if CY_NT > 1
+#define CYF_T DN
 #define CYF_D(x, k) DN_D(x, k)
 #else
+#define CYF_T D1
 #define CYF_D(x, k) ((x).d)
 #endif
-__device__ __noinline__ void cyf_hold(cycd::Sink& d, int t1, const float* p1, const float* R1, int t2, const float* p2,
-                                      const float* R2, int j0) {
-  for (int i = 0; i < d.n; i++) {
-    const float n[3] = {d.nrm[i][0].v, d.nrm[i][1].v, d.nrm[i][2].v};
-    const float pos[3] = {d.pos[i][0].v, d.pos[i][1].v, d.pos[i][2].v};
-    const int c = cyf_held(t1, R1, t2, R2, n);
-    if (c < 0) continue;
+#if CY_HAS_DOUBLE
+#define CYF_PAIR cyc_pair_b
+#else
+#define CYF_PAIR cyc_pair_r
+#endif
+__device__ __noinline__ bool cyf_pair(int t1, int g1, const float* p1, const float* q1, const float* s1, int t2, int g2,
+                                      const float* p2, const float* q2, const float* s2, int j0, cycd::Sink& d) {
+  if (!((t1 == 5 && t2 == 3) || (t1 == 3 && t2 == 5))) return false;
+  CSink o;
+  CYF_PAIR(t1, g1, p1, q1, s1, t2, g2, p2, q2, s2, o);
+  float R1[9], R2[9];
+  quat2mat(q1, R1);
+  quat2mat(q2, R2);
+  int c = -1;
+  for (int i = 0; i < o.n; i++)
+    if ((c = cyf_held(t1, R1, t2, R2, o.fr[i])) < 0) return false;
+  if (c < 0) return false;
+  d.n = o.n; d.unsupported = o.unsupported;
+  for (int i = 0; i < o.n; i++) {
+    d.slot[i] = o.slot[i]; d.dist[i] = CYF_T(o.dist[i]);
+    for (int t = 0; t < 3; t++) { d.pos[i][t] = CYF_T(o.pos[i][t]); d.nrm[i][t] = CYF_T(o.fr[i][t]); }
+    for (int t = 0; t < 9; t++) d.fr[i][t] = CYF_T(o.fr[i][t]);
     for (int k = 0; k < CY_NT; k++) {
       float dd, dp[3], dn[3];
-      cyf_tangent(c, p1, R1, p2, R2, d.dist[i].v, pos, n, j0 + k, &dd, dp, dn);
+      cyf_tangent(c, p1, R1, p2, R2, o.dist[i], o.pos[i], o.fr[i], j0 + k, &dd, dp, dn);
       CYF_D(d.dist[i], k) = dd;
       for (int t = 0; t < 3; t++) { CYF_D(d.pos[i][t], k) = dp[t]; CYF_D(d.nrm[i][t], k) = dn[t]; }
     }
   }
+  return true;
 }
 #endif
 
@@ -319,6 +338,32 @@ __device__ __noinline__ int cyc_adj(int t1, const float* p1, const float* q1, co
   CyRec lrec;
   if (!rec) { rec = &lrec; rec->kind = -1; }
   const int g1 = (int)(s1 - c_gsize) / 3, g2 = (int)(s2 - c_gsize) / 3;
+#ifdef CY_FLAT_ADJ
+  {
+    cycd::Sink d;
+    float nb[3];
+    int c = -1;
+    if (cyf_pair(t1, g1, p1, q1, s1, t2, g2, p2, q2, s2, 0, d))
+      for (int i = 0; i < d.n; i++) if (d.slot[i] == slot) c = i;
+    if (c >= 0) {
+      rec->kind = 0;
+      rec->dist = *dist = d.dist[c].v;
+      for (int k = 0; k < 3; k++) rec->pos[k] = pos[k] = d.pos[c][k].v;
+      for (int k = 0; k < 9; k++) rec->fr[k] = fr[k] = d.fr[c][k].v;
+      if (!cot) return 0;
+      make_frame_vjp(fr, cot + 4, nb);
+      for (int j0 = 0; j0 < 12; j0 += CY_NT) {
+        if (j0) cyf_pair(t1, g1, p1, q1, s1, t2, g2, p2, q2, s2, j0, d);
+        for (int k = 0; k < CY_NT; k++) {
+          float gj = cot[0] * CYF_D(d.dist[c], k);
+          for (int t = 0; t < 3; t++) gj += cot[1 + t] * CYF_D(d.pos[c][t], k) + nb[t] * CYF_D(d.nrm[c][t], k);
+          gb[j0 + k] = gj;
+        }
+      }
+      return 0;
+    }
+  }
+#endif
   if (cot && rec->kind >= 0) {
     *dist = rec->dist;
     for (int k = 0; k < 3; k++) pos[k] = rec->pos[k];
@@ -375,9 +420,6 @@ __device__ __noinline__ int cyc_adj(int t1, const float* p1, const float* q1, co
     cycd::Sink d;
     cycd::cy_pair(cyc_cgeom<cycd::CGeom, DN>(t1, g1, P1, Q1, S1), cyc_cgeom<cycd::CGeom, DN>(t2, g2, P2, Q2, S2), d,
                   use ? rec : nullptr, use);
-#ifdef CY_FLAT_ADJ
-    cyf_hold(d, t1, p1, R1, t2, p2, R2, j0);
-#endif
     int cd = -1;
     for (int i = 0; i < d.n; i++) if (d.slot[i] == slot) cd = i;
     for (int k = 0; k < CY_NT; k++) {
@@ -408,9 +450,6 @@ __device__ __noinline__ int cyc_adj(int t1, const float* p1, const float* q1, co
     cycd::Sink d;
     cycd::cy_pair(cyc_cgeom<cycd::CGeom, D1>(t1, g1, P1, Q1, S1), cyc_cgeom<cycd::CGeom, D1>(t2, g2, P2, Q2, S2), d,
                   use ? rec : nullptr, use);
-#ifdef CY_FLAT_ADJ
-    cyf_hold(d, t1, p1, R1, t2, p2, R2, j);
-#endif
     int cd = -1;
     for (int i = 0; i < d.n; i++) if (d.slot[i] == slot) cd = i;
     if (cd < 0) { gb[j] = 0.f; continue; }

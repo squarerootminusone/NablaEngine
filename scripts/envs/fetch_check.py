@@ -152,12 +152,18 @@ def main():
         mujoco.mj_kinematics(mm, dd)
         return W[w] @ np.r_[dd.qpos[A:A + 3], dd.qvel[nv0 - 6:nv0 - 3] * 0.1, dd.site_xpos[sg]]
 
-    eps, eu, evv = 1e-6, [], []
+    # (the puck's contact points jump under tiny changes: the better of two steps, both far above the jumps; its vertical
+    # speed is left out, a step of it lifts the puck off the table)
+    eu, evv = [], []
     for w in range(len(pick)):
-        fu = [(c_loss(w, u0[w] + eps * e, v0[w]) - c_loss(w, u0[w] - eps * e, v0[w])) / (2 * eps) for e in np.eye(4)[:3]]
-        fv = [(c_loss(w, u0[w], v0[w] + eps * e) - c_loss(w, u0[w], v0[w] - eps * e)) / (2 * eps) for e in np.eye(3)]
-        eu.append(np.abs(gu[w, :3] - fu).max() / max(np.abs(fu).max(), 1e-3))
-        evv.append(np.abs(gv[w] - fv).max() / max(np.abs(fv).max(), 1e-3))
+        du, dv = [], []
+        for eps in (1e-4, 1e-3):
+            fu = [(c_loss(w, u0[w] + eps * e, v0[w]) - c_loss(w, u0[w] - eps * e, v0[w])) / (2 * eps) for e in np.eye(4)[:3]]
+            fv = [(c_loss(w, u0[w], v0[w] + eps * e) - c_loss(w, u0[w], v0[w] - eps * e)) / (2 * eps) for e in np.eye(3)[:2]]
+            du.append(np.abs(gu[w, :3] - fu).max() / max(np.abs(fu).max(), 1e-3))
+            dv.append(np.abs(gv[w, :2] - fv).max() / max(np.abs(fv).max(), 1e-3))
+        eu.append(min(du))
+        evv.append(min(dv))
     n1 = int(hit[pick].sum())
     rep["gradient_vs_C"] = dict(action_pushed=st(eu[:n1]), action_free=st(eu[n1:]), puck_velocity_pushed=st(evv[:n1]),
                                 puck_velocity_free=st(evv[n1:]))
@@ -178,8 +184,9 @@ def main():
         for _ in range(5):
             jax.block_until_ready(fn(U, s))
         rep[f"ms_per_control_step_{name}"] = (time.time() - t0) / 5 / 12 * 1e3
-    gr = np.asarray(g(U, s)[1])
-    rep["rollout_gradient"] = dict(finite=bool(np.isfinite(gr).all()), largest=float(np.abs(gr).max()))
+    gr = np.abs(np.asarray(g(U, s)[1])).max((0, 2))
+    rep["rollout_gradient"] = dict(finite=bool(np.isfinite(gr).all()), worlds_over_1=int((gr > 1).sum()),
+                                   **st(gr))
     from nablaengine import jax_ffi
     rep["diagnostics"] = {k: (v if isinstance(v, (int, float, str)) else str(v)) for k, v in jax_ffi.read_diagnostics().items()}
     txt = json.dumps(rep, indent=1)

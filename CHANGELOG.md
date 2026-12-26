@@ -22,7 +22,8 @@ New:
 - m10: capsule-shaped objects.
 - Weld equalities, with gradients; mocap bodies as part of the state (`envs.convert.mocap_to_free`).
 - Gymnasium-Robotics' FetchSlide (`fetch-slide`, `fetch-slide-dense`).
-- Opt-in gradients for cylinders lying flat on boxes (`nablaengine_convex_grad64`, `nablaengine_flat_cylinder`).
+- Opt-in gradients for cylinders lying flat on boxes (`nablaengine_convex_grad64`, `nablaengine_flat_cylinder`) and
+  for mesh contacts (`nablaengine_held_mesh`).
 - m14: no-slip with the elliptic cone, on models up to 128 joints.
 - m24: soft joints (`DK_SOFT_JOINT`; joint user words `k3`, `eta`): a cubic spring and friction loss that grows with
   the spring force, the spring implicit.

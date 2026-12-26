@@ -54,17 +54,21 @@ NT_HEAD = """#ifndef CY_NT
 
 ADJ_FN = _cu.section("convex_ccd_adj.cuh", "adj")
 GRAD64 = "nablaengine_convex_grad64"  # the custom numeric of grad64
-FLAT = "nablaengine_flat_cylinder"  # the custom numeric of flat_head: a tilt in rad
+FLAT = "nablaengine_flat_cylinder"  # the custom numerics of flat_head: a tilt in rad
+HELD_MESH = "nablaengine_held_mesh"  # and 1
 
 
 def flat_head(m):
-    """The define of the backward rule for cylinders standing flat on a box face (convex_ccd_adj.cuh's cyf_held) where
-    the model has the custom numeric FLAT > 0; "" without it: the exact derivative."""
-    i = mujoco.mj_name2id(m, mujoco.mjtObj.mjOBJ_NUMERIC, FLAT)
-    eps = float(m.numeric_data[int(m.numeric_adr[i])]) if i >= 0 else 0.0
+    """The defines of the backward rules that hold contact points on one geom (convex_ccd_adj.cuh's cyf_held): cylinders
+    standing flat on a box face where the model has the custom numeric FLAT > 0, and a mesh against a box or a mesh, on
+    a face of either, with HELD_MESH = 1; "" without them: the exact derivative."""
+    def num(name):
+        i = mujoco.mj_name2id(m, mujoco.mjtObj.mjOBJ_NUMERIC, name)
+        return float(m.numeric_data[int(m.numeric_adr[i])]) if i >= 0 else 0.0
+    eps = num(FLAT)
     if not 0 <= eps <= 0.5:
         raise ValueError(f"custom numeric {FLAT} = {eps}: a tilt from 0 (off) to 0.5 rad")
-    return f"#define CY_FLAT_ADJ {eps:.6f}f\n" if eps else ""
+    return (f"#define CY_FLAT_ADJ {eps:.6f}f\n" if eps else "") + ("#define CY_HELD_MESH 1\n" if num(HELD_MESH) else "")
 
 
 def grad64(m):

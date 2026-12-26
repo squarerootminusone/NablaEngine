@@ -9,7 +9,7 @@ from pathlib import Path
 import mujoco
 import numpy as np
 
-from nablaengine.contact.ccd.convex_ccd import FLAT, GRAD64
+from nablaengine.contact.ccd.convex_ccd import FLAT, GRAD64, HELD_MESH
 from nablaengine.envs.convert import mocap_to_free
 from nablaengine.envs.tasks.dmc import Spec
 
@@ -106,8 +106,8 @@ class FetchSlide(Spec):
             self.left_out = _exclude(root, m)
             xml = ET.tostring(root, encoding="unicode")
         root = ET.fromstring(mocap_to_free(xml, assets)[0])
-        custom = ET.SubElement(root, "custom")  # (the puck's gradients: docs/engines.md, "Convex contacts of flat cylinders")
-        for name, value in ((GRAD64, "1"), (FLAT, "0.1")):
+        custom = ET.SubElement(root, "custom")  # (backward pass only: docs/engines.md, "Convex contacts of flat cylinders")
+        for name, value in ((GRAD64, "1"), (FLAT, "0.1"), (HELD_MESH, "1")):
             ET.SubElement(custom, "numeric", name=name, data=value)
         return ET.tostring(root, encoding="unicode"), assets
 

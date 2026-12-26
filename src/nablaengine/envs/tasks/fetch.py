@@ -9,7 +9,7 @@ from pathlib import Path
 import mujoco
 import numpy as np
 
-from nablaengine.contact.ccd.convex_ccd import GRAD64
+from nablaengine.contact.ccd.convex_ccd import FLAT, GRAD64
 from nablaengine.envs.convert import mocap_to_free
 from nablaengine.envs.tasks.dmc import Spec
 
@@ -105,7 +105,9 @@ class FetchSlide(Spec):
             self.left_out = _exclude(root, m)
             xml = ET.tostring(root, encoding="unicode")
         root = ET.fromstring(mocap_to_free(xml, assets)[0])
-        ET.SubElement(ET.SubElement(root, "custom"), "numeric", name=GRAD64, data="1")
+        custom = ET.SubElement(root, "custom")  # (the puck's gradients: docs/engines.md, "Convex contacts of flat cylinders")
+        for name, value in ((GRAD64, "1"), (FLAT, "0.1")):
+            ET.SubElement(custom, "numeric", name=name, data=value)
         return ET.tostring(root, encoding="unicode"), assets
 
     def adjust_model(self, m):
@@ -160,7 +162,7 @@ class FetchSlide(Spec):
         quat = quat / o.norm(quat)[:, None]
         q = o.concat([s.qpos[:, :self.nq0], F.xpos[:, b] + self.REACH * u[:, :3], quat], -1)
         v = o.concat([s.qvel[:, :self.nv0], o.zeros((q.shape[0], 6))], -1)
-        return q, v, o.zeros((q.shape[0], 0))
+        return q, v, u[:, :0]
 
     def settle(self, env, q, v):
         """block_gripper: the fingers' positions are set back to 0 after every control step."""

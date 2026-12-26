@@ -102,8 +102,11 @@ Backward-only relaxations for contact-rich scenes: `init(contact_surrogate=True)
 
 A float32 build searches convex contacts in float64 forward and in float32 backward. A cylinder that lies flat on a box
 has no unique contact points: the two searches end on different points of its rim, and gradients can grow without bound
-over a few substeps. The custom numeric `nablaengine_convex_grad64` = 1 runs the backward search in float64 too. The
-forward is unchanged.
+over a few substeps. Two custom numerics of the model, for the backward pass only (the forward is unchanged):
+
+- `nablaengine_convex_grad64` = 1: the backward search in float64 too, for every convex pair.
+- `nablaengine_flat_cylinder` = a tilt in rad (0.1 for a puck): while a cylinder stands on its flat end on a box face,
+  tilted less than that, its contact points stay fixed on it in the derivative.
 
 ## Large models (experimental)
 

@@ -130,10 +130,13 @@ Measured: exact-mode gradients against float64 MuJoCo C, median relative error 1
 
 A contact's support (the dofs on one of its two bodies' chains) may have up to 32 dofs (`T11`).
 
-### `DK_FOREST_CHOL_BLK=1` (experimental)
+### Models of 49 to 64 dofs: `DK_FOREST_CHOL_BLK`
 
-For models with `44 <= nv <= 64`, factor `M` and the Newton Hessian with the register-blocked dense factor used beyond
-64 dofs. Faster on V100 from 44 dofs (forward 0.85x at 48 dofs, 0.21x at 64); results equal to float rounding.
+By default (`auto`) models with `49 <= nv <= 64` factor `M` and the Newton Hessian with the register-blocked dense factor
+used beyond 64 dofs; `1` uses it from 44 dofs, `0` turns it off. Faster on V100 from 44 dofs (forward 0.85x at 48 dofs,
+0.21x at 64). On a GH200, a training update of a G1 with two hands (64 dofs) takes 0.66x the time; on an RTX PRO 6000, a
+step of an arm, a hand and loose boxes (60 dofs) 0.63x. From 49 dofs the results are bitwise those of `0`; at 44 to 48
+dofs they are equal to float rounding.
 
 ### Capacity diagnostics (experimental)
 

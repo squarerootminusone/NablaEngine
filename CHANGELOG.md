@@ -51,6 +51,9 @@ Code layout (the compiled code is unchanged):
 - The equality rows are in the engine's text under `#if FEAT_EQUALITY` / `FEAT_CONNECT` instead of string edits in `equality.py`.
 
 Fixes:
+- 26 Dec 2026, no new version: gradients are exact by default for servos at their force limit (`clamp_kv=1`; the default was 0, MuJoCo Warp's
+  rule, which keeps the servo's damping term there and was off by up to 197% on hands). `clamp_kv=0` gives the old
+  gradients. `jax_ffi.FWD_VARIANT` is now `(1, 3)`. The forward step is unchanged.
 - Rays against a robot's visual meshes (depth camera, LiDAR) could miss a hit on unevenly spaced meshes: the mesh's
   tree got deeper than the 32 entries of the traversal's stack. `robot_mesh.bvh` now keeps the depth at 31 (upstream
   PR #11 by @cmjang). mjlab's G1 was not affected (deepest tree 27, all 35 unchanged). Cached meshes are rebuilt. Check:

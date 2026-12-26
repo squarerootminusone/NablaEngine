@@ -2,7 +2,7 @@
 from nablaengine.codegen.text import cuh as _cuh
 
 VARIANTS = tuple((kv, n) for kv in (0, 1, 2) for n in (0, 1, 2, 3))
-FWD_VARIANT = (0, 3)
+FWD_VARIANT = (1, 3)   # the interface's default (clamp_kv, normal); its unit also holds the forward (no forward unit)
 FWD_UNIT = "dk_fwd"
 NONFINITE_QPOS, NONFINITE_QVEL, NONFINITE_CTRL, NONFINITE_COT = 1, 2, 4, 8
 NONFINITE_SHIFT = 16

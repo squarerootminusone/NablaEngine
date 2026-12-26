@@ -15,7 +15,7 @@
 #                    outputs' digests (scripts/engine/engine_step_check.py --select truth --gate)
 #   gradient_G0      the G0 group of mf_s0: the JAX interface's VJPs against the finite-difference truth
 #                    (scripts/contact/gradients/gradient_check.py --groups G0)
-#   ffi_bitwise      the JAX interface bitwise against the check binaries for the interface default (clamp_kv 0,
+#   ffi_bitwise      the JAX interface bitwise against the check binaries for the interface default (clamp_kv 1,
 #                    normal 3) at 50 iterations, and its forward bitwise against this tree's engine_step_check.py
 #                    (scripts/jax_ffi_check.py --sections bitwise)
 #   robots_apollo    the Apptronik Apollo of fixtures/robots (34 bodies, box-box feet): its forward against the

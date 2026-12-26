@@ -643,7 +643,7 @@ def sec_options(args):
         res["decay_vs_scale_grad"][f"kv{kv}_gamma{gamma:g}"] = r
     x = (q0, v0)
     res["gamma1_is_default"] = bool(F.make_step(grad_decay=1.0) is F.make_step() and F.scale_grad(x, 1.0) is x
-                                    and F.make_step(10, 4, 0, 3, None, 1.0) is F.make_step())
+                                    and F.make_step(10, 4, 1, 3, None, 1.0) is F.make_step())
     ok &= res["gamma1_is_default"]
     law = {}
     for j in (1, 4, 15):
@@ -926,9 +926,9 @@ def sec_timing(args):
     a = jnp_inputs(z)
     cq, cv = jnp.asarray(z["cot0_qpos"]), jnp.asarray(z["cot0_qvel"])
     work = workdir.work_dir("jax_ffi_timing_")
-    binary = checks.build(m, mt, work, "adj_kv0_n3", ["DK_ADJ_CLAMP_KV=0", "DK_ADJ_STAGE=3", "DK_ADJ_NORMAL=3"])
+    binary = checks.build(m, mt, work, "adj_kv1_n3", ["DK_ADJ_CLAMP_KV=1", "DK_ADJ_STAGE=3", "DK_ADJ_NORMAL=3"])
     checks.write_inputs(work, checks.corpus_inputs(z))
-    res = dict(nworld=nw, reps=args.reps, repeats=args.timing_repeats, options=dict(substeps=4, clamp_kv=0, normal=3),
+    res = dict(nworld=nw, reps=args.reps, repeats=args.timing_repeats, options=dict(substeps=4, clamp_kv=1, normal=3),
                note="medians over the repeats (bare kernels and FFI calls interleaved); V100 clocks vary by ~1 ms "
                     "between processes", iterations={})
     for iters in (10, 50):

@@ -174,7 +174,7 @@ well defined, so the figures below are over the 12. Per world, the cosine with t
 | #1535, pyramidal | 1.000 | 0.88 | 0.3% | 16 |
 | #1535, elliptic (against an elliptic-cone reference) | 1.000 | 0.96 | 0.8% | 16 |
 | NablaEngine m28, clamp_kv=1 (exact servo adjoint; job 4253635) | 1.000 | 0.89 | 0.09% | 16 |
-| NablaEngine m28, clamp_kv=0 (the default: MuJoCo Warp's surrogate) | 0.991 | 0.64 | 9.5% | 16 |
+| NablaEngine m28, clamp_kv=0 (the default until 26 Dec 2026: MuJoCo Warp's surrogate) | 0.991 | 0.64 | 9.5% | 16 |
 | NablaEngine 1.0.5 upstream, clamp_kv=1 / clamp_kv=0 | 1.000 / 0.991 | 0.89 / 0.64 | 0.04% / 9.5% | 16 |
 | MuJoCo C, `mjd_transitionFD` chained (as `bench_mjc_fd.py`) | 1.000 | 0.02 | 0.1% | 16 |
 | #1423 | | | | 0 |
@@ -184,15 +184,15 @@ its gradient matches MuJoCo C's derivative to a median cosine of 1.000 and 0.3%.
 is as low for NablaEngine's exact adjoint (fork and upstream), so that world is rough for every adjoint; the other
 (0.88, where NablaEngine's exact adjoint gives 1.000) may be that bug.
 
-NablaEngine's default adjoint, `clamp_kv=0`, is MuJoCo Warp's surrogate (docs/api.md, docs/configuration.md): on a
-position servo whose force sits at its force range it keeps the -kv damping term, which the clamped force does not
-have. The Sharpa's servos have kv and saturate often, so the default departs from the derivative by about 10% here
-(median cosine 0.991, one world at 0.64). `clamp_kv=1` drops the term and is exact: median cosine 1.000 and 0.09%,
-closer than #1535. It costs nothing in speed: on one node, 1.390 M steps/s with `clamp_kv=1` and 1.383 M with
+NablaEngine's adjoint with `clamp_kv=0` (the default until 26 Dec 2026) is MuJoCo Warp's surrogate (docs/api.md,
+docs/configuration.md): on a position servo whose force sits at its force range it keeps the -kv damping term, which the
+clamped force does not have. The Sharpa's servos have kv and saturate often, so it departs from the derivative by about
+10% here (median cosine 0.991, one world at 0.64). `clamp_kv=1` drops the term and is exact: median cosine 1.000 and
+0.09%, closer than #1535. It costs nothing in speed: on one node, 1.390 M steps/s with `clamp_kv=1` and 1.383 M with
 `clamp_kv=0` at 1,024 worlds; 1.391 M with `clamp_kv=1` at 4,096. Upstream 1.0.5 gives the same picture (0.994 M steps/s
 with `clamp_kv=1` at 1,024). The README chart's gradient bars for both NablaEngine rows are `clamp_kv=1`;
-`bench_nabla.py` takes it as `NABLA_CLAMP_KV=1`, building that adjoint variant beside the forward's
-(job 4253635, 52 s; `results/kv_4253635.jsonl`, `results/gradcheck_4253635.json`).
+`bench_nabla.py` runs it by default (since 26 Dec 2026; `NABLA_CLAMP_KV=0`: the surrogate) (job 4253635, 52 s;
+`results/kv_4253635.jsonl`, `results/gradcheck_4253635.json`).
 
 ## MuJoCo Warp as ∇PO trains through it
 

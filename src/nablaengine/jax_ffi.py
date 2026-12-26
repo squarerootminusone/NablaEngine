@@ -24,7 +24,8 @@ from nablaengine.codegen.compiler import (STATS, _build, cache_dir,
 from nablaengine import config
 from nablaengine.model import shared as _shared
 
-ITERATIONS, SUBSTEPS, CLAMP_KV, NORMAL = 10, 4, 0, 3
+ITERATIONS, SUBSTEPS = 10, 4
+CLAMP_KV, NORMAL = FWD_VARIANT
 CLAMP_SOFT, GRAD_DECAY = 0.2, 1.0
 _OVERFLOW_WARN = [config.env.get("DK_OVERFLOW_WARN", "0") not in ("", "0")]
 

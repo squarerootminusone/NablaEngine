@@ -2,8 +2,8 @@
 lax.scan; the gradient through the engine's own adjoint (its custom VJP). The MJCF goes through the engine's converter
 (nablaengine.envs.convert.to_engine: the arm's base and the hand welded to link 7 fused into their parents, the
 contype / conaffinity contacts written as explicit pairs; the same physics, the same joint and actuator order). Run
-with DK_FP64=0. NABLA_CLAMP_KV=1: the exact adjoint for servos at their force limit (jax_ffi's clamp_kv=1, built as a
-second adjoint variant); the default, clamp_kv=0, keeps their -kv term, as MuJoCo Warp's adjoint does (docs/api.md)."""
+with DK_FP64=0. NABLA_CLAMP_KV=0: the adjoint that keeps the -kv term of servos at their force limit, as MuJoCo Warp's
+does (the default until 26 Dec 2026), built as a second variant; the default, clamp_kv=1, is exact there (docs/api.md)."""
 import os
 import sys
 import time
@@ -26,7 +26,7 @@ def main(a):
     conv = to_engine(common.XML.read_text())
     m = conv.model
     convert_s = time.perf_counter() - t0
-    kv = int(os.environ.get("NABLA_CLAMP_KV", "0"))
+    kv = int(os.environ.get("NABLA_CLAMP_KV", "1"))
     fv = tuple(jax_ffi.FWD_VARIANT)                     # build only the adjoints used (as parity/hoi/engine.py)
     jax_ffi.VARIANTS = (fv,) if kv == fv[0] else (fv, (kv, fv[1]))
     t0 = time.perf_counter()

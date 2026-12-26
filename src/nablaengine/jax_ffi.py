@@ -15,12 +15,14 @@ from nablaengine.testing import provenance
 from nablaengine.components.bodies import kinematics as _kin
 from nablaengine.codegen import ffi_common as _ffi_common, compiler, sources
 from nablaengine.codegen.sources import (DIAG, FFI_UNIT, FWD_UNIT, FWD_VARIANT, LAST, NSLOT,
+    NONFINITE_COT, NONFINITE_CTRL, NONFINITE_QPOS, NONFINITE_QVEL, NONFINITE_SHIFT, OVERFLOW_CONTACTS, OVERFLOW_ROWS,
     VARIANTS, VARIANT_UNIT, _anchor_words, _iw_hoist, _muscle_build, _noslip_pairs, _tag,
     adj_stage, build_plan, com_layout, con_width, con_words, contact_info,
     contact_spec, library_sources)  # noqa: F401 (re-exported)
 from nablaengine.codegen.compiler import (STATS, _build, cache_dir,
     real_dtype, unit_command)  # noqa: F401 (re-exported)
 from nablaengine import config
+from nablaengine.model import shared as _shared
 
 ITERATIONS, SUBSTEPS, CLAMP_KV, NORMAL = 10, 4, 0, 3
 CLAMP_SOFT, GRAD_DECAY = 0.2, 1.0
@@ -36,7 +38,6 @@ def ensure_jax_ffi():
     """jax.ffi on every supported JAX: jax older than 0.5.0 (e.g. 0.4.38 of JetPack 5's jetson-containers) has the same
     FFI API (include_dir, pycapsule, register_ffi_target, ffi_call) only as jax.extend.ffi; it is then also exposed as
     jax.ffi. A no-op on jax 0.5.0 or newer."""
-    import sys
     import jax
     if not hasattr(jax, "ffi"):
         from jax.extend import ffi
@@ -406,11 +407,11 @@ def _kin_lib():
 
 def _kin_structs(lib, B):
     import jax
-    return [jax.ShapeDtypeStruct(s, real_dtype()) for s in _kin.shapes(_STATE["m"], B).values()]
+    return [jax.ShapeDtypeStruct(s, real_dtype()) for s in _shared.shapes(_STATE["m"], B).values()]
 
 
 def _check_kin(lib, B, arrays, what):
-    for name, x, shape in zip(_kin.OUTPUTS, arrays, _kin.shapes(_STATE["m"], B).values()):
+    for name, x, shape in zip(_kin.OUTPUTS, arrays, _shared.shapes(_STATE["m"], B).values()):
         _check(f"{what}{name}", x, shape)
 
 

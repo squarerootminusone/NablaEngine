@@ -8,6 +8,7 @@ import numpy as np
 
 from nablaengine.envs import convert, kin, ops as ops_mod
 from nablaengine import config
+from nablaengine.model.shared import quat_matrix as _quat_matrix
 
 _REUSE_FRAMES = config.env.get("DK_ENVS_REUSE_FRAMES", "1") != "0"
 
@@ -230,7 +231,7 @@ class Task:
             o = self.o
             com = o.zeros((qpos.shape[0], self._com_words))
             _, xpos_e, xquat_e, cvel_e, scom_e = self._ffi.kinematics(qpos, qvel, com)
-            xmat_e = kin._quat_mat(o, xquat_e)
+            xmat_e = _quat_matrix(o, xquat_e)
             xp = xpos_e[:, idx]
             xm = xmat_e[:, idx]
             if has_p:

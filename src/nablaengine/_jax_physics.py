@@ -2,6 +2,7 @@
 import numpy as np
 
 from nablaengine import engines
+from nablaengine.codegen import compiler as _compiler
 from nablaengine.model import capability
 
 
@@ -40,7 +41,7 @@ def check_model(mjm, foot_pairs=None, torso_id=None):
                 ter = (tcfg, _T.robot_terrain_geoms(mjm, fp, tcfg.geoms))
             else:
                 ter = None
-            dt = _jf.real_dtype()
+            dt = _compiler.real_dtype()
             if dt == np.float64:
                 from nablaengine.engine.assembly import fp64 as _fp64
                 with _fp64.wide_numpy():
@@ -151,11 +152,10 @@ class EnginePhysics:
 
     def initial_act(self, batch=None):
         """A muscle build's initial actuator state rows (B, info["act_words"]): zero activations."""
-        from nablaengine import jax_ffi as _jf
         if not self.info.get("act_words"):
             raise ValueError("nablaengine.jax_ffi.EnginePhysics: this build has no actuator state (muscles)")
         B = int(batch if batch is not None else self.nworld)
-        return np.zeros((B, int(self.info["act_words"])), dtype=_jf.real_dtype())
+        return np.zeros((B, int(self.info["act_words"])), dtype=_compiler.real_dtype())
 
     def rand_layout(self):
         """{field: (offset, width)} of .step's rand rows (per-world parameters)."""

@@ -142,13 +142,13 @@ def defines(m, params):
     PW_OSIZE."""
     from nablaengine.model import topology
     if multi(params):
-        from nablaengine.params import OSZ_STRIDE
+        stride = params.osize_width() // len(params.size_geom)  # words per geom: size (3), centre (3), on flag (1)
         cg = topology.collision_geoms(m)
         rows = [cg.index(g) for g in size_geoms(m, params)]
-        sz = " : ".join(f"(g) == {r} ? osz + {OSZ_STRIDE * k}" for k, r in enumerate(rows))
-        ps = " : ".join(f"(g) == {r} ? osz + {OSZ_STRIDE * k + 3}" for k, r in enumerate(rows))
-        on = " : ".join(f"(g) == {r} ? osz[{OSZ_STRIDE * k + 6}] > 0.5f" for k, r in enumerate(rows))
-        ix = " : ".join(f"(p) == osz + {OSZ_STRIDE * k} ? {r}" for k, r in enumerate(rows))
+        sz = " : ".join(f"(g) == {r} ? osz + {stride * k}" for k, r in enumerate(rows))
+        ps = " : ".join(f"(g) == {r} ? osz + {stride * k + 3}" for k, r in enumerate(rows))
+        on = " : ".join(f"(g) == {r} ? osz[{stride * k + 6}] > 0.5f" for k, r in enumerate(rows))
+        ix = " : ".join(f"(p) == osz + {stride * k} ? {r}" for k, r in enumerate(rows))
         return (f"// forest_engine.object_size: object geoms (engine rows) {rows}, each world's size, centre and on flag\n"
                 f"#define GSZ(g) ({sz} : c_gsize + 3 * (g))  // a geom's size (object_size)\n"
                 f"#define GPS(g) ({ps} : c_gpos + 3 * (g))  // a geom's centre in its body (object_size)\n"

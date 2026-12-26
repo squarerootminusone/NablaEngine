@@ -286,7 +286,6 @@ def capture_key(jax_ffi, units, defines, arch, consts, unit_arch, prefix):
 def run_case(loader, opt_builder, env, target, pp_units=None, keep=None):
     """One case -> record dict (status ok / refused / patch / error, unit hashes, key hash), plus the DK_* read. keep: a
     dict that receives the build's units, defines, common flags and unit_arch (scripts/sass_check.py)."""
-    import numpy as np
     from nablaengine import jax_ffi
     saved = os.environ
     rec = RecEnv({k: v for k, v in saved.items() if not k.startswith("DK_")})

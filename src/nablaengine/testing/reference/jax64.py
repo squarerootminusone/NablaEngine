@@ -78,7 +78,8 @@ class Model:
 def model(m, foot_pairs=(), f32=False):
     """Model constants of MjModel m as the engine packs them (source.constants, step.pair_constants), in float64; f32=True
     rounds every float constant to float32 first (the engine's values; for VJP references on the engine's inputs)."""
-    from nablaengine.g1_engine import step
+    from nablaengine.engine.forward import step
+    from nablaengine.model import topology
 
     r = (lambda x: np.array(np.asarray(x, np.float64).astype(np.float32), np.float64)) if f32 else \
         (lambda x: np.array(x, np.float64))
@@ -108,12 +109,12 @@ def model(m, foot_pairs=(), f32=False):
         kp[dof], kv[dof] = m.actuator_gainprm[a, 0], -m.actuator_biasprm[a, 2]
         if m.jnt_actfrclimited[j]:
             frclim[dof] = m.jnt_actfrcrange[j, 1]
-    geoms = step.collision_geoms(m)
+    geoms = topology.collision_geoms(m)
     gid = {g: i for i, g in enumerate(geoms)}
     pg1, pg2 = np.zeros(m.npair, int), np.zeros(m.npair, int)
     for i in range(m.npair):
         g1, g2 = int(m.pair_geom1[i]), int(m.pair_geom2[i])
-        if step.GEOM_TYPE[int(m.geom_type[g1])] > step.GEOM_TYPE[int(m.geom_type[g2])]:
+        if topology.GEOM_TYPE[int(m.geom_type[g1])] > topology.GEOM_TYPE[int(m.geom_type[g2])]:
             g1, g2 = g2, g1
         pg1[i], pg2[i] = gid[g1], gid[g2]
     jr, jlim = np.zeros((m.nv, 2)), np.zeros(m.nv, bool)
@@ -131,7 +132,7 @@ def model(m, foot_pairs=(), f32=False):
         ipos=r(m.body_ipos), iquat=r(m.body_iquat), mass=r(m.body_mass), inert=r(m.body_inertia), anc=tuple(anc),
         grav=r(m.opt.gravity), armature=r(m.dof_armature), kp=r(kp), kv=r(kv), frclim=r(frclim),
         timestep=float(r(m.opt.timestep)), torso=int(torso), geoms=tuple(geoms),
-        gbody=np.asarray(m.geom_bodyid[geoms], int), gtype=np.asarray([step.GEOM_TYPE[int(m.geom_type[g])] for g in geoms]),
+        gbody=np.asarray(m.geom_bodyid[geoms], int), gtype=np.asarray([topology.GEOM_TYPE[int(m.geom_type[g])] for g in geoms]),
         gsize=r(m.geom_size[geoms]), gpos=r(m.geom_pos[geoms]), gquat=r(m.geom_quat[geoms]), pg1=pg1, pg2=pg2,
         pdim=np.asarray(m.pair_dim, int), pmu=r(m.pair_friction[:, 0]), psolref=r(m.pair_solref),
         psolimp=r(m.pair_solimp), pfoot=foot, binvw=r(m.body_invweight0[:, 0]), dinvw=r(m.dof_invweight0), jrange=r(jr),

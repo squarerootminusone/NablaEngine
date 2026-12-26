@@ -6,8 +6,9 @@ import numpy as np
 
 from .types import (
     FOREST_CONDIM, FOREST_TYPES, GEOM_CODE, J, T, CapabilityReport, Finding, _children, _jsonable, _name,
-    collision_geoms, filter_pairs,
+    filter_pairs,
 )
+from nablaengine.model.topology import collision_geoms
 
 
 def _check_structure(ctx, add):

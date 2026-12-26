@@ -21,7 +21,6 @@ def engine_source():
         head, diff = run("rev-parse", "--short", "HEAD").strip(), run("diff", "--", "src")
     except Exception:
         return "unknown"
-    import os
     ccd64 = os.environ.get("DK_CCD_DOUBLE", "1") not in ("", "0")    # patch 0005: convex pairs in double (default since m-defaults)
     mx = os.environ.get("DK_MIXED", "0").strip() or "0"   # patch 0008: refinement steps from a double residual
     return (head + ("+" + hashlib.sha1(diff.encode()).hexdigest()[:8] if diff else "") + ("+ccd64" if ccd64 else "")
@@ -237,7 +236,6 @@ class Engine:
         """One control step from each of N states. $HOI_ENGINE_CHUNK=c (default 0: all at once) steps at most c states
         per call: the engine's buffers scale with the batch (a Shadow hand scene's 2,400 states take some 35 GB), and
         worlds are independent, so the result is the same."""
-        import os
         c, n = int(os.environ.get("HOI_ENGINE_CHUNK") or 0), len(qpos)
         if 0 < c < n:
             parts = [self._one_step(*(np.asarray(x)[a:a + c] for x in (qpos, qvel, warm, ctrl))) for a in range(0, n, c)]
@@ -261,7 +259,6 @@ class Engine:
         """One step with the solver's own record of each substep: its acceleration (qacc), the number of Newton
         iterations (niter), whether it stopped at the iteration limit (nonconv) and whether the state went past the
         engine's buffers (unsupported). Arrays (N, substeps, ...)."""
-        import os
         if os.environ.get("DK_MIXED", "0").strip() not in ("", "0"):
             raise RuntimeError("Engine.taped: a taped step is not refined by patch 0008 (DK_MIXED), so its qacc is not "
                                "the step the contacts and velocities come from; run with DK_MIXED=0")

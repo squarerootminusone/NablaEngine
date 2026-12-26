@@ -458,7 +458,6 @@ def support_c(a_vec, moving, steps, g=G0):
 def support_mjw(a_vec, steps):
     """MuJoCo Warp trajectory of the static-floor model with gravity g - a (steps + 1, 13)."""
     import mujoco
-    import warp as wp
     import mujoco_warp as mjw
     m = support_model(False)
     m.opt.gravity[:] = G0 - np.asarray(a_vec)

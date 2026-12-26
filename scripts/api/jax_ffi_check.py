@@ -622,7 +622,7 @@ def sec_options(args):
     res["decay_vs_scale_grad"] = {}
     for kv, gamma in ((0, 0.95), (1, 0.98), (2, 0.95)):
         opts = dict(clamp_kv=kv)
-        r = {}
+        r, g_plain = {}, None
         for remat in (False, True):
             gd, dd = grads("decay", opts, gamma, remat=remat)
             gs, ds = grads("scale", opts, gamma, remat=remat)

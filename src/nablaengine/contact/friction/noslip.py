@@ -107,7 +107,6 @@ def resolve_pairs(m, spec):
     spec: "objects" (the pairs with a geom on an unactuated tree rooted in a free joint and the other geom on another
     body that is not the world: robot / object and object / object contacts, not object / floor), or an iterable of
     pair indices, pair names, or (name, name) of two bodies or two geoms."""
-    import mujoco
     if spec is None:
         return None
     O = mujoco.mjtObj

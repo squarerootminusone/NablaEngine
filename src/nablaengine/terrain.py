@@ -243,7 +243,6 @@ class Terrain:
     def add_to_spec(self, spec, prefix="ter"):
         """Add the terrain to an MjSpec's world body as box and hfield geoms (the reverse of from_model, e.g. for a
         MuJoCo / MuJoCo Warp reference scene); returns the geom names."""
-        import mujoco
         names = []
         wb = spec.worldbody
         for i, b in enumerate(self.boxes):

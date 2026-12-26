@@ -2,10 +2,11 @@
 
 import numpy as np
 
+from nablaengine.model import shared as _shared, topology as _topology
 from nablaengine.codegen.text import cuh as _cuh
 _cu = _cuh.here(__file__)
 from nablaengine.engine.assembly.plumbing import (
-    ADJ_REPLAY_MISMATCH,
+    ADJ_REPLAY_MISMATCH, EXTRA_HEADER,
     adj_header as _adj_header, build_adj_device as _build_adj_device,
     debug_layout as _debug_layout, decode_debug as _decode_debug,
 )
@@ -19,7 +20,7 @@ from nablaengine.components.actuators.torque_speed import hooks as motor_hooks
 def debug_layout(m, max_contacts=None):
     """{name: (offset, length, shape)} of a -DDK_ADJ_DEBUG record (words; shape: the decoded trailing shape), and its
     length."""
-    return _debug_layout(m, step.maxcon, max_contacts)
+    return _debug_layout(m, _topology.maxcon, max_contacts)
 
 
 def decode_debug(arr, m, max_contacts=None):
@@ -70,7 +71,7 @@ def cuda_source(m, max_contacts=None, terrain=None, max_rows=None, params=None, 
     from nablaengine.contact.margin import margin
     from nablaengine.contact.friction import noslip as _ns
     from nablaengine.engine.capacity import con512
-    _mc = max_contacts or step.maxcon(m)
+    _mc = max_contacts or _topology.maxcon(m)
     con512.check(m, _mc, terrain, _ns.enabled(m), step.nefc(_mc, m, max_rows))
     from nablaengine.engine.capacity import rows4095
     _nefc = step.nefc(_mc, m, max_rows)
@@ -78,18 +79,18 @@ def cuda_source(m, max_contacts=None, terrain=None, max_rows=None, params=None, 
     margin.check(m, terrain, bool(surrogate), _ns.enabled(m))
     from nablaengine.components.bodies import deformable as dent
     dent.check(m, terrain, bool(surrogate), _ns.enabled(m))
-    maxd = source.max_depth(m)
+    maxd = _shared.max_depth(m)
     from nablaengine.contact.friction import elliptic
     from nablaengine.model import invweight
     from nablaengine.engine.per_world import world_params
     if terrain is None:
-        src = (source.header(m, maxd, 1) + step.EXTRA_HEADER + step.step_header(m, max_contacts, max_rows)
+        src = (source.header(m, maxd, 1) + EXTRA_HEADER + step.step_header(m, max_contacts, max_rows)
                + tape.header(m, max_contacts, max_rows=max_rows, **({"motor": True} if motor is not None else {}))
                + header(m) + source.DEVICE + step.STEP_DEVICE + step.STEP_KERNEL + adjoint_contact.source(m)
                + ADJ_DEVICE + ADJ_KERNEL)
     else:
         from nablaengine.contact.terrain import hooks as _ter
-        src = (source.header(m, maxd, 1) + step.EXTRA_HEADER
+        src = (source.header(m, maxd, 1) + EXTRA_HEADER
                + _ter.header(step.step_header(m, max_contacts, max_rows), m, terrain)
                + tape.header(m, max_contacts, tape.kind(terrain), max_rows=max_rows,
                              **({"motor": True} if motor is not None else {}))
@@ -100,8 +101,8 @@ def cuda_source(m, max_contacts=None, terrain=None, max_rows=None, params=None, 
         src = src.replace(a, b)
     from nablaengine.components.equality import equality
     src = elliptic.apply(model_hooks.apply(src, m, damped=world_params.damped(m, params)), m)
-    src = equality.apply(src, m, step.nefc(max_contacts or step.maxcon(m), m, max_rows))
-    src = invweight.apply(src, m, step.collision_geoms(m))
+    src = equality.apply(src, m, step.nefc(max_contacts or _topology.maxcon(m), m, max_rows))
+    src = invweight.apply(src, m, _topology.collision_geoms(m))
     from nablaengine.contact.friction import anchor as _anchor, noslip
     if noslip.enabled(m):
         noslip.check(m)
@@ -199,11 +200,11 @@ def engine_constants(m, foot_pairs, com_body=None, terrain=None):
     if fls is not None:
         consts = np.concatenate([consts, fls[0]])
         lays += fls[1]
-    if model_hooks.has_spring(m):
+    if _topology.has_spring(m):
         consts = np.concatenate([consts] + [np.asarray(x, np.float32) for x in model_hooks.spring_constants(m)])
         lays += [("c_stiff", "f", "nv", 1), ("c_sref", "f", "nv", 1)]
-        if model_hooks.soft_joint(m):
-            consts = np.concatenate([consts] + [np.asarray(x, np.float32) for x in model_hooks.soft_joint_constants(m)])
+        if _topology.soft_joint(m):
+            consts = np.concatenate([consts] + [np.asarray(x, np.float32) for x in _topology.soft_joint_constants(m)])
             lays += [("c_k3", "f", "nv", 1), ("c_eta", "f", "nv", 1)]
     from nablaengine.contact.margin import margin
     mc = margin.constants(m)

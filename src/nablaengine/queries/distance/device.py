@@ -1,6 +1,7 @@
 """CUDA source of the forest engine's distance queries (nablaengine.dist_query is the interface)."""
 import mujoco
 import numpy as np
+from nablaengine.model import topology as _topology
 from nablaengine.codegen.text import cuh as _cuh
 _cu = _cuh.here(__file__)
 
@@ -20,7 +21,7 @@ def _arr(name, kind, vals):
 
 def _fixture_of(m):
     from nablaengine.engine.forward import step
-    table = step.collision_geoms(m)
+    table = _topology.collision_geoms(m)
     out = {}
     for i, f in enumerate(step.fixture_groups(m)):
         for g in f["geoms"]:

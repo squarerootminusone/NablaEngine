@@ -6,6 +6,7 @@ from pathlib import Path
 
 import numpy as np
 
+from nablaengine.model.shared import quat_matrix
 from nablaengine.sensors.rays import raycore
 from nablaengine.sensors.gradients import raygrad
 from nablaengine.sensors.rays._rays_common import (VJP_PARAM_NAMES, _Scene, cone,
@@ -204,7 +205,7 @@ def ray_vjp(coef, pos, rot, off, dirs, xpos, xquat, objects, dist, gid, nrm, spe
         dist, gid, nrm, jnp.asarray(coef, jnp.float32), ptype=np.int32(ptype),
         nmesh=np.int32(_STATE["nmesh"]), **{k: np.float32(v) for k, v in zip(VJP_PARAM_NAMES, par)})
     bod = out[:, 12:12 + 12 * nb].reshape(B, nb, 12)
-    cq = jax.vjp(lambda q: raygrad.qmat(jnp, q), xquat)[1](bod[..., 3:].reshape(B, nb, 3, 3))[0]
+    cq = jax.vjp(lambda q: quat_matrix(jnp, q), xquat)[1](bod[..., 3:].reshape(B, nb, 3, 3))[0]
     co = jnp.concatenate([out[:, 12 + 12 * nb:].reshape(B, K, 12), jnp.zeros((B, K, 3), jnp.float32)], -1)
     return out[:, :3], out[:, 3:12].reshape(B, 3, 3), bod[..., :3], cq, co
 

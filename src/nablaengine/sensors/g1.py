@@ -9,6 +9,7 @@ import numpy as np
 
 from nablaengine.sensors import cameras, robot_mesh
 from nablaengine.sensors.rays import jax_rays, raycore
+from nablaengine.sensors.rays._rays_common import cone
 from nablaengine.sensors.gradients import raygrad
 
 
@@ -115,11 +116,11 @@ class G1Sensors:
             if name == "lidar":
                 dirs = s.frames()
                 off = housing * dirs
-                cs = jax_rays.cone(dirs.reshape(-1, 3), off.reshape(-1, 3))
+                cs = cone(dirs.reshape(-1, 3), off.reshape(-1, 3))
             else:
                 if name != "height_scan":
                     off = off + housing * dirs
-                cs = jax_rays.cone(dirs, off)
+                cs = cone(dirs, off)
             mp, mR = s.mount() if hasattr(s, "mount") else (np.zeros(3), np.eye(3))
             self.body[name] = b
             self.pat[name] = (jax.numpy.asarray(off), jax.numpy.asarray(dirs), np.asarray(mp, np.float32),

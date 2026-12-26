@@ -72,7 +72,7 @@ def resample_until_free(env, rnd, B, draw, rounds):
 def _pair_bodies(env):
     if getattr(env, "_pair_bodies", None) is None:
         import mujoco
-        from nablaengine.engine.forward.step import pair_order
+        from nablaengine.model.topology import pair_order
         m, m0 = env.model, env.original
         first, second = [], []
         for p in range(m.npair):

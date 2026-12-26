@@ -24,7 +24,6 @@ from nablaengine.engine.assembly import source
 from nablaengine.engine.backward import tape
 from nablaengine.engine.forward import step
 from nablaengine.engine.forward.host import KERNEL, loader
-from nablaengine.codegen.text import patch as _patch
 
 GATES = dict(supported_share=1.0, mjw_qvel_median=5e-6, mjw_qvel_p99=5e-5, mjw_qpos_median=5e-7, mjw_qpos_p99=5e-6,
              truth_qvel_median=5e-6, truth_qvel_p99=5e-5, truth_qpos_median=5e-7, truth_qpos_p99=5e-6,
@@ -239,7 +238,8 @@ def tape_checks(args, m, mt, arr, run, main, K):
     """Forward-tape checks T1-T8 on the main run's tape."""
     nw, nsub, nv = len(main["qpos"]), args.substeps, m.nv
     rec = tape.decode(main["tape"], m)
-    forms = tape.factor_forms(m)
+    # the matrix of a record's factor (L L', or R' R where the tape says the factor is on the tree pattern)
+    product = lambda L, tree: L.T @ L if tree else L @ L.T
     keys = ("qpos", "qvel", "warm", "info", "con")
     out = {}
 
@@ -381,7 +381,7 @@ def tape_checks(args, m, mt, arr, run, main, K):
             mujoco.mj_fullM(m, d, M)
             Q = M + hh * np.diag(kv64)
             LQ = tape.tri_unpack(rec["L_Q"][i, k], nv).astype(np.float64)
-            e4.append(np.linalg.norm(tape.factor_product(LQ, forms["L_Q"]) - Q) / np.linalg.norm(Q))
+            e4.append(np.linalg.norm(product(LQ, rec["lq_tree"][i, k]) - Q) / np.linalg.norm(Q))
             if rec["unsupported"][i, k] or nfl:
                 skipped += 1
                 continue
@@ -445,7 +445,7 @@ def tape_checks(args, m, mt, arr, run, main, K):
                             Hs[v] += D[t] * np.outer(us[t], us[t])
                 r += nr
             LH = tape.tri_unpack(rec["L_H"][i, k], nv).astype(np.float64)
-            HL = tape.factor_product(LH, forms["L_H"])
+            HL = product(LH, rec["lh_sparse"][i, k])
             err = {v: np.linalg.norm(HL - H) / np.linalg.norm(H) for v, H in Hs.items()}
             e5b.append(err["engine"])
             if con_e:
@@ -561,7 +561,7 @@ def binary_source(m, foot_pairs, engine="tree", com_body=None):
     src = (source.header(m, maxd, 1) + step.EXTRA_HEADER + step.step_header(m) + tape.header(m) + source.DEVICE
            + step.STEP_DEVICE + step.STEP_KERNEL + KERNEL
            + HOST.replace("LOAD_CONSTS", loader(list(lay1) + lay2 + lay3, sizes)).replace("NCONST", str(len(consts))))
-    return _patch.apply(src, step.tree_chol_hooks(m)), consts
+    return src, consts
 
 
 def main():

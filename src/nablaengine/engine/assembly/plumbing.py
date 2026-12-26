@@ -1,16 +1,14 @@
 """Shared Python plumbing (constants, layouts, decoders, CUDA assembly) for forest_engine and g1_engine."""
 
 import math
-import warnings
 
 import numpy as np
 
-from nablaengine import config
 from nablaengine.engine.assembly.cuda_shared import prim_collide_device as _prim_collide_device
 from nablaengine.solver.linalg import linalg as _linalg
 from nablaengine.engine.assembly import rigid_body as _rb
 from nablaengine.engine.assembly import structs as _structs
-from nablaengine.engine.assembly.helpers import collision_geoms
+from nablaengine.model.topology import collision_geoms
 
 # --- Tape constants & helpers ---
 

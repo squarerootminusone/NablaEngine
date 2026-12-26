@@ -2,15 +2,13 @@
 
 ## Fast Local Verification (Don't Wait on GitHub CI)
 
-GitHub Actions `Source matrix` runs 12,856 cases across cloud runners. **Verify locally first** using `.venv/bin/python` (create it once if missing: `python3 -m venv .venv && .venv/bin/pip install mujoco==3.17.0 numpy pyflakes`):
+**Run `tools/check.py` before every commit**; it takes about 10 s, removes unused and repeated imports itself, and must end with `all ok`. Commit what it changed. CI runs the same script with `--check` and fails on anything left. Use `.venv/bin/python` (create it once if missing: `python3 -m venv .venv && .venv/bin/pip install mujoco==3.17.0 numpy pyflakes`):
 
 ```bash
-# 1. Knobs + pyflakes + engine unit checks (~4 s)
-.venv/bin/python scripts/codegen/check_knobs.py
-.venv/bin/python -m pyflakes src | grep "undefined name" && exit 1 || true
-DK_ARCH=sm_86 PYTHONPATH=src .venv/bin/python scripts/engine/engines_check.py --sections routing,switch,forest,text
+# 1. Before every commit: imports (fixed in place), undefined names, knobs, every module imports, engine unit checks
+.venv/bin/python tools/check.py
 
-# 2. Fast local source_matrix diff across all CPU cores (~1-2 min full, ~25 s --quick)
+# 2. When generated code may have changed: source_matrix diff across all CPU cores (~1-2 min full, ~25 s --quick)
 PYTHONHASHSEED=0 .venv/bin/python scripts/codegen/source_matrix.py run --src src --jobs 0 --out /tmp/sm_head.json
 # Compare against a cached base snapshot of main (regenerate only when main moves):
 #   git worktree add /tmp/ne_base main
@@ -26,6 +24,7 @@ Once local verification passes (plus GPU parity on Clariden/Lyra whenever genera
 
 ## Code Layout Conventions
 
+- **Imports**: import a name from the file that defines it, or from a folder whose `__init__.py` lists it (the folder's import file). Not through another file that only imports it: `tools/check.py` reports that as a `detour`. Keep a deliberate re-export or a side-effect import with `# noqa: F401 (why)`.
 - **CUDA `.cuh` headers are co-located beside their owning `.py` modules** (no central `cuda_src/` folder). Load them via `from nablaengine.codegen.text import cuh as _cuh; _cu = _cuh.here(__file__)`.
 - **Prefer `#if FEAT_*` blocks in `.cuh` files** over anchor-based `_patch.sub` / `.replace()` string patching.
 - **Externalized binary assets** (`assets.sha256`, ~51 MB) live in the private HuggingFace dataset `squarerootminusone/NablaEngine-assets` and resolve lazily via `nablaengine.data.assets` (`$DK_ASSETS_DIR` → `$SCRATCH/nablaengine-assets` → `~/.cache/nablaengine/assets` → HF). Keep tiny XMLs/MJBs/STLs needed by `source_matrix.py` in Git so offline CI stays green.

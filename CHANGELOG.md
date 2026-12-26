@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased: this fork (squarerootminusone/NablaEngine), m0 to m35
+## Unreleased: this fork (squarerootminusone/NablaEngine), m0 to m36
 
 Changes on top of 1.0.5. Each merge on `main` has a tag (`m0`, `m1`, ...) and was checked against MuJoCo C in float64
 (`parity/`) before it was merged; the [status board](https://paulm.ist/NablaEngine/) lists each one's results.

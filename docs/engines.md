@@ -43,12 +43,14 @@ overridden (or cleared via `engines.prefer_forest(m)`).
 | Per-world parameters | `PhysicsParams`: inertials, friction, damping, frictionloss, gravity, xfrc, `object_size`, `actuator_kp`/`actuator_kv`, `foot_offset`, `invweight0="per_world"` |
 
 Condim 6 (rolling friction) runs with both cones, with one rolling coefficient per pair (`friction[3] = friction[4]`,
-else `H17`). A condim-6 contact takes 10 pyramid rows or 6 elliptic rows, and a model with any condim-6 pair keeps 6
-frame rows for every contact, so give condim 6 only to the pairs that roll. Not with it: noslip, friction anchors,
-`contact_surrogate`, `foot_wrench` queries, deformable objects, terrain object slots.
+else `H17`). A condim-6 contact takes 10 pyramid rows (condim 4: 6) or 6 elliptic rows (condim 4: 4). Against condim 4,
+forward + backward takes 1 to 3% longer on a hand scene, where giving condim 6 only to the floor pairs saves nothing,
+and 11 to 27% on small scenes that are mostly contacts (GH200, float32, 1,024 worlds). Not with it: noslip, friction
+anchors, `contact_surrogate`, `foot_wrench` queries, deformable objects, terrain object slots.
 `envs.convert.to_engine(condim6_to=4)` (or `3`) converts the pairs to a smaller condim, with a warning.
 
-The engine does not take ball joints, more than 128 bodies or dofs, or height fields as contact-pair geoms. Height fields go through a terrain build ([terrain.md](terrain.md)), or
+The engine does not take ball joints, more than 128 bodies or dofs, or height fields as contact-pair geoms. Height
+fields go through a terrain build ([terrain.md](terrain.md)), or
 `envs.convert.to_engine(drop_types=(mjGEOM_HFIELD,))` drops their pairs where they are decoration. `to_engine` freezes
 mocap bodies at their model pose; `envs.convert.mocap_to_free` makes them part of the state instead
 ([equality.md](equality.md)).

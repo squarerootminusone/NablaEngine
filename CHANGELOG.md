@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased: this fork (squarerootminusone/NablaEngine), m0 to m34
+## Unreleased: this fork (squarerootminusone/NablaEngine), m0 to m35
 
 Changes on top of 1.0.5. Each merge on `main` has a tag (`m0`, `m1`, ...) and was checked against MuJoCo C in float64
 (`parity/`) before it was merged; the [status board](https://paulm.ist/NablaEngine/) lists each one's results.
@@ -20,9 +20,9 @@ New:
 - m3: a different object in each world (shape, mass, inertia, inverse weights). m20: per-world parameters with the
   elliptic cone.
 - m10: capsule-shaped objects.
-- Weld equalities, with gradients; mocap bodies as part of the state (`envs.convert.mocap_to_free`).
-- Gymnasium-Robotics' FetchSlide (`fetch-slide`, `fetch-slide-dense`).
-- Opt-in gradients for cylinders lying flat on boxes (`nablaengine_convex_grad64`, `nablaengine_flat_cylinder`).
+- m35: weld equalities, with gradients; mocap bodies as part of the state (`envs.convert.mocap_to_free`).
+- m35: Gymnasium-Robotics' FetchSlide (`fetch-slide`, `fetch-slide-dense`).
+- m35: opt-in gradients for cylinders lying flat on boxes (`nablaengine_convex_grad64`, `nablaengine_flat_cylinder`).
 - m14: no-slip with the elliptic cone, on models up to 128 joints.
 - m24: soft joints (`DK_SOFT_JOINT`; joint user words `k3`, `eta`): a cubic spring and friction loss that grows with
   the spring force, the spring implicit.
@@ -52,6 +52,11 @@ Fixes:
   assignments on `codegen.sources` into `shims` and read `_shims.VARIANTS` dynamically in `units.py`, fixing a heap
   overflow / `AssertionError` in `dk_sizes` when callers (such as `benchmarks/diffsim/bench_nabla.py`) shrink
   `jax_ffi.VARIANTS` after the `codegen/sources` split.
+- m35: models with joint, connect or tendon equalities or tendon rows together with convex cylinder pairs did not build
+  after m34 (`found 2 times, expected 1`: the pre pass has a contact row line of its own); 64 of the 147 parity scenes,
+  most of the hand scenes. Test model: `scripts/components/equality/models/t6_tendon_convex.xml`.
+- m35: gradients with the elliptic cone and no-slip did not compile (`contact_psi_ell_core` used before its definition;
+  m32 to m34).
 - m34: gradients of models with convex cylinder pairs crashed the GPU in m32 and m33 (invalid reads in `k_adjoint`): the
   cylinder job pool's pre pass returned early only in builds with per-world inverse weights, the others ran on into the
   adjoint and read outside the tape (`contact/passes/contact_coop.py`).
@@ -80,6 +85,12 @@ Fixes:
   and removed dangling `del equality, tendon` in `components/bodies/inertials.py`.
 
 Faster, with bitwise the same results:
+- m35: the backward pass of mesh contacts goes through the job pool of the cylinder contacts (`k_cyp_job`: the dual passes
+  of all worlds and substeps side by side) instead of one contact after the other inside `k_adjoint`, where the GPU
+  waited for the world with the most mesh contacts. GH200, 1,024 worlds, forward + backward against `main` before it:
+  `cyl_mesh.xml` `20.7 -> 4.6 ms`, `margin_mesh.xml` `63.1 -> 11.4 ms` (room for 128 contacts; `28.1 -> 6.4 ms` at the
+  default 32). States bitwise the same; gradients of mesh-mesh contacts within rounding (at most 4e-6 relative in
+  float32). Models without mesh contacts keep their code or gain an unused branch (`margin_convex.xml` `34.7 -> 34.8 ms`).
 - m34: gradients of box-box contacts from native collision, of convex cylinder and of mesh contacts. The lanes of a warp
   took their workspace slots (`CyWsSlot`) one after the other and ran on alone from there (1.0 to 1.7 of 32 lanes
   active); now each starts at a slot of its own. GH200, 1,024 worlds, forward + backward against m33: boxstack

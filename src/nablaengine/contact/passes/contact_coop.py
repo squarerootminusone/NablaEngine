@@ -2,14 +2,14 @@
 
 adj_contacts runs one lane per contact, and adj_contact_one replays each contact's collision over duals on its own lane:
 a box-box contact of the separating-axis primitive (model_hooks.ADJ_BOX_BOX_PRIM) once per pose direction (12 D1 runs
-of bb_slot_t), a convex pair with a cylinder (g1_engine.cylccd, kind-0 record: the full GJK / EPA search) in
+of bb_slot_t), a convex pair with a cylinder or a mesh (g1_engine.cylccd: the full GJK / EPA search) in
 12 / CY_NT dual passes (DN; D1 with CY_NT 1). The warp waits for its slowest lane, so these lanes set the kernel's
 time. Here the VJP call of such a contact returns at once and adj_contact_one keeps its record (cot[0..3],
 nbar = make_frame_vjp(fr, cot + 4), a marker in cw[19]); after the batch's calls
 
   bb_coop: the batch's box-box contacts' 12 directions as one job each, spread over the warp (bb_dir: the loop body of
            ADJ_BOX_BOX_PRIM for one direction);
-  cy_coop: per cylinder pair of the batch, its 12 / CY_NT dual passes as one job each (cy_dir: cyc_adj's pass, the
+  cy_coop: per cylinder or mesh pair of the batch, its 12 / CY_NT dual passes as one job each (cy_dir: cyc_adj's pass, the
            full search, rec null), every one of the pair's contacts in the batch read from the same pass,
 
 and each contact's lane gathers its 12 directions and applies geom_to_body_vjp as adj_contact_one did. Every value is
@@ -22,7 +22,8 @@ _cu = _cuh.here(__file__)
 
 VAR = "DK_FOREST_CONTACT_COOP"
 
-CYL_T = "((t1) == 2 && (t2) == 5) || ((t1) == 5 && ((t2) == 5 || (t2) == 3))"  # forest_engine.cylinder.CCD_COND
+# forest_engine.cylinder.CCD_COND, and a mesh (type 4, always geom 2) against anything but a plane
+CYL_T = "((t1) == 2 && (t2) == 5) || ((t1) == 5 && ((t2) == 5 || (t2) == 3)) || ((t2) == 4 && (t1) != 0)"
 
 HEAD = _cu.section("contact_coop.cuh", "head")
 
@@ -32,8 +33,8 @@ BB_DEFER = """#if BB_COOP_ON
 """
 
 CY_DEFER = """#if CY_COOP_ON
-    if (cot && CY_COOP_T(t1, t2)) return br;  // (the VJP: adj_contacts' cooperative pass, cy_coop; a cylinder pair's
-    // record is kind 0: cyc_adj's passes run the full search; forest_engine.contact_coop)
+    if (cot && CY_COOP_T(t1, t2)) return br;  // (the VJP: adj_contacts' cooperative pass, cy_coop, over the full
+    // search; forest_engine.contact_coop)
 #endif
 """
 
@@ -109,8 +110,8 @@ def enabled():
 
 def apply(src, bb, cy):
     """src (the forest engine text after model_hooks' other edits: cylccd.apply_rec, capbox and ccd_coop's) with the
-    passes for box-box primitive contacts (bb: model_hooks.box_prim) and convex cylinder pairs (cy:
-    forest_engine.cylinder.ccd_pairs); unchanged with neither or with $DK_FOREST_CONTACT_COOP=0."""
+    passes for box-box primitive contacts (bb: model_hooks.box_prim) and convex cylinder or mesh pairs (cy:
+    forest_engine.cylinder.ccd_pairs, contact_hooks.ccd_pairs); unchanged with neither or with $DK_FOREST_CONTACT_COOP=0."""
     if not (bb or cy) or not enabled():
         return src
 

@@ -1,0 +1,54 @@
+<mujoco model="w1_weld_trees">
+  <!-- welds between two trees (relpose, anchor, torquescale), to the world, and between two sites of one tree -->
+  <option timestep="0.002" integrator="Euler" iterations="50" ls_iterations="50"/>
+  <default>
+    <geom type="capsule" size="0.03" density="600" contype="0" conaffinity="0"/>
+    <joint damping="0.2" armature="0.01"/>
+  </default>
+  <worldbody>
+    <body name="a1" pos="0 0 1">
+      <joint name="a1" axis="0 0 1"/>
+      <geom fromto="0 0 0 .3 0 0"/>
+      <body name="a2" pos=".3 0 0">
+        <joint name="a2" axis="0 1 0"/>
+        <geom fromto="0 0 0 .3 0 0"/>
+        <body name="a3" pos=".3 0 0">
+          <joint name="a3" axis="1 0 0"/>
+          <geom fromto="0 0 0 0 0 -.2"/>
+          <body name="a4" pos="0 0 -.2">
+            <joint name="a4" type="slide" axis="0 0 1" stiffness="40"/>
+            <geom type="box" size=".04 .05 .03"/>
+            <site name="s_a" pos=".01 .02 -.03" quat=".9 .1 .3 .2"/>
+          </body>
+        </body>
+      </body>
+    </body>
+    <body name="b0" pos=".62 .02 .7" quat=".95 .1 .2 .1">
+      <freejoint name="b0"/>
+      <geom type="box" size=".06 .04 .05"/>
+      <body name="b1" pos=".1 0 0">
+        <joint name="b1" axis="0 1 .4"/>
+        <geom fromto="0 0 0 .2 .05 0"/>
+        <site name="s_b" pos=".2 .05 0"/>
+      </body>
+    </body>
+    <body name="c1" pos="-.6 0 1">
+      <joint name="c1" axis="0 1 0"/>
+      <geom fromto="0 0 0 0 0 -.3"/>
+      <body name="c2" pos="0 0 -.3">
+        <joint name="c2" axis="1 0 0"/>
+        <geom fromto="0 0 0 0 .2 -.1"/>
+        <site name="s_c" pos="0 .2 -.1"/>
+      </body>
+    </body>
+  </worldbody>
+  <equality>
+    <weld name="trees" body1="a4" body2="b0" anchor=".01 .02 .03" relpose=".02 .01 -.04 .95 .1 .2 .1" torquescale="1.7" solimp=".9 .95 .05 .5 2"/>
+    <weld name="world" body1="c2" relpose=".02 .1 -.02 .98 .1 .05 .1" torquescale=".6" solref=".05 1" solimp=".5 .9 .2 .5 2"/>
+  </equality>
+  <actuator>
+    <motor joint="a2" gear="1" ctrlrange="-3 3"/>
+    <position joint="b1" kp="5" ctrlrange="-1 1"/>
+    <motor joint="c1" gear="1" ctrlrange="-2 2"/>
+  </actuator>
+</mujoco>

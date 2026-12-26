@@ -50,7 +50,8 @@ frame rows for every contact, so give condim 6 only to the pairs that roll. Not 
 
 The engine does not take ball joints, more than 128 bodies or dofs, or height fields as contact-pair geoms. Height fields go through a terrain build ([terrain.md](terrain.md)), or
 `envs.convert.to_engine(drop_types=(mjGEOM_HFIELD,))` drops their pairs where they are decoration. `to_engine` freezes
-mocap bodies at their model pose.
+mocap bodies at their model pose; `envs.convert.mocap_to_free` makes them part of the state instead
+([equality.md](equality.md)).
 
 The interface defaults for `substeps` / `iterations` (4 / 10) are mjlab's. For other models pass
 `iterations=m.opt.iterations` and the model's own control step.
@@ -100,6 +101,16 @@ model is refused.
 
 Backward-only relaxations for contact-rich scenes: `init(contact_surrogate=True)`, then `cone_mu` and `impulse_clip` on
 `make_step` / `step` / `backward`. The defaults give the exact adjoint. Pyramidal cone only. See [api.md](api.md).
+
+### Convex contacts of flat cylinders
+
+A float32 build searches convex contacts in float64 forward and in float32 backward. A cylinder that lies flat on a box
+has no unique contact points: the two searches end on different points of its rim, and gradients can grow without bound
+over a few substeps. Two custom numerics of the model, for the backward pass only (the forward is unchanged):
+
+- `nablaengine_convex_grad64` = 1: the backward search in float64 too, for every convex pair.
+- `nablaengine_flat_cylinder` = a tilt in rad (0.1 for a puck): while a cylinder stands on its flat end on a box face,
+  tilted less than that, its contact points stay fixed on it in the derivative.
 
 ## Large models (experimental)
 

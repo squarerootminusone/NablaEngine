@@ -7,8 +7,8 @@ BODY_INERTIA_DEVICE = _cu.section("rigid_body.cuh", "body_inertia")
 BODY_IPOS_DEVICE = _cu.section("rigid_body.cuh", "body_ipos")
 ORDER_WORLD_DEVICE = _cu.section("rigid_body.cuh", "order_world")
 
-STEP_IMPEDANCE_DEVICE = _cu.section("solver/newton/solver_common.cuh", "step_impedance")
-ROW_EVAL_DEVICE = _cu.section("solver/newton/solver_common.cuh", "row_eval")
+STEP_IMPEDANCE_DEVICE = _cu.section("engine/solver/newton/solver_common.cuh", "step_impedance")
+ROW_EVAL_DEVICE = _cu.section("engine/solver/newton/solver_common.cuh", "row_eval")
 
 ADJ_MATH_DEVICE = _cu.section("engine/backward/adjoint_common.cuh", "adj_math")
 
@@ -47,9 +47,9 @@ def adj_debug_device():
 
 def con_jv_device():
     """efc_D, dk_is_ptr, and con_jv (contact Jacobian-vector product)."""
-    return _cu.section("solver/newton/solver_common.cuh", "con_jv").replace("@@CD@@", "CD")
+    return _cu.section("engine/solver/newton/solver_common.cuh", "con_jv").replace("@@CD@@", "CD")
 
 
 def newton_common_device():
     """row_zone, zone_word, tape_put, newton_grad, matvec."""
-    return _cu.section("solver/newton/solver_common.cuh", "newton_common").replace("@@EFC_BITS@@", "EFC_BITS", 1)
+    return _cu.section("engine/solver/newton/solver_common.cuh", "newton_common").replace("@@EFC_BITS@@", "EFC_BITS", 1)

@@ -185,10 +185,10 @@ NablaEngine/
 │   ├── config.py             every DK_* switch in one place
 │   ├── params.py             PhysicsParams per-world randomization spec
 │   ├── terrain.py            Terrain and TerrainConfig spec
-│   ├── engine/               forward step, backward adjoint, assembly, capacity (nb64/nb128/nv128), per_world
+│   ├── engine/               forward step, backward adjoint, solver (Newton line search, packed/blocked Cholesky), assembly,
+│   │                         capacity (nb64/nb128/nv128), per_world
 │   ├── contact/              shapes, convex/box CCD, friction (elliptic/anchor/noslip), margin, terrain, gradients, passes
 │   ├── components/           bodies (kinematics, inertials, deformable, free_gyro, world_forces), joints, tendons, actuators, equality
-│   ├── solver/               Newton line-search solver and packed/blocked Cholesky linear algebra
 │   ├── queries/              contact_forces, dynamics, distance, object_geometry, capacity_diag
 │   ├── sensors/              cameras, rays (CUDA/OptiX) and height scan, with gradients
 │   ├── envs/                 DeepMind Control Suite and Brax tasks, MJCF conversion

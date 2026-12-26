@@ -141,7 +141,7 @@ def _check_options_and_constraints(ctx, add):
     m = ctx["m"]
     from nablaengine.components.equality import equality as _eq
     from nablaengine.contact.friction import noslip as _ns
-    from nablaengine.solver.newton import solref as _sr
+    from nablaengine.engine.solver.newton import solref as _sr
     from nablaengine.components.tendons import fixed as tendon
     medium = dict(density=float(m.opt.density), viscosity=float(m.opt.viscosity), wind=[float(x) for x in m.opt.wind])
     add("H22", m.opt.density == 0 and m.opt.viscosity == 0 and not np.any(m.opt.wind),

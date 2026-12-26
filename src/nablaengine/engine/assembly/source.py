@@ -4,7 +4,7 @@ import mujoco
 import numpy as np
 from nablaengine.model import topology as _topology
 from nablaengine.model.shared import children_of, max_depth  # noqa: F401 (also this module's API)
-from nablaengine.solver.linalg import linalg as _linalg
+from nablaengine.engine.solver.linalg import linalg as _linalg
 from nablaengine.engine.assembly import rigid_body as _rb
 
 CONST_LAYOUT = (

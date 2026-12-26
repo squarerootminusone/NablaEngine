@@ -21,6 +21,20 @@ class Spec:
     def after_step(self, env, s2, q_prev, con):
         return s2.aux
 
+    def action_range(self, m):
+        """The actions' bounds (low, high): the model's ctrlrange."""
+        lo, hi = np.array(m.actuator_ctrlrange, np.float32).T
+        lim = m.actuator_ctrllimited.astype(bool)
+        return np.where(lim, lo, -np.inf).astype(np.float32), np.where(lim, hi, np.inf).astype(np.float32)
+
+    def inputs(self, env, s, u):
+        """The control step's physics inputs (qpos, qvel, ctrl) for state s under the clamped action u."""
+        return s.qpos, s.qvel, u
+
+    def settle(self, env, q, v):
+        """(qpos, qvel) as the original leaves them after a control step's physics."""
+        return q, v
+
     @property
     def name(self):
         return f"{self.domain}-{self.task}"

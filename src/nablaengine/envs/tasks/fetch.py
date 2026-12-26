@@ -9,6 +9,7 @@ from pathlib import Path
 import mujoco
 import numpy as np
 
+from nablaengine.contact.ccd.convex_ccd import FLAT_NUMERIC
 from nablaengine.envs.convert import mocap_to_free
 from nablaengine.envs.tasks.dmc import Spec
 
@@ -88,6 +89,7 @@ class FetchSlide(Spec):
     START = {"robot0:slide0": 0.05, "robot0:slide1": 0.48, "robot0:slide2": 0.0,
              "object0:joint": (1.7, 1.1, 0.41, 1.0, 0.0, 0.0, 0.0)}
     LIFT = (-0.498, 0.005, -0.431 - 0.02)
+    FLAT = 0.1  # rad: the puck's contact points stay on it in the gradient while it lies this flat (FLAT_NUMERIC)
     OBJ_RANGE, TARGET_RANGE, TARGET_OFFSET = 0.1, 0.3, (0.4, 0.0, 0.0)
 
     def __init__(self, pairs="touching"):
@@ -103,7 +105,13 @@ class FetchSlide(Spec):
             root = ET.fromstring(xml)
             self.left_out = _exclude(root, m)
             xml = ET.tostring(root, encoding="unicode")
-        return mocap_to_free(xml, assets)[0], assets
+        root = ET.fromstring(mocap_to_free(xml, assets)[0])
+        ET.SubElement(ET.SubElement(root, "custom"), "numeric", name=FLAT_NUMERIC, data=repr(self.FLAT))
+        return ET.tostring(root, encoding="unicode"), assets
+
+    def adjust_model(self, m):
+        """Box against box (a finger on the table) by the separating-axis routine: MuJoCo C's own, and faster."""
+        m.opt.disableflags |= mujoco.mjtDisableBit.mjDSBL_NATIVECCD
 
     def action_range(self, m):
         return np.full(4, -1.0, np.float32), np.full(4, 1.0, np.float32)

@@ -53,6 +53,17 @@ NT_HEAD = """#ifndef CY_NT
 """
 
 ADJ_FN = _cu.section("convex_ccd_adj.cuh", "adj")
+FLAT_NUMERIC = "nablaengine_flat_cylinder"  # the custom numeric of flat_head: a tilt in rad
+
+
+def flat_head(m):
+    """The define of the backward rule for cylinders flat or lengthwise on a box face (convex_ccd_adj.cuh's cyf_held)
+    where the model has the custom numeric FLAT_NUMERIC > 0; "" without it: the exact derivative."""
+    i = mujoco.mj_name2id(m, mujoco.mjtObj.mjOBJ_NUMERIC, FLAT_NUMERIC)
+    eps = float(m.numeric_data[int(m.numeric_adr[i])]) if i >= 0 else 0.0
+    if not 0 <= eps <= 0.5:
+        raise ValueError(f"custom numeric {FLAT_NUMERIC} = {eps}: a tilt from 0 (off) to 0.5 rad")
+    return f"#define CY_FLAT_ADJ {eps:.6f}f\n" if eps else ""
 
 
 def device():

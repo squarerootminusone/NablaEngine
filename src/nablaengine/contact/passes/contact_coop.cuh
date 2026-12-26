@@ -152,6 +152,9 @@ __device__ __forceinline__ void cy_eval_pair(const float (*gx)[3], const float (
   }
   cycd::cy_pair(cyc_cgeom<cycd::CGeom, CY_DUAL>(t1, g1, P1, Q1, S1),
                 cyc_cgeom<cycd::CGeom, CY_DUAL>(t2, g2, P2, Q2, S2), d, nullptr, false);
+#ifdef CY_FLAT_ADJ
+  cyf_hold(d, t1, p1, R1, t2, p2, R2, j0);
+#endif
 }
 // (forest_engine.contact_coop) job jj of convex cylinder pair `pair`: cyc_adj's dual pass along pose directions
 // CY_NT jj .. CY_NT jj + CY_NT - 1 (the full search: a cylinder pair's record is kind 0); out[i][k] = cyc_adj's

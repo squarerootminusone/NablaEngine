@@ -260,9 +260,14 @@ OPEN = [
      "before m28)", "done",
      "m28 patches the cylinder job pool's copy too; float64 against MuJoCo C: tool position p99 2.5e-9 m (pyramidal "
      "2e-15), elliptic at 4.5 updates/s against pyramidal's 4.9 without the cooperative pass"),
-    ("Two robots in one world", "4.5×", "slower per world with two P2P arms than with one (1,024 worlds; 5.5× at 4,096; "
-     "6.2× on 18 Dec). Most of it is solving both arms as one system, although they touch in 4% of steps", "open",
-     "solve each robot on its own while they do not touch (up to 1.8× faster forward); then the backward pass"),
+    ("Scenes of 49 to 64 joints", "1.5×", "faster training of a G1 with two hands on a GH200 (474 instead of 718 ms per "
+     "update): the solver factors its matrix in blocks of 8 columns", "done",
+     "on by default since 26 Dec 2026, bitwise the same results on all 18 parity scenes of this size (steps and "
+     "gradients); 1.3× faster steps at 1,024 worlds and 1.6× at 4,096 on a hand with clutter"),
+    ("Two robots in one world", "4.4×", "slower per world with two P2P arms than with one (1,024 worlds; 5.6× at 4,096; "
+     "6.2× on 18 Dec). Most of it is solving both arms as one system", "open",
+     "factor that system in blocks too: measured 1.5× faster steps (3.0× one arm), but the results change in the last "
+     "digits; solving each hand on its own would not help the G1, whose object joins the hands in most steps"),
     ("Float32 with two robots", "4 of 21", "two-robot P2P scenes that differ in float32 (all match in float64)", "open",
      "find which contacts between the robots cause it"),
 ]

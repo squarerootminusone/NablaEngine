@@ -51,6 +51,10 @@ Code layout (the compiled code is unchanged):
 - The equality rows are in the engine's text under `#if FEAT_EQUALITY` / `FEAT_CONNECT` instead of string edits in `equality.py`.
 
 Fixes:
+- Rays against a robot's visual meshes (depth camera, LiDAR) could miss a hit on unevenly spaced meshes: the mesh's
+  tree got deeper than the 32 entries of the traversal's stack. `robot_mesh.bvh` now keeps the depth at 31 (upstream
+  PR #11 by @cmjang). mjlab's G1 was not affected (deepest tree 27, all 35 unchanged). Cached meshes are rebuilt. Check:
+  `scripts/sensors/robot_bvh_check.py`.
 - `jax_ffi.VARIANTS` overrides (`codegen/sources/__init__.py`, `codegen/sources/units.py`): forward attribute
   assignments on `codegen.sources` into `shims` and read `_shims.VARIANTS` dynamically in `units.py`, fixing a heap
   overflow / `AssertionError` in `dk_sizes` when callers (such as `benchmarks/diffsim/bench_nabla.py`) shrink

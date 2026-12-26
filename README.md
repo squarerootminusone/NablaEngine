@@ -54,6 +54,7 @@ New:
 - Different objects per world (shape, mass, inertia and inverse weights).
 - Timestep per world.
 - Friction anchors, twisting (condim 4) contacts included, and fingertip twist that grows with the load.
+- Rolling friction (condim 6), pyramidal and elliptic cones.
 - Elliptic cone no-slip, on models up to 128 joints.
 - Capsule-shaped objects.
 

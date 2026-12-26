@@ -98,11 +98,12 @@ model is refused.
 Backward-only relaxations for contact-rich scenes: `init(contact_surrogate=True)`, then `cone_mu` and `impulse_clip` on
 `make_step` / `step` / `backward`. The defaults give the exact adjoint. Pyramidal cone only. See [api.md](api.md).
 
-A cylinder that lies flat or lengthwise on a box face: MuJoCo C's contact points sit on arbitrary points of the rim or
-the line and jump by centimetres under tilts of 1e-8 rad, and the exact derivative of the search can grow without bound
-over a few substeps. The custom numeric `nablaengine_flat_cylinder` (a tilt in rad, 0.1 for a puck) keeps each contact
-point on the cylinder in the backward pass while the cylinder lies that flat; the forward is unchanged. Without the
-numeric the derivative is exact.
+### Convex contacts of flat cylinders
+
+A float32 build searches convex contacts in float64 forward and in float32 backward. A cylinder that lies flat on a box
+has no unique contact points: the two searches end on different points of its rim, and gradients can grow without bound
+over a few substeps. The custom numeric `nablaengine_convex_grad64` = 1 runs the backward search in float64 too. The
+forward is unchanged.
 
 ## Large models (experimental)
 

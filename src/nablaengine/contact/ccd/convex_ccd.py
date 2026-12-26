@@ -53,25 +53,29 @@ NT_HEAD = """#ifndef CY_NT
 """
 
 ADJ_FN = _cu.section("convex_ccd_adj.cuh", "adj")
-FLAT_NUMERIC = "nablaengine_flat_cylinder"  # the custom numeric of flat_head: a tilt in rad
+GRAD64 = "nablaengine_convex_grad64"  # the custom numeric of grad64
 
 
-def flat_head(m):
-    """The define of the backward rule for cylinders flat or lengthwise on a box face (convex_ccd_adj.cuh's cyf_held)
-    where the model has the custom numeric FLAT_NUMERIC > 0; "" without it: the exact derivative."""
-    i = mujoco.mj_name2id(m, mujoco.mjtObj.mjOBJ_NUMERIC, FLAT_NUMERIC)
-    eps = float(m.numeric_data[int(m.numeric_adr[i])]) if i >= 0 else 0.0
-    if not 0 <= eps <= 0.5:
-        raise ValueError(f"custom numeric {FLAT_NUMERIC} = {eps}: a tilt from 0 (off) to 0.5 rad")
-    return f"#define CY_FLAT_ADJ {eps:.6f}f\n" if eps else ""
+def grad64(m):
+    """The backward pass's convex collision search in double precision (custom numeric GRAD64 = 1): the forward's own
+    search, so its contact points. In single precision a cylinder flat on a box ends on other points of its rim, and the
+    gradient can grow without bound. Nothing to do in a DK_FP64 build."""
+    from nablaengine.engine.assembly import fp64
+    i = mujoco.mj_name2id(m, mujoco.mjtObj.mjOBJ_NUMERIC, GRAD64)
+    on = i >= 0 and m.numeric_data[int(m.numeric_adr[i])] != 0 and not fp64.enabled()
+    if on and ccd_nt() < 2:
+        raise ValueError(f"custom numeric {GRAD64} needs DK_CCD_NT >= 2")
+    return on
 
 
-def device():
-    """RF, D1/DN, and optional double instances of convex CCD (with duals, RF, and shared ccd_tpl core)."""
+def device(double_dual=False):
+    """RF, D1/DN, and optional double instances of convex CCD (with duals, RF, and shared ccd_tpl core); double_dual: DN
+    over double (grad64)."""
     from nablaengine.contact.ccd import box_box_ccd
     from nablaengine.contact.ccd.dual import DUAL_DEVICE, RF_DEVICE, dn_device
     return (DUAL_DEVICE + "#ifndef DK_RF_DEVICE\n#define DK_RF_DEVICE\n" + RF_DEVICE + "#endif\n"
-            + NT_HEAD.replace("@NT@", str(ccd_nt())) + "#if CY_NT > 1\n#define DN_K CY_NT\n" + dn_device() + "#endif\n"
+            + NT_HEAD.replace("@NT@", str(ccd_nt())) + "#if CY_NT > 1\n#define DN_K CY_NT\n" + dn_device(double=double_dual)
+            + "#endif\n" + ("#define CY_DUAL64 1  // (convex_ccd.grad64)\n" if double_dual else "")
             + box_box_ccd.TPL + _cu.load("convex_ccd_defs.cuh") + _cu.load("convex_ccd.cuh")
             + _cu.section("convex_ccd_adj.cuh", "pairs"))
 

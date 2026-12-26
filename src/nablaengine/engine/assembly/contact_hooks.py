@@ -376,11 +376,11 @@ def convex_mj_hooks(m, part):
     ell = ellipsoid.ccd_pairs(m)
     if not (meshes or boxbox or cyl or ell):
         return ()
-    dev = cylccd.device()
+    dev = cylccd.device(cylccd.grad64(m))
     wrap, adj_fn = CONVEX_MJ_WRAP, cylccd.ADJ_FN
     if _ccd_double():
         wrap = wrap.replace("cyc_pair_r(", "cyc_pair_b(")
-    dev = convex_mj_header(m) + cylccd.flat_head(m) + _CYT + dev + wrap
+    dev = convex_mj_header(m) + _CYT + dev + wrap
     sbb = boxbox and sbb_boxbox(m)
     if sbb:
         dev += sbb_device(m)

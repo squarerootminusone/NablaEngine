@@ -85,6 +85,7 @@ def _euler(o, R):
 
 class FetchSlide(Spec):
     domain, task, control_dt, time_limit = "fetch", "slide", 0.04, 2.0
+    DENSE = False
     REACH, THRESHOLD = 0.05, 0.05  # m: the gripper target's largest step per control step; the success distance
     START = {"robot0:slide0": 0.05, "robot0:slide1": 0.48, "robot0:slide2": 0.0,
              "object0:joint": (1.7, 1.1, 0.41, 1.0, 0.0, 0.0, 0.0)}
@@ -118,7 +119,7 @@ class FetchSlide(Spec):
         return np.full(4, -1.0, np.float32), np.full(4, 1.0, np.float32)
 
     def notes(self, task):
-        return ["reward: 1 where the benchmark's sparse reward is 0 (success), 0 where it is -1",
+        return ["reward: the benchmark's (sparse: -1, or 0 on success; dense: minus the distance) + 1",
                 f"contacts of {self.left_out} body pairs left out: robot meshes that never touch (pairs='all' keeps them)",
                 "observation: the benchmark's observation and desired_goal (achieved_goal is the object's position)"]
 
@@ -190,7 +191,12 @@ class FetchSlide(Spec):
         o = env.o
         d = o.norm(F.site_xpos(env.kin.site("object0")) - s2.aux["goal"])
         hit = o.where(d < self.THRESHOLD, o.ones_like(d), o.zeros_like(d))
-        return hit, {"success": hit, "goal_distance": d}
+        return 1.0 - d if self.DENSE else hit, {"success": hit, "goal_distance": d}
 
 
-TASKS = {"fetch-slide": FetchSlide}
+class FetchSlideDense(FetchSlide):
+    """FetchSlideDense-v4: the same task, rewarded with minus the puck's distance to the target (here + 1)."""
+    task, DENSE = "slide-dense", True
+
+
+TASKS = {"fetch-slide": FetchSlide, "fetch-slide-dense": FetchSlideDense}

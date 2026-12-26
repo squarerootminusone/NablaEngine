@@ -63,6 +63,8 @@ DMC (needs `dm_control`): `cartpole-{balance,balance_sparse,swingup,swingup_spar
 
 Brax (needs `brax`): `brax-halfcheetah`, `brax-hopper`, `brax-walker2d`, `brax-ant`.
 
+Gymnasium-Robotics (needs `gymnasium-robotics`): `fetch-slide`, `fetch-slide-dense` (FetchSlide-v4 and its dense reward).
+
 ## How the models are converted
 
 `envs.convert.to_engine` gives the same physics in the forest engine's structure: a body with several joints becomes
@@ -90,6 +92,10 @@ original model.
 - hopper, finger: the touch observation comes from the contacts of the control step's last physics step; it is 0
   right after a reset.
 - brax-ant: one Newton iteration with an exact line search (MJX: 4 line-search iterations).
+- fetch-slide: the gripper's mocap target is a heavy free body whose pose is written into `qpos`; contact pairs of robot
+  meshes that never touch are left out (`pairs="all"` keeps them); rewards are the benchmark's + 1. One control step
+  against FetchSlide-v4: gripper median 1.2e-7 m, p95 3.4e-6 m; rewards equal on 1,600 steps. Pushes are sensitive in
+  MuJoCo C itself: 1e-7 noise moves the pushed puck's velocity by 3 mm/s (median). Check: `scripts/envs/fetch_check.py`.
 - float32 throughout (dm_control: float64).
 
 Measured: observations and rewards on the originals' own transitions agree to 2e-6 or better (float32 against

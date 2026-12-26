@@ -465,10 +465,13 @@ def _hpattern(m, extra):
 
 
 HREG_BUDGET = 96
+HFILL_MAX = 0.75   # the largest share of the dense triangle the sparse Newton factor may fill (hsparse)
+
+
 def hchol():
     """$DK_NV128_HCHOL at source generation (more than 64 dofs only): auto (default: the Newton Hessian factored on its
-    static pattern P_H by chol_solve_hp when every contact pair of the model is on P_H, else dense) or dense
-    (chol_solve_dense for every world)."""
+    static pattern P_H by chol_solve_hp when every contact pair of the model is on P_H and that pattern is not nearly
+    full, else dense) or dense (chol_solve_dense for every world)."""
     raw = config.env.get("DK_NV128_HCHOL", "") or "auto"
     if raw not in ("auto", "dense"):
         raise ValueError(f"DK_NV128_HCHOL={raw!r}: auto or dense")
@@ -478,7 +481,9 @@ def hchol():
 def hsparse(m, src=None, info=None):
     """the sparse Newton factor applies: the tree factor on (sparse(m)), $DK_NV128_HCHOL auto, no contact pair off P_H,
     the pyramidal cone only, no contact surrogate in the text (its H_mu rebuilds H = L L' from a dense L_H), the elimination tree at most 64 deep and its rows within
-    HREG_BUDGET registers (S1 / S2: P_H is 70-77 % of dense, the tree 72-81 deep: the dense factor stays)."""
+    HREG_BUDGET registers (S1 / S2: P_H is 70-77 % of dense, the tree 72-81 deep: the dense factor stays), and the factor
+    at most HFILL_MAX full: a nearly full one is slower than the blocked dense factor (two arms with Sharpa hands, 71 dofs,
+    90 % full: 1.5x the forward time on a GH200)."""
     import mujoco
     if not sparse(m) or hchol() == "dense" or int(m.opt.cone) != int(mujoco.mjtCone.mjCONE_PYRAMIDAL):
         return False
@@ -487,7 +492,8 @@ def hsparse(m, src=None, info=None):
     info = info or hpattern(m)
     if info["npair_dyn"]:
         return False
-    return info["depth"] <= 64 and sum(info["slots"]) <= HREG_BUDGET
+    return (info["depth"] <= 64 and sum(info["slots"]) <= HREG_BUDGET
+            and info["nnz_closure"] <= HFILL_MAX * info["dense"])
 
 
 def perm_chol_loop(kpar, perm, name="chol_solve_hp", pfx="nvh", cl=False):

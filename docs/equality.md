@@ -4,6 +4,7 @@ The forest engine simulates and differentiates:
 
 - joint equalities (`mjEQ_JOINT`): a gripper's mimic finger, coupled joints, a joint held at a value;
 - connect equalities (`mjEQ_CONNECT`): closed loops, four-bar linkages;
+- weld equalities (`mjEQ_WELD`): a body held at a pose relative to another, a gripper dragged by a target body;
 - fixed tendons: tendon equalities (`mjEQ_TENDON`), limits, stiffness, damping, armature, tendon actuators (a
   gripper's "split" tendon);
 - spatial tendons (experimental): site paths, pulleys, sphere and cylinder wrapping with side sites;
@@ -12,7 +13,7 @@ The forest engine simulates and differentiates:
 There is nothing to switch on: load the model and call `init(model=m, ...)`. Models without these features build the
 same code as before. The G1 engine supports none of them (capability code H25).
 
-Not supported: weld and flex equalities, tendon frictionloss, armature on spatial tendons, per-world toggling of
+Not supported: flex equalities, tendon frictionloss, armature on spatial tendons, per-world toggling of
 `eq_active`, per-world equality or tendon parameters.
 
 ## Converting a model
@@ -60,6 +61,20 @@ MuJoCo C 3.17, including the J-dot term from the current velocities; the adjoint
 
 Measured (four-bar linkages, a free base, two coupled trees, Robotiq 2F-85): gradients against float64 MuJoCo C over
 16 substeps, median relative error 4e-7 to 7e-5.
+
+## Weld equalities
+
+Six rows per active weld between two bodies or two sites: the three of a connect at the anchor, and three for the
+relative rotation, scaled by `torquescale`. As in MuJoCo C 3.17, all six share the impedance at the norm of the six
+positions, and the two halves have their own inverse weights. The limits are those of a connect.
+
+Measured (two trees, two sites; Clariden, GH200): one substep's qvel against float64 MuJoCo C, median relative error
+4e-7 to 8e-7; gradients over 1, 4 and 16 substeps, median 4e-7 to 5e-6. Check: `scripts/components/equality/connect_check.py`.
+
+A weld to a mocap body: `envs.convert.mocap_to_free(xml)` makes the mocap body a free body of 1e10 kg whose pose sits at
+the end of `qpos`. Write the target pose there (and 0 into its `qvel`) before a control step; gradients flow through it
+as through any state. MuJoCo C scales its solver tolerance by the mean inertia, the heavy body included, so set a
+tolerance near 1e-22 to compare with it.
 
 ## Fixed tendons
 

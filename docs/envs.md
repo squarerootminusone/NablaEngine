@@ -74,7 +74,7 @@ original model.
   `invweight="converted"` uses the fused model's values.
 - Joint limits keep each joint's solref / solimp; their margins are set to 0. Contact margins and gaps are kept on
   every pair type the forest engine collides.
-- Mocap bodies are frozen at their model pose. Frame sensors on a fused body move to an added site; other sensors that
+- Mocap bodies are frozen at their model pose, unless `convert.mocap_to_free` made them part of the state first. Frame sensors on a fused body move to an added site; other sensors that
   pin the body are dropped. The engine computes no MuJoCo sensors.
 - condim-6 pairs are refused (H17); `to_engine(..., condim6_to=3)` converts them with a warning. No task here has any.
 - Everything removed or changed is listed in `Converted.notes`.

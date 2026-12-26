@@ -46,7 +46,8 @@ The engine does not take ball joints, more than 128 bodies or dofs, condim 6 (ro
 contact-pair geoms. For condim 6, `envs.convert.to_engine(condim6_to=3)` converts the pairs to condim 3 explicitly
 (with a warning). Height fields go through a terrain build ([terrain.md](terrain.md)), or
 `envs.convert.to_engine(drop_types=(mjGEOM_HFIELD,))` drops their pairs where they are decoration. `to_engine` freezes
-mocap bodies at their model pose.
+mocap bodies at their model pose; `envs.convert.mocap_to_free` makes them part of the state instead
+([equality.md](equality.md)).
 
 The interface defaults for `substeps` / `iterations` (4 / 10) are mjlab's. For other models pass
 `iterations=m.opt.iterations` and the model's own control step.

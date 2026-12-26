@@ -292,6 +292,11 @@ def check_rows(m, max_rows_total, extra=0):
         raise ValueError(f"equality rows: max_rows={max_rows_total} leaves no row beyond the {neq} equality rows")
 
 
+def row_lines(src):
+    """How often src computes a contact's first row: in adj_contacts, and in cy_pool's pre pass where it has one."""
+    return 2 if "void cyp_pre(" in src else 1
+
+
 def enable(src, m, connect, extra_rows=0):
     """src with the equality rows switched on: FEAT_EQUALITY, connect: also FEAT_CONNECT (a tendon build always, with
     extra_rows tendon equality rows), the model's tables, the device code and the adjoint."""
@@ -301,9 +306,8 @@ def enable(src, m, connect, extra_rows=0):
     src = _patch.slot(src, "equality_tables", header_connect(m, extra_rows) if connect else header(m))
     src = _patch.slot(src, "equality_dev", DEVICE)
     src = _patch.slot(src, "equality_adj", adj_device(m, connect))
-    # (a text edit: other passes copy this line, so it stays one line without #if; cy_pool's pre pass already has)
-    return _patch.sub(src, "nlim + c + ", "nlim + NEQR + c + ", n=2 if "void cyp_pre(" in src else 1,
-                      what="the adjoint's contact row offset")
+    # (a text edit: other passes copy this line, so it stays one line without #if)
+    return _patch.sub(src, "nlim + c + ", "nlim + NEQR + c + ", n=row_lines(src), what="the adjoint's contact row offset")
 
 
 def apply(src, m, nefc_rows):

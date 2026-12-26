@@ -420,6 +420,7 @@ TEN_LAST_ROW = """    else if (e < NEQJ + 3 * NEQC) { s.efc_kind[r] = 6; s.efc_a
 TABLES_AT = "// @slot equality_tables\n"
 DEV_AT = "template <class T> struct dk_is_ptr { static constexpr bool value = false; };\n"
 CONJ_AT = "#endif  // (ec_Jrows)\n"  # (struct Sim and struct Hand)
+ROW_AT = "nlim + NEQR + c + "  # (a contact's first row: EQ.row_lines)
 
 
 def hooks(m):
@@ -476,7 +477,7 @@ def adj_hooks(m):
     adj_compose."""
     eq, call = EQ.adj_device(m, True), "  adj_connect(s, lane, jtf);\n#endif\n"
     out = [(eq, ADJ_DEVICE + _patch.sub(eq, call, call + "  adj_tendon(s, lane, jtf);\n")),
-           ("nlim + NEQR + c + ", "nlim + NEQR + tl_rows(s.q) + c + ")]
+           (ROW_AT, "nlim + NEQR + tl_rows(s.q) + c + ")]
     from nablaengine.model import topology
     implicit = topology.integrator(m) == "implicitfast"
     damp = implicit and any(damping(m, t) > 0 for t in passive(m))
@@ -564,7 +565,8 @@ def apply(src, m, nefc_rows):
     if spatial_build(m):
         from nablaengine.components.tendons import spatial
         pairs = spatial.transform(m, pairs, CONJ_AT, SP_CONJ, DEV_AT) + spatial.adj_extra()
-    src = _patch.apply(src, [(a, b, 2 if a == CONJ_AT else 1) for a, b in pairs], "forest tendon")
+    count = {CONJ_AT: 2, ROW_AT: EQ.row_lines(src)}
+    src = _patch.apply(src, [(a, b, count.get(a, 1)) for a, b in pairs], "forest tendon")
     from nablaengine.components.actuators import muscle
     if muscle.applies(m):
         src = muscle.apply(src, m)

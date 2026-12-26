@@ -260,8 +260,9 @@ OPEN = [
      "before m28)", "done",
      "m28 patches the cylinder job pool's copy too; float64 against MuJoCo C: tool position p99 2.5e-9 m (pyramidal "
      "2e-15), elliptic at 4.5 updates/s against pyramidal's 4.9 without the cooperative pass"),
-    ("Two robots in one world", "6.2×", "slower per world with two P2P arms than with one", "open",
-     "skip contact checks between far-apart parts; solve each robot on its own"),
+    ("Two robots in one world", "4.5×", "slower per world with two P2P arms than with one (1,024 worlds; 5.5× at 4,096; "
+     "6.2× on 18 Dec). Most of it is solving both arms as one system, although they touch in 4% of steps", "open",
+     "solve each robot on its own while they do not touch (up to 1.8× faster forward); then the backward pass"),
     ("Float32 with two robots", "4 of 21", "two-robot P2P scenes that differ in float32 (all match in float64)", "open",
      "find which contacts between the robots cause it"),
 ]

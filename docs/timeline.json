@@ -70,7 +70,7 @@
     {"key": "components",   "label": "components/",     "color": "#f59e0b", "angle": -1.75, "dist": 235},
     {"key": "solver",       "label": "solver/",         "color": "#ef4444", "angle": -2.30, "dist": 270},
     {"key": "codegen",      "label": "codegen/",        "color": "#22d3ee", "angle": -2.85, "dist": 170},
-    {"key": "top",          "label": "top-level files", "color": "#cbd5e1", "angle":  0.45, "dist": 150},
+    {"key": "top",          "label": "top-level files", "color": "#cbd5e1", "angle":  0.45, "dist": 150, "hide_links": true},
     {"key": "queries",      "label": "queries/",        "color": "#ec4899", "angle":  2.90, "dist": 240},
     {"key": "sensors",      "label": "sensors/",        "color": "#06b6d4", "angle":  2.35, "dist": 245},
     {"key": "envs",         "label": "envs & model",    "color": "#84cc16", "angle":  1.75, "dist": 235},

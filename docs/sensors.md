@@ -166,5 +166,6 @@ kernels and 2.01 ms with OptiX.
 
 ## Checks
 
+- `scripts/sensors/robot_bvh_check.py`: the mesh trees fit the ray traversal's stack (no GPU).
 - `scripts/sensors/sensor_grad_check.py`: first-order gradients against float64 central differences of `mj_ray`.
 - `scripts/sensors/sensor_grad_smooth_check.py`: smoothed gradients against a supersampled reference.

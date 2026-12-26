@@ -50,13 +50,16 @@ __device__ void substep_post(S& s, int iterations, int lane, int* niter_out, flo
   // the same with and without the tape
   int it = 0;
   bool conv = false, zchanged = rec && iterations <= 0, refact = zchanged, zsame = false;
+#if FEAT_CHOL_BLK && !CHOL_COMPS
+  float rinv[2] = {0.f, 0.f};  // the factor's reciprocal pivots lane, lane + 32 (cbuf is overwritten by the line search)
+#endif
   while (UNIFORM(it < iterations || refact)) {  // (every condition of this loop is the same on all lanes)
 #if FEAT_CHOL_BLK
 #if !CHOL_COMPS
     if (UNIFORM(zsame && !refact)) {  // no row changed its zone in the last step: H and its factor in s.L are the same
       for (int i = lane; i < NV; i += 32) s.p[i] = -s.grad[i];
       __syncwarp();
-      chol_resolve_blk(s.L, s.p, lane, s.cbuf);
+      chol_resolve_blk(s.L, s.p, lane, rinv);
     } else
 #endif
 #else
@@ -74,6 +77,10 @@ __device__ void substep_post(S& s, int iterations, int lane, int* niter_out, flo
       for (int i = lane; i < NV; i += 32) s.p[i] = -s.grad[i];
       __syncwarp();
       CHOL_H_SOLVE(s.L, s.L, s.p, lane, s.cbuf);
+#if FEAT_CHOL_BLK && !CHOL_COMPS
+      rinv[0] = s.cbuf[lane];
+      if (lane + 32 < NV) rinv[1] = s.cbuf[lane + 32];
+#endif
     }
     PROF(8);
     if (UNIFORM(refact)) break;  // the tape's re-factorization: no step

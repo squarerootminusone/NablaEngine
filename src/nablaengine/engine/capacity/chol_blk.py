@@ -22,7 +22,7 @@ def enabled(m):
 
 
 def _as_default(txt):
-    """dense_blk's text with the pivots' reciprocals of the factor kept in cb and, where the default is chol_solve_reg
+    """dense_blk's text with the pivots' reciprocals of the factor written to cb and, where the default is chol_solve_reg
     (from Ampere on, CHOL_COMPACT 0), used by the solves, which multiply by them as chol_solve_reg does; dense_blk's
     solves form the exact quotients, as chol_solve_compact."""
     def sub(a, b, n=1):
@@ -44,7 +44,8 @@ def _as_default(txt):
 
 def functions(nv, W):
     """chol_solve_blk(A, L, b, lane, cb) (nv128.dense_blk's text, renamed, its solves as _as_default) and
-    chol_resolve_blk(L, b, lane, cb) (its solves, with the reciprocals chol_solve_blk left in cb)."""
+    chol_resolve_blk(L, b, lane, rinv) (its solves; rinv: the reciprocal pivots lane and lane + 32, which k_post keeps in
+    registers from chol_solve_blk's cb, the line search overwrites cb)."""
     from nablaengine.engine.capacity import nv128
     txt = _as_default(nv128.dense_blk(nv, W))
     assert txt.count(nv128.DENSE_FN) == 1
@@ -55,14 +56,15 @@ def functions(nv, W):
                       .replace("int lane)", "int lane, float* cb)"))
     head, body = txt.split("  float y[", 1)
     tail = "#undef BFMS\n#undef BMUL\n"
-    assert head.count("__device__") == 1 and body.endswith(tail)
+    assert head.count("__device__") == 1 and body.endswith(tail) and body.count("rc[t] = cb[rc_];") == 1
+    assert (nv + 31) // 32 == 2  # (rinv's size in k_post)
     hdr = head[:head.index("__device__")]
     res = (hdr.replace("chol_solve_blk: nv128.dense_blk", "chol_resolve_blk: the solves of nv128.dense_blk")
            + "// inlined: k_post calls it from its SimN and its Hand::big path; as a call (as chol_resolve was in an\n"
            + "// earlier revision) ptxas 12.9 left registers live at one site holding values recomputed for the other (sm_120)\n"
            + "__device__ __forceinline__ void chol_resolve_blk(const float* L, float* b, int lane,\n"
-           + "                                                 const float* cb) {\n"
-           + "  __syncwarp();\n  float y[" + body)
+           + "                                                 const float* rinv) {\n"
+           + "  __syncwarp();\n  float y[" + body.replace("rc[t] = cb[rc_];", "rc[t] = rinv[t];"))
     return txt + res
 
 

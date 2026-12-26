@@ -125,21 +125,22 @@ def main():
             (work / "compare_pp.txt").write_text(r.stdout + r.stderr)
             print("\n".join(r.stdout.splitlines()[:60]))
             pprc = pprc or r.returncode
-        # each step-1 feature: the cases with it on, and whether every one of them was preprocessed and matched
-        head = json.loads((work / "head.json").read_text())["cases"]
+        # each feature: the cases with it on, and whether every one has the same text, or the same preprocessed code
+        base, head = (json.loads((work / f"{side}.json").read_text())["cases"] for side in ("base", "head"))
         feats = {}
         for cid, rec in head.items():
             for f in rec.get("feat", []):
                 row = feats.setdefault(f, [0, 0, 0])
                 row[0] += 1
                 pb, ph = pp["base"].get(cid, {}).get("pp"), pp["head"].get(cid, {}).get("pp")
-                if pb is not None and pb == ph and ph:
+                text = rec.get("units") and base.get(cid, {}).get("units") == rec["units"]
+                if text or (pb is not None and pb == ph and ph):
                     row[1] += 1
                 elif cid in pp["base"]:
                     row[2] += 1
         for f, (on, same, bad) in sorted(feats.items()):
-            print(f"feature {f}: on in {on} cases; preprocessed identical {same}, differing {bad}, "
-                  f"not preprocessed {on - same - bad}")
+            print(f"feature {f}: on in {on} cases; identical {same}, differing {bad}, "
+                  f"not compared {on - same - bad}")
             if same != on:
                 pprc = pprc or 1
         print(f"done in {time.time() - t0:.0f} s: " + ("IDENTICAL" if rc == 0 and pprc == 0 else "DIFFERENT"))

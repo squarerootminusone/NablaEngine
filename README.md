@@ -18,6 +18,8 @@ change on `main` is checked against MuJoCo C first. Results per scene, speed and
 - **Exact gradients through contact, fast**: 2.15 M steps/s with gradients at 1,024 worlds (3.16 M at 4,096) on one GH200, 160×–170× MJX on the same scene.
 - **MuJoCo's physics, checked against MuJoCo C on every merge** in float64, from one object on a table to two hands and
   the G1 among furniture.
+- **Sliding, twisting and rolling friction** (condim 1, 3, 4 and 6), with pyramidal and elliptic cones and exact
+  gradients.
 - **Policies trained through its gradients**: tool use and assembly with a hand on an arm (a hammer, a peg with 0.5 mm
   clearance) and the G1 with two hands.
 - **Deformable objects**: a squash ball and a toilet roll that dent and change shape under contact, at nearly the speed

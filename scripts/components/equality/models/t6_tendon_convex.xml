@@ -1,0 +1,56 @@
+<!-- T6: T5 closing on a cylinder, with a mesh for the left pad: tendon rows together with convex contacts (a cylinder
+     against a box and against a mesh, a mesh against a box) in the pooled backward pass, which computes the contacts'
+     first row a second time -->
+<mujoco model="eq_t6_tendon_convex">
+  <option timestep="0.002" integrator="implicitfast"/>
+  <default>
+    <geom friction="1 0.005 0.0001" solref="0.01 1"/>
+    <joint damping="2" armature="0.01"/>
+  </default>
+  <asset>
+    <mesh name="pad" vertex="-0.02 -0.005 -0.02  0.02 -0.005 -0.02  0.02 -0.005 0.02  -0.02 -0.005 0.02
+                             -0.015 0.005 -0.015  0.015 0.005 -0.015  0.015 0.005 0.015  -0.015 0.005 0.015"/>
+  </asset>
+  <worldbody>
+    <geom name="floor" type="plane" size="1 1 0.1"/>
+    <body name="left" pos="0 0.06 0.03">
+      <joint name="left" type="slide" axis="0 -1 0" range="-0.01 0.05" limited="true"/>
+      <geom name="left_pad" type="mesh" mesh="pad" mass="0.1"/>
+    </body>
+    <body name="right" pos="0 -0.06 0.03">
+      <joint name="right" type="slide" axis="0 1 0" range="-0.01 0.05" limited="true"/>
+      <geom name="right_pad" type="box" size="0.02 0.005 0.02" mass="0.1"/>
+    </body>
+    <body name="can" pos="0 0 0.02">
+      <freejoint name="can"/>
+      <geom name="can" type="cylinder" size="0.025 0.02" mass="0.05"/>
+    </body>
+    <body name="box" pos="0 0.03 0.055">
+      <freejoint name="box"/>
+      <geom name="box" type="box" size="0.02 0.045 0.015" mass="0.03"/>
+    </body>
+  </worldbody>
+  <contact>
+    <exclude body1="left" body2="right"/>
+    <exclude body1="world" body2="left"/>
+    <exclude body1="world" body2="right"/>
+  </contact>
+  <tendon>
+    <fixed name="diff">
+      <joint joint="right" coef="1"/>
+      <joint joint="left" coef="-1"/>
+    </fixed>
+    <fixed name="split" limited="true" range="0.005 0.04" armature="0.02" solreflimit="0.01 1"
+           solimplimit="0.9 0.95 0.001">
+      <joint joint="left" coef="0.5"/>
+      <joint joint="right" coef="0.5"/>
+    </fixed>
+  </tendon>
+  <equality>
+    <tendon name="mimic" tendon1="diff" solref="0.005 1" solimp="0.95 0.99 0.001"/>
+  </equality>
+  <actuator>
+    <general name="grip" tendon="split" biastype="affine" gainprm="400" biasprm="0 -400 -10" ctrlrange="-0.01 0.05"
+             forcerange="-20 20"/>
+  </actuator>
+</mujoco>

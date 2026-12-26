@@ -262,7 +262,8 @@ def _is_general(m, a):
 
 def _connect_sites(root, m0, notes):
     els = [el for eq in root.iter("equality") for el in eq]
-    if len(els) != m0.neq or not any(int(t) == int(mujoco.mjtEq.mjEQ_CONNECT) for t in m0.eq_type):
+    from nablaengine.components.equality import equality
+    if len(els) != m0.neq or not any(int(t) in equality._TRIPLES for t in m0.eq_type):
         return root
     bodies = {el.get("name"): el for el in root.iter("body")}
     world = root.find("worldbody")
@@ -276,23 +277,25 @@ def _connect_sites(root, m0, notes):
         return n != 1 or (int(m0.jnt_type[j0]) == J.mjJNT_HINGE and bool(np.any(m0.jnt_pos[j0])))
 
     for e, el in enumerate(els):
-        if el.tag != "connect" or int(m0.eq_objtype[e]) != int(mujoco.mjtObj.mjOBJ_BODY):
+        if el.tag not in ("connect", "weld") or int(m0.eq_objtype[e]) != int(mujoco.mjtObj.mjOBJ_BODY):
             continue
         b1, b2 = int(m0.eq_obj1id[e]), max(int(m0.eq_obj2id[e]), 0)
         if not (refs or moved(b1) or moved(b2)):
             continue
-        name = el.get("name") or f"connect{e}"
+        name = el.get("name") or f"{el.tag}{e}"
         sites = []
-        for k, (b, a) in enumerate(((b1, m0.eq_data[e, 0:3]), (b2, m0.eq_data[e, 3:6]))):
+        _, _, a1, a2 = equality._connect_bodies(m0, e)
+        quats = equality._weld_quats(m0, e).reshape(2, 4) if el.tag == "weld" else (None, None)
+        for k, (b, a, r) in enumerate(((b1, a1, quats[0]), (b2, a2, quats[1]))):
             host = world if b == 0 else bodies[m0.body(b).name]
             sname = f"{name}__site{k + 1}"
-            ET.SubElement(host, "site", name=sname, pos=_fmt(a))
+            ET.SubElement(host, "site", name=sname, pos=_fmt(a), **({} if r is None else dict(quat=_fmt(r))))
             sites.append(sname)
-        for at in ("body1", "body2", "anchor"):
+        for at in ("body1", "body2", "anchor", "relpose"):
             el.attrib.pop(at, None)
         el.set("site1", sites[0])
         el.set("site2", sites[1])
-        notes.append(f"connect {name}: as a site connect ({sites[0]}, {sites[1]}: the anchors; the same constraint)")
+        notes.append(f"{el.tag} {name}: as a site {el.tag} ({sites[0]}, {sites[1]}: the anchors; the same constraint)")
     return root
 
 
@@ -300,13 +303,13 @@ def _connect_invweights(m0, m, spec):
     from nablaengine.components.equality import equality
     if m0.neq != m.neq:
         return False
-    vals, need = np.full(m.neq, -1.0), False
+    vals, need = np.full((2, m.neq), -1.0), False
     for e in range(m.neq):
-        if int(m.eq_type[e]) != int(mujoco.mjtEq.mjEQ_CONNECT):
-            continue
-        src = equality.connect_invweight(m0, e)
-        vals[e] = src
-        need |= not np.isclose(src, equality.connect_invweight(m, e), rtol=1e-9, atol=0.0)
+        for rot in range(equality._TRIPLES.get(int(m.eq_type[e]), 0)):
+            vals[rot, e] = src = equality.connect_invweight(m0, e, rot)
+            need |= not np.isclose(src, equality.connect_invweight(m, e, rot), rtol=1e-9, atol=0.0)
     if need:
-        spec.add_numeric(name=equality.INVW_NUMERIC, size=m.neq, data=list(map(float, vals)))
+        spec.add_numeric(name=equality.INVW_NUMERIC, size=m.neq, data=list(map(float, vals[0])))
+        if (vals[1] >= 0).any():
+            spec.add_numeric(name=equality.INVW_ROT_NUMERIC, size=m.neq, data=list(map(float, vals[1])))
     return need

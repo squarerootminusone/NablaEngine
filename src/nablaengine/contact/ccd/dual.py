@@ -5,6 +5,8 @@ A collision routine generated over D1 from its float text and replayed once per 
 by the values, gives the exact derivative of its outputs (forest_engine.model_hooks: box-box, meshes; g1_engine:
 capsule-box terrain contacts)."""
 
+import re
+
 from nablaengine.codegen.text import cuh as _cuh
 _cu = _cuh.here(__file__)
 from nablaengine.contact.shapes.box_box import ROLL_DEVICE as _ROLL_DEVICE
@@ -13,13 +15,14 @@ DUAL_DEVICE = _ROLL_DEVICE + _cu.section("dual.cuh", "d1")
 RF_DEVICE = _cu.section("dual.cuh", "rf")
 
 
-def dn_device(ks=(1, 2, 3, 4, 6, 12)):
+def dn_device(ks=(1, 2, 3, 4, 6, 12), double=False):
     """DN: a float value with DN_K directional derivatives (DN_K, a compile-time constant set by the includer, one of
     ks), the tangents scalar members d0, d1, ... (explicit per-tangent statements, no loops or arrays), each by D1's
     expression, the value explicitly rounded once: a routine generated over DN computes in one pass the values and the
     DN_K tangents of DN_K D1 runs, with the branches fixed by the values. The operators are D1's text (constructor
     form), but the tangents are D1's bits only where nvcc contracts them into FMAs alike, which depends on the code
-    around them (g1_engine.cylccd.NT_HEAD). DN_D(x, k): tangent k (k a runtime index)."""
+    around them (g1_engine.cylccd.NT_HEAD). DN_D(x, k): tangent k (k a runtime index). double: value and tangents in
+    double precision."""
     def each(k, f):
         return " ".join(f(f"d{i}") for i in range(k))
     def binop(op, vop, tan):
@@ -86,4 +89,8 @@ __device__ __forceinline__ DN t_fmin(float a, DN b) { return t_fmin(b, a); }
 __device__ __forceinline__ DN t_fmax(float a, DN b) { return t_fmax(b, a); }
 #endif  // DK_DN_DEVICE
 """)
-    return "".join(out)
+    text = "".join(out)
+    if double:
+        text = re.sub(r"\bfloat\b", "double", re.sub(r"__f(add|sub|mul|div|sqrt)_rn", r"__d\1_rn", text))
+        text = re.sub(r"\b0\.(5?)f\b", r"0.\g<1>0", text)
+    return text

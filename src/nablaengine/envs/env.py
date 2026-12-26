@@ -76,12 +76,10 @@ class Task:
         self.kin = kin.Kinematics(conv.original)
         self.o = ops_mod.JaxOps()
         o = self.o
-        lo, hi = np.array(m.actuator_ctrlrange, np.float32).T
-        lim = m.actuator_ctrllimited.astype(bool)
-        lo, hi = np.where(lim, lo, -np.inf).astype(np.float32), np.where(lim, hi, np.inf).astype(np.float32)
+        lo, hi = spec.action_range(m)
         self.action_low, self.action_high = lo, hi
         self._lo, self._hi = o.const(lo), o.const(hi)
-        self.nu, self.nq, self.nv = m.nu, m.nq, m.nv
+        self.nu, self.nq, self.nv = len(lo), m.nq, m.nv
         self.control_dt = spec.control_dt
         self.time_limit = int(round(spec.time_limit / spec.control_dt))
         self.max_reward = spec.max_reward
@@ -147,7 +145,9 @@ class Task:
         u = self.clamp(action)
         sp = self.spec
         if not (sp.lagged or sp.contacts):
-            q, v, w = self.physics(state.qpos, state.qvel, state.warm, u, self.n_sub * self.refine)
+            q, v, ctrl = sp.inputs(self, state, u)
+            q, v, w = self.physics(q, v, state.warm, ctrl, self.n_sub * self.refine)
+            q, v = sp.settle(self, q, v)
             return self._attach(TaskState(q, v, w, state.t + 1, state.aux))
         q, v, w, q_prev = state.qpos, state.qvel, state.warm, None
         n = self.n_sub * self.refine

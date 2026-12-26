@@ -5,7 +5,7 @@
 #define BB_COOP_ON 0
 #endif
 #if @CY@
-#define CY_COOP_ON 1  // convex pairs with a cylinder: cy_coop
+#define CY_COOP_ON 1  // convex pairs with a cylinder or a mesh: cy_coop
 #else
 #define CY_COOP_ON 0
 #endif
@@ -132,6 +132,9 @@ __device__ __forceinline__ void cy_eval_pair(const float (*gx)[3], const float (
   quat2mat(gq[g1], R1);
   quat2mat(gq[g2], R2);
   const int j0 = CY_NT * jj;
+#ifdef CY_FLAT_ADJ
+  if (cyf_pair(t1, g1, p1, gq[g1], s1, t2, g2, p2, gq[g2], s2, j0, d)) return;
+#endif
   CY_DUAL P1[3], Q1[9], S1[3], P2[3], Q2[9], S2[3];
   cyc_geom<CY_DUAL>(t1, p1, R1, s1, P1, Q1, S1);
   cyc_geom<CY_DUAL>(t2, p2, R2, s2, P2, Q2, S2);

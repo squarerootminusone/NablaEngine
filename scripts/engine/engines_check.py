@@ -330,7 +330,9 @@ def sec_forest():
                 "eq_connect_inactive": (u1.replace("</equality>", '<connect body1="left" body2="right" anchor="0 0 0" '
                                                    'active="false"/></equality>'), ["H25e"]),
                 "eq_noslip": (u1.replace("<option ", '<option noslip_iterations="3" '), ["T9"]),
-                "eq_weld": (u1.replace("</equality>", '<weld body1="left" body2="right"/></equality>'), ["H25e"]),
+                "eq_weld": (u1.replace("</equality>", '<weld body1="left" body2="right"/></equality>'), []),
+                "eq_weld_inactive": (u1.replace("</equality>", '<weld body1="left" body2="right" active="false"/>'
+                                                "</equality>"), ["H25e"]),
                 "eq_solref_direct": (u1.replace('solref="0.005 1"', 'solref="-1000 -10"'), []),
                 "eq_solref_mixed": (u1.replace('solref="0.005 1"', 'solref="0.005 -10"'), ["T13"]),
                 "tendon_fixed": (u1.replace("<actuator>", '<tendon><fixed name="t" limited="true" range="0 0.04" '

@@ -528,7 +528,13 @@ __device__ void substep_pre(S& s, const float* ctrl, int lane, float* rec) {
           const int c = (e - NEQJ) / 3, r = e - NEQJ - 3 * c;
           float p3[3], v3[3], jd3[3];
           ec_eval<float>(c, s.Q, s.X, s.qvel, p3, v3, jd3, ec_J(s) + (3 * c + r) * KEQC, r);
+#if FEAT_WELD
+          float o3[3];
+          ew_other<float>(c, s.Q, s.X, o3);
+          pos = ew_norm(p3, o3);  // (a weld: over all six)
+#else
           pos = __fsqrt_rn(RFMA(p3[2], p3[2], RFMA(p3[1], p3[1], RMUL(p3[0], p3[0]))));
+#endif
           eqpos = p3[r]; eqvel = v3[r]; eqjd = jd3[r];
           iw = c_ecinvw[c];
           sref = c_ecsolref + 2 * c; simp = c_ecsolimp + 5 * c;

@@ -29,6 +29,60 @@ __device__ __forceinline__ void ec_point(int b, const float* a, const T (*Q)[4],
   ec_qrot(Q[b], av, r);
   for (int k = 0; k < 3; k++) p[k] = ec_a(X[b][k], r[k]);
 }
+#if FEAT_WELD
+// welds (MuJoCo C's mjEQ_WELD rows): two row triples of the connect tables, c_ecw 1 the translation (a connect at the
+// weld's anchors), 2 the rotation: ts vec(q2* q1), q1 = Q_b1 R1, q2 = Q_b2 R2 (c_ecrq), ts the torquescale. Both
+// triples' impedance is at the norm of all six positions
+template <class T>
+__device__ __forceinline__ void ec_qmul(const T* a, const T* b, T* o) {
+  o[0] = ec_s(ec_s(ec_s(ec_m(a[0], b[0]), ec_m(a[1], b[1])), ec_m(a[2], b[2])), ec_m(a[3], b[3]));
+  o[1] = ec_s(ec_a(ec_a(ec_m(a[0], b[1]), ec_m(a[1], b[0])), ec_m(a[2], b[3])), ec_m(a[3], b[2]));
+  o[2] = ec_a(ec_a(ec_s(ec_m(a[0], b[2]), ec_m(a[1], b[3])), ec_m(a[2], b[0])), ec_m(a[3], b[1]));
+  o[3] = ec_a(ec_s(ec_a(ec_m(a[0], b[3]), ec_m(a[1], b[2])), ec_m(a[2], b[1])), ec_m(a[3], b[0]));
+}
+// body b's orientation times the constant r
+template <class T>
+__device__ __forceinline__ void ew_quat(int b, const float* r, const T (*Q)[4], T* o) {
+  const T rt[4] = {T(r[0]), T(r[1]), T(r[2]), T(r[3])};
+  if (b == 0) { for (int k = 0; k < 4; k++) o[k] = rt[k]; return; }
+  ec_qmul(Q[b], rt, o);
+}
+// q1 and q2* of the weld of triple c
+template <class T>
+__device__ __forceinline__ void ew_quats(int c, const T (*Q)[4], T* q1, T* q2c) {
+  ew_quat(c_ecb[2 * c], c_ecrq + 8 * c, Q, q1);
+  ew_quat(c_ecb[2 * c + 1], c_ecrq + 8 * c + 4, Q, q2c);
+  for (int k = 1; k < 4; k++) q2c[k] = -q2c[k];
+}
+// o = f vec(q2* (s, w) q1)
+template <class T>
+__device__ __forceinline__ void ew_sand(const T* q2c, const T* sw, const T* q1, float f, T* o) {
+  T a[4], b[4];
+  ec_qmul(q2c, sw, a);
+  ec_qmul(a, q1, b);
+  for (int k = 0; k < 3; k++) o[k] = ec_m(T(f), b[k + 1]);
+}
+template <class T>
+__device__ __forceinline__ void ew_rotpos(int c, const T* q1, const T* q2c, T* o) {
+  T q[4];
+  ec_qmul(q2c, q1, q);
+  for (int k = 0; k < 3; k++) o[k] = ec_m(T(c_ects[c]), q[k + 1]);
+}
+// the position of the weld's other triple (0 for a connect)
+template <class T>
+__device__ __forceinline__ void ew_other(int c, const T (*Q)[4], const T (*X)[3], T* o) {
+  if (c_ecw[c] == 1) {
+    T q1[4], q2c[4];
+    ew_quats(c, Q, q1, q2c);
+    ew_rotpos(c, q1, q2c, o);
+  } else if (c_ecw[c] == 2) {
+    T p1[3], p2[3];
+    ec_point(c_ecb[2 * c], c_ecanc + 6 * c, Q, X, p1);
+    ec_point(c_ecb[2 * c + 1], c_ecanc + 6 * c + 3, Q, X, p2);
+    for (int k = 0; k < 3; k++) o[k] = ec_s(p1[k], p2[k]);
+  } else for (int k = 0; k < 3; k++) o[k] = T(0.f);
+}
+#endif  // FEAT_WELD
 // connect c at the body poses Q, X (per body) and the velocities v (per dof): pos = p1 - p2, vel = J v and jdv = Jdot v
 // (3 each, world frame), and J's row rsel over the support into Jout (KEQC entries; rsel < 0: all three rows, 3 KEQC).
 // Spatial motion vectors about O = p1 (a fixed point at this instant): the support dof k's subspace S_k = (w, u), the
@@ -70,6 +124,11 @@ __device__ void ec_eval(int c, const T (*Q)[4], const T (*X)[3], const T* v, T* 
       Tw[k][3 + q] = ec_a(pa >= 0 ? Tw[pa][3 + q] : T(0.f), ec_m(u[q], vi));
     }
   }
+#if FEAT_WELD
+  const bool rot = c_ecw[c] == 2;
+  T q1[4], q2c[4], A1w[3] = {T(0.f), T(0.f), T(0.f)};
+  if (rot) ew_quats(c, Q, q1, q2c);
+#endif
   T A1[3] = {T(0.f), T(0.f), T(0.f)}, A2w[3] = {T(0.f), T(0.f), T(0.f)}, A2u[3] = {T(0.f), T(0.f), T(0.f)};
   for (int q = 0; q < 3; q++) vel[q] = T(0.f);
   for (int k = 0; k < nd; k++) {
@@ -83,6 +142,9 @@ __device__ void ec_eval(int c, const T (*Q)[4], const T (*X)[3], const T* v, T* 
       for (int q = 0; q < 3; q++) du[q] = ec_a(du[q], x1[q]);
       for (int q = 0; q < 3; q++) {
         if (sd & 1) A1[q] = ec_a(A1[q], ec_m(vi, du[q]));
+#if FEAT_WELD
+        if (sd & 1) A1w[q] = ec_a(A1w[q], ec_m(vi, dw[q]));
+#endif
         if (sd & 2) { A2w[q] = ec_a(A2w[q], ec_m(vi, dw[q])); A2u[q] = ec_a(A2u[q], ec_m(vi, du[q])); }
       }
     }
@@ -90,11 +152,34 @@ __device__ void ec_eval(int c, const T (*Q)[4], const T (*X)[3], const T* v, T* 
     ec_cross(S[k], r2, wr);
     for (int q = 0; q < 3; q++)
       col[q] = sd == 3 ? -wr[q] : sd == 1 ? S[k][3 + q] : -ec_a(S[k][3 + q], wr[q]);
+#if FEAT_WELD
+    if (rot) {  // the rotation's column: ts / 2 vec(q2* (0, +-w) q1), 0 on both chains
+      T sw[4] = {T(0.f), T(0.f), T(0.f), T(0.f)};
+      if (sd != 3) for (int q = 0; q < 3; q++) sw[q + 1] = sd == 1 ? S[k][q] : -S[k][q];
+      ew_sand(q2c, sw, q1, 0.5f * c_ects[c], col);
+    }
+#endif
     for (int q = 0; q < 3; q++) vel[q] = ec_a(vel[q], ec_m(col[q], vi));
     if (rsel < 0) { for (int q = 0; q < 3; q++) Jout[KEQC * q + k] = col[q]; }
     else Jout[k] = col[rsel];
   }
   const int k1 = c_eck[2 * c], k2 = c_eck[2 * c + 1];
+#if FEAT_WELD
+  if (rot) {  // Jdot v = ts / 2 vec(q2* (-|w|^2 / 2, wdot + w1 x w2) q1), w = w1 - w2, wdot = A_1 - A_2
+    T w1[3], w2[3], w[3], x12[3], sw[4];
+    for (int q = 0; q < 3; q++) {
+      w1[q] = k1 >= 0 ? Tw[k1][q] : T(0.f);
+      w2[q] = k2 >= 0 ? Tw[k2][q] : T(0.f);
+      w[q] = ec_s(w1[q], w2[q]);
+    }
+    ec_cross(w1, w2, x12);
+    sw[0] = ec_m(T(-0.5f), ec_a(ec_a(ec_m(w[0], w[0]), ec_m(w[1], w[1])), ec_m(w[2], w[2])));
+    for (int q = 0; q < 3; q++) sw[q + 1] = ec_a(ec_s(A1w[q], A2w[q]), x12[q]);
+    ew_sand(q2c, sw, q1, 0.5f * c_ects[c], jdv);
+    ew_rotpos(c, q1, q2c, pos);
+    return;
+  }
+#endif
   T j1[3] = {T(0.f), T(0.f), T(0.f)}, j2[3], t2[3], pd2[3] = {T(0.f), T(0.f), T(0.f)};
   if (k1 >= 0) {  // A_1 at p1 = O, plus w_1 x pdot_1 (pdot_1 = vo_1)
     ec_cross(Tw[k1], Tw[k1] + 3, j1);
@@ -110,6 +195,13 @@ __device__ void ec_eval(int c, const T (*Q)[4], const T (*X)[3], const T* v, T* 
   }
   for (int q = 0; q < 3; q++) jdv[q] = ec_s(j1[q], j2[q]);
 }
+#if FEAT_WELD
+// the position norm of a weld's rows (p: this triple's position, o: the other's; a connect: o = 0)
+__device__ __forceinline__ float ew_norm(const float* p, const float* o) {
+  return __fsqrt_rn(RFMA(o[2], o[2], RFMA(o[1], o[1], RFMA(o[0], o[0],
+                    RFMA(p[2], p[2], RFMA(p[1], p[1], RMUL(p[0], p[0])))))));
+}
+#endif
 // the stored J of the connect rows (per world, KEQC entries per row): right after con_J in struct Sim / struct Hand
 template <class S>
 __device__ __forceinline__ float* ec_J(const S& s) {
@@ -241,11 +333,23 @@ __device__ __forceinline__ D1 ec_s(D1 a, D1 b) { return a - b; }
 __device__ __noinline__ float adj_connect_dpsi(Adj& s, int c, const D1 (*Q)[4], const D1 (*X)[3], const D1* v, int kj) {
   D1 pos[3], vel[3], jdv[3], J[3 * KEQC];
   ec_eval<D1>(c, Q, X, v, pos, vel, jdv, J, -1);
+#if FEAT_WELD
+  D1 po[3];
+  ew_other<D1>(c, Q, X, po);
+  const float pv[3] = {pos[0].v, pos[1].v, pos[2].v}, ov[3] = {po[0].v, po[1].v, po[2].v};
+  const float n = ew_norm(pv, ov);
+#else
   const float n = __fsqrt_rn(RFMA(pos[2].v, pos[2].v, RFMA(pos[1].v, pos[1].v, RMUL(pos[0].v, pos[0].v))));
+#endif
   float ri[6];
   adj_row_impedance(c_ecsolref + 2 * c, c_ecsolimp + 5 * c, n, c_ecinvw[c], ri);
   const float k = ri[0], b = ri[1];
+#if FEAT_WELD
+  const float dn = n > 0.f ? (pos[0].v * pos[0].d + pos[1].v * pos[1].d + pos[2].v * pos[2].d
+                              + po[0].v * po[0].d + po[1].v * po[1].d + po[2].v * po[2].d) / n : 0.f;
+#else
   const float dn = n > 0.f ? (pos[0].v * pos[0].d + pos[1].v * pos[1].d + pos[2].v * pos[2].d) / n : 0.f;
+#endif
   const D1 imp(ri[2], ri[3] * dn), D(ri[4], ri[5] * dn);
   const unsigned char* dof = c_ecdof + KEQC * c;
   D1 psi(0.f);

@@ -189,7 +189,7 @@ PREFIXES = (
     ("flexvert_", _f("checked", "H25", "flexes (nflex = 0)")),
     ("efm0_", _f("checked", "H25", "flexes (nflex = 0)")), ("efmC_", _f("checked", "H25", "flexes (nflex = 0)")),
     ("eq_", _f("checked", "H25", "equality constraints (neq = 0; the forest engine reads eq_type, obj1id, obj2id, "
-                                 "objtype, data, solref, solimp, active0 of the joint and connect equalities: H25e, "
+                                 "objtype, data, solref, solimp, active0 of the joint, connect and weld equalities: H25e, "
                                  "forest_engine.equality)")),
     ("tendon_", _f("checked", "H25", "tendons (ntendon = 0; the forest engine reads the fixed tendons' adr, num, "
                                      "limited, range, margin, solref_lim, solimp_lim, invweight0, length0, stiffness, "

@@ -216,6 +216,7 @@ FWD_DEVICE = _cu.load("noslip_fwd.cuh")
 ELL_FWD_DEVICE = _cu.section("noslip_ell.cuh", "fwd")
 ELL_ADJ_DEVICE = _cu.section("noslip_ell.cuh", "adj")
 ELL_PSI_DEVICE = _cu.section("noslip_ell.cuh", "psi")
+ADJ_ONE = "__device__ __forceinline__ float adj_contact_one("
 ADJ_DEVICE = _cu.section("noslip_adj.cuh", "adj")
 PSI_DEVICE = _cu.section("noslip_adj.cuh", "psi")
 
@@ -427,8 +428,9 @@ def apply_adjoint(src, m, surrogate=False):
                "#define NS_TOT_SOLVE(L, w, lane) tri_solve_packed(L, w, lane)\n#define NS_ALL_ROWS 0\n"
                "#ifdef DK_ADJ_DEBUG\n#error \"forest_engine.noslip: no -DDK_ADJ_DEBUG build\"\n#endif\n"
                "#define REC_WORDS")
-    src = _patch.slot(src, "noslip_psi", PSI_DEVICE + (ELL_PSI_DEVICE if ell else ""))
-    if ell:
+    src = _patch.slot(src, "noslip_psi", PSI_DEVICE)
+    if ell:  # (its psi calls contact_psi_ell_core, which elliptic.apply put right before adj_contact_one)
+        src = _patch.sub(src, ADJ_ONE, ELL_PSI_DEVICE + ADJ_ONE)
         if src.count(ELL_PSI_OLD4):
             src = _patch.sub(src, ELL_PSI_OLD4, ELL_PSI_NEW4)
         src = _patch.sub(src, ELL_PSI_OLD3, ELL_PSI_NEW3)

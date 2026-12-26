@@ -466,6 +466,9 @@ __device__ __noinline__ void cyp_pre(Adj& s, const float* rec, int lane, int wk)
   const unsigned below = (1u << lane) - 1u;
   int ntri = 0, nquad = 0;
   (void)nquad;
+#if HAS_CONDIM6
+  int nroll = 0;
+#endif
   for (int c0 = 0; c0 < ncon; c0 += 32) {
     const int c = c0 + lane;
     const bool on = c < ncon;
@@ -474,18 +477,24 @@ __device__ __noinline__ void cyp_pre(Adj& s, const float* rec, int lane, int wk)
     const unsigned b3 = __ballot_sync(0xffffffffu, dim >= 3);
 @ROW0@
     ntri += __popc(b3);
+#if HAS_CONDIM6
+    const unsigned b6 = __ballot_sync(0xffffffffu, on && PROLL(pair));
+#endif
 #if HAS_CONDIM4
     const unsigned b4 = __ballot_sync(0xffffffffu, dim == 4);
-    const int r0x = r0 + 2 * (nquad + __popc(b4 & below));
+    const int r0x = r0 + 2 * (nquad + __popc(b4 & below)) ROLL_SKIP(nroll, b6);
     nquad += __popc(b4);
 #else
     const int r0x = r0;
+#endif
+#if HAS_CONDIM6
+    nroll += __popc(b6);
 #endif
     const bool use = on && DK_ADJ_CONTACTS && (DK_ADJ_STAGE >= 3 || c_gbody[PG1(pair)] == 0 || c_gbody[PG2(pair)] == 0)
                      && !PFROZEN(pair);
     unsigned zone = 0u;
     if (use && r0x < NEFC) {
-      const int nr = min(dim >= 3 ? (dim == 4 ? 6 : 4) : 1, NEFC - r0x), w = r0x >> 5;
+      const int nr = min(dim >= 3 ? (dim == 4 ? 6 ROLL_NR(pair) : 4) : 1, NEFC - r0x), w = r0x >> 5;
       unsigned long long zz = s.zone[w];
       if (w + 1 < (NEFC + 31) / 32) zz |= (unsigned long long)s.zone[w + 1] << 32;
       zone = (unsigned)(zz >> (r0x & 31)) & ((1u << nr) - 1u);

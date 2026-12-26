@@ -407,7 +407,7 @@ __global__ void k_ccd(const int2* cvq, const int* cvn, int cap, Hand* work, cons
 #if FEAT_CAPACITY_DIAG
     if (c >= MAXCON) {
       atomicOr(&g.unsupported, 4);
-      atomicAdd(&g.cap_xrows, CAP_ROWS(PDIM(pair)));
+      atomicAdd(&g.cap_xrows, CAP_ROWS(PDIM(pair)) ROLL_NR(pair));
       continue;
     }
 #else

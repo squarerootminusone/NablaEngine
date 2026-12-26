@@ -33,7 +33,9 @@ __device__ __forceinline__ int ell_row(const S& s, int r, float* force, float* c
 #pragma unroll
   for (int j = 1; j < ELL_NT; j++)
     if (j < nr) {
-#if ELL_NT == 4
+#if ELL_NT == 6
+      const float fj = j < 3 ? f : (j == 3 ? PMUS(s.con_pair[c]) : PMUR(s.con_pair[c]));  // (condim 6: the rolling rows')
+#elif ELL_NT == 4
 #if ANC_SPIN
       const float fj = j == 3 ? PMUS(s.con_pair[c]) * s.con_anc[c][13] : f;  // (condim 4: the torsional row's friction)
 #else
@@ -55,8 +57,8 @@ __device__ __forceinline__ int ell_row(const S& s, int r, float* force, float* c
   return 2;
 }
 
-// contact c's Hessian coefficients C (n n, n t1, t1 t1, n t2, t2 t2, t1 t2; condim 4 also n r, r r, t1 r, t2 r) at the
-// rows' jar: condim 1 the normal row's D when active; elliptic: the bottom zone's diagonal D, the cone's block
+// contact c's Hessian coefficients C (n n, n t1, t1 t1, n t2, t2 t2, t1 t2; condim 4 also n r, r r, t1 r, t2 r; in condim-6 builds the
+// block's factors, see below) at the rows' jar: condim 1 the normal row's D when active; elliptic: the bottom zone's diagonal D, the cone's block
 // (curvature_terms and _elliptic_hessian_entry_from_projections on the frame rows). Returns whether C is nonzero
 template <class S>
 __device__ __forceinline__ bool ell_coef(const S& s, int c, float* C) {
@@ -72,6 +74,33 @@ __device__ __forceinline__ bool ell_coef(const S& s, int c, float* C) {
   float fo, co;
   const int z = ell_row(s, r0, &fo, &co);
   if (z == 0) return false;
+#if ELL_NT == 6
+  // the 6 x 6 block from 12 words: C = a g g' + diag(0, e) - beta h h' with g = (1, -h): a = C[0], beta = C[1],
+  // h = C[2 .. 6], e = C[7 .. 11] (rows 1 .. 5). Bottom zone: h = 0, e the rows' D; cone zone: h = f^2 x / T (the
+  // gradient of T), e = beta f^2, beta = dm mu (mu T - N) / T
+  const float f = s.con_mu[c], mu = f * ELL_ISQ;
+  C[0] = D0;
+  if (z == 1) {
+#pragma unroll
+    for (int j = 1; j < 6; j++) C[6 + j] = nr > j ? s.efc_D[r0 + j] : 0.f;
+    return true;
+  }
+  const float a = D0 / (1.f + mu * mu);
+  if (a == 0.f) return false;
+  float ff[6], TT = 0.f;
+#pragma unroll
+  for (int j = 1; j < 6; j++) {
+    ff[j] = nr > j ? (j < 3 ? f : (j == 3 ? PMUS(s.con_pair[c]) : PMUR(s.con_pair[c]))) : 0.f;
+    const float u = nr > j ? s.efc_jar[r0 + j] * ff[j] : 0.f;
+    C[1 + j] = u;
+    TT += u * u;
+  }
+  const float T = fmaxf(sqrtf(TT), 1e-15f), beta = a * (T - s.efc_jar[r0]) / T;
+  C[0] = a; C[1] = beta;
+#pragma unroll
+  for (int j = 1; j < 6; j++) { C[1 + j] *= ff[j] / T; C[6 + j] = beta * ff[j] * ff[j]; }
+  return true;
+#else
   if (z == 1) {
     C[0] = D0;
     C[2] = nr > 1 ? s.efc_D[r0 + 1] : 0.f;
@@ -95,13 +124,17 @@ __device__ __forceinline__ bool ell_coef(const S& s, int c, float* C) {
   ell_cone_hessian_c<false>(dm, mu, mu2, f, 0.f, n, u1, u2, 0.f, nr, C);
 #endif
   return true;
+#endif
 }
 
 // an elliptic contact in the line search: its rows' jar x and J p j at alpha = 0, their D, the cone's mu, the friction f
 struct EllLs {
   float x[ELL_NT], j[ELL_NT], D[ELL_NT], mu, f;
-#if ELL_NT == 4
+#if ELL_NT >= 4
   float f3;  // the torsional row's friction (condim 4)
+#endif
+#if ELL_NT == 6
+  float f4;  // the rolling rows' (condim 6)
 #endif
   int nr;  // 0: not an elliptic contact (or none)
 };
@@ -109,8 +142,11 @@ template <class S>
 __device__ __forceinline__ void ell_ls_load(const S& s, int c, int ncon, EllLs& e) {
   e.nr = 0;
   e.mu = e.f = 0.f;
-#if ELL_NT == 4
+#if ELL_NT >= 4
   e.f3 = 0.f;
+#endif
+#if ELL_NT == 6
+  e.f4 = 0.f;
 #endif
 #pragma unroll
   for (int k = 0; k < ELL_NT; k++) e.x[k] = e.j[k] = e.D[k] = 0.f;
@@ -119,7 +155,10 @@ __device__ __forceinline__ void ell_ls_load(const S& s, int c, int ncon, EllLs& 
   e.nr = s.con_nrow[c];
   e.f = s.con_mu[c];
   e.mu = e.f * ELL_ISQ;
-#if ELL_NT == 4
+#if ELL_NT == 6
+  e.f4 = PMUR(s.con_pair[c]);
+#endif
+#if ELL_NT >= 4
 #if ANC_SPIN
   e.f3 = PMUS(s.con_pair[c]) * s.con_anc[c][13];
 #else
@@ -137,7 +176,10 @@ __device__ __forceinline__ int ell_ls_eval(const EllLs& e, float alpha, float* d
   float xa[ELL_NT];
 #pragma unroll
   for (int k = 0; k < ELL_NT; k++) xa[k] = e.x[k] + alpha * e.j[k];
-#if ELL_NT == 4
+#if ELL_NT == 6
+  const float N = xa[0] * e.mu, u1 = xa[1] * e.f, u2 = xa[2] * e.f, u3 = xa[3] * e.f3, u4 = xa[4] * e.f4,
+              u5 = xa[5] * e.f4, TT = u1 * u1 + u2 * u2 + u3 * u3 + u4 * u4 + u5 * u5;
+#elif ELL_NT == 4
   const float N = xa[0] * e.mu, u1 = xa[1] * e.f, u2 = xa[2] * e.f, u3 = xa[3] * e.f3, TT = u1 * u1 + u2 * u2 + u3 * u3;
 #else
   const float N = xa[0] * e.mu, u1 = xa[1] * e.f, u2 = xa[2] * e.f, TT = u1 * u1 + u2 * u2;
@@ -154,7 +196,11 @@ __device__ __forceinline__ int ell_ls_eval(const EllLs& e, float alpha, float* d
     return 1;
   }
   const float dm = e.D[0] / (e.mu * e.mu * (1.f + e.mu * e.mu));
-#if ELL_NT == 4
+#if ELL_NT == 6
+  const float v1 = e.j[1] * e.f, v2 = e.j[2] * e.f, v3 = e.j[3] * e.f3, v4 = e.j[4] * e.f4, v5 = e.j[5] * e.f4,
+              T1 = (u1 * v1 + u2 * v2 + u3 * v3 + u4 * v4 + u5 * v5) / T,
+              T2 = (v1 * v1 + v2 * v2 + v3 * v3 + v4 * v4 + v5 * v5 - T1 * T1) / T;
+#elif ELL_NT == 4
   const float v1 = e.j[1] * e.f, v2 = e.j[2] * e.f, v3 = e.j[3] * e.f3, T1 = (u1 * v1 + u2 * v2 + u3 * v3) / T,
               T2 = (v1 * v1 + v2 * v2 + v3 * v3 - T1 * T1) / T;
 #else
@@ -335,4 +381,61 @@ __device__ __forceinline__ void contact_psi_vjp_ell4(const float* Vv, const floa
                                     , as1, as2, as3
 #endif
                                     );
+}
+
+// @section adj6
+
+// contact_psi_vjp_ell in a condim-6 build: every contact's rows by ell6_rows (condim 1 / 3 / 4 / 6), the cone's block by
+// ell_coef's factors: a (l0 - q) on the normal row, e_j l_j - h_j (a (l0 - q) + beta q) on the others, q = h . l
+__device__ __forceinline__ void contact_psi_vjp_ell6(const float* Vv, const float* Va, const float* Vl, const float* fr,
+                                                     float fric, int dim, unsigned zone, float d, float D, float dD,
+                                                     float k, float b, float imp, float dimp, float* Wv, float* Wa,
+                                                     float* Wl, float* dbar, float* frbar, const float* Ov,
+                                                     const float* Oa, const float* Ol, float f3, float mur, float* AWv,
+                                                     float* AWa, float* AWl) {
+  float x[6], l[6], f[6], cl[6] = {0.f, 0.f, 0.f, 0.f, 0.f, 0.f}, ca[6] = {0.f, 0.f, 0.f, 0.f, 0.f, 0.f};  // -f and C l
+  const int nr = ell6_rows(Vv, Va, Vl, fr, fric, dim, d, k, b, imp, Ov, Oa, Ol, f3, mur, x, l, f);
+  const float gd = k * (imp + dimp * d);
+  float db = 0.f;
+  if (zone & 1u) {  // condim 1's row, or the bottom zone: every row quadratic
+    const float s2 = RMUL(RMUL(ELL_ISQ, ELL_ISQ), RMUL(fric, fric));
+#pragma unroll
+    for (int j = 0; j < 6; j++) {
+      if (j >= nr) break;
+      const float w = j ? f[j] * f[j] / s2 : 1.f;  // D_j / D
+      cl[j] = w * D * x[j]; ca[j] = w * D * l[j];
+      db += w * dD * l[j] * x[j];
+    }
+    db += D * l[0] * gd;
+  } else if (dim >= 3 && (zone & 2u)) {  // cone zone
+    const float mu = fric * ELL_ISQ, a = D / (1.f + mu * mu);
+    float TT = 0.f;
+#pragma unroll
+    for (int j = 1; j < 6; j++) TT += f[j] * f[j] * x[j] * x[j];
+    const float T = sqrtf(TT);
+    if (T > 0.f && a != 0.f) {
+      const float sv = a * (x[0] - T), beta = -sv / T;
+      float h[6], q = 0.f, psi = sv * l[0];
+      cl[0] = sv;
+#pragma unroll
+      for (int j = 1; j < 6; j++) { h[j] = f[j] * f[j] * x[j] / T; q += h[j] * l[j]; cl[j] = -sv * h[j]; psi += cl[j] * l[j]; }
+      ca[0] = a * (l[0] - q);
+      const float t = ca[0] + beta * q;
+#pragma unroll
+      for (int j = 1; j < 6; j++) ca[j] = beta * f[j] * f[j] * l[j] - h[j] * t;
+      db = ca[0] * gd + psi * dD / D;  // (Psi_c is proportional to D)
+    }
+  }
+#pragma unroll
+  for (int i = 0; i < 3; i++) {
+    Wl[i] = cl[0] * fr[i] + cl[1] * fr[3 + i] + cl[2] * fr[6 + i];
+    Wa[i] = ca[0] * fr[i] + ca[1] * fr[3 + i] + ca[2] * fr[6 + i];
+    AWl[i] = cl[3] * fr[i] + cl[4] * fr[3 + i] + cl[5] * fr[6 + i];
+    AWa[i] = ca[3] * fr[i] + ca[4] * fr[3 + i] + ca[5] * fr[6 + i];
+    Wv[i] = b * Wa[i]; AWv[i] = b * AWa[i];
+    const float ab = Va[i] + b * Vv[i], oab = Oa[i] + b * Ov[i];
+#pragma unroll
+    for (int j = 0; j < 3; j++) frbar[3 * j + i] = cl[j] * Vl[i] + ca[j] * ab + cl[3 + j] * Ol[i] + ca[3 + j] * oab;
+  }
+  *dbar = db;
 }

@@ -1,6 +1,6 @@
 # MuJoCo C parity chain
 
-The checker every engine change goes through before it is merged into `main`. It is a ladder of scenes (steps 1 to 46:
+The checker every engine change goes through before it is merged into `main`. It is a ladder of scenes (steps 1 to 47:
 primitives, meshes, hands, G1 with Inspire hands on OMOMO / ParaHome / GRAB clips, rubble, articulated objects,
 heightfields, two hands with furniture, stiffer contact, more than 256 geoms, stacked and nested objects, noslip,
 bouncing drops by material, two-hand G1 pick-ups, open loop, planned and over bumps). Steps 1–2 and self-contained
@@ -23,8 +23,8 @@ MODE=validate STEPS="1 2 3" GPUS=1 JOBS=4 bash parity/run_parity.sh
 MODE=gradcheck STEPS="1 2" GPUS=1 JOBS=4 bash parity/run_parity.sh
 
 # Full chain on a multi-GPU node:
-MODE=validate STEPS="$(seq 1 46)" GPUS=4 JOBS=8 WIN=16 bash parity/run_parity.sh
-MODE=gradcheck STEPS="$(seq 1 46)" GPUS=4 JOBS=8 WIN=16 bash parity/run_parity.sh
+MODE=validate STEPS="$(seq 1 47)" GPUS=4 JOBS=8 WIN=16 bash parity/run_parity.sh
+MODE=gradcheck STEPS="$(seq 1 47)" GPUS=4 JOBS=8 WIN=16 bash parity/run_parity.sh
 ```
 
 Finished scenes are skipped on re-run, so interrupted runs resume cleanly. Outputs go to

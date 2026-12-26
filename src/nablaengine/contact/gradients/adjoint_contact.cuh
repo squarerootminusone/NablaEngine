@@ -127,6 +127,70 @@ __device__ __forceinline__ void contact_psi_vjp(const float* Vv, const float* Va
   *dbar = db;
 }
 
+#if HAS_CONDIM6 && !defined(ELLIPTIC)
+// rolling row e (6 .. 9: u = n +- mur r_t, r_t the angular row of tangent t = (e - 4) / 2) of a condim-6 contact on its
+// motions V and relative angular motions Om (contact_psi_vjp): u . V_v, u . V_a, u . V_lam into uu; returns +-mur
+__device__ __forceinline__ float roll_row(int e, float mur, const float* fr, const float* Vv, const float* Va,
+                                          const float* Vl, const float* Ov, const float* Oa, const float* Ol, float* uu) {
+  const float* r = fr + 3 * ((e >> 1) - 2);
+  const float sm = (e & 1) ? -mur : mur;
+  uu[0] = dot3(fr, Vv) + sm * dot3(r, Ov);
+  uu[1] = dot3(fr, Va) + sm * dot3(r, Oa);
+  uu[2] = dot3(fr, Vl) + sm * dot3(r, Ol);
+  return sm;
+}
+// contact_psi_vjp's terms of the rolling rows, added to its outputs (the rows are independent: the pyramid's Psi_c is
+// their sum)
+__device__ __forceinline__ void contact_roll_vjp(const float* Vv, const float* Va, const float* Vl, const float* Ov,
+                                                 const float* Oa, const float* Ol, const float* fr, float mur,
+                                                 unsigned zone, float d, float D, float dD, float k, float b, float imp,
+                                                 float dimp, float* Wv, float* Wa, float* Wl, float* AWv, float* AWa,
+                                                 float* AWl, float* dbar, float* frbar) {
+  const float g = k * imp * d, gd = k * (imp + dimp * d);
+  float cl = 0.f, ca = 0.f, rl[2] = {0.f, 0.f}, ra[2] = {0.f, 0.f}, db = 0.f;  // on n, on the tangents' angular rows
+#pragma unroll
+  for (int e = 6; e < 10; e++) {
+    if (!((zone >> e) & 1u)) continue;
+    float uu[3];
+    const float sm = roll_row(e, mur, fr, Vv, Va, Vl, Ov, Oa, Ol, uu);
+    const float x = uu[1] + g + b * uu[0], Dx = D * x, Dl = D * uu[2];
+    cl += Dx; ca += Dl;
+    rl[(e >> 1) - 3] += sm * Dx; ra[(e >> 1) - 3] += sm * Dl;
+    db += uu[2] * (dD * x + D * gd);
+  }
+#pragma unroll
+  for (int i = 0; i < 3; i++) {
+    const float al = rl[0] * fr[3 + i] + rl[1] * fr[6 + i], aa = ra[0] * fr[3 + i] + ra[1] * fr[6 + i];
+    Wl[i] += cl * fr[i]; Wa[i] += ca * fr[i]; Wv[i] += b * ca * fr[i];
+    AWl[i] += al; AWa[i] += aa; AWv[i] += b * aa;
+    const float oab = Oa[i] + b * Ov[i];
+    frbar[i] += cl * Vl[i] + ca * (Va[i] + b * Vv[i]);
+    frbar[3 + i] += rl[0] * Ol[i] + ra[0] * oab;
+    frbar[6 + i] += rl[1] * Ol[i] + ra[1] * oab;
+  }
+  *dbar += db;
+}
+#endif
+#if HAS_CONDIM6 && defined(ELLIPTIC)
+// an elliptic contact's frame rows j (n, t1, t2 on its motions V; n, t1, t2 on its relative angular motions Om) in a
+// condim-6 build: x = J a* - aref, l = J lam, the frictions f; the rows the contact lacks have x = l = 0. mur 0: none
+// of the rolling rows. Returns the row count
+__device__ __forceinline__ int ell6_rows(const float* Vv, const float* Va, const float* Vl, const float* fr, float fric,
+                                         int dim, float d, float k, float b, float imp, const float* Ov, const float* Oa,
+                                         const float* Ol, float f3, float mur, float* x, float* l, float* f) {
+  const int nr = dim < 3 ? 1 : (dim == 4 ? (mur > 0.f ? 6 : 4) : 3);
+#pragma unroll
+  for (int j = 0; j < 6; j++) {
+    const float *r = fr + 3 * (j % 3), *Mv = j < 3 ? Vv : Ov, *Ma = j < 3 ? Va : Oa, *Ml = j < 3 ? Vl : Ol;
+    x[j] = j < nr ? dot3(r, Ma) + b * dot3(r, Mv) : 0.f;
+    l[j] = j < nr ? dot3(r, Ml) : 0.f;
+    f[j] = j == 0 ? 0.f : (j < 3 ? fric : (j == 3 ? f3 : mur));
+  }
+  x[0] += k * imp * d;
+  return nr;
+}
+#endif
+
 // one support dof i of a contact: s = +1 on body 2's chain, -1 on body 1's (the dofs on exactly one chain); col = the
 // dof's point-Jacobian column at the contact point p (rotational dof: z x (p - x), z its world axis, x its anchor: the
 // origin X_b(i) of its body, X_1 for the three root rotations; root translation k: e_k, rot = false); v, a, lam: the

@@ -298,7 +298,9 @@ def sec_forest():
              "limit_sets": (limit_set, []),
              "floss_sets": (floss_sets, []),
              "limit_margin": (lambda m: m.jnt_margin.__setitem__(lim_joint(m), 0.01), ["T0"]),
-             "condim6": (lambda m: m.pair_dim.__setitem__(0, 6), ["H17"]),
+             "condim6": (lambda m: m.pair_dim.__setitem__(0, 6), []),
+             "condim6_two_rolling": (lambda m: (m.pair_dim.__setitem__(0, 6), m.pair_friction.__setitem__((0, 4), 0.01)),
+                                     ["H17"]),
              "margin_plane_box": (margin(("PLANE", "BOX"), 0.001, 0.002), []),
              "margin_plane_capsule": (margin(("PLANE", "CAPSULE")), []),
              "margin_box_box": (margin(("BOX", "BOX")), []),
@@ -435,7 +437,7 @@ def sec_forest():
     cv = convert.to_engine(c6, {})
     res["condim6_converted"] = dict(codes=capability.check_forest(cv.model).codes(),
                                     condim6_pairs=int((cv.model.pair_dim == 6).sum()))
-    ok &= res["condim6_converted"]["codes"] == ["H17"] and res["condim6_converted"]["condim6_pairs"] >= 1
+    ok &= res["condim6_converted"]["codes"] == [] and res["condim6_converted"]["condim6_pairs"] >= 1
     with warnings.catch_warnings(record=True) as w:
         warnings.simplefilter("always")
         cv = convert.to_engine(c6, {}, condim6_to=3)
@@ -444,6 +446,12 @@ def sec_forest():
                                warned=any(x.category is RuntimeWarning and "condim6_to" in str(x.message) for x in w),
                                noted=any("condim 6 -> 3" in n for n in cv.notes))
     ok &= res["condim6_to_3"] == dict(codes=[], condim=[3], warned=True, noted=True)
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        cv = convert.to_engine(c6, {}, condim6_to=4)
+    res["condim6_to_4"] = dict(codes=capability.check_forest(cv.model).codes(), condim6_pairs=int((cv.model.pair_dim == 6).sum()),
+                               condim4_pairs=int((cv.model.pair_dim == 4).sum()))
+    ok &= res["condim6_to_4"]["codes"] == [] and res["condim6_to_4"]["condim6_pairs"] == 0 and res["condim6_to_4"]["condim4_pairs"] >= 1
     size_cases = {"nv65_nb66": ((65, 0), []), "nv127_nb128": ((127, 0), []), "nv128_nb129": ((128, 0), ["T1"]),
                   "nv129_nb25": ((3, 21), ["H4"]), "nv130_nb131": ((130, 0), ["H4", "T1"]),
                   "anc40": ((41, 0, 41), []), "anc41": ((42, 0, 42), ["T4"])}

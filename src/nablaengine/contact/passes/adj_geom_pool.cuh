@@ -224,6 +224,9 @@ __device__ __noinline__ void agp_pre_run(Adj& s, const float* rec, int lane, int
   const unsigned below = (1u << lane) - 1u;
   int ntri = 0, nquad = 0;
   (void)nquad;
+#if HAS_CONDIM6
+  int nroll = 0;
+#endif
   int* idxb = g_agp.idx + (size_t)wk * MAXCON;
   for (int c0 = 0; c0 < ncon; c0 += 32) {
     const int c = c0 + lane;

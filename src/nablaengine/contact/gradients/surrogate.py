@@ -64,7 +64,7 @@ PARAM_EDITS3 = (
 )
 PARAM_EDITS4 = (
     ("__device__ __noinline__ void contact_param_vjp4(", "__device__ __noinline__ void contact_param_vjp4_sur("),
-    ("                                               const float* Ol, float mus) {",
+    ("                                               const float* Ol, float mus ROLL_PARAM) {",
      "                                               const float* Ol, float mus, float smu) {"),
     ("    if (!((zone >> e) & 1u) || (e > 0 && dim < 3)) continue;\n", "    if (e > 0 && dim < 3) continue;\n"),
     ("      if (!((zone >> e) & 1u)) continue;\n", ""),

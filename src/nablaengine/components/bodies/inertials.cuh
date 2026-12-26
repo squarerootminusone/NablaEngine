@@ -406,7 +406,7 @@ __device__ __noinline__ void iw0_grad(Adj& s, int lane) {
 // body_params: sum_e (u_e . V_lam) x_e over the contact's rows in its zone, times D (contact_param_vjp's rows)
 __device__ float contact_iw_vjp(const float* Vv, const float* Va, const float* Vl, const float* fr, float mu, int dim,
                                 unsigned zone, float d, float D, float k, float b, float imp, const float* Ov,
-                                const float* Oa, const float* Ol, float mus) {
+                                const float* Oa, const float* Ol, float mus ROLL_PARAM) {
   if (!(D < 1e15f)) return 0.f;
   float vf[3], af[3], lf[3], acc = 0.f;
   for (int j = 0; j < 3; j++) { vf[j] = dot3(fr + 3 * j, Vv); af[j] = dot3(fr + 3 * j, Va); lf[j] = dot3(fr + 3 * j, Vl); }
@@ -426,6 +426,14 @@ __device__ float contact_iw_vjp(const float* Vv, const float* Va, const float* V
       acc += ul * (ua + k * imp * d + b * uv);
     }
   }
+#if HAS_CONDIM6
+  for (int e = 6; e < 10; e++) {  // the rolling rows
+    if (!((zone >> e) & 1u)) continue;
+    float uu[3];
+    roll_row(e, mur, fr, Vv, Va, Vl, Ov, Oa, Ol, uu);
+    acc += uu[2] * (uu[1] + k * imp * d + b * uu[0]);
+  }
+#endif
   return D * acc;
 }
 // @section iw_contact_ell
@@ -435,8 +443,16 @@ __device__ float contact_iw_vjp(const float* Vv, const float* Va, const float* V
 // R = w (1 - imp) / imp, dL / dw = -dPsi_c / dw = +Psi_c / w.
 __device__ float contact_iw_vjp(const float* Vv, const float* Va, const float* Vl, const float* fr, float mu, int dim,
                                 unsigned zone, float d, float D, float k, float b, float imp, const float* Ov,
-                                const float* Oa, const float* Ol, float mus) {
+                                const float* Oa, const float* Ol, float mus ROLL_PARAM) {
   if (!(D < 1e15f) || !zone) return 0.f;
+#if HAS_CONDIM6
+  float x[6], l[6], f[6], S = 0.f, TT = 0.f;  // S = sum_j f_j^2 x_j l_j, T = |f x| over the friction rows
+  ell6_rows(Vv, Va, Vl, fr, mu, dim, d, k, b, imp, Ov, Oa, Ol, mus, mur, x, l, f);
+  for (int j = 1; j < 6; j++) { S += f[j] * f[j] * x[j] * l[j]; TT += f[j] * f[j] * x[j] * x[j]; }
+  if (dim < 3 || (zone & 1u)) return (zone & 1u) ? D * (x[0] * l[0] + (dim < 3 ? 0.f : S / (ELL_ISQ * ELL_ISQ * mu * mu))) : 0.f;
+  const float em = mu * ELL_ISQ, T = sqrtf(TT);
+  return (zone & 2u) && T > 0.f ? D / (1.f + em * em) * (x[0] - T) * (l[0] - S / T) : 0.f;
+#else
   float vf[4], af[4], lf[4];
 #pragma unroll
   for (int j = 0; j < 3; j++) { vf[j] = dot3(fr + 3 * j, Vv); af[j] = dot3(fr + 3 * j, Va); lf[j] = dot3(fr + 3 * j, Vl); }
@@ -464,6 +480,7 @@ __device__ float contact_iw_vjp(const float* Vv, const float* Va, const float* V
     }
   }
   return 0.f;
+#endif
 }
 // @section iwh
 #define IWC_CAP 16384  // (body_params DK_IW_HOIST) worlds the inverse-weight cache keeps

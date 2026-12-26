@@ -33,25 +33,33 @@ MAX_ROWS = 1023  # the default row capacity's cap (step.nefc)
 MAX_ROWS_BIG = 4095  # an explicit max_rows above 1023: forest_engine.rows4095 (not with noslip or terrain)
 
 
+def has_rolling(m):
+    """Whether model m has condim-6 pairs (rolling friction): the build's HAS_CONDIM6."""
+    return bool((m.pair_dim == 6).any())
+
+
 def rows_needed(max_contacts, m=None):
     """The constraint rows max_contacts contacts can take, uncapped: 4 rows per contact (condim 3 pyramids; 6 with
-    condim-4 pairs in the model m) and the dof rows' reserve (the limits and frictionloss of up to 64 dofs: 64; beyond
-    64 dofs, forest_engine.nv128, a frictionloss and a limit row per dof: 2 nv). A row capacity below it can fill
-    before the contact capacity does (the rows beyond are dropped, unsupported bit 16)."""
-    per = 6 if m is not None and bool((m.pair_dim == 4).any()) else 4
+    condim-4 pairs in the model m; with condim-6 pairs 10, elliptic 6) and the dof rows' reserve (the limits and
+    frictionloss of up to 64 dofs: 64; beyond 64 dofs, forest_engine.nv128, a frictionloss and a limit row per dof:
+    2 nv). A row capacity below it can fill before the contact capacity does (the rows beyond are dropped, unsupported
+    bit 16)."""
+    per = 6 if m is not None and bool((m.pair_dim >= 4).any()) else 4
+    if m is not None and has_rolling(m) and int(m.opt.cone) != int(mujoco.mjtCone.mjCONE_ELLIPTIC):
+        per = 10
     return per * int(max_contacts) + (2 * m.nv if m is not None and m.nv > 64 else 64)
 
 
 def nefc(max_contacts, m=None, max_rows=None):
     """Constraint row capacity per world for a contact capacity: max_rows when given, else rows_needed (at least 192)
     up to 1023 (the tape header's 10 bits; rows beyond are dropped, unsupported bit 16). A G1-class model (m None, or
-    engines.is_g1_class) without condim-4 pairs keeps 192 rows up to 64 contacts, the tree engine's capacity: its
+    engines.is_g1_class) without condim-4 or -6 pairs keeps 192 rows up to 64 contacts, the tree engine's capacity: its
     contacts (feet, hands) stay well below the 32 that fill 192 rows. Multi-tree models get rows for every contact
     (they once had 192 rows up to 64 contacts too: a G1 in a 9-piece mesh tub ran out of rows at ~48
     contacts and its hand went through the wall)."""
     if max_rows is not None:
         return int(max_rows)
-    if m is not None and (m.nv > 64 or bool((m.pair_dim == 4).any())):
+    if m is not None and (m.nv > 64 or bool((m.pair_dim >= 4).any())):
         return min(rows_needed(max_contacts, m), MAX_ROWS)
     if max_contacts <= 64 and (m is None or is_g1_class(m)):
         return NEFC
@@ -74,7 +82,7 @@ from nablaengine.model.topology import (  # noqa: F401 (re-exported)
 )
 
 CON_WORDS = 12
-PSET_WIDTH = 9
+PSET_WIDTH = 9  # (10 with condim-6 pairs: pset_width)
 GEOM_LAYOUT = (
     ("c_gbody", "i", 1), ("c_gtype", "i", 1), ("c_gsize", "f", 3), ("c_gpos", "f", 3), ("c_gquat", "f", 4),
     ("c_grbound", "f", 1), ("c_gaabb", "f", 6),
@@ -135,17 +143,26 @@ def pair_word(g1, g2, pset, dim, foot, plane=0, frozen=0, wide=False):
     return g1 | g2 << 8 | pset << 16 | dim << 24 | foot << 28 | plane << 29 | frozen << 30
 
 
+def pset_width(m):
+    """Words per parameter set: mu, solref, solimp, spin friction (PSET_WIDTH), then the rolling friction of a model
+    with condim-6 pairs."""
+    return PSET_WIDTH + int(has_rolling(m))
+
+
 def pair_param_sets(m):
-    """(unique (mu, solref, solimp) rows as an (n, PSET_WIDTH) array, index of each pair's row): the 502 mjlab pairs
-    share a handful of parameter sets, so the pair table is one word per pair."""
+    """(unique (mu, solref, solimp, spin[, rolling friction]) rows as an (n, pset_width(m)) array, index of each pair's
+    row): the 502 mjlab pairs share a handful of parameter sets, so the pair table is one word per pair."""
     keys, index = {}, []
     ell = int(m.opt.cone) == int(mujoco.mjtCone.mjCONE_ELLIPTIC)
-    fl = (lambda x: max(float(x), 1e-5)) if ell else float
+    lo = lambda x: max(float(x), 1e-5)  # MuJoCo's mjMINMU
+    fl = lo if ell else float
     for i in range(m.npair):
         key = (fl(m.pair_friction[i, 0]), *map(float, m.pair_solref[i]), *map(float, m.pair_solimp[i]),
-               fl(m.pair_friction[i, 2]) if m.pair_dim[i] >= 4 else 0.0)
+               (lo if m.pair_dim[i] == 6 else fl)(m.pair_friction[i, 2]) if m.pair_dim[i] >= 4 else 0.0)
+        if has_rolling(m):
+            key += (lo(m.pair_friction[i, 3]) if m.pair_dim[i] == 6 else 0.0,)
         index.append(keys.setdefault(key, len(keys)))
-    return np.asarray(list(keys), np.float64).reshape(len(keys), PSET_WIDTH), index
+    return np.asarray(list(keys), np.float64).reshape(len(keys), pset_width(m)), index
 
 
 def const_layout(m):
@@ -154,7 +171,7 @@ def const_layout(m):
     sizes = {"nb": m.nbody, "nv": m.nv, "nv2": 2 * m.nv}
     npset = len(pair_param_sets(m)[0])
     pw = 2 if wide(m) else 1
-    return ([(s, k, m.npair * w * pw) for s, k, w in PAIR_LAYOUT] + [("c_pset", "f", npset * PSET_WIDTH)]
+    return ([(s, k, m.npair * w * pw) for s, k, w in PAIR_LAYOUT] + [("c_pset", "f", npset * pset_width(m))]
             + [(s, k, ng * w) for s, k, w in GEOM_LAYOUT]
             + [(s, k, sizes[w] if isinstance(w, str) else w) for s, k, w in SOLVER_LAYOUT]
             + _mesh_tables.layout(m, collision_geoms(m))
@@ -175,6 +192,7 @@ def pair_constants(m, foot_pairs):
     for i in range(m.npair):
         g1, g2 = pair_order(m, int(m.pair_geom1[i]), int(m.pair_geom2[i]))
         assert m.pair_friction[i, 0] == m.pair_friction[i, 1]
+        assert m.pair_dim[i] != 6 or m.pair_friction[i, 3] == m.pair_friction[i, 4], "two rolling coefficients"
         t1, t2 = GEOM_TYPE[int(m.geom_type[g1])], GEOM_TYPE[int(m.geom_type[g2])]
         w = pair_word(gid[g1], gid[g2], sets[1][i], int(m.pair_dim[i]), int(i in foot), int(t1 == 0), 0, wide(m))
         words.extend(w) if isinstance(w, list) else words.append(w)
@@ -401,12 +419,17 @@ def _groups_header(m):
 
 def _pword_header(m, p):
     """The pair words' declaration and decode macros (narrow: one word per pair; wide(m): two)."""
-    ns = str(max(len(pair_param_sets(m)[0]), 1) * PSET_WIDTH)
-    if not wide(m):
-        return PWORD_NARROW.replace("@NP@", str(max(p, 1))).replace("@NS@", ns)
-    return PWORD_WIDE.replace("@NP@", str(2 * max(p, 1))).replace("@NS@", ns)
+    ns = str(max(len(pair_param_sets(m)[0]), 1) * pset_width(m))
+    text = PWORD_WIDE if wide(m) else PWORD_NARROW
+    if has_rolling(m):
+        text = text.replace("#define PDIM(pr)", "#define PDIM_WORD(pr)") + PDIM_ROLL
+    return text.replace("@NP@", str((2 if wide(m) else 1) * max(p, 1))).replace("@NS@", ns)
 
 
+# a condim-6 pair is a condim-4 pair (the rows with the spin row: PDIM 4, con_dim 4) with rolling rows after them
+PDIM_ROLL = (
+    "#define PDIM(pr) min(PDIM_WORD(pr), 4)  // 4: with the spin row (condim 4 and 6)\n"
+    "#define PROLL(pr) (PDIM_WORD(pr) == 6)  // with the rolling rows too (condim 6)\n")
 PWORD_NARROW = 'DKC unsigned int c_pword[@NP@];  // pair_word(): g1 | g2 << 8 | pset << 16 | dim << 24 | foot << 28 | plane << 29 | frozen << 30\nDKC float c_pset[@NS@];  // per parameter set: mu, solref[2], solimp[5]\n#define PG1(pr) ((int)(c_pword[pr] & 255u))\n#define PG2(pr) ((int)((c_pword[pr] >> 8) & 255u))\n#define PSET(pr) ((int)((c_pword[pr] >> 16) & 255u))\n#define PDIM(pr) ((int)((c_pword[pr] >> 24) & 15u))\n#define PFOOT(pr) ((int)((c_pword[pr] >> 28) & 1u))\n#define PPLANE(pr) ((int)((c_pword[pr] >> 29) & 1u))\n#define PFROZEN(pr) ((int)((c_pword[pr] >> 30) & 1u))\n'
 PWORD_WIDE = (
     "DKC unsigned int c_pword[@NP@];  // pair_word(wide): per pair g1 | g2 << 16, then pset << 16 | dim << 24 | foot << 28 | plane << 29 | frozen << 30\n"
@@ -420,6 +443,35 @@ PWORD_WIDE = (
     "#define PFROZEN(pr) ((int)((c_pword[2 * (pr) + 1] >> 30) & 1u))\n")
 
 
+def _dim_header(m):
+    """The frame rows per contact of model m's largest condim. ROLL_* (condim-6 builds; empty in the others): the rows a
+    condim-6 contact has after its condim-4 rows, added to a contact's row count (ROLL_NR), the rolling rows of the n + b
+    contacts before it, added to its first row (ROLL_SKIP), and the rolling friction as one more argument (0: none)."""
+    c4 = f"#define HAS_CONDIM4 {int(bool((m.pair_dim >= 4).any()))}  // pairs with torsional friction: 6 pyramid rows, a 4th frame row\n"
+    if not has_rolling(m):
+        return c4 + """#define HAS_CONDIM6 0  // pairs with rolling friction (condim 6): 10 pyramid rows, 6 frame rows
+#define CD (HAS_CONDIM4 ? 4 : 3)  // frame rows per contact: normal, two tangents (, the normal's angular row)
+#define CC (HAS_CONDIM4 ? 7 : 5)  // Hessian coefficients per contact
+#define ROLL_NR(pr)
+#define ROLL_SKIP(n, b)
+#define ROLL_PARAM
+#define ROLL_ARG(pr)
+"""
+    return c4 + """#define HAS_CONDIM6 1  // pairs with rolling friction (condim 6): 10 pyramid rows, 6 frame rows
+#define CD 6  // frame rows per contact: normal, two tangents, then the angular rows of the three
+#define CC 11  // Hessian coefficients per contact
+#ifdef ELLIPTIC
+#define ROLL_ROWS 2  // rolling rows per condim-6 contact: one per tangent
+#else
+#define ROLL_ROWS 4  // rolling rows per condim-6 contact: the pyramid's n +- mur r_t
+#endif
+#define ROLL_NR(pr) + (PROLL(pr) ? ROLL_ROWS : 0)
+#define ROLL_SKIP(n, b) + ROLL_ROWS * ((n) + __popc((b) & below))
+#define ROLL_PARAM , float mur
+#define ROLL_ARG(pr) , PROLL(pr) ? PMUR(pr) : 0.f
+"""
+
+
 def step_header(m, max_contacts=None, max_rows=None):
     p, g, kdof = m.npair, len(collision_geoms(m)), max(max_support(m), 1)
     hs = hess_columns(kdof)
@@ -431,10 +483,7 @@ def step_header(m, max_contacts=None, max_rows=None):
 #define HFC_CCD_TOLERANCE {float(m.opt.ccd_tolerance):.9g}f
 #define MAXCON {max_contacts or maxcon(m)}
 #define CPL ((MAXCON + 31) / 32)  // contacts per lane (lane l: contacts l, l + 32, ..)
-#define HAS_CONDIM4 {int(bool((m.pair_dim == 4).any()))}  // pairs with torsional friction: 6 pyramid rows, a 4th frame row
-#define CD (HAS_CONDIM4 ? 4 : 3)  // frame rows per contact: normal, two tangents (, the normal's angular row)
-#define CC (HAS_CONDIM4 ? 7 : 5)  // Hessian coefficients per contact
-#ifdef CON512
+{_dim_header(m)}#ifdef CON512
 #define CON_BITS 9
 #define MAXCON_CAP 511
 #else
@@ -460,8 +509,9 @@ __device__ const unsigned c_hcol[{len(hcol or [0])}] = {{{", ".join(map(str, hco
 {_pword_header(m, p)}#define PMU(pr) (c_pset[PSET_WIDTH * PSET(pr)])
 #define PSOLREF(pr) (c_pset + PSET_WIDTH * PSET(pr) + 1)
 #define PSOLIMP(pr) (c_pset + PSET_WIDTH * PSET(pr) + 3)
-#define PSET_WIDTH {PSET_WIDTH}
+#define PSET_WIDTH {pset_width(m)}
 #define PMUS(pr) (c_pset[PSET_WIDTH * PSET(pr) + 8])  // spin friction (condim 4)
+#define PMUR(pr) (c_pset[PSET_WIDTH * PSET(pr) + 9])  // rolling friction (condim-6 builds)
 DKC int c_gbody[{max(g, 1)}], c_gtype[{max(g, 1)}];  // (sizes >= 1: a model without contact pairs)
 DKC float c_gsize[{max(g, 1) * 3}], c_gpos[{max(g, 1) * 3}], c_gquat[{max(g, 1) * 4}], c_grbound[{max(g, 1)}],
     c_gaabb[{max(g, 1) * 6}];

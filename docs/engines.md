@@ -32,7 +32,7 @@ overridden (or cleared via `engines.prefer_forest(m)`).
 | Joint limits | hinge and slide limits, each joint's own `solref` / `solimp` |
 | Contact geoms | plane, sphere, capsule, box, cylinder, ellipsoid, convex mesh; every pair of these types |
 | Contact margins | MuJoCo's `margin` and `gap` (convex pairs: experimental) |
-| Friction cone, condim | pyramidal, elliptic; condim 1, 3, 4; friction anchors (`DK_ANCHOR`) |
+| Friction cone, condim | pyramidal, elliptic; condim 1, 3, 4, 6 (below); friction anchors (`DK_ANCHOR`) |
 | Equalities, tendons | joint, connect and tendon equalities; fixed tendons; spatial tendons (experimental). See [equality.md](equality.md) |
 | Noslip | yes (below) |
 | Deformable objects | smooth sphere / hollow cylinder shape modes (`dent_modes`, `dent_law`) |
@@ -42,9 +42,13 @@ overridden (or cleared via `engines.prefer_forest(m)`).
 | Kinematics outputs | direct CUDA kernel on single-free-tree models; multi-tree models dispatch automatically via `queries/dynamics` |
 | Per-world parameters | `PhysicsParams`: inertials, friction, damping, frictionloss, gravity, xfrc, `object_size`, `actuator_kp`/`actuator_kv`, `foot_offset`, `invweight0="per_world"` |
 
-The engine does not take ball joints, more than 128 bodies or dofs, condim 6 (rolling friction), or height fields as
-contact-pair geoms. For condim 6, `envs.convert.to_engine(condim6_to=3)` converts the pairs to condim 3 explicitly
-(with a warning). Height fields go through a terrain build ([terrain.md](terrain.md)), or
+Condim 6 (rolling friction) runs with both cones, with one rolling coefficient per pair (`friction[3] = friction[4]`,
+else `H17`). A condim-6 contact takes 10 pyramid rows or 6 elliptic rows, and a model with any condim-6 pair keeps 6
+frame rows for every contact, so give condim 6 only to the pairs that roll. Not with it: noslip, friction anchors,
+`contact_surrogate`, `foot_wrench` queries, deformable objects, terrain object slots.
+`envs.convert.to_engine(condim6_to=4)` (or `3`) converts the pairs to a smaller condim, with a warning.
+
+The engine does not take ball joints, more than 128 bodies or dofs, or height fields as contact-pair geoms. Height fields go through a terrain build ([terrain.md](terrain.md)), or
 `envs.convert.to_engine(drop_types=(mjGEOM_HFIELD,))` drops their pairs where they are decoration. `to_engine` freezes
 mocap bodies at their model pose.
 

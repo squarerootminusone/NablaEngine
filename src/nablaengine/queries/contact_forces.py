@@ -105,6 +105,8 @@ def check(m, spec):
     for b in spec.feet:
         if not 0 < int(b) < m.nbody:
             raise ValueError(f"foot_wrench: body id {b} out of range")
+    if spec.feet and bool((m.pair_dim == 6).any()):
+        raise ValueError("foot_wrench: not with condim-6 pairs (the contact table has no word for their rolling moment)")
 
 
 _CON_WORDS = ("#define CON_WORDS 12  // the forward's contact table per contact: pair, dist, pos 3, normal 3, force 3 "
@@ -122,7 +124,11 @@ _FORCES = r"""  if (s.ocf) {  // contact_forces: the contacts' forces at the sol
     __syncwarp();
     const int nc = min(s.ncon, MAXCON);
     for (int c = lane; c < nc; c += 32) {
+#if HAS_CONDIM6
+      float g[CD] = {};
+#else
       float g[4] = {0.f, 0.f, 0.f, 0.f};
+#endif
       con_force(s, s.efc_jv, c, g);
       float* o = s.ocf + (size_t)c * CON_WORDS;
       o[8] = g[0]; o[9] = g[1]; o[10] = g[2]; o[11] = g[3];  // frame forces, torsion (cf_finish rotates them)

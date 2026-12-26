@@ -79,6 +79,8 @@ def cuda_source(m, max_contacts=None, terrain=None, max_rows=None, params=None, 
     margin.check(m, terrain, bool(surrogate), _ns.enabled(m))
     from nablaengine.components.bodies import deformable as dent
     dent.check(m, terrain, bool(surrogate), _ns.enabled(m))
+    from nablaengine.contact.friction import rolling
+    rolling.check(m, terrain, bool(surrogate))
     maxd = _shared.max_depth(m)
     from nablaengine.contact.friction import elliptic
     from nablaengine.model import invweight

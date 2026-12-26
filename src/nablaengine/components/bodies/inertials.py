@@ -396,7 +396,7 @@ IWH_KERNEL_NEW = _cu.section("inertials.cuh", "iwh")
 IW_CONTACT_CALL = ("  cot[1] = cot[2] = cot[3] = 0.f;\n  contact_pbar_motion(Wv, Wa, Wl, Ov, Oa, Ol, cot + 1);\n",
                    "  if (zone) {  // dL / d (iw_b1 + iw_b2) of this contact (body_params)\n"
                    "    s.iwg[threadIdx.x & 31] = contact_iw_vjp(Vv, Va, Vl, fr, mu, dim, zone, d, D, k, b, imp, Ov, Oa, Ol,\n"
-                   "                                             dim == 4 ? IW_MUS(pair) : 0.f) / RADD(dk_biw[b1], dk_biw[b2]);\n"
+                   "                                             dim == 4 ? IW_MUS(pair) : 0.f ROLL_ARG(pair)) / RADD(dk_biw[b1], dk_biw[b2]);\n"
                    "    s.iwp[threadIdx.x & 31] = pair;\n"
                    "  }\n"
                    "  cot[1] = cot[2] = cot[3] = 0.f;\n  contact_pbar_motion(Wv, Wa, Wl, Ov, Oa, Ol, cot + 1);\n")

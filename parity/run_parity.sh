@@ -4,11 +4,11 @@
 # Examples:
 #   bash parity/run_parity.sh                                  # steps 1-2 validate on 1 GPU
 #   MODE=validate STEPS="1 2 3" GPUS=1 JOBS=4 bash parity/run_parity.sh
-#   MODE=gradcheck STEPS="$(seq 1 46)" GPUS=4 JOBS=8 WIN=16 bash parity/run_parity.sh
+#   MODE=gradcheck STEPS="$(seq 1 47)" GPUS=4 JOBS=8 WIN=16 bash parity/run_parity.sh
 #
 # Environment variables:
 #   MODE          validate (default) or gradcheck
-#   STEPS         space-separated step numbers (default: "1 2"; use "$(seq 1 46)" for full chain)
+#   STEPS         space-separated step numbers (default: "1 2"; use "$(seq 1 47)" for full chain)
 #   WIN           worlds per scene for steps >= 3 (default: 16)
 #   GPUS          number of GPUs to use (default: auto-detected via nvidia-smi, fallback 1)
 #   JOBS          concurrent scenes per GPU (default: 4)

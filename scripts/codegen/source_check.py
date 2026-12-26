@@ -2,7 +2,7 @@
 text differs preprocessed (CI samples --diff-max of them). For changes that rewrite the kernel text everywhere
 (text patches -> #if): the code that reaches the compiler must still be byte-identical.
 
-  python scripts/source_check.py BASE_REF HEAD_REF [--jobs N] [--quick] [--models a,b] [--repo DIR] [--work DIR]
+  python scripts/codegen/source_check.py BASE_REF HEAD_REF [--jobs N] [--quick] [--models a,b] [--repo DIR] [--work DIR]
   (two machines: --stage gen --part 0/2 and 1/2, copy work/out/* to one, --stage compare there, copy diff.json
    back, --stage pp --part k/2 on each, copy pp_*.json to the first, --stage final)
 
@@ -46,7 +46,7 @@ def main():
     ap.add_argument("--jobs", type=int, default=os.cpu_count())
     ap.add_argument("--quick", action="store_true")
     ap.add_argument("--models", default="")
-    ap.add_argument("--repo", default=str(Path(__file__).resolve().parent.parent))
+    ap.add_argument("--repo", default=str(Path(__file__).resolve().parents[2]))
     ap.add_argument("--work", default="/tmp/source_check")
     ap.add_argument("--stage", default="all", choices=("all", "gen", "compare", "pp", "final"),
                     help="several machines: gen and pp on each (--part k/K), then copy work/out and work/pp_*.json to "
@@ -67,7 +67,7 @@ def main():
             sh("git", "-C", str(repo), "worktree", "add", "-q", "--detach", str(trees[side]), ref)
             rev = subprocess.run(["git", "-C", str(trees[side]), "log", "--oneline", "-1"], capture_output=True, text=True)
             print(f"{side}: {rev.stdout.strip()}")
-    py = [sys.executable, str(trees["head"] / "scripts" / "source_matrix.py")]
+    py = [sys.executable, str(trees["head"] / "scripts" / "codegen" / "source_matrix.py")]
     os.environ["PYTHONHASHSEED"] = "0"
     n = max(1, a.jobs)
     if "gen" in stages:

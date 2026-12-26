@@ -191,6 +191,16 @@ CHANGES = [
                 "m32 and m33, gradients of cylinder contacts crashed",
          now="Fix: no crash. Faster (perf patch, same results): forward + backward is 2.7× faster with three stacked "
              "boxes"),
+    dict(tag="m35", name="Faster gradients of mesh contacts, welds, FetchSlide", applies="always on",
+         before="The backward pass worked through mesh contacts one after the other, and every world waited for the one "
+                "with the most. Weld constraints were refused. After m34, 64 of the 147 test scenes (hands with coupled "
+                "joints that touch cylinders) did not build, and gradients with the elliptic cone and no-slip did not "
+                "compile",
+         now="Fix: these scenes build again. Faster (perf patch, same results): forward + backward of the two mesh test "
+             "scenes is 4.5 to 5.5× faster. New: weld constraints with gradients, and Gymnasium-Robotics' FetchSlide",
+         grad="fp64 q4 set, 147 scenes against the run of 22 Dec: gradients 0 regressions; one-step and free-run check: "
+              "one long free run (the G1 falling into a crowd of objects) is now just over its limit, with exactly m34's "
+              "numbers; with its start nudged by 1e-12, MuJoCo C misses that limit against itself in 2 of 15 tries"),
 ]
 
 # Open upgrade directions: (direction, metric key, metric label, status, next step). Metrics come from tracker.json.

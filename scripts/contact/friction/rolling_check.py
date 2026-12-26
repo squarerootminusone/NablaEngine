@@ -58,7 +58,7 @@ def main():
     fric = [k for k in range(m.npair) if m.pair_dim[k] >= 3]
     mu = rng.uniform(0.3, 0.9, B).astype(np.float32).astype(np.float64)
     P = PhysicsParams(fields=("body_inertial",), inertial_bodies=BODIES, invweight0="per_world_mass")
-    x = np.tile(P.defaults(m)["body_inertial"].reshape(1, len(ids), -1), (B, 1, 1))
+    x = np.tile(P.defaults(m, fric)["body_inertial"].reshape(1, len(ids), -1), (B, 1, 1))
     x[:, :, 0] *= rng.uniform(0.6, 1.6, (B, len(ids)))
     block = P.pack(m.nv, body_inertial=x.reshape(B, -1))
     info = jax_ffi.init(model=m, foot_pairs=fric, params=P)
@@ -73,8 +73,10 @@ def main():
         mm = m.__copy__()
         mm.pair_friction[fric, :2] = mu_w
         for b, ms, inr in zip(ids, mass, block[w].reshape(len(ids), -1)[:, 1:4]):
-            mm.body_mass[b], mm.body_inertia[b], mm.body_invweight0[b, 0] = ms, inr, 1.0 / ms
+            mm.body_mass[b], mm.body_inertia[b] = ms, inr
         d = mujoco.MjData(mm)
+        mujoco.mj_setConst(mm, d)   # (body_invweight0, and dof_M0: the mass matrix of a simple body)
+        mujoco.mj_resetData(mm, d)
         d.qpos[:], d.qvel[:], d.ctrl[:] = q[w], v[w], u[w]
         n = []
         for _ in range(SUB):

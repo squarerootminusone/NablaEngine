@@ -95,6 +95,9 @@ Fixes:
   and removed dangling `del equality, tendon` in `components/bodies/inertials.py`.
 
 Faster, with bitwise the same results:
+- 26 Dec 2026, no new version: models of 49 to 64 dofs factor the solver's matrix in blocks by default
+  (`DK_FOREST_CHOL_BLK=auto`; it was opt-in and equal to rounding). A training update of a G1 with two hands (64 dofs)
+  takes 474 instead of 718 ms on a GH200.
 - m35: the backward pass of mesh contacts goes through the job pool of the cylinder contacts (`k_cyp_job`: the dual passes
   of all worlds and substeps side by side) instead of one contact after the other inside `k_adjoint`, where the GPU
   waited for the world with the most mesh contacts. GH200, 1,024 worlds, forward + backward against `main` before it:

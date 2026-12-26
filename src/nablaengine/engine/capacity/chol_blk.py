@@ -1,24 +1,21 @@
-"""Opt-in: the register-blocked dense factor of forest_engine.nv128 (dense_blk) for forest-engine models with
-44 <= nv <= 64 ($DK_FOREST_CHOL_BLK=1; default 0: off). From 49 dofs bitwise the default factor and solve: both form
-every entry with the same FMAs in the same order, and the solves divide by the pivots as the default does (_as_default)."""
+"""The register-blocked dense factor of forest_engine.nv128 (dense_blk) for forest-engine models with 49 <= nv <= 64
+($DK_FOREST_CHOL_BLK=0: off, 1: from 44 dofs). From 49 dofs bitwise the factor and solve it replaces (chol_solve_reg,
+chol_solve_compact): both form every entry with the same FMAs in the same order, and the solves divide by the pivots as
+those do (_as_default)."""
 from nablaengine.codegen.text import patch as _patch
 from nablaengine import config
 
 VAR = "DK_FOREST_CHOL_BLK"
 W = 8
-NV_MIN, NV_MAX = 44, 64
-
-
-def on():
-    """$DK_FOREST_CHOL_BLK: 0 (default) or 1."""
-    v = (config.env.get(VAR) or "0").strip()
-    if v not in ("0", "1"):
-        raise ValueError(f"${VAR}={v!r}: must be 0 or 1")
-    return v == "1"
+NV_MIN, NV_MAX = {"auto": 49, "1": 44}, 64
 
 
 def enabled(m):
-    return on() and NV_MIN <= m.nv <= NV_MAX
+    """$DK_FOREST_CHOL_BLK: auto (default: 49 to 64 dofs, where the results do not change), 1 (from 44 dofs) or 0."""
+    v = (config.env.get(VAR) or "auto").strip()
+    if v not in ("auto", "0", "1"):
+        raise ValueError(f"${VAR}={v!r}: must be auto, 0 or 1")
+    return v != "0" and NV_MIN[v] <= m.nv <= NV_MAX
 
 
 def _as_default(txt):

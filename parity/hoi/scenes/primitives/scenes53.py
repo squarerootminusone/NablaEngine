@@ -1,4 +1,4 @@
-"""Stage 47 scenes: rolling friction (condim 6), both cones. Scenes of the earlier steps with their contact pairs set to
+"""Stage 53 scenes: rolling friction (condim 6), both cones. Scenes of the earlier steps with their contact pairs set to
 condim 6, or to condims 6, 4, 1 and 3 in turn: contacts of different row counts in one world."""
 import dataclasses
 import re
@@ -22,7 +22,7 @@ SCENES = [   # (base, the pairs' condims in turn, cone, impratio)
 
 def name(base, condims, cone):
     kind = ("mixed" if len(condims) > 1 else "roll") + ("_ell" if cone == "elliptic" else "")
-    return f"s47_{base.split('_', 1)[1]}_{kind}"
+    return f"s53_{base.split('_', 1)[1]}_{kind}"
 
 
 def _attr(tag, key, val):
@@ -61,11 +61,11 @@ def _make(base, condims, cone, impratio):
     if "max_rows" in meta:
         meta["max_rows"] = 10 * meta["max_contacts"] + 64
     return dataclasses.replace(
-        sc, name=name(base, condims, cone), stage=47,
+        sc, name=name(base, condims, cone), stage=53,
         what=f"{sc.what.rstrip().rstrip('.')}. Rolling friction: {cd}, {cone} cone (impratio {impratio}).",
         xml=edit(sc.xml, condims, cone, impratio), viz_xml=edit(sc.viz_xml, condims, cone, impratio),
         meta=meta)
 
 
-def stage47():
+def stage53():
     return {name(*s[:3]): (lambda s=s: _make(*s)) for s in SCENES}

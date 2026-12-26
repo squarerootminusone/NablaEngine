@@ -201,6 +201,12 @@ CHANGES = [
          grad="fp64 q4 set, 147 scenes against the run of 22 Dec: gradients 0 regressions; one-step and free-run check: "
               "one long free run (the G1 falling into a crowd of objects) is now just over its limit, with exactly m34's "
               "numbers; with its start nudged by 1e-12, MuJoCo C misses that limit against itself in 2 of 15 tries"),
+    dict(tag="m36", name="Rolling friction", applies="models that ask for it (condim 6)",
+         before="Contacts could resist sliding and twisting but not rolling, so a ball on a slope never stopped",
+         now="New: rolling friction, with both friction cones and with gradients. Play2Perfect training with it on the "
+             "object takes 10% longer per update than with torsional friction. Models without it run the same code as "
+             "before",
+         grad="22 new scenes, all matching MuJoCo C, with gradients that pass the finite-difference check"),
 ]
 
 # Open upgrade directions: (direction, metric key, metric label, status, next step). Metrics come from tracker.json.

@@ -3,7 +3,7 @@ models/condim6_mix.xml (contacts of condim 1, 3, 4 and 6 in one world) and its e
 
 The friction input (all frictional pairs as foot pairs: the sliding friction, which also sets the elliptic rows' D) and
 the masses of the bodies that roll (body_inertial with invweight0="per_world_mass": the contact rows' inverse weights
-move with the mass). The state gradients are parity/hoi.gradcheck's (step 47).
+move with the mass). The state gradients are parity/hoi.gradcheck's (step 53).
 
   DK_FP64=1 python scripts/contact/friction/rolling_check.py [--ell] [--nworld 128]
 """

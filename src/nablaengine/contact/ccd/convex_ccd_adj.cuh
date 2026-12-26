@@ -118,55 +118,24 @@ __device__ __forceinline__ void cyc_pair_b(int t1, int g1, const float* p1, cons
 }
 #endif
 // @section adj
-#if defined(CY_FLAT_ADJ) || defined(CY_HELD_MESH)
-// (convex_ccd.flat_head) contacts whose points stay on one of the geoms in the derivative: the normal turns with the
-// other geom, and the distance follows from both (the envelope theorem: exact). Two cases:
-// CY_FLAT_ADJ: a cylinder standing on its flat end on a box face, tilted less than CY_FLAT_ADJ rad: the search ends on
-// arbitrary points of the rim, whose derivative is ill-conditioned. The points stay on the cylinder, without its spin.
-// CY_HELD_MESH: a mesh against a box or a mesh where the normal is a face normal of one of them. The points stay on the
-// other, which is the exact derivative of a corner or an edge on a face: one search without duals.
-__device__ __forceinline__ bool cyf_types(int t1, int t2) {
 #ifdef CY_FLAT_ADJ
-  if ((t1 == 5 && t2 == 3) || (t1 == 3 && t2 == 5)) return true;
-#endif
-#ifdef CY_HELD_MESH
-  if ((t1 == 6 && (t2 == 6 || t2 == 3)) || (t1 == 3 && t2 == 6)) return true;
-#endif
-  return false;
-}
-#ifdef CY_HELD_MESH
-// whether sign * n is a face normal of geom g (type t: 3 box, 6 mesh)
-__device__ __forceinline__ bool cyf_face(int t, int g, const float* R, const float* n, float sign) {
-  float u[3];
-  for (int k = 0; k < 3; k++) u[k] = sign * (n[0] * R[k] + n[1] * R[3 + k] + n[2] * R[6 + k]);
-  if (t != 6) return fmaxf(fabsf(u[0]), fmaxf(fabsf(u[1]), fabsf(u[2]))) > 0.999999f;
-  const int a = c_mpadr[CY_MESH(g)], b = a + c_mpnum[CY_MESH(g)];
-  for (int q = a; q < b; q++) if (dot3(u, c_mpnorm + 3 * q) > 0.999999f) return true;
-  return false;
-}
-#endif
-// The geom that holds the points (0: geom 1, 1: geom 2), -1 where the rule does not apply; n the normal from geom 1 to 2.
-__device__ __forceinline__ int cyf_held(int t1, int g1, const float* R1, int t2, int g2, const float* R2, const float* n) {
-  if (!cyf_types(t1, t2)) return -1;
-#ifdef CY_HELD_MESH
-  if (t1 == 6 || t2 == 6) return cyf_face(t1, g1, R1, n, 1.f) ? 1 : cyf_face(t2, g2, R2, n, -1.f) ? 0 : -1;
-#endif
-#ifdef CY_FLAT_ADJ
-  const int c = t1 == 5 ? 0 : 1;
+// (convex_ccd.flat_head) a cylinder standing on its flat end on a box face, tilted less than CY_FLAT_ADJ rad: the search
+// ends on arbitrary points of the rim, whose derivative is ill-conditioned. Here each point stays on the cylinder
+// (without its spin), the normal turns with the box, and the distance follows from both (the envelope theorem).
+// The pair's cylinder (0: geom 1, 1: geom 2), -1 where the rule does not apply; n the normal from geom 1 to 2.
+__device__ __forceinline__ int cyf_held(int t1, const float* R1, int t2, const float* R2, const float* n) {
+  const int c = t1 == 5 && t2 == 3 ? 0 : t1 == 3 && t2 == 5 ? 1 : -1;
+  if (c < 0) return -1;
   const float *C = c ? R2 : R1, *B = c ? R1 : R2;
   float face = 0.f;
   for (int k = 0; k < 3; k++) face = fmaxf(face, fabsf(n[0] * B[k] + n[1] * B[3 + k] + n[2] * B[6 + k]));
   const float an = fabsf(n[0] * C[2] + n[1] * C[5] + n[2] * C[8]);
   return face > 0.9999f && an > 1.f - 0.5f * CY_FLAT_ADJ * CY_FLAT_ADJ ? c : -1;
-#else
-  return -1;
-#endif
 }
-// the contact's (distance, point, normal) along pose direction j (geom j / 6: 3 translations, 3 rotations); round: the
-// holding geom c is a cylinder, whose spin does not move the points
-__device__ __forceinline__ void cyf_tangent(int c, bool round, const float* p1, const float* R1, const float* p2,
-                                            const float* R2, float dist, const float* pos, const float* n, int j,
-                                            float* dd, float* dp, float* dn) {
+// the contact's (distance, point, normal) along pose direction j (geom j / 6: 3 translations, 3 rotations)
+__device__ __forceinline__ void cyf_tangent(int c, const float* p1, const float* R1, const float* p2, const float* R2,
+                                            float dist, const float* pos, const float* n, int j, float* dd, float* dp,
+                                            float* dn) {
   const int g = j / 6, jj = j % 6;
   const float *C = c ? R2 : R1, *pc = c ? p2 : p1, *pg = g ? p2 : p1;
   const float ax[3] = {C[2], C[5], C[8]};
@@ -174,14 +143,14 @@ __device__ __forceinline__ void cyf_tangent(int c, bool round, const float* p1, 
   e[jj % 3] = 1.f;
   for (int k = 0; k < 3; k++) {
     w[k] = pos[k] + (g ? 0.5f : -0.5f) * dist * n[k] - pg[k];  // geom g's surface point
-    x[k] = pos[k] + (c ? 0.5f : -0.5f) * dist * n[k] - pc[k];  // the holding geom's
+    x[k] = pos[k] + (c ? 0.5f : -0.5f) * dist * n[k] - pc[k];  // the cylinder's
     dn[k] = 0.f;
   }
   if (jj < 3) for (int k = 0; k < 3; k++) v[k] = e[k];
   else cross(e, w, v);
   *dd = (g ? 1.f : -1.f) * dot3(n, v);
   if (g == c) {
-    const float s = round ? dot3(e, ax) : 0.f;
+    const float s = dot3(e, ax);
     float o[3];
     for (int k = 0; k < 3; k++) o[k] = e[k] - s * ax[k];
     if (jj < 3) for (int k = 0; k < 3; k++) q[k] = e[k];
@@ -207,7 +176,7 @@ __device__ __forceinline__ void cyf_tangent(int c, bool round, const float* p1, 
 #endif
 __device__ __noinline__ bool cyf_pair(int t1, int g1, const float* p1, const float* q1, const float* s1, int t2, int g2,
                                       const float* p2, const float* q2, const float* s2, int j0, cycd::Sink& d) {
-  if (!cyf_types(t1, t2)) return false;
+  if (!((t1 == 5 && t2 == 3) || (t1 == 3 && t2 == 5))) return false;
   CSink o;
   CYF_PAIR(t1, g1, p1, q1, s1, t2, g2, p2, q2, s2, o);
   float R1[9], R2[9];
@@ -215,7 +184,7 @@ __device__ __noinline__ bool cyf_pair(int t1, int g1, const float* p1, const flo
   quat2mat(q2, R2);
   int c = -1;
   for (int i = 0; i < o.n; i++)
-    if ((c = cyf_held(t1, g1, R1, t2, g2, R2, o.fr[i])) < 0) return false;
+    if ((c = cyf_held(t1, R1, t2, R2, o.fr[i])) < 0) return false;
   if (c < 0) return false;
   d.n = o.n; d.unsupported = o.unsupported;
   for (int i = 0; i < o.n; i++) {
@@ -224,7 +193,7 @@ __device__ __noinline__ bool cyf_pair(int t1, int g1, const float* p1, const flo
     for (int t = 0; t < 9; t++) d.fr[i][t] = CYF_T(o.fr[i][t]);
     for (int k = 0; k < CY_NT; k++) {
       float dd, dp[3], dn[3];
-      cyf_tangent(c, (c ? t2 : t1) == 5, p1, R1, p2, R2, o.dist[i], o.pos[i], o.fr[i], j0 + k, &dd, dp, dn);
+      cyf_tangent(c, p1, R1, p2, R2, o.dist[i], o.pos[i], o.fr[i], j0 + k, &dd, dp, dn);
       CYF_D(d.dist[i], k) = dd;
       for (int t = 0; t < 3; t++) { CYF_D(d.pos[i][t], k) = dp[t]; CYF_D(d.nrm[i][t], k) = dn[t]; }
     }
@@ -369,7 +338,7 @@ __device__ __noinline__ int cyc_adj(int t1, const float* p1, const float* q1, co
   CyRec lrec;
   if (!rec) { rec = &lrec; rec->kind = -1; }
   const int g1 = (int)(s1 - c_gsize) / 3, g2 = (int)(s2 - c_gsize) / 3;
-#if defined(CY_FLAT_ADJ) || defined(CY_HELD_MESH)
+#ifdef CY_FLAT_ADJ
   {
     cycd::Sink d;
     float nb[3];

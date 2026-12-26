@@ -7,6 +7,8 @@ and git (the src/ tree each commit builds). Results attach to commits by the
 tree of src/, so a commit that only changes tools or parity/ still shows its engine's results. For each step the page
 takes the newest run on main's first-parent history and says which merge tag that engine is.
 """
+import functools
+import hashlib
 import html
 import json
 import re
@@ -589,11 +591,19 @@ def git(*a):
     return subprocess.run(["git", "-C", str(ROOT), *a], capture_output=True, text=True, check=True).stdout.strip()
 
 
+@functools.lru_cache(None)
 def tree(ref):
+    """The id of the ref's engine source, as far as parity runs and benches see it: src/ without the ray sensors (no
+    scene builds them) and without the version line (a release bumps it after the runs)."""
     try:
-        return git("rev-parse", f"{ref}:src")
+        files = git("ls-tree", "-r", ref, "src/").splitlines()
     except subprocess.CalledProcessError:
         return None
+    init = "src/nablaengine/__init__.py"
+    lines = [x for x in files if x.split("\t")[1] != init and "\tsrc/nablaengine/sensors/" not in x]
+    if any(x.endswith("\t" + init) for x in files):
+        lines += [x for x in git("show", f"{ref}:{init}").splitlines() if not x.startswith("__version__")]
+    return hashlib.sha1("\n".join(lines).encode()).hexdigest()
 
 
 def load():

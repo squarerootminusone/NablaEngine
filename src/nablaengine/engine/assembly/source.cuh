@@ -480,7 +480,7 @@ __device__ __noinline__ void chol_solve_comps(const float* A, float* L, float* b
   }
   if (__any_sync(0xffffffffu, n > CB)) {  // a large component: the dense factorization
 #if FEAT_CHOL_BLK
-    chol_solve_blk(A, L, b, lane);  // (DK_FOREST_CHOL_BLK)
+    chol_solve_blk(A, L, b, lane, cb);  // (DK_FOREST_CHOL_BLK)
 #else
     CHOL_SOLVE(A, L, b, lane, cb);
 #endif
@@ -581,11 +581,11 @@ __device__ __noinline__ void chol_solve_comps(const float* A, float* L, float* b
 #if FEAT_CHOL_BLK  // (DK_FOREST_CHOL_BLK)
 #if !CHOL_COMPS
 #undef CHOL_H_SOLVE
-#define CHOL_H_SOLVE(A, L, b, lane, cb) chol_solve_blk(A, L, b, lane)
+#define CHOL_H_SOLVE(A, L, b, lane, cb) chol_solve_blk(A, L, b, lane, cb)
 #endif
 #if !CHOL_TREES
 #undef CHOL_M_SOLVE
-#define CHOL_M_SOLVE(A, L, b, lane, cb) chol_solve_blk(A, L, b, lane)
+#define CHOL_M_SOLVE(A, L, b, lane, cb) chol_solve_blk(A, L, b, lane, cb)
 #endif
 #endif
 

@@ -1,5 +1,6 @@
 """Opt-in: the register-blocked dense factor of forest_engine.nv128 (dense_blk) for forest-engine models with
-44 <= nv <= 64 ($DK_FOREST_CHOL_BLK=1; default 0: off)."""
+44 <= nv <= 64 ($DK_FOREST_CHOL_BLK=1; default 0: off). From 49 dofs bitwise the default factor and solve: both form
+every entry with the same FMAs in the same order, and the solves divide by the pivots as the default does (_as_default)."""
 from nablaengine.codegen.text import patch as _patch
 from nablaengine import config
 
@@ -20,15 +21,38 @@ def enabled(m):
     return on() and NV_MIN <= m.nv <= NV_MAX
 
 
+def _as_default(txt):
+    """dense_blk's text with the pivots' reciprocals of the factor kept in cb and, where the default is chol_solve_reg
+    (from Ampere on, CHOL_COMPACT 0), used by the solves, which multiply by them as chol_solve_reg does; dense_blk's
+    solves form the exact quotients, as chol_solve_compact."""
+    def sub(a, b, n=1):
+        nonlocal txt
+        assert txt.count(a) == n, (txt.count(a), a)
+        txt = txt.replace(a, b)
+    newton = "      inv = BMUL(inv, BFMS(BMUL(BMUL(0.5f, dkk), inv), inv, 1.5f));  // one Newton step\n"
+    parts = txt.split(newton)
+    txt = parts[0] + "".join(f"{newton}      if (lane == 0) cb[{k}] = inv;\n{p}" for k, p in enumerate(parts[1:]))
+    sub("    rc[t] = __frcp_rn(L[rb[t] + rc_]);\n",
+        "#if CHOL_COMPACT\n    rc[t] = __frcp_rn(L[rb[t] + rc_]);\n#else\n    rc[t] = cb[rc_];\n#endif\n")
+    for v in ("yk", "xk"):
+        q = f"    const float q = BMUL(a, r), {v} = __fmaf_rn(r, __fmaf_rn(-d, q, a), q);"
+        n = txt.count(q)
+        assert n
+        sub(q, f"    const float q = BMUL(a, r), {v} = CHOL_COMPACT ? __fmaf_rn(r, __fmaf_rn(-d, q, a), q) : q;", n)
+    return txt
+
+
 def functions(nv, W):
-    """chol_solve_blk(A, L, b, lane) (nv128.dense_blk's text, renamed) and chol_resolve_blk(L, b, lane) (its solves)."""
+    """chol_solve_blk(A, L, b, lane, cb) (nv128.dense_blk's text, renamed, its solves as _as_default) and
+    chol_resolve_blk(L, b, lane, cb) (its solves, with the reciprocals chol_solve_blk left in cb)."""
     from nablaengine.engine.capacity import nv128
-    txt = nv128.dense_blk(nv, W)
+    txt = _as_default(nv128.dense_blk(nv, W))
     assert txt.count(nv128.DENSE_FN) == 1
     txt = txt.replace("// (nv128 stage 6) chol_solve_dense, register-blocked: see forest_engine.nv128.dense_blk",
                       f"// (DK_FOREST_CHOL_BLK) chol_solve_blk: nv128.dense_blk for NV = {nv}, blocks of {W} dofs "
                       "(forest_engine.chol_blk)")
-    txt = txt.replace(nv128.DENSE_FN, nv128.DENSE_FN.replace("chol_solve_dense(", "chol_solve_blk("))
+    txt = txt.replace(nv128.DENSE_FN, nv128.DENSE_FN.replace("chol_solve_dense(", "chol_solve_blk(")
+                      .replace("int lane)", "int lane, float* cb)"))
     head, body = txt.split("  float y[", 1)
     tail = "#undef BFMS\n#undef BMUL\n"
     assert head.count("__device__") == 1 and body.endswith(tail)
@@ -36,7 +60,8 @@ def functions(nv, W):
     res = (hdr.replace("chol_solve_blk: nv128.dense_blk", "chol_resolve_blk: the solves of nv128.dense_blk")
            + "// inlined: k_post calls it from its SimN and its Hand::big path; as a call (as chol_resolve was in an\n"
            + "// earlier revision) ptxas 12.9 left registers live at one site holding values recomputed for the other (sm_120)\n"
-           + "__device__ __forceinline__ void chol_resolve_blk(const float* L, float* b, int lane) {\n"
+           + "__device__ __forceinline__ void chol_resolve_blk(const float* L, float* b, int lane,\n"
+           + "                                                 const float* cb) {\n"
            + "  __syncwarp();\n  float y[" + body)
     return txt + res
 

@@ -56,7 +56,7 @@ __device__ void substep_post(S& s, int iterations, int lane, int* niter_out, flo
     if (UNIFORM(zsame && !refact)) {  // no row changed its zone in the last step: H and its factor in s.L are the same
       for (int i = lane; i < NV; i += 32) s.p[i] = -s.grad[i];
       __syncwarp();
-      chol_resolve_blk(s.L, s.p, lane);
+      chol_resolve_blk(s.L, s.p, lane, s.cbuf);
     } else
 #endif
 #else

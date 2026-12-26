@@ -133,7 +133,9 @@ A contact's support (the dofs on one of its two bodies' chains) may have up to 3
 ### `DK_FOREST_CHOL_BLK=1` (experimental)
 
 For models with `44 <= nv <= 64`, factor `M` and the Newton Hessian with the register-blocked dense factor used beyond
-64 dofs. Faster on V100 from 44 dofs (forward 0.85x at 48 dofs, 0.21x at 64); results equal to float rounding.
+64 dofs. Faster on V100 from 44 dofs (forward 0.85x at 48 dofs, 0.21x at 64). On a GH200, a training update of a G1 with
+two hands (64 dofs) takes 0.66x the time. From 49 dofs the results are bitwise the default's (checked on GH200 at 58 dofs
+in float32 and float64, and at 64 dofs in float32); at 44 to 48 dofs they are equal to float rounding.
 
 ### Capacity diagnostics (experimental)
 

@@ -3,7 +3,7 @@
 The checker every engine change goes through before it is merged into `main`. It is a ladder of scenes (steps 1 to 47:
 primitives, meshes, hands, G1 with Inspire hands on OMOMO / ParaHome / GRAB clips, rubble, articulated objects,
 heightfields, two hands with furniture, stiffer contact, more than 256 geoms, stacked and nested objects, noslip,
-bouncing drops by material, two-hand G1 pick-ups, open loop, planned and over bumps). Steps 1–2 and self-contained
+bouncing drops by material, two-hand G1 pick-ups, open loop, planned and over bumps, rolling friction). Steps 1–2 and self-contained
 scenes run with no external datasets; dataset-backed steps read `HOI_ASSETS`, `HOI_DATA4`, `HOI_DATA5`, and `HOI_MPC43`
 when set.
 

@@ -14,6 +14,7 @@ SCENES = [   # (base, the pairs' condims in turn, cone, impratio)
     ("s2_slab_ball_push", (4, 6, 6, 3), "pyramidal", 3), ("s6_pile5", (6, 4, 1, 3), "pyramidal", 1),
     ("s6_pile5", (6, 4, 1, 3), "elliptic", 5),
     ("s3_shadow_wrap_pill", (6,), "pyramidal", 3), ("s3_shadow_wrap_pill", (6,), "elliptic", 5),
+    ("s27_hf_pile", (6, 4, 1, 3), "pyramidal", 3), ("s27_hf_drop_spheres", (6,), "elliptic", 5),
 ]
 
 

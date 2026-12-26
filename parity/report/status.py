@@ -264,10 +264,11 @@ OPEN = [
      "update): the solver factors its matrix in blocks of 8 columns", "done",
      "on by default since 26 Dec 2026, bitwise the same results on all 18 parity scenes of this size (steps and "
      "gradients); 1.3× faster steps at 1,024 worlds and 1.6× at 4,096 on a hand with clutter"),
-    ("Two robots in one world", "4.4×", "slower per world with two P2P arms than with one (1,024 worlds; 5.6× at 4,096; "
-     "6.2× on 18 Dec). Most of it is solving both arms as one system", "open",
-     "factor that system in blocks too: measured 1.5× faster steps (3.0× one arm), but the results change in the last "
-     "digits; solving each hand on its own would not help the G1, whose object joins the hands in most steps"),
+    ("Two robots in one world", "3.0×", "slower per world with two P2P arms than with one (1,024 worlds; 3.6× at 4,096; "
+     "it was 4.4× and 5.6×, and 6.2× on 18 Dec). Most of it is solving both arms as one system", "open",
+     "that system is factored in blocks since 26 Dec 2026: steps 1.5× faster, 1.4× with gradients; the results change in "
+     "the last digits, and ten two-arm scenes match MuJoCo C as before. Solving each hand on its own would not help the "
+     "G1, whose object joins the hands in most steps"),
     ("Float32 with two robots", "4 of 21", "two-robot P2P scenes that differ in float32 (all match in float64)", "open",
      "find which contacts between the robots cause it"),
 ]

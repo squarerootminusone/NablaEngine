@@ -98,6 +98,10 @@ Faster, with bitwise the same results:
 - 26 Dec 2026, no new version: models of 49 to 64 dofs factor the solver's matrix in blocks by default
   (`DK_FOREST_CHOL_BLK=auto`; it was opt-in and equal to rounding). A training update of a G1 with two hands (64 dofs)
   takes 474 instead of 718 ms on a GH200.
+- 26 Dec 2026, no new version: models above 64 dofs whose solver matrix is more than 75% full use the same kind of blocks
+  instead of the sparse factor (`DK_NV128_HCHOL=auto`). Two arms with hands (71 dofs) on a GH200, 1,024 worlds: steps 1.5x
+  faster with Play2Perfect's training settings (1.3x with the defaults), steps with gradients 1.4x. Results change in the
+  last digits; ten two-arm scenes match MuJoCo C as before.
 - m35: the backward pass of mesh contacts goes through the job pool of the cylinder contacts (`k_cyp_job`: the dual passes
   of all worlds and substeps side by side) instead of one contact after the other inside `k_adjoint`, where the GPU
   waited for the world with the most mesh contacts. GH200, 1,024 worlds, forward + backward against `main` before it:

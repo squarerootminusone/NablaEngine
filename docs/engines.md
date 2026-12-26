@@ -120,7 +120,8 @@ The engine takes models with up to 128 dofs and 128 bodies (world included) with
 or more than 64 bodies are experimental:
 
 - beyond 64 dofs, `M` and the Newton Hessian are factored on their sparsity patterns or by a blocked dense factor
-  (`DK_NV128_*`, [configuration.md](configuration.md));
+  (`DK_NV128_*`, [configuration.md](configuration.md)). The blocked factor is used where the Hessian's factor would be
+  more than 75% full, as with two arms that can touch each other (71 dofs, 90% full);
 - a model with many resting contacts may need `init(max_contacts=..., max_rows=...)`;
 - not available beyond 64 bodies: direct kinematics outputs, `invweight0="per_world"`, noslip.
 

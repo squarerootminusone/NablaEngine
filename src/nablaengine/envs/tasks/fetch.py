@@ -37,26 +37,32 @@ def _source():
     return ET.tostring(slide, encoding="unicode"), assets
 
 
-# The body pairs that touch in 320 episodes of random, one-directional, wandering and puck-striking motion of the
-# published model and involve one of the robot's meshes. The base on the floor touches always, but its joints' damping
-# of 1e11 holds it, so that pair is left out
-_TOUCH = tuple(tuple(f"robot0:{x}" if x not in ("table0", "object0") else x for x in p.split()) for p in (
+# The body pairs that touch in 390 episodes of random, one-directional, wandering and puck-striking motion of the
+# published model and involve one of the robot's meshes. The base on the floor counts although its joints' damping of
+# 1e11 holds it: Euler adds that damping after the constraint solve, in which the base would fall without the floor
+_TOUCH = tuple(tuple(x if x in ("world", "table0", "object0") else f"robot0:{x}" for x in p.split()) for p in (
+    "base_link world",
     "shoulder_lift_link torso_lift_link", "head_pan_link upperarm_roll_link", "head_tilt_link upperarm_roll_link",
     "gripper_link table0", "gripper_link object0", "gripper_link base_link", "gripper_link torso_lift_link",
     "gripper_link shoulder_lift_link", "base_link r_gripper_finger_link", "base_link l_gripper_finger_link",
     "base_link object0", "elbow_flex_link head_pan_link", "forearm_roll_link wrist_roll_link",
-    "forearm_roll_link head_pan_link", "head_pan_link wrist_roll_link", "head_pan_link wrist_flex_link"))
+    "forearm_roll_link head_pan_link", "head_pan_link wrist_roll_link", "head_pan_link wrist_flex_link",
+    "gripper_link shoulder_pan_link", "wrist_roll_link table0", "wrist_flex_link table0", "base_link elbow_flex_link",
+    "base_link forearm_roll_link", "base_link wrist_flex_link"))
 
 
 def _exclude(root, m):
     """root (the slide.xml element) without the contacts of mesh body pairs outside _TOUCH; the number left out."""
     from nablaengine.model.capability import filter_pairs
     mesh = int(mujoco.mjtGeom.mjGEOM_MESH)
-    keep, out = {frozenset(p) for p in _TOUCH}, set()
+    keep, out, seen = {frozenset(p) for p in _TOUCH}, set(), set()
     for a, b in filter_pairs(m):
         pair = frozenset(m.body(int(m.geom_bodyid[g])).name for g in (a, b))
+        seen.add(pair)
         if mesh in (int(m.geom_type[a]), int(m.geom_type[b])) and pair not in keep:
             out.add(tuple(sorted(pair)))
+    if keep - seen:
+        raise ValueError(f"fetch-slide: not contact pairs of the model: {[sorted(p) for p in keep - seen]}")
     el = ET.SubElement(root, "contact")
     for a, b in sorted(out):
         ET.SubElement(el, "exclude", body1=a, body2=b)
@@ -84,16 +90,16 @@ class FetchSlide(Spec):
     LIFT = (-0.498, 0.005, -0.431 - 0.02)
     OBJ_RANGE, TARGET_RANGE, TARGET_OFFSET = 0.1, 0.3, (0.4, 0.0, 0.0)
 
-    def __init__(self, contacts="touching"):
-        if contacts not in ("touching", "all"):
-            raise ValueError(f"contacts={contacts!r}: 'touching' (_TOUCH) or 'all' (every pair of the published model)")
-        self.contacts, self.left_out = contacts, 0
+    def __init__(self, pairs="touching"):
+        if pairs not in ("touching", "all"):
+            raise ValueError(f"pairs={pairs!r}: 'touching' (_TOUCH) or 'all' (every pair of the published model)")
+        self.pairs, self.left_out = pairs, 0
 
     def source(self):
         xml, assets = _source()
         m = mujoco.MjModel.from_xml_string(xml, assets)
         self._start(m)
-        if self.contacts == "touching":
+        if self.pairs == "touching":
             root = ET.fromstring(xml)
             self.left_out = _exclude(root, m)
             xml = ET.tostring(root, encoding="unicode")
@@ -104,7 +110,7 @@ class FetchSlide(Spec):
 
     def notes(self, task):
         return ["reward: 1 where the benchmark's sparse reward is 0 (success), 0 where it is -1",
-                f"contacts of {self.left_out} body pairs left out: robot meshes that never touch (contacts='all' keeps them)",
+                f"contacts of {self.left_out} body pairs left out: robot meshes that never touch (pairs='all' keeps them)",
                 "observation: the benchmark's observation and desired_goal (achieved_goal is the object's position)"]
 
     def _start(self, m):

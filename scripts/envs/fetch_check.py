@@ -64,7 +64,7 @@ def record(G, a, episodes, seed):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--contacts", default="touching", choices=("touching", "all"))
+    ap.add_argument("--pairs", default="touching", choices=("touching", "all"))
     ap.add_argument("--episodes", type=int, default=32)
     ap.add_argument("--grad-states", type=int, default=64)
     ap.add_argument("--worlds", type=int, default=1024)
@@ -72,8 +72,8 @@ def main():
     a = ap.parse_args()
     G = gym.make("FetchSlide-v4").unwrapped
     t0 = time.time()
-    env = Task(FetchSlide(a.contacts))
-    sp, rep = env.spec, dict(contacts=a.contacts, pairs=int(env.model.npair), nv=int(env.nv), build_s=time.time() - t0)
+    env = Task(FetchSlide(a.pairs))
+    sp, rep = env.spec, dict(pairs=a.pairs, npair=int(env.model.npair), nv=int(env.nv), build_s=time.time() - t0)
     A, nq0, nv0 = sp.puck_q, sp.nq0, sp.nv0
     R = record(G, A, a.episodes, 1)
     f32 = lambda x: jnp.asarray(x, jnp.float32)
@@ -119,7 +119,8 @@ def main():
     # gradients of the puck's and gripper's next state in the action and the puck's velocity
     h = env.original
     mm = h.__copy__()
-    mm.opt.tolerance, mm.opt.ls_tolerance, mm.opt.iterations, mm.opt.ls_iterations = 1e-14, 1e-10, 200, 100
+    # (C scales its tolerance by the mean inertia, the heavy target body included)
+    mm.opt.tolerance, mm.opt.ls_tolerance, mm.opt.iterations, mm.opt.ls_iterations = 1e-22, 1e-10, 200, 100
     rng = np.random.default_rng(3)
     pick = np.concatenate([rng.permutation(np.nonzero(x)[0])[:a.grad_states // 2] for x in (hit, ~hit)])
     W = rng.normal(size=(len(pick), 9))

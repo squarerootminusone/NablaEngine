@@ -202,7 +202,6 @@ def _com(info, B):
 def cmd_check(a):
     import jax.numpy as jnp
     from nablaengine import jax_ffi
-    from nablaengine.components.actuators.torque_speed import motor
     r, m, ml = _load(a)
     use = a.motor != "none"
     info = _init(m, ml if use else None)
@@ -235,7 +234,6 @@ def cmd_grad64(a):
     import jax.numpy as jnp
     import mujoco
     from nablaengine import jax_ffi
-    from nablaengine.components.actuators.torque_speed import motor
     r, m, ml = _load(a)
     use = a.motor != "none"
     info = _init(m, ml if use else None)

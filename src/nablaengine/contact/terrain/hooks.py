@@ -3,6 +3,7 @@
 import mujoco
 import numpy as np
 
+from nablaengine.model import topology as _topology
 from nablaengine.engine.forward import step
 from nablaengine.codegen.text import patch as _patch
 from nablaengine.codegen.text import cuh as _cuh
@@ -23,7 +24,7 @@ def _cfg(terrain):
 def check(m, terrain):
     """ValueError where a terrain build ((TerrainConfig, robot geoms)) does not fit the forest build of m."""
     cfg, tg = terrain
-    geoms = step.collision_geoms(m)
+    geoms = _topology.collision_geoms(m)
     if not tg:
         raise ValueError("terrain build: no robot geom collides with the terrain")
     if m.npair + len(tg) >= 65536:
@@ -62,7 +63,7 @@ def com_words(m, terrain):
 
 def const_layout(m, terrain):
     """step.const_layout(m) with NTG more pairs (c_pword) and one more collision-geom row (the pseudo geom)."""
-    ntg, ng = len(terrain[1]), len(step.collision_geoms(m))
+    ntg, ng = len(terrain[1]), len(_topology.collision_geoms(m))
     if ng == 0:
         raise ValueError("terrain build: the model has no collision geoms (floor pairs)")
     geom_syms = {s for s, _, _ in step.GEOM_LAYOUT} | {"c_ginvw"}
@@ -83,7 +84,7 @@ def pair_constants(m, foot_pairs, terrain):
     condim and foot flag), and the pseudo geom's row (world body, type TERRAIN_GTYPE, at the origin, zero sizes and
     bounds, inverse weight 0)."""
     base = step.pair_constants(m, foot_pairs)
-    geoms = step.collision_geoms(m)
+    geoms = _topology.collision_geoms(m)
     gid = {g: i for i, g in enumerate(geoms)}
     sets = step.pair_param_sets(m)[1]
     tg = len(geoms)
@@ -121,7 +122,7 @@ def defines(m, terrain):
 def header(text, m, terrain):
     """step.step_header(m, ...)'s text for a terrain build: NGEOMC + 1, c_pword with the virtual pairs, the geom
     arrays with the pseudo geom's row, COM_WORDS with the object slots; the terrain's #defines first."""
-    p, g, ntg = m.npair, len(step.collision_geoms(m)), len(terrain[1])
+    p, g, ntg = m.npair, len(_topology.collision_geoms(m)), len(terrain[1])
     text = _patch.sub(text, f"#define NGEOMC {g}\n", f"#define NGEOMC {g + 1}  // (the terrain's pseudo geom last)\n", what="header")
     text = _patch.sub(text, f"DKC unsigned int c_pword[{max(p, 1)}];", f"DKC unsigned int c_pword[{p + ntg}];  // (terrain: NTG virtual pairs from NPAIR on)\n//", what="header")
     text = _patch.sub(text, f"DKC int c_gbody[{max(g, 1)}], c_gtype[{max(g, 1)}];", "DKC int c_gbody[NGEOMC], c_gtype[NGEOMC];", what="header")
@@ -375,7 +376,7 @@ def coop_dispatch(src):
     sphere-box / capsule-box pairs (forest_engine.model_hooks.CB_COOP_DISPATCH in src), theirs (pair < NPAIR, 12
     directions) in one cb_coop_dir."""
     from nablaengine.engine.assembly import hooks as g1_hooks
-    from nablaengine.engine.assembly import model_hooks as fh
+    from nablaengine.engine.assembly import contact_hooks as fh
     ter = g1_hooks.tree_coop_dispatch(False, True)
     if fh.CB_COOP_DISPATCH not in src:
         return ter
@@ -408,7 +409,7 @@ def coop_hooks(src):
     with CAPBOX_COOP_DEV) gets its dispatch replaced by coop_dispatch's (both kinds in one cb_coop_dir) and its cb_coop
     by tree_coop_dev(True) (contacts with 12 directions); the forest's builds without terrain keep CAPBOX_COOP_DEV."""
     from nablaengine.engine.assembly import hooks as g1_hooks
-    from nablaengine.engine.assembly import model_hooks as fh
+    from nablaengine.engine.assembly import contact_hooks as fh
     disp = coop_dispatch(src)
     if fh.CB_COOP_DISPATCH in src:
         for a, b in ((fh.CB_COOP_DISPATCH, disp), (g1_hooks.CAPBOX_COOP_DEV, g1_hooks.tree_coop_dev(True))):

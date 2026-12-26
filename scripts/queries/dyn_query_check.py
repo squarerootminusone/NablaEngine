@@ -265,7 +265,6 @@ def timeit(fn, *args, n=50):
 def run_case(name, B, P, nvjp, timing_B, save):
     import jax
     import jax.numpy as jnp
-    import mujoco
     from nablaengine.queries import dynamics as dq
     m, fp, com_body, params = load_case(name)
     rng = np.random.default_rng(SEEDS[name])

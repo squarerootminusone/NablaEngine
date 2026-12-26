@@ -6,7 +6,7 @@ Package layout:
 - jax_api.py: JAX FFI registration and differentiable kinematics/jacobian/dynamics()
 """
 from .build import (
-    FFI, UNIT, _LOCK, _build, _check_sizes, _default_com, _hash, _info, _resolve, library_sources,
+    FFI, UNIT, _LOCK, _build, _check_sizes, _default_com, _hash, _info, _resolve, library_sources, pw_offset,
 )
 from .jax_api import (
     _J, dynamics, init, jacobian, jacobian_backward, jacobian_forward, kinematics, kinematics_backward,
@@ -15,5 +15,5 @@ from .jax_api import (
 
 __all__ = (
     "FFI", "UNIT", "dynamics", "init", "jacobian", "jacobian_backward", "jacobian_forward", "kinematics",
-    "kinematics_backward", "kinematics_forward", "library_sources",
+    "kinematics_backward", "kinematics_forward", "library_sources", "pw_offset",
 )

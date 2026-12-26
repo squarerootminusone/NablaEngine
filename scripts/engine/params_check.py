@@ -188,7 +188,6 @@ def inputs(a, r, m, fp, P, plain, defaults, com_body=None):
 
 def cmd_check(a):
     import jax
-    import jax.numpy as jnp
     from nablaengine import jax_ffi
     r = np.load(a.ref)
     c4 = ref_condim4(r)

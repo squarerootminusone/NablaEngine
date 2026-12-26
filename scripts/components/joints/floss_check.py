@@ -264,7 +264,6 @@ def _zsig(Z):
 
 
 def cmd_fd(a):
-    import jax.numpy as jnp
     import mujoco
     from nablaengine import jax_ffi
     m = model(a.imp, a.fric, pinned=not a.corpus)

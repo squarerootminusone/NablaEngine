@@ -104,7 +104,6 @@ def multitree_inputs(m, B, seed=0):
 
 def inputs(scene, B, params, m, fp):
     """(qpos, qvel, warm, ctrl, friction, com (with the per-world parameters), param values or None) float32."""
-    from nablaengine.data import fixtures
     if scene == "terrain":
         r = np.load(TERRAIN_REF)
         B = min(B, len(r["qpos"]))
@@ -464,7 +463,6 @@ def consistency(z):
     """Within the full build's dump: the per-substep tables and wrenches against the chained one-substep calls, the
     chained state against the control step's, each foot's normal-force maximum against the table, the force's
     decomposition into normal and the two tangents."""
-    from nablaengine.data import fixtures
     from nablaengine import terrain as T
     from nablaengine.queries import contact_forces as cf
     meta = z["meta"]
@@ -523,7 +521,6 @@ def cmd_compare(a):
                 res["bitwise"][f"{name}_vs_jax"] = dict(bt, all=all(bt.values()))
         if meta["build"] in ("last", "feet", "sub") and f"full_{name.split('_', 1)[1]}" in dumps:
             fz = dumps[f"full_{name.split('_', 1)[1]}"]
-            from nablaengine.queries import contact_forces as cf
             S = meta["substeps"]
             mine = dec(z["con"], dict(maxcon=meta["maxcon"], con_words=meta["con_words"],
                                             contact_forces=meta["contact_forces"]), S)

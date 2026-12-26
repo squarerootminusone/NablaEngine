@@ -168,12 +168,12 @@ def main():
 
     import jax
     from nablaengine.codegen import cuda
-    from nablaengine import identity, jax_ffi
+    from nablaengine import jax_ffi
     nvcc = cuda.nvcc()
     ver = subprocess.run([nvcc, "--version"], check=True, stdout=subprocess.PIPE, universal_newlines=True).stdout
     jax_ffi.ensure_jax_ffi()
     include = jax.ffi.include_dir()
-    cuobjdump = identity.find_tool("cuobjdump")
+    cuobjdump = shutil.which("cuobjdump", path=os.pathsep.join([str(Path(nvcc).parent), os.environ.get("PATH", "")]))
     tmp = Path(tempfile.mkdtemp(prefix="orin_build_"))
     os.environ["DK_CACHE_DIR"] = args.cache or str(tmp / "cache")
     m, fp, com = model_and_pairs(args.engine)

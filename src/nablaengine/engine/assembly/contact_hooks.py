@@ -1,6 +1,7 @@
 """Contact-geometry and convex CCD CUDA text patches assembled by `model_hooks.apply`."""
 import re
 
+from nablaengine.model import topology as _topology
 from nablaengine.codegen.text import cuh as _cuh
 from nablaengine.contact.ccd.dual import DUAL_DEVICE, RF_DEVICE
 from nablaengine.model.topology import box_pairs, has_sphere_box, sbb_boxbox
@@ -34,11 +35,11 @@ def capbox_source():
     cb_sphere_box_t, cb_segs_t, cb_point_t, cb_slot_t. Over RF the forward computes the bits that the adjoint's D1
     replay (ADJ_CAPBOX) takes, its branches included (nablaengine.contact.ccd.dual)."""
     from nablaengine.engine.forward import step
-    from nablaengine.engine.assembly import helpers
     from nablaengine.contact.shapes.box_box import ROLL_DEVICE
+    from nablaengine.contact.terrain.capbox_dual import capbox_segs_source
     src = step.STEP_DEVICE
     a = re.search(r"__device__ void sphere_box\(", src).start()
-    body = src[a:src.index("\n}\n", a) + 3] + helpers.capbox_segs_source(src)
+    body = src[a:src.index("\n}\n", a) + 3] + capbox_segs_source(src)
     body = re.sub(r"\bfloat\b", "T", body)
     body = re.sub(r"\b(fabs|sqrt|fmin|fmax)f\(", r"t_\1(", body)
     body = re.sub(r"\b(mv3|mtv3|mm3|mmt3|dot3|safe_div)\(", r"t_\1(", body)
@@ -303,10 +304,10 @@ def ccd_fwd():
 def convex_mj_header(m):
     """The #defines of convex_ccd's templated convex CCD for model m."""
     import mujoco
-    from nablaengine.contact.shapes import convex, cylinder, ellipsoid
-    from nablaengine.engine.forward import step
+    from nablaengine.contact.shapes import cylinder, ellipsoid
+    from nablaengine.contact.shapes.mesh_tables import mesh_tables as _mesh_tables
     meshes, _ = ccd_pairs(m)
-    mt = convex.mesh_tables(m, step.collision_geoms(m))
+    mt = _mesh_tables(m, _topology.collision_geoms(m))
     it = int(m.opt.ccd_iterations)
     multi = int(not (m.opt.disableflags & mujoco.mjtDisableBit.mjDSBL_MULTICCD))
     cyl = cylinder.ccd_with_cylinder(m)

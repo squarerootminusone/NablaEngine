@@ -262,7 +262,6 @@ def main():
     a = ap.parse_args()
     if a.model not in ("scene", "g1", "terrain"):
         ap.error(f"--model {a.model!r}: scene, g1 or terrain")
-    import jax
     import jax.numpy as jnp
     from nablaengine.queries import distance as dist_query
     from nablaengine import jax_ffi

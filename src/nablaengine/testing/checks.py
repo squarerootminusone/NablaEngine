@@ -10,12 +10,13 @@ from pathlib import Path
 
 import numpy as np
 
+from nablaengine.model import topology as _topology
 from nablaengine.codegen import cuda
 from nablaengine.testing import provenance
 from nablaengine.codegen.cuda import compile_cuda
 from nablaengine.engine.backward import adjoint, tape
-from nablaengine.engine.forward import step
-from nablaengine.engine.forward.host import KERNEL, loader
+from nablaengine.engine.forward.host import KERNEL
+from nablaengine.model.shared import loader
 from nablaengine import config
 
 CHECKOUT = Path(__file__).resolve().parents[3]
@@ -305,7 +306,7 @@ def run(binary, work, m, nw, iterations, nsub, ncot, reps, debug, timeout, block
     f = lambda name, dt=np.float32: np.fromfile(work / name, dt)
     out = dict(tape=f("tape.bin").reshape(nw, nsub, tape.rec_words(m)), info=f("out_info.bin", np.int32).reshape(nw, 4),
                qpos=f("out_qpos.bin").reshape(nw, m.nq), qvel=f("out_qvel.bin").reshape(nw, m.nv),
-               con=f("out_con.bin").reshape(nw, step.maxcon(m), 8))
+               con=f("out_con.bin").reshape(nw, _topology.maxcon(m), 8))
     for c in range(ncot):
         out[f"grad{c}_qpos"] = f(f"grad{c}_qpos.bin").reshape(nw, m.nq)
         out[f"grad{c}_qvel"] = f(f"grad{c}_qvel.bin").reshape(nw, m.nv)

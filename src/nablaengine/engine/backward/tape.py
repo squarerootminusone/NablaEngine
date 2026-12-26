@@ -2,6 +2,7 @@
 
 import numpy as np
 
+from nablaengine.model import topology as _topology
 from nablaengine.engine.forward import step
 from nablaengine.model.shared import tri_unpack  # noqa: F401 (also this module's API)
 from nablaengine.engine.assembly.plumbing import (
@@ -64,7 +65,7 @@ def _noslip_fields(m):
 
 
 def _table(m, max_contacts=None, max_rows=None, motor=False, terrain=False):
-    nc = max_contacts or step.maxcon(m)
+    nc = max_contacts or _topology.maxcon(m)
     nv, ntri = m.nv, m.nv * (m.nv + 1) // 2
     nlim = int(sum(m.jnt_limited[j] for j in range(m.njnt) if m.jnt_type[j] in (2, 3)))
     assert nv <= 128 and m.npair < 65536 and nc <= 511 and step.nefc(nc, m, max_rows) < 4096 and (nlim < 64 or nv > 64), \
@@ -105,8 +106,8 @@ def _table(m, max_contacts=None, max_rows=None, motor=False, terrain=False):
 def _storage(m):
     if m.nv <= 64:
         return None
-    from nablaengine.engine.capacity import nv128
-    return nv128.storage(m)
+    from nablaengine.engine.capacity import nv128_sparse
+    return nv128_sparse.storage(m)
 
 
 def kind(terrain):
@@ -152,7 +153,7 @@ def decode(arr, m, max_contacts=None, max_rows=None, motor=False, terrain=False)
     sl = lambda name: slice(lay[name][0], lay[name][0] + lay[name][1])
     hdr, flags = u[..., lay["hdr"][0]].astype(np.int64), u[..., lay["flags"][0]].astype(np.int64)
     from nablaengine.engine.capacity import con512
-    _nc = max_contacts or step.maxcon(m)
+    _nc = max_contacts or _topology.maxcon(m)
     cm, se, sl_, si, em = con512.header_shifts(_nc, step.nefc(_nc, m, max_rows))  # (con512, rows4095 layouts)
     nlim = u[..., lay["reserved"][0]].astype(np.int64) if m.nv > 64 else (hdr >> sl_) & 63
     out = dict(ncon=hdr & cm, nefc=(hdr >> se) & em, nlim=nlim, niter=hdr >> si, flags=flags,
@@ -162,7 +163,7 @@ def decode(arr, m, max_contacts=None, max_rows=None, motor=False, terrain=False)
                lh_sparse=(flags & FLAG_LH_SPARSE) != 0, h_lowrank=(flags & FLAG_H_LOWRANK) != 0,
                h_dense=(flags & FLAG_H_DENSE) != 0,
                min_nu=a[..., lay["min_nu"][0]])
-    nc = max_contacts or step.maxcon(m)
+    nc = max_contacts or _topology.maxcon(m)
     out.update(_decode_masks(u, sl, m.nv, step.nefc(nc, m, max_rows)))
     e = u[..., sl("con")].astype(np.int64)
     past = np.arange(nc) >= out["ncon"][..., None]

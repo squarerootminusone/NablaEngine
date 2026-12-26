@@ -2,6 +2,7 @@
 
 import mujoco
 import numpy as np
+from nablaengine.model import topology as _topology
 from nablaengine.model.shared import children_of, max_depth  # noqa: F401 (also this module's API)
 from nablaengine.solver.linalg import linalg as _linalg
 from nablaengine.engine.assembly import rigid_body as _rb
@@ -160,8 +161,7 @@ def constants(m, com_body=None):
     kinds = {int(mujoco.mjtJoint.mjJNT_FREE): JFREE, int(mujoco.mjtJoint.mjJNT_HINGE): JHINGE,
              int(mujoco.mjtJoint.mjJNT_SLIDE): JSLIDE}
     dqadr = np.zeros(m.nv)
-    from nablaengine.engine.assembly import model_hooks
-    model_hooks.integrator(m)
+    _topology.integrator(m)
     for b in range(1, nb):
         j = m.body_jntadr[b]
         assert m.body_jntnum[b] == 1, f"body {b}: exactly one joint per body"

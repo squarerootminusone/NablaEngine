@@ -3,6 +3,7 @@ import re
 
 import mujoco
 
+from nablaengine.model import topology as _topology
 from nablaengine import config, engines
 
 
@@ -116,7 +117,7 @@ def capacity(m, terrain=None, max_contacts=None, max_rows=None):
 
 def _warn_rows(m, mc_in, mr_in, mc, nefc):
     from nablaengine.engine.forward import step as fstep
-    if mc_in is None and mr_in is None and engines.is_g1_class(m):
+    if mc_in is None and mr_in is None and _topology.is_g1_class(m):
         return
     need = fstep.rows_needed(mc, m)
     if nefc < need:

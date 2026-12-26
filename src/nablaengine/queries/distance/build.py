@@ -1,10 +1,10 @@
 """Source generation, pair resolution, and CUDA compilation helpers for nablaengine.dist_query."""
 import ctypes
-import re
 import threading
 
 import numpy as np
 
+from nablaengine.model import topology as _topology
 from nablaengine.codegen.text import cuh as _cuh
 from nablaengine.codegen import compiler, sources
 
@@ -27,8 +27,7 @@ _LOCK = threading.Lock()
 
 def _collision_geoms_of(m, b, who="nablaengine.dist_query"):
     import mujoco
-    from nablaengine.engine.forward import step
-    cg = set(step.collision_geoms(m))
+    cg = set(_topology.collision_geoms(m))
     gs = [g for g in range(m.ngeom) if int(m.geom_bodyid[g]) == b and g in cg]
     if not gs:
         gs = [g for g in range(m.ngeom) if int(m.geom_bodyid[g]) == b
@@ -84,7 +83,6 @@ def engine_text(m, foot_pairs, com_body, max_contacts=None, max_rows=None, terra
     """The forest engine's text a query library is built on and its inputs."""
     from nablaengine import engines
     from nablaengine.engine.backward import adjoint
-    from nablaengine.engine.forward import host
     from nablaengine.contact.shapes import object_size
     from nablaengine.engine.per_world import world_params
     from nablaengine.params import as_params

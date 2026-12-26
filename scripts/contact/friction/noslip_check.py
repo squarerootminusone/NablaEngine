@@ -52,7 +52,6 @@ def scene(name, noslip, a):
 
 
 def _scene(name, noslip, a):
-    import mujoco
     from nablaengine import engines
     from nablaengine.data import fixtures
     if name == "grip":
@@ -230,7 +229,6 @@ def q(x, p):
 
 def cmd_fwd(a):
     """One substep: the engine (float32, the model's noslip setting) against float64 MuJoCo C (the same model)."""
-    import mujoco
     m, st = scene(a.scene, a.noslip, a)
     if a.ns_tol is not None:
         m.opt.noslip_tolerance = a.ns_tol

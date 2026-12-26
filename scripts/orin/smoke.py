@@ -90,7 +90,6 @@ def initial_state(m, fp, B, com_words, seed):
     """Per-world inputs: the keyframe knees_bent (else home, else qpos0) with uniform joint perturbations of +-0.05 rad,
     root height +-1 cm, velocities N(0, 0.1); ctrl0 the keyframe's joint positions; the model's foot friction; no COM
     offset; zero warm start."""
-    import mujoco
     import numpy as np
     rng = np.random.default_rng(seed)
     names = [m.key(i).name for i in range(m.nkey)]

@@ -492,7 +492,6 @@ def cmd_refusals(a):
     from nablaengine import engines, jax_ffi
     from nablaengine.params import PhysicsParams
     from nablaengine.components.actuators.torque_speed.motor import MotorCurve, MotorLimits
-    from nablaengine.components.actuators.torque_speed.spec import Bam
     P = lambda m: PhysicsParams(FIELDS, nu=m.nu)
 
     def arm(old=None, new=None, **opt):
@@ -511,7 +510,6 @@ def cmd_refusals(a):
         "elliptic cone": (arm(cone=int(mujoco.mjtCone.mjCONE_ELLIPTIC)), {}),
         "noslip": (arm(noslip_iterations=2), {}),
         "nu mismatch": (arm(), {"params": PhysicsParams(FIELDS, nu=2)}),
-        "BAM servo model": (arm(), {"bam": Bam()}),
         "torque-speed limits": (arm(), {"motor": MotorLimits(curves=((r".*", MotorCurve.unitree(10.0, 10.0, 1.0,
                                                                                                20.0)),))}),
     }

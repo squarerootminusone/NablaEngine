@@ -12,20 +12,17 @@
 import mujoco
 import numpy as np
 
+from nablaengine.contact.shapes import mesh_tables as _mesh_tables
 from nablaengine.contact.shapes import convex
-from nablaengine import engines as _engines
 from nablaengine.model import invweight as _invw
 from nablaengine.model.shared import dof_body_root6  # noqa: F401 (also this module's API)
 from nablaengine.codegen.text import cuh as _cuh
 from nablaengine import config
 _cu = _cuh.here(__file__)
-from nablaengine.engine.assembly.helpers import collision_geoms  # noqa: F401
 from nablaengine.engine.assembly.plumbing import (
-    EXTRA_HEADER, PAIR_LAYOUT, SOLVER_LAYOUT,
-    STEP_PROF_PARTITION as PROF_PARTITION, STEP_PROF_PHASES as PROF_PHASES,
-    build_step_device as _build_step_device, build_step_kernel as _build_step_kernel,
-    extra_constants as _extra_constants, floor_geom as _floor_geom,
-    hess_columns as _hess_columns, max_support as _max_support, maxcon_override as _maxcon_override,
+    EXTRA_HEADER, PAIR_LAYOUT, SOLVER_LAYOUT, STEP_PROF_PARTITION as PROF_PARTITION, STEP_PROF_PHASES as PROF_PHASES,
+    build_step_device as _build_step_device, build_step_kernel as _build_step_kernel, extra_constants as
+    _extra_constants, floor_geom as _floor_geom, hess_columns as _hess_columns, max_support as _max_support
 )
 
 NEFC = 192
@@ -56,7 +53,7 @@ def nefc(max_contacts, m=None, max_rows=None):
         return int(max_rows)
     if m is not None and (m.nv > 64 or bool((m.pair_dim == 4).any())):
         return min(rows_needed(max_contacts, m), MAX_ROWS)
-    if max_contacts <= 64 and (m is None or _engines.is_g1_class(m)):
+    if max_contacts <= 64 and (m is None or is_g1_class(m)):
         return NEFC
     return min(max(rows_needed(max_contacts, m), NEFC), MAX_ROWS)
 
@@ -73,7 +70,7 @@ def check_capacity(m, max_contacts=None, max_rows=None, terrain=None):
 
 
 from nablaengine.model.topology import (  # noqa: F401 (re-exported)
-    GEOM_TYPE, GROUP_PAIRS, collision_geoms, maxcon, pair_order,
+    GEOM_TYPE, GROUP_PAIRS, collision_geoms, is_g1_class, maxcon, pair_order,
 )
 
 CON_WORDS = 12
@@ -160,7 +157,7 @@ def const_layout(m):
     return ([(s, k, m.npair * w * pw) for s, k, w in PAIR_LAYOUT] + [("c_pset", "f", npset * PSET_WIDTH)]
             + [(s, k, ng * w) for s, k, w in GEOM_LAYOUT]
             + [(s, k, sizes[w] if isinstance(w, str) else w) for s, k, w in SOLVER_LAYOUT]
-            + convex.layout(m, collision_geoms(m))
+            + _mesh_tables.layout(m, collision_geoms(m))
             + ([("c_ginvw", "f", ng)] if _invw.table(m, collision_geoms(m)) is not None else []))
 
 
@@ -201,7 +198,7 @@ def pair_constants(m, foot_pairs):
             m.jnt_solimp[lj[0]],
             m.dof_solref[fd], m.dof_solimp[fd],
             [m.opt.impratio, m.stat.meaninertia, m.opt.tolerance, m.npair]]
-    out += convex.constants(m, geoms)
+    out += _mesh_tables.constants(m, geoms)
     tab = _invw.table(m, geoms)
     if tab is not None:
         out += [tab]

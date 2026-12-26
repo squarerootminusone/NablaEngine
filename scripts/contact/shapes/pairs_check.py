@@ -104,7 +104,6 @@ def cmd_engine(a):
     c = {k: np.asarray(v) for k, v in jax_ffi.contact_table(out[3]).items()}
     rows = [np.array([(c["dist"][w, k], *c["pos"][w, k], *c["normal"][w, k]) for k in range(c["valid"].shape[1])
                       if c["valid"][w, k]]).reshape(-1, 7) for w in range(a.n)]
-    import os
     meta = dict(source="nablaengine", n=a.n, seed=a.seed, nativeccd=not a.no_nativeccd,
                 switches={})
     np.savez(a.out, meta=np.array(json.dumps(meta)), **{a.pair: np.array(rows, dtype=object)}, allow_pickle=True)

@@ -136,6 +136,10 @@ Faster, with bitwise the same results:
   `DK_CONTACT_ROLL=1` must unset it.
 
 Tooling:
+- `tools/check.py`: the checks to run before every commit, also run by CI. Its import check (`scripts/codegen/tidy_imports.py`)
+  removes unused and repeated imports and reports missing names and names imported through a file that only passes them on.
+- `jax_ffi.OVERFLOW_CONTACTS`, `OVERFLOW_ROWS` and `NONFINITE_*` are back (an earlier cleanup dropped them); `jax64.model` and
+  five check scripts no longer use names of the removed tree engine.
 - `source_matrix.py` finds `docs/configuration.md` again (since the scripts moved it tried every switch at `1` only).
 - `examples/hand_grasp.py`: a hand on an arm closed on a tool, with the gradient checked against finite differences.
 - `parity/`: a ladder of scenes from one object on a table to two hands and the G1 among furniture, run against

@@ -7,6 +7,8 @@ and git (the src/ tree each commit builds). Results attach to commits by the
 tree of src/, so a commit that only changes tools or parity/ still shows its engine's results. For each step the page
 takes the newest run on main's first-parent history and says which merge tag that engine is.
 """
+import functools
+import hashlib
 import html
 import json
 import re
@@ -201,6 +203,12 @@ CHANGES = [
          grad="fp64 q4 set, 147 scenes against the run of 22 Dec: gradients 0 regressions; one-step and free-run check: "
               "one long free run (the G1 falling into a crowd of objects) is now just over its limit, with exactly m34's "
               "numbers; with its start nudged by 1e-12, MuJoCo C misses that limit against itself in 2 of 15 tries"),
+    dict(tag="m36", name="Rolling friction", applies="models that ask for it (condim 6)",
+         before="Contacts could resist sliding and twisting but not rolling, so a ball on a slope never stopped",
+         now="New: rolling friction, with both friction cones and with gradients. Play2Perfect training with it on the "
+             "object takes 10% longer per update than with torsional friction. Models without it run the same code as "
+             "before",
+         grad="22 new scenes, all matching MuJoCo C, with gradients that pass the finite-difference check"),
 ]
 
 # Open upgrade directions: (direction, metric key, metric label, status, next step). Metrics come from tracker.json.
@@ -583,11 +591,19 @@ def git(*a):
     return subprocess.run(["git", "-C", str(ROOT), *a], capture_output=True, text=True, check=True).stdout.strip()
 
 
+@functools.lru_cache(None)
 def tree(ref):
+    """The id of the ref's engine source, as far as parity runs and benches see it: src/ without the ray sensors (no
+    scene builds them) and without the version line (a release bumps it after the runs)."""
     try:
-        return git("rev-parse", f"{ref}:src")
+        files = git("ls-tree", "-r", ref, "src/").splitlines()
     except subprocess.CalledProcessError:
         return None
+    init = "src/nablaengine/__init__.py"
+    lines = [x for x in files if x.split("\t")[1] != init and "\tsrc/nablaengine/sensors/" not in x]
+    if any(x.endswith("\t" + init) for x in files):
+        lines += [x for x in git("show", f"{ref}:{init}").splitlines() if not x.startswith("__version__")]
+    return hashlib.sha1("\n".join(lines).encode()).hexdigest()
 
 
 def load():

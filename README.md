@@ -51,26 +51,24 @@ Closer to MuJoCo C:
 
 New:
 - fp64 support.
-- Different objects per world (shape, mass, inertia and inverse weights), capsule-shaped ones included.
-- Deformable objects: a ball or a hollow cylinder that dents and changes shape under contact.
-- Weld constraints with gradients, mocap bodies as part of the state, and Gymnasium-Robotics' FetchSlide.
-- Friction anchors, twisting (condim 4) contacts included, and fingertip twist that grows with the load.
-- Elliptic cone no-slip, on models up to 128 joints.
-- Soft joints: a spring that stiffens and friction that grows with it.
+- Different objects per world (shape, mass, inertia and inverse weights).
 - Timestep per world.
+- Friction anchors, twisting (condim 4) contacts included, and fingertip twist that grows with the load.
+- Rolling friction (condim 6), pyramidal and elliptic cones.
+- Elliptic cone no-slip, on models up to 128 joints.
+- Capsule-shaped objects.
 
 Bigger models:
 - More than 256 collision shapes.
 - Up to 511 contacts and 4,095 constraint rows per world.
 - Up to 16 child bodies per body.
 
-Faster, with the same results up to rounding (at 1,024 worlds):
-- Play2Perfect's scene on a GH200: 2.15 M steps/s with gradients, 2.2× upstream 1.0.5 (0.99 M). The latest GPU work
-  (`m32`, `m33`) cut its forward + backward pass from 1.58 to 1.25 ms.
-- Gradients of touching objects on a GH200: forward + backward is 2.7× faster with three stacked boxes (`m34`) and 4.5
-  to 5.5× faster in two mesh scenes (`m35`).
-- Play2Perfect training: the speed switches that took an update from 458 to 308 ms are now on by default. Pooled box
-  contact gradients (`DK_ADJ_GEOM_POOL=1`, opt-in) make updates another 23% faster, 32% at 2,048 worlds.
+Faster, with bitwise the same results:
+- Cylinder and box contact gradients use the whole warp: the backward pass is 2.2× faster with cylinders, 1.5× with a
+  cube.
+- Speed switches for Play2Perfect training: 458 → 308 ms per update at 1,024 worlds, then a faster forward solve with many
+  contacts, a smaller backward kernel, and pooled box-box / capsule-box contact-geometry adjoints (`DK_ADJ_GEOM_POOL=1`:
+  23% faster updates at 1,024 worlds, 32% at 2,048).
 
 Tooling:
 - `parity/`: a ladder of scenes from one object on a table to two hands and the G1 among furniture, run against MuJoCo

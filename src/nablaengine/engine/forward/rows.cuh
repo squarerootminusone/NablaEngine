@@ -31,6 +31,10 @@ __device__ DK_INL_ROWSJV void rows_jv(S& s, const float* v, float* out, int lane
     else if (kind == 2) {
       float mu = s.con_mu[a], sg = (b & 1) ? -1.f : 1.f;
 #if HAS_CONDIM4
+#if HAS_CONDIM6
+      if (b >= 6) val = s.con_dot[a][0] + sg * PMUR(s.con_pair[a]) * s.con_dot[a][1 + (b >> 1)];  // (the rolling rows)
+      else
+#endif
       if (b >= 4) val = s.con_dot[a][0] + sg * PMUS(s.con_pair[a]) * s.con_dot[a][3];  // (the spin rows)
       else
 #endif
@@ -56,6 +60,13 @@ __device__ __forceinline__ void con_force(const S& s, const float* f, int c, flo
 #if HAS_CONDIM4
   float f4 = nr > 4 ? fr[4] : 0.f, f5 = nr > 5 ? fr[5] : 0.f;
   g[0] += f4 + f5; g[3] = PMUS(s.con_pair[c]) * (f4 - f5);
+#endif
+#if HAS_CONDIM6 && !defined(ELLIPTIC)  // the rolling rows n +- mur r_t
+#pragma unroll
+  for (int t = 0; t < 2; t++) {
+    const float a = nr > 6 + 2 * t ? fr[6 + 2 * t] : 0.f, b = nr > 7 + 2 * t ? fr[7 + 2 * t] : 0.f;
+    g[0] += a + b; g[4 + t] = nr > 6 ? PMUR(s.con_pair[c]) * (a - b) : 0.f;
+  }
 #endif
 }
 template <class S>
@@ -112,6 +123,9 @@ __device__ void rows_jtf(S& s, const float* f, float* out, int lane) {
 #if HAS_CONDIM4
         fv[u][3] = __shfl_sync(0xffffffffu, g[3], i);
 #endif
+#if HAS_CONDIM6
+        fv[u][4] = __shfl_sync(0xffffffffu, g[4], i); fv[u][5] = __shfl_sync(0xffffffffu, g[5], i);
+#endif
         on[u] = (lo >> lane) & 1u;
         const int k = on[u] ? __popc(lo & below) : 0;
         const float* J = CJ[c0 + i][0];
@@ -119,12 +133,18 @@ __device__ void rows_jtf(S& s, const float* f, float* out, int lane) {
 #if HAS_CONDIM4
         jv[u][3] = J[3 * KDOF + k];
 #endif
+#if HAS_CONDIM6
+        jv[u][4] = J[4 * KDOF + k]; jv[u][5] = J[5 * KDOF + k];
+#endif
       }
 #pragma unroll
       for (int u = 0; u < JTF_BATCH; u++)
         if (on[u]) acc[0] += fv[u][0] * jv[u][0] + fv[u][1] * jv[u][1] + fv[u][2] * jv[u][2]
 #if HAS_CONDIM4
                              + fv[u][3] * jv[u][3]
+#endif
+#if HAS_CONDIM6
+                             + fv[u][4] * jv[u][4] + fv[u][5] * jv[u][5]
 #endif
             ;
     }
@@ -137,12 +157,18 @@ __device__ void rows_jtf(S& s, const float* f, float* out, int lane) {
 #if HAS_CONDIM4
       const float f3 = __shfl_sync(0xffffffffu, g[3], i);
 #endif
+#if HAS_CONDIM6
+      const float f4 = __shfl_sync(0xffffffffu, g[4], i), f5 = __shfl_sync(0xffffffffu, g[5], i);
+#endif
       const float* J = CJ[c0 + i][0];
       if ((lo >> lane) & 1u) {
         const int k = __popc(lo & below);
         acc[0] += f0 * J[k] + f1 * J[KDOF + k] + f2 * J[2 * KDOF + k]
 #if HAS_CONDIM4
                   + f3 * J[3 * KDOF + k]
+#endif
+#if HAS_CONDIM6
+                  + f4 * J[4 * KDOF + k] + f5 * J[5 * KDOF + k]
 #endif
             ;
       }
@@ -159,12 +185,18 @@ __device__ void rows_jtf(S& s, const float* f, float* out, int lane) {
 #if HAS_CONDIM4
         const float f3 = __shfl_sync(0xffffffffu, g[3], i);
 #endif
+#if HAS_CONDIM6
+        const float f4 = __shfl_sync(0xffffffffu, g[4], i), f5 = __shfl_sync(0xffffffffu, g[5], i);
+#endif
         const float* J = CJ[c0 + i][0];
         if ((hi >> lane) & 1u) {
           const int k = __popc(lo) + __popc(hi & below);
           acc[1] += f0 * J[k] + f1 * J[KDOF + k] + f2 * J[2 * KDOF + k]
 #if HAS_CONDIM4
                     + f3 * J[3 * KDOF + k]
+#endif
+#if HAS_CONDIM6
+                    + f4 * J[4 * KDOF + k] + f5 * J[5 * KDOF + k]
 #endif
               ;
         }

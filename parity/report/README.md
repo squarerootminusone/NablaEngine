@@ -38,10 +38,11 @@ Links: `#step-N`, `#cat-<key>`, `#sc-<scene>` open the rows above them; `#perfor
 | clips (`vid/<scene>.f64.mp4`, `.f32.mp4`) | the nabla session's renders (`nabla/report/preview_site/vid`) | copied to `gh-pages` only, never to `main` |
 | git | the repo | merge tags, dates, and the `src/` tree of each commit |
 
-Results attach to an engine by the git tree of `src/`, not by commit: a commit that changes only `parity/` or
-`tools/` keeps its engine's results. Runs of one engine source over different step ranges join step by step; where
-a step ran twice, the run with the newer scene set (parity commit) wins. Files with an extra tag in their name
-(`-cans-`, `-tight4-`: scene filters and side questions) are kept in `results/` but left off the page.
+Results attach to an engine by its `src/` files, not by commit: a commit that changes only `parity/`, `tools/`, the
+version string or the ray sensors (`src/nablaengine/sensors/`, which no parity scene builds) keeps its engine's results.
+Runs of one engine source over different step ranges join step by step; where a step ran twice, the run with the newer
+scene set (parity commit) wins. Files with an extra tag in their name (`-cans-`, `-tight4-`: scene filters and side
+questions) are kept in `results/` but left off the page.
 
 ## What to update when
 

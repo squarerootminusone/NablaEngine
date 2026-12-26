@@ -80,6 +80,11 @@ __device__ __forceinline__ float adj_contact_one(Adj& s, int c, int pair, int sl
 #else
   contact_psi_vjp(Vv, Va, Vl, fr, mu, dim, zone, d, D, dD, k, b, imp, dimp, Wv, Wa, Wl, cot, cot + 4);
 #endif
+#if HAS_CONDIM6 && !defined(ELLIPTIC)
+  if (PROLL(pair))  // condim 6: the rolling rows' terms added
+    contact_roll_vjp(Vv, Va, Vl, Ov, Oa, Ol, fr, PMUR(pair), zone, d, D, dD, k, b, imp, dimp, Wv, Wa, Wl, AWv, AWa, AWl,
+                     cot, cot + 4);
+#endif
 #if OBJ_VEL
   float og[24];  // (OBJ_VEL) the slot's motion cotangents (18), then the pose partials' contact parts (6)
 #pragma unroll
@@ -290,6 +295,9 @@ __device__ __noinline__ void adj_contacts(Adj& s, int lane, float* dbg_in) {
     for (int k = 0; k < 3; k++) zl[0][k] = s.z[rb][k];
 #endif
   int ntri = 0, nquad = 0;  // condim-3 / 4 contacts before the batch (condim 4: 6 rows)
+#if HAS_CONDIM6
+  int nroll = 0;  // condim-6 contacts before the batch
+#endif
   for (int c0 = 0; c0 < ncon; c0 += 32) {
     const int c = c0 + lane, nb = min(32, ncon - c0);
     const bool on = c < ncon;
@@ -303,18 +311,24 @@ __device__ __noinline__ void adj_contacts(Adj& s, int lane, float* dbg_in) {
     const unsigned b3 = __ballot_sync(0xffffffffu, dim >= 3);
     const int r0 = nlim + c + 3 * (ntri + __popc(b3 & below));  // the contact's first row
     ntri += __popc(b3);
+#if HAS_CONDIM6  // (condim 6: the rolling rows after its condim-4 rows)
+    const unsigned b6 = __ballot_sync(0xffffffffu, on && PROLL(pair));
+#endif
 #if HAS_CONDIM4  // (condim 4: two more rows, the spin rows, shift the later contacts' rows)
     const unsigned b4 = __ballot_sync(0xffffffffu, dim == 4);
-    const int r0x = r0 + 2 * (nquad + __popc(b4 & below));
+    const int r0x = r0 + 2 * (nquad + __popc(b4 & below)) ROLL_SKIP(nroll, b6);
     nquad += __popc(b4);
 #else
     const int r0x = r0;
+#endif
+#if HAS_CONDIM6
+    nroll += __popc(b6);
 #endif
     const bool use = on && DK_ADJ_CONTACTS && (DK_ADJ_STAGE >= 3 || c_gbody[PG1(pair)] == 0 || c_gbody[PG2(pair)] == 0)
                      && !PFROZEN(pair);  // (stage 2: a world geom on either side, e.g. a block on a box table)
     unsigned zone = 0u;
     if (use && r0x < NEFC) {
-      const int nr = min(dim >= 3 ? (dim == 4 ? 6 : 4) : 1, NEFC - r0x), w = r0x >> 5;
+      const int nr = min(dim >= 3 ? (dim == 4 ? 6 ROLL_NR(pair) : 4) : 1, NEFC - r0x), w = r0x >> 5;
       unsigned long long zz = s.zone[w];
       if (w + 1 < (NEFC + 31) / 32) zz |= (unsigned long long)s.zone[w + 1] << 32;
       zone = (unsigned)(zz >> (r0x & 31)) & ((1u << nr) - 1u);

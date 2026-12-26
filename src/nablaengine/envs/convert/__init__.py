@@ -84,10 +84,11 @@ def _rewrite_actuators_and_pairs(spec, m0, pairs, params, gname, condim6_to, not
         spec.add_pair(name=f"p{i}_{gname[g1]}__{gname[g2]}", geomname1=gname[g1], geomname2=gname[g2], condim=condim,
                       friction=fr, solref=solref, solimp=solimp, margin=margin, gap=gap)
     if c6:
-        notes.append(f"condim 6 -> {condim6_to} (condim6_to={condim6_to}: rolling / torsional friction dropped) on "
+        lost = "rolling friction" if condim6_to == 4 else "rolling and torsional friction"
+        notes.append(f"condim 6 -> {condim6_to} (condim6_to={condim6_to}: {lost} dropped) on "
                      f"{len(c6)} pairs: {', '.join(c6[:8])}{' ...' if len(c6) > 8 else ''}")
         warnings.warn(f"nablaengine.envs.convert: condim6_to={condim6_to}: {len(c6)} condim-6 contact pairs converted "
-                      f"to condim {condim6_to} (rolling and torsional friction dropped: not the source's dynamics)",
+                      f"to condim {condim6_to} ({lost} dropped: not the source's dynamics)",
                       RuntimeWarning, stacklevel=3)
 
 
@@ -135,10 +136,10 @@ def to_engine(xml, assets=None, keep=(), drop_types=(), cone="source", invweight
     knows never touch, e.g. decorations); cone: "source" (the source's friction cone where the engine covers it) or
     "pyramidal". invweight: the fused bodies' contact softness, "geom" (the default; where bodies were fused: the
     source's value of each geom's body, per geom, in the custom numeric nablaengine.model.invweight.NUMERIC that the
-    engines read) or "converted" (MuJoCo's fusestatic values). condim6_to: None (default) keeps condim-6 pairs (refused
-    by capability.check_forest, H17); 3 converts them to condim 3 with a RuntimeWarning."""
-    if condim6_to not in (None, 3):
-        raise ValueError(f"condim6_to={condim6_to!r}: None or 3")
+    engines read) or "converted" (MuJoCo's fusestatic values). condim6_to: None (default) keeps condim-6 pairs
+    (rolling friction); 4 converts them to condim 4 (torsional friction kept), 3 to condim 3, with a RuntimeWarning."""
+    if condim6_to not in (None, 3, 4):
+        raise ValueError(f"condim6_to={condim6_to!r}: None, 3 or 4")
     if cone not in ("source", "pyramidal"):
         raise ValueError(f"cone={cone!r}: 'source' or 'pyramidal'")
     if invweight not in ("converted", "geom"):

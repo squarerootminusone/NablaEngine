@@ -421,6 +421,9 @@ __device__ void substep_pre(S& s, const float* ctrl, int lane, float* rec) {
 #if HAS_CONDIM4  // the normal's angular row: sg (w_i . n), 0 for a slide
           s.con_J[c][3][k] = sg * dot3(fr, dw[h]);
 #endif
+#if HAS_CONDIM6  // the tangents' angular rows
+          for (int dd = 1; dd < 3; dd++) s.con_J[c][3 + dd][k] = sg * dot3(fr + 3 * dd, dw[h]);
+#endif
           s.con_dof[c][k] = (unsigned char)i;
         }
         base += __popc(bal);
@@ -490,17 +493,26 @@ __device__ void substep_pre(S& s, const float* ctrl, int lane, float* rec) {
   // then one lane per job, a dof row (job j < ndof) or a contact (c = j - ndof): impedance, D and aref of its rows;
   // contact c's first row is ndof + c + 3 * (the number of condim-3 contacts before c)
   int ntri = 0, nquad = 0;
+#if HAS_CONDIM6
+  int nroll = 0;  // (condim-6 contacts)
+#endif
   for (int j0 = 0; j0 < ndof + ncon; j0 += 32) {
     int j = j0 + lane, c = j - ndof;
     bool con = c >= 0 && c < ncon, tri = con && s.con_dim[c] >= 3;
     unsigned b3 = __ballot_sync(0xffffffffu, tri);
     int r0 = ndof + c + 3 * (ntri + __popc(b3 & below));
     ntri += __popc(b3);
+#if HAS_CONDIM6  // condim 6: the rolling rows after its condim-4 rows
+    const unsigned b6 = __ballot_sync(0xffffffffu, con && PROLL(s.con_pair[c]));
+#endif
 #if HAS_CONDIM4  // condim 4: two more rows (after its 4 pyramid rows)
     const bool quad = con && s.con_dim[c] == 4;
     const unsigned b4 = __ballot_sync(0xffffffffu, quad);
-    r0 += 2 * (nquad + __popc(b4 & below));
+    r0 += 2 * (nquad + __popc(b4 & below)) ROLL_SKIP(nroll, b6);
     nquad += __popc(b4);
+#endif
+#if HAS_CONDIM6
+    nroll += __popc(b6);
 #endif
     if (j < ndof + ncon) {
       const float *sref, *simp;
@@ -623,7 +635,7 @@ __device__ void substep_pre(S& s, const float* ctrl, int lane, float* rec) {
         s.efc_D[j] = D; s.efc_aref[j] = -k * imp * pos - bb * (s.efc_b[j] * s.qvel[i]);
 #endif
       } else {
-        int nr = max(0, min(tri ? (HAS_CONDIM4 && s.con_dim[c] == 4 ? 6 : 4) : 1, NEFC - r0));  // rows beyond NEFC: dropped
+        int nr = max(0, min(tri ? (HAS_CONDIM4 && s.con_dim[c] == 4 ? 6 ROLL_NR(s.con_pair[c]) : 4) : 1, NEFC - r0));  // rows beyond NEFC: dropped
         s.con_row[c] = r0; s.con_nrow[c] = nr;
 #pragma unroll
         for (int t = 0; t < 2 * CD - 2; t++) {
@@ -633,6 +645,9 @@ __device__ void substep_pre(S& s, const float* ctrl, int lane, float* rec) {
 #if HAS_CONDIM4
           if (t >= 4) vel = s.con_dot[c][0] + sg * PMUS(s.con_pair[c]) * s.con_dot[c][3];
 #endif
+#if HAS_CONDIM6
+          if (t >= 6) vel = s.con_dot[c][0] + sg * PMUR(s.con_pair[c]) * s.con_dot[c][1 + (t >> 1)];
+#endif
           s.efc_kind[r0 + t] = tri ? 2 : 3; s.efc_a[r0 + t] = c; s.efc_b[r0 + t] = t;
           s.efc_D[r0 + t] = D; s.efc_aref[r0 + t] = -k * imp * pos - bb * vel;
         }
@@ -641,6 +656,9 @@ __device__ void substep_pre(S& s, const float* ctrl, int lane, float* rec) {
   }
   if (lane == 0) {
     int need = ndof + ncon + 3 * ntri + 2 * nquad;
+#if HAS_CONDIM6
+    need += ROLL_ROWS * nroll;
+#endif
     if (need > NEFC) s.unsupported |= 16;  // constraint rows beyond capacity are dropped
 #if FEAT_CAPACITY_DIAG
     s.cap_con = max(s.cap_con, s.ncon);

@@ -38,9 +38,8 @@ def problems(m):
     if not enabled(m):
         return []
     out = []
-    if elliptic(m):
-        if any(int(d) == 6 for d in m.pair_dim):
-            out.append("elliptic cone with condim 6 (the pass solves condim 3 and 4 contacts)")
+    if any(int(d) == 6 for d in m.pair_dim):  # (its direction words hold three friction directions per contact)
+        out.append("condim-6 pairs (the pass solves condim 3 and 4 contacts)")
     for e in range(m.neq):
         t = int(m.eq_type[e])
         if t not in (int(mujoco.mjtEq.mjEQ_JOINT), int(mujoco.mjtEq.mjEQ_CONNECT)):

@@ -56,6 +56,14 @@ __device__ __forceinline__ void hessian(S& s, int ncon, const unsigned (&world)[
         s.con_C[c][5] = mus * (d[4] - d[5]); s.con_C[c][6] = mus * mus * (d[4] + d[5]);
       }
 #endif
+#if HAS_CONDIM6 && !defined(ELLIPTIC)  // the rolling rows n +- mur r_t (r_t: the tangents' angular rows)
+      {
+        const float mur = nr > 6 ? PMUR(s.con_pair[c]) : 0.f;
+        s.con_C[c][0] += d[6] + d[7] + d[8] + d[9];
+        s.con_C[c][7] = mur * (d[6] - d[7]); s.con_C[c][8] = mur * mur * (d[6] + d[7]);
+        s.con_C[c][9] = mur * (d[8] - d[9]); s.con_C[c][10] = mur * mur * (d[8] + d[9]);
+      }
+#endif
       on = s.con_C[c][0] != 0.f;  // C_nn is the sum of the curvatures
     }
     act[q] = __ballot_sync(0xffffffffu, on);
@@ -136,12 +144,20 @@ __device__ __forceinline__ void hessian(S& s, int ncon, const unsigned (&world)[
         const float j3 = Jr[b], g3 = C[5] * j0 + C[6] * j3;
         g0 += C[5] * j3;
 #endif
+#if HAS_CONDIM6 && !defined(ELLIPTIC)
+        const float *Jp = s.con_J[cc][4], *Jq = s.con_J[cc][5];
+        const float j4 = Jp[b], j5 = Jq[b], g4 = C[7] * j0 + C[8] * j4, g5 = C[9] * j0 + C[10] * j5;
+        g0 += C[7] * j4 + C[9] * j5;
+#endif
 #pragma unroll
         for (int t = 0; t < 3; t++) {
           int a = ha[k][t];
           hv[t] = fmaf(Jb[a], g2, fmaf(Ja[a], g1, fmaf(Jn[a], g0, hv[t])));
 #if HAS_CONDIM4
           hv[t] = fmaf(Jr[a], g3, hv[t]);
+#endif
+#if HAS_CONDIM6
+          hv[t] = fmaf(Jq[a], g5, fmaf(Jp[a], g4, hv[t]));
 #endif
         }
       }

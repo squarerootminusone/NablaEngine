@@ -122,7 +122,7 @@ PARTIALS4_DEVICE = (PARTIALS_DEVICE
                     .replace("__device__ __noinline__ void contact_param_vjp(", "__device__ __noinline__ void contact_param_vjp4(")
                     .replace("                                               float* pp) {",
                              "                                               float* pp, const float* Ov, const float* Oa,\n"
-                             "                                               const float* Ol, float mus) {")
+                             "                                               const float* Ol, float mus ROLL_PARAM) {")
                     .replace("(R > 1e-15f && dim == 3)", "(R > 1e-15f && dim >= 3)")
                     .replace("if (!((zone >> e) & 1u) || (e > 0 && dim != 3)) continue;",
                              "if (!((zone >> e) & 1u) || (e > 0 && dim < 3)) continue;")
@@ -145,6 +145,17 @@ PARTIALS4_DEVICE = (PARTIALS_DEVICE
       pp[7] += D * se * ((wa + b * wv) * ul + xe * wl);
     }
   }
+#if HAS_CONDIM6 && !defined(ELLIPTIC)
+  for (int e = 6; e < 10; e++) {  // the rolling rows (condim 6): D and the impedance as the pyramid rows'
+    if (!(zone & (1u << e))) continue;
+    float uu[3];
+    roll_row(e, mur, fr, Vv, Va, Vl, Ov, Oa, Ol, uu);
+    const float ul = uu[2], uv = uu[0], x_e = uu[1] + k * imp * d + b * uv;
+    for (int q = 0; q < 6; q++)
+      pp[q] += ul * (dDdi * di[q] * x_e + D * (d * (dk[q] * imp + k * di[q]) + db[q] * uv));
+    pp[6] += dDdmu * x_e * ul;
+  }
+#endif
 }
 """))
 assert PARTIALS4_DEVICE.count("contact_param_vjp4(") == 1 and PARTIALS4_DEVICE.count("pp[7] +=") == 1
@@ -179,7 +190,7 @@ PARTIALS_CALL = (
     "  if (PFOOT(pair) && zone) {  // the foot pair's parameters (world_params)\n"
     "#if HAS_CONDIM4\n"
     "    contact_param_vjp4(Vv, Va, Vl, fr, mu, dim, zone, d, D, k, b, imp, contact_invw(pair, mu), sref, simp, pp, Ov, Oa,"
-    " Ol, dim == 4 ? PMUS(pair) : 0.f);\n"
+    " Ol, dim == 4 ? PMUS(pair) : 0.f ROLL_ARG(pair));\n"
     "#else\n"
     "    contact_param_vjp(Vv, Va, Vl, fr, mu, dim, zone, d, D, k, b, imp, contact_invw(pair, mu), sref, simp, pp);\n"
     "#endif\n"
@@ -208,8 +219,21 @@ PARTIALS_ELL_DEVICE = r"""
 __device__ __noinline__ void contact_param_vjp_ell(const float* Vv, const float* Va, const float* Vl, const float* fr,
                                                    float mu, int dim, unsigned zone, float d, float D, float k, float b,
                                                    float imp, float* pp, const float* Ov, const float* Oa,
-                                                   const float* Ol, float mus) {
+                                                   const float* Ol, float mus ROLL_PARAM) {
   if (dim < 3 || !zone || !(mu > 0.f)) return;
+#if HAS_CONDIM6
+  float x[6], l[6], f[6];  // the rows with a friction of their own (j >= 3) keep it: only D_j (~ 1 / mu^2) moves
+  ell6_rows(Vv, Va, Vl, fr, mu, dim, d, k, b, imp, Ov, Oa, Ol, mus, mur, x, l, f);
+  float Sr = 0.f, TTr = 0.f;
+  for (int j = 3; j < 6; j++) { Sr += f[j] * f[j] * x[j] * l[j]; TTr += f[j] * f[j] * x[j] * x[j]; }
+  if (zone & 1u) { pp[6] += -2.f * D * Sr / (ELL_ISQ * ELL_ISQ * mu * mu * mu); return; }
+  const float em = mu * ELL_ISQ, em2 = em * em, A = D / (1.f + em2);
+  const float xl = x[1] * l[1] + x[2] * l[2], xx = x[1] * x[1] + x[2] * x[2];
+  const float T = sqrtf(mu * mu * xx + TTr);
+  if (!(zone & 2u) || !(T > 0.f) || A == 0.f) return;
+  const float S = mu * mu * xl + Sr, B = x[0] - T, C = l[0] - S / T, dT = mu * xx / T;
+  pp[6] += -A * (2.f * em2) / (mu * (1.f + em2)) * B * C - A * dT * C + A * B * (S / (T * T) * dT - 2.f * mu * xl / T);
+#else
   float vf[4], af[4], lf[4];
 #pragma unroll
   for (int j = 0; j < 3; j++) { vf[j] = dot3(fr + 3 * j, Vv); af[j] = dot3(fr + 3 * j, Va); lf[j] = dot3(fr + 3 * j, Vl); }
@@ -240,13 +264,14 @@ __device__ __noinline__ void contact_param_vjp_ell(const float* Vv, const float*
       pp[6] += dA * B * C + A * dB * C + A * B * dC;
     }
   }
+#endif
 }
 """
 PARTIALS_ELL_CALL = (
     "  cot[1] = cot[2] = cot[3] = 0.f;\n  contact_pbar_motion(Wv, Wa, Wl, Ov, Oa, Ol, cot + 1);\n",
     "  if (PFOOT(pair) && zone) {  // the foot pair's friction gradient (world_params, elliptic)\n"
     "#if HAS_CONDIM4\n"
-    "    contact_param_vjp_ell(Vv, Va, Vl, fr, mu, dim, zone, d, D, k, b, imp, pp, Ov, Oa, Ol, dim == 4 ? PMUS(pair) : 0.f);\n"
+    "    contact_param_vjp_ell(Vv, Va, Vl, fr, mu, dim, zone, d, D, k, b, imp, pp, Ov, Oa, Ol, dim == 4 ? PMUS(pair) : 0.f ROLL_ARG(pair));\n"
     "#else\n"
     "    contact_param_vjp_ell(Vv, Va, Vl, fr, mu, dim, zone, d, D, k, b, imp, pp, nullptr, nullptr, nullptr, 0.f);\n"
     "#endif\n"

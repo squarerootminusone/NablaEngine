@@ -1,0 +1,266 @@
+{
+ "subset": 1,
+ "engine": "cdaa64834c35",
+ "parity": "cdaa64834c35",
+ "fp64": true,
+ "worlds": 16,
+ "mode": "gradcheck",
+ "cluster": "local",
+ "steps": {
+  "53": {
+   "scenes": 22,
+   "done": 22,
+   "passed": 22,
+   "verdicts": {
+    "pass": 22
+   },
+   "rows": [
+    {
+     "scene": "s53_push_ball_roll",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "cosine": {
+      "pose": 0.9999999999980396,
+      "velocity": 1.0000000000000002,
+      "control": 0.9999999999999996
+     }
+    },
+    {
+     "scene": "s53_drop_ball_roll_ell",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "cosine": {
+      "pose": 0.9999999773203748,
+      "velocity": 0.9999999889965306,
+      "control": 0.9999999999999988
+     }
+    },
+    {
+     "scene": "s53_drop_pill_roll",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "cosine": {
+      "pose": 0.9999999999999877,
+      "velocity": 0.9999999999999993,
+      "control": 0.9999999999999993
+     }
+    },
+    {
+     "scene": "s53_ramp_roll_ball_roll",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "cosine": {
+      "pose": 0.9999999999999196,
+      "velocity": 1.0,
+      "control": 1.0000000000000002
+     }
+    },
+    {
+     "scene": "s53_ramp_roll_ball_roll_ell",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "cosine": {
+      "pose": 0.9999999528054355,
+      "velocity": 0.9999999218154761,
+      "control": 1.0
+     }
+    },
+    {
+     "scene": "s53_ramp_roll_pill_roll_ell",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "cosine": {
+      "pose": 0.9999999998005192,
+      "velocity": 0.9999998798602542,
+      "control": 1.0
+     }
+    },
+    {
+     "scene": "s53_comp_push_dumbbell_roll_ell",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "cosine": {
+      "pose": 0.999999995406074,
+      "velocity": 0.9999970313272192,
+      "control": 0.9999999991999942
+     }
+    },
+    {
+     "scene": "s53_grip_tip_cube_roll",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "cosine": {
+      "pose": 0.9999999970814434,
+      "velocity": 0.9999999999999992,
+      "control": 0.9999999975360343
+     }
+    },
+    {
+     "scene": "s53_grip_tip_cube_roll_ell",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "cosine": {
+      "pose": 0.9999999995093187,
+      "velocity": 0.9999999917340353,
+      "control": 0.999999999846452
+     }
+    },
+    {
+     "scene": "s53_grip_pad_ball_roll",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "cosine": {
+      "pose": 0.999999999304486,
+      "velocity": 0.9999999999999994,
+      "control": 0.9999999999999805
+     }
+    },
+    {
+     "scene": "s53_mesh_push_rock_roll",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "cosine": {
+      "pose": 0.9999998878897405,
+      "velocity": 1.0,
+      "control": 0.9999997368265722
+     }
+    },
+    {
+     "scene": "s53_train_cube_ball_mixed",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "cosine": {
+      "pose": 0.9999999934765914,
+      "velocity": 1.0,
+      "control": 0.9999999999906497
+     }
+    },
+    {
+     "scene": "s53_train_cube_ball_mixed_ell",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "cosine": {
+      "pose": 0.9999999999552589,
+      "velocity": 0.9999999995994316,
+      "control": 0.99999999292381
+     }
+    },
+    {
+     "scene": "s53_slab_ball_push_mixed",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "cosine": {
+      "pose": 0.9999999999991802,
+      "velocity": 1.0000000000000002,
+      "control": 1.0000000000000007
+     }
+    },
+    {
+     "scene": "s53_pile5_mixed",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "cosine": {
+      "pose": 0.9999999900490908,
+      "velocity": 0.9999999999999984,
+      "control": 1.0000000000000007
+     }
+    },
+    {
+     "scene": "s53_pile5_mixed_ell",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "cosine": {
+      "pose": 0.9999920252994388,
+      "velocity": 0.9999996593739826,
+      "control": 0.9999999999999997
+     }
+    },
+    {
+     "scene": "s53_shadow_wrap_pill_roll",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "cosine": {
+      "pose": 0.9999994893497323,
+      "velocity": 0.9999999003347932,
+      "control": 0.9999996697189136
+     }
+    },
+    {
+     "scene": "s53_shadow_wrap_pill_roll_ell",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "cosine": {
+      "pose": 0.9999962817966686,
+      "velocity": 0.999999893497015,
+      "control": 0.9999969901565491
+     }
+    },
+    {
+     "scene": "s53_hf_drop_mixed_mixed",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "cosine": {
+      "pose": 0.9999997124406128,
+      "velocity": 0.9999999998569414
+     }
+    },
+    {
+     "scene": "s53_hf_drop_mixed_mixed_ell",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "cosine": {
+      "pose": 0.9999998931955576,
+      "velocity": 0.9999999914083847
+     }
+    },
+    {
+     "scene": "s53_hf_drop_spheres_roll_ell",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "cosine": {
+      "pose": 0.9999997292174684,
+      "velocity": 0.9999999837559708
+     }
+    },
+    {
+     "scene": "s53_nails14w_roll",
+     "done": true,
+     "passed": true,
+     "error": false,
+     "cosine": {
+      "pose": 0.9999998915987327,
+      "velocity": 0.999999533745037,
+      "control": 0.9999978857479422
+     }
+    }
+   ]
+  }
+ },
+ "flags": {
+  "DK_CCD_DOUBLE": "1",
+  "DK_FOREST_CCD_COOP": "1",
+  "DK_FOREST_FREE_GYRO": "1",
+  "DK_FP64": "1"
+ }
+}

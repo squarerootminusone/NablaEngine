@@ -342,7 +342,7 @@ def variants():
                          "(MuJoCo collides a geom pair once, with the pair's parameters): supported", contype_covered,
                          "engine", set()),
         condim4=("condim 4 (torsional friction) on one foot-floor pair: supported", condim4, "engine", set()),
-        condim6=("condim 6 (rolling friction) on one foot-floor pair", condim6, "engine", {"H17"}),
+        condim6=("condim 6 (rolling friction) on one foot-floor pair: supported", condim6, "engine", set()),
         damping=("dof damping 0.5 on knees and ankles: supported (model_hooks.py: c_damp)", damping, "engine", set()),
         equality=("joint equality: left wrist yaw = right wrist yaw", equality, "engine", {"H25"}),
         euler=("Euler integrator", euler, "engine", {"H23"}),

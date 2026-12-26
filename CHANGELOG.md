@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased: this fork (squarerootminusone/NablaEngine), m0 to m35
+## Unreleased: this fork (squarerootminusone/NablaEngine), m0 to m36
 
 Changes on top of 1.0.5. Each merge on `main` has a tag (`m0`, `m1`, ...) and was checked against MuJoCo C in float64
 (`parity/`) before it was merged; the [status board](https://paulm.ist/NablaEngine/) lists each one's results.
@@ -30,6 +30,9 @@ New:
   smooth sphere or hollow cylinder with whole-body shape modes in the contact rows and a force law per contact.
   m27: the hollow cylinder's ring modes (`dent_modes` `[2, b]`), so a squeeze flattens it and widens it across.
 - m26: a fixed contact order (contacts sorted by pair), so collision code can change without changing a bit.
+- m36: rolling friction (condim 6), pyramidal and elliptic cones, gradients included (states, controls, per-world
+  friction and masses). `envs.convert.to_engine(condim6_to=4)` drops only the rolling friction. Refused with noslip,
+  friction anchors, `contact_surrogate`, `foot_wrench`, deformable objects and terrain object slots.
 - `DK_ENVS_CUDA_FK=1` (opt-in, default `0`): runs `jax_ffi.kinematics` CUDA forward kinematics inside `Task.frames`
   instead of pure-JAX body-tree walks (faster compile and step on B200; default off since GH200 backward scatter is
   slightly slower).

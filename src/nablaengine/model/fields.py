@@ -83,7 +83,7 @@ FIELDS = {
     "pair_solreffriction": _f("default", "H16", "a separate solref of the friction rows"),
     "pair_solimp": _f("consumed"), "pair_margin": _f("consumed", "H16"), "pair_gap": _f("consumed", "H16"),
     "pair_adhesion": _f("default", "H16", "contact adhesion"),
-    "pair_friction": _f("consumed", "H16", "tangential friction; spin and rolling unused at condim 1 / 3 (H17)"),
+    "pair_friction": _f("consumed", "H16", "tangential friction; spin from condim 4, rolling at condim 6 (H17)"),
     "exclude_signature": _f("irrelevant", "H15", "excluded body pairs of contype / conaffinity contacts (H15 "
                                                   "applies them)"),
     "actuator_trntype": _f("consumed", "H11a"), "actuator_dyntype": _f("checked", "H11b"),

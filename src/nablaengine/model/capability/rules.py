@@ -117,9 +117,10 @@ def _check_contacts(ctx, add):
                                for a, b in fp[:4]]))
     cdbad = [f"{_name(m, mujoco.mjtObj.mjOBJ_PAIR, p)}: {int(m.pair_dim[p])}" for p in range(m.npair)
              if int(m.pair_dim[p]) not in FOREST_CONDIM]
-    add("H17", not cdbad, "pair condim 1, 3 or 4 (the forest engine has no rolling friction: condim 6 would run as "
-        "condim 3; nablaengine.envs.convert.to_engine(condim6_to=3) converts it explicitly)",
-        dict(n=len(cdbad), pairs=cdbad[:8]))
+    from nablaengine.contact.friction import rolling as _rolling
+    cdbad += _rolling.problems(m)
+    add("H17", not cdbad, "pair condim 1, 3, 4 or 6, one rolling friction per condim-6 pair (friction[3] = friction[4]; "
+        "contact.friction.rolling)", dict(n=len(cdbad), pairs=cdbad[:8]))
     from nablaengine.contact.margin import margin as _margin
     mgbad = _margin.problems(m)
     add("T10", not mgbad, "no pair adhesion; contact margins / gaps >= 0 on pair types the forest engine collides "
@@ -183,7 +184,7 @@ def _check_options_and_constraints(ctx, add):
     if int(m.opt.cone) == int(mujoco.mjtCone.mjCONE_ELLIPTIC):
         from nablaengine.contact.friction import elliptic as _ell
         ell_ok, ell_why = _ell.supported(m)
-        add("T14", ell_ok, "elliptic cone: condim 1, 3 or 4 pairs, isotropic sliding friction, no solreffriction "
+        add("T14", ell_ok, "elliptic cone: condim 1, 3, 4 or 6 pairs, isotropic sliding friction, no solreffriction "
             "(forest_engine.elliptic: the friction rows take the pair's solref)", ell_why)
 
 

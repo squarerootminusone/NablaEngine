@@ -14,7 +14,7 @@ GEOM_CODE = {int(G.mjGEOM_PLANE): 0, int(G.mjGEOM_SPHERE): 1, int(G.mjGEOM_CAPSU
 FORWARD_TYPES = {0, 1, 2, 3, 5, 6}
 ADJOINT_TYPES = {0, 1, 2}
 FOREST_TYPES = {0, 1, 2, 3, 5, 6, 7}
-FOREST_CONDIM = {1, 3, 4}
+FOREST_CONDIM = {1, 3, 4, 6}
 DISPATCHED = {(0, 1), (0, 2), (0, 3), (1, 1), (1, 2), (2, 2), (2, 3), (3, 3),
               (0, 5), (1, 5), (1, 3), (2, 5), (5, 5), (3, 5),
               (0, 6), (1, 6), (2, 6), (3, 6), (5, 6), (6, 6)}

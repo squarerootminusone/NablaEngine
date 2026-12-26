@@ -34,7 +34,7 @@ __device__ __forceinline__ bool add_contact(S& s, int pair, int slot, float dist
   int c = atomicAdd(&s.ncon, 1);
 #if FEAT_CAPACITY_DIAG
   if (c >= MAXCON) {
-    atomicAdd(&s.cap_xrows, CAP_ROWS(PDIM(pair)));
+    atomicAdd(&s.cap_xrows, CAP_ROWS(PDIM(pair)) ROLL_NR(pair));
     return false;
   }
 #else

@@ -1,11 +1,11 @@
 # MuJoCo C parity chain
 
-The checker every engine change goes through before it is merged into `main`. It is a ladder of scenes (steps 1 to 46:
-primitives, meshes, hands, G1 with Inspire hands on OMOMO / ParaHome / GRAB clips, rubble, articulated objects,
+The checker every engine change goes through before it is merged into `main`. It is a ladder of scenes (steps 1 to 46
+and 53: primitives, meshes, hands, G1 with Inspire hands on OMOMO / ParaHome / GRAB clips, rubble, articulated objects,
 heightfields, two hands with furniture, stiffer contact, more than 256 geoms, stacked and nested objects, noslip,
-bouncing drops by material, two-hand G1 pick-ups, open loop, planned and over bumps). Steps 1–2 and self-contained
-scenes run with no external datasets; dataset-backed steps read `HOI_ASSETS`, `HOI_DATA4`, `HOI_DATA5`, and `HOI_MPC43`
-when set.
+bouncing drops by material, two-hand G1 pick-ups, open loop, planned and over bumps, rolling friction). Steps 1–2 and
+self-contained scenes run with no external datasets; dataset-backed steps read `HOI_ASSETS`, `HOI_DATA4`, `HOI_DATA5`,
+and `HOI_MPC43` when set.
 
 Per scene, `hoi.validate` compares one control step from MuJoCo's own states and a free run against float64 MuJoCo C
 (gates: finite, no overflow, one-step median and p99 against MuJoCo's own rounding floor, contact counts, free run
@@ -23,8 +23,8 @@ MODE=validate STEPS="1 2 3" GPUS=1 JOBS=4 bash parity/run_parity.sh
 MODE=gradcheck STEPS="1 2" GPUS=1 JOBS=4 bash parity/run_parity.sh
 
 # Full chain on a multi-GPU node:
-MODE=validate STEPS="$(seq 1 46)" GPUS=4 JOBS=8 WIN=16 bash parity/run_parity.sh
-MODE=gradcheck STEPS="$(seq 1 46)" GPUS=4 JOBS=8 WIN=16 bash parity/run_parity.sh
+MODE=validate STEPS="$(seq 1 46) 53" GPUS=4 JOBS=8 WIN=16 bash parity/run_parity.sh
+MODE=gradcheck STEPS="$(seq 1 46) 53" GPUS=4 JOBS=8 WIN=16 bash parity/run_parity.sh
 ```
 
 Finished scenes are skipped on re-run, so interrupted runs resume cleanly. Outputs go to

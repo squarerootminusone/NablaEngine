@@ -223,10 +223,9 @@ OPEN = [
      "m25 fixed two margin edits (plane-box pattern, the convex path's is_discrete count); rerun the 4 scenes"),
     ("Contact surrogate coverage", "4", "scenes where the contact-gradient surrogate fails to build", "open",
      "repair its edit for the mid-phase, large-body and noslip builds"),
-    ("Sharpa hand gradients", "197%", "largest gradient error with P2P's Sharpa hands in the engine's default gradient "
-     "mode (170% with one hand on the arm, 197% with the G1's two hands squeezing a box or ball)", "open",
-     "the exact mode fixes both (G1: 64 of 64 directions against 4 of 64) and trained the same in a 1 h one-hand test; "
-     "switching P2P to it is the user's call"),
+    ("Sharpa hand gradients", "197%", "largest gradient error with P2P's Sharpa hands before m37 (170% with one hand on "
+     "the arm, 197% with the G1's two hands squeezing a box or ball)", "done",
+     "m37 makes the exact servo gradients the default (G1: 64 of 64 directions right against 4 of 64)"),
     ("Stiffer contacts in float32", "hand32", "hand scenes that differ from MuJoCo C in float32 (fine in float64)", "open",
      "compute the stiff contacts in double inside the float32 step"),
     ("Long-rollout gradients", "4e8", "median gradient error over 150 steps (0.1 over 10 steps)", "open",
@@ -269,7 +268,7 @@ OPEN = [
 # What makes training harder, in particular the gradients more ill-behaved: (what, why, seen, what helps). Kept as
 # measured in our runs or in the cited papers; extend when a run shows a new one.
 HAZARDS = [
-    ("Servos at their force limit", "the default gradient mode (MuJoCo Warp's surrogate, clamp_kv 0) keeps a servo's "
+    ("Servos at their force limit", "MuJoCo Warp's gradient rule (clamp_kv 0, our default up to m36) keeps a servo's "
      "damping term in the gradient of a force its forcerange clamps, where the true slope is zero",
      "the G1 with two Sharpa hands squeezing a box or ball (play2perfect tools/g1envcheck.py, float64, 16 states x 4 "
      "directions): a wrist servo at its 5 N m limit in 15 of 16 states, 4 of 64 directions within 1e-3 of central "
@@ -405,8 +404,8 @@ def diffsim(w):
                              f"{100 * G[k]['fd_rel_err_median']:.1f}%") if k in G and G[k].get("fd_cos_median") else ""
         w('<p class="meta">Gradient check on 16 worlds against central differences of the rollout in MuJoCo C '
           f'(the 12 where they are well defined): {part("nablaengine_kv1", "NablaEngine with clamp_kv=1")}; '
-          f'{part("mjw1535", "MuJoCo Warp #1535")}; #1423 no finite gradient. NablaEngine\'s default adjoint, '
-          'clamp_kv=0, is MuJoCo Warp\'s surrogate: it keeps the −kv term of a servo whose force sits at its limit, '
+          f'{part("mjw1535", "MuJoCo Warp #1535")}; #1423 no finite gradient. NablaEngine\'s adjoint with '
+          'clamp_kv=0 (the default up to m36) is MuJoCo Warp\'s surrogate: it keeps the −kv term of a servo whose force sits at its limit, '
           f'which the Sharpa\'s servos often do, so it departs by about 10% here ({part("nablaengine", "")[1:]}) at the '
           'same speed (1.38 M against 1.39 M steps/s with gradients at 1,024 worlds, one node, job 4253635) '
           '(<code>benchmarks/diffsim/gradcheck.py</code>).</p>')

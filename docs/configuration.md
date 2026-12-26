@@ -134,7 +134,7 @@ Setting one to anything but the value of the code that was kept makes `init()` r
 `init()` options are arguments, documented in `docs/api.md`. Only `actuator=` (alias `motor_limits=`) selects
 physics: `None` leaves the generated source unchanged; torque-speed limits change results where a force reaches a
 curve; `"bam"` changes the step signature (state `act`) and every result. For velocity servos with a force range,
-`clamp_kv=1` is the exact derivative and the default 0 is MuJoCo Warp's surrogate.
+the default `clamp_kv=1` is the exact derivative and 0 is MuJoCo Warp's surrogate.
 
 ## Compile-time switches
 

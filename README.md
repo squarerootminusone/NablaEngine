@@ -33,14 +33,13 @@ Gradient error on the same scene, against central differences of MuJoCo C in flo
 
 | | cosine, median | relative error, median |
 |---|---|---|
-| This fork (m30), exact mode (`clamp_kv=1`) | 1.000 | 0.09% |
-| Upstream 1.0.5, exact mode (`clamp_kv=1`) | 1.000 | 0.04% |
+| This fork | 1.000 | 0.09% |
+| Upstream 1.0.5, exact servo gradients switched on | 1.000 | 0.04% |
 | MuJoCo Warp [#1535](https://github.com/google-deepmind/mujoco_warp/pull/1535) | 1.000 | 0.3% |
-| This fork and upstream, default (`clamp_kv=0`) | 0.991 | 9.5% |
+| Upstream 1.0.5, as shipped | 0.991 | 9.5% |
 
-Over 16 steps in float32, on the 12 of 16 worlds where finite differences are well defined. The default keeps the damping
-of servos at their force limit, as MuJoCo Warp's adjoint does; the chart's gradient bars use the exact mode, which is as
-fast. Methods: [`benchmarks/diffsim`](benchmarks/diffsim/README.md).
+Over 16 steps in float32, on the 12 of 16 worlds where finite differences are well defined. Both NablaEngine bars in the
+chart use exact servo gradients. Methods: [`benchmarks/diffsim`](benchmarks/diffsim/README.md).
 
 ## What this fork adds to NablaEngine 1.0.5
 
@@ -117,7 +116,6 @@ from nablaengine import jax_ffi
 from nablaengine.envs.convert import to_engine
 
 m = to_engine(open("benchmarks/diffsim/p2p_sharpa_iiwa.xml").read()).model   # any MJCF
-jax_ffi.VARIANTS = (jax_ffi.FWD_VARIANT, (1, 0))         # also build the exact gradient
 info = jax_ffi.init(model=m, foot_pairs=[])              # compiles the scene's kernels on first use
 
 z, B = np.load("benchmarks/diffsim/states.npz"), 256   # 128 grasps
@@ -127,7 +125,7 @@ warm, friction, com = jnp.zeros((B, jax_ffi.warm_words())), jnp.ones(B), jnp.zer
 
 def spin(targets):                                       # servo targets: (steps, worlds, servos)
     def step(state, u):
-        return jax_ffi.step(*state, u, friction, com, substeps=1, clamp_kv=1, normal=0)[:3], None
+        return jax_ffi.step(*state, u, friction, com, substeps=1)[:3], None
     (q, v, _), _ = jax.lax.scan(step, (qpos, qvel, warm), targets)
     return v[:, m.joint("obj").dofadr[0] + 5]            # the tool's angular velocity about its own z axis
 
@@ -145,7 +143,8 @@ The G1, with the states that ship in the package:
 import jax
 import jax.numpy as jnp
 
-from nablaengine import fixtures, jax_ffi
+from nablaengine import jax_ffi
+from nablaengine.data import fixtures
 
 jax_ffi.init()                         # builds the CUDA library on first use, then loads it from the cache
 z = fixtures.load_corpus("mf_s0")      # 4096 states of the G1
@@ -170,8 +169,6 @@ Upstream's full README: [`docs/upstream-README.md`](docs/upstream-README.md).
 - 507 of 524 validation scenes match MuJoCo C or stay within its tolerance, and 466 pass the gradient check (last
   validated at `m26`, on a quarter of the steps). Open cases include piles of objects with nearly tied contacts and
   curved shapes on bumpy terrain.
-- The default gradient mode is approximate for servos at their force limit, which is common with hands. Use
-  `clamp_kv=1, normal=0` for the exact derivative.
 - Gradients grow over long rollouts through contact: the median error is 0.1 over 10 steps, but unusable over 150.
 - Some hand scenes with stiff contacts differ from MuJoCo C in float32 and match in float64.
 - On the G1, the gradient is 8% slower than upstream 1.0.5.

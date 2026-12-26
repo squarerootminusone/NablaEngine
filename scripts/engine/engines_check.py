@@ -202,9 +202,10 @@ def sec_switch():
         u_c = jax_ffi.library_sources(mo, mt["foot_pairs"], com_body="torso_link", capacity_diag=True)[0]
         u_p = jax_ffi.library_sources(mo, mt["foot_pairs"], com_body="torso_link")[0]
         u_f = jax_ffi.library_sources(mo, mt["foot_pairs"], com_body="torso_link", capacity_diag=False)[0]
+        fwd = f"{jax_ffi._tag(jax_ffi.FWD_VARIANT)}.cu"   # the unit with the forward
         res["f16_counts"] = [sum(v.count("atomicAdd(&s.cap_xrows") for v in u_c.values()),
-                             u_c["dk_kv0_n3.cu"].count("atomicAdd(&g.cap_xrows"),
-                             u_c["dk_kv0_n3.cu"].count("info[w * 6 + 5]"), u_c["dk_ffi.cu"].count("dims_are(*info, {B, 6})"),
+                             u_c[fwd].count("atomicAdd(&g.cap_xrows"),
+                             u_c[fwd].count("info[w * 6 + 5]"), u_c["dk_ffi.cu"].count("dims_are(*info, {B, 6})"),
                              sum(v.count("#define FEAT_CAPACITY_DIAG 1") for v in u_c.values())]
         res["f16_without"] = sum(v.count("#define FEAT_CAPACITY_DIAG 1") for v in u_p.values())
         res["f16_off_is_plain"] = u_f == u_p

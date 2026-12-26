@@ -21,7 +21,7 @@ forcerange), one control step of --substeps substeps. Forward: qvel against MuJo
 error |d| / (|ref| + 1e-2). Gradients: loss = w . qvel' + c . qpos' (fixed random w, c; qpos of the free joint left
 out), d loss / d (ctrl, qvel, qpos) from jax_ffi.make_step against float64 central differences of MuJoCo C over the
 first --fd-worlds worlds, relative error |g - fd| / (|fd| + 1e-3), for clamp_kv=1 (the exact rule: the clamped kv's
-derivative is 0) and clamp_kv=0 (the FFI default, MuJoCo Warp's adjoint: keeps -kv lambda on a clamped actuator). A
+derivative is 0) and clamp_kv=0 (MuJoCo Warp's adjoint: keeps -kv lambda on a clamped actuator). A
 world counts as clamped when the force-limited servo sits at its forcerange in any substep of MuJoCo C's step.
 
 Gates (exit 1 on failure): forward median <= 1e-5 and max <= 5e-4 (float32); clamp_kv=1 every gradient's max <= 1e-3

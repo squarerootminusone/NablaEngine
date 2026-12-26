@@ -14,7 +14,6 @@ WORLDS, STEPS, EPS = 256, 16, 1e-4
 SCENE = Path(__file__).resolve().parents[1] / "benchmarks" / "diffsim"
 
 m = to_engine((SCENE / "p2p_sharpa_iiwa.xml").read_text()).model    # any MJCF: here 36 dofs, 30 servos, one tool
-jax_ffi.VARIANTS = (jax_ffi.FWD_VARIANT, (1, 0))                    # also build the exact gradient (see step below)
 info = jax_ffi.init(model=m, foot_pairs=[])                         # compiles the scene's kernels on first use
 
 grasps = np.load(SCENE / "states.npz")                              # 128 grasps, fingers closed on the tool
@@ -27,8 +26,8 @@ spin = m.joint("obj").dofadr[0] + 5                                 # the tool's
 
 def rollout(targets):
     """The tool's spin (rad/s) in every world after STEPS physics steps; targets is (STEPS, WORLDS, servos)."""
-    def step(state, u):    # clamp_kv=1, normal=0: the exact derivative, also for servos at their force limit
-        return jax_ffi.step(*state, u, friction, com, substeps=1, clamp_kv=1, normal=0)[:3], None
+    def step(state, u):
+        return jax_ffi.step(*state, u, friction, com, substeps=1)[:3], None
     return jax.lax.scan(step, (qpos, qvel, warm), targets)[0][1][:, spin]
 
 

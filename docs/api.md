@@ -56,9 +56,9 @@ A control step is `substeps` substeps of the model's timestep (4 x 5 ms for the 
 
 ```python
 qpos1, qvel1, warm1 = jax_ffi.step(qpos, qvel, warm, ctrl, friction, com, *, iterations=10, substeps=4,
-                                   clamp_kv=0, normal=3, clamp_soft=None, grad_decay=1.0, kinematics=False,
+                                   clamp_kv=1, normal=3, clamp_soft=None, grad_decay=1.0, kinematics=False,
                                    contacts=False, act=None, cone_mu=0.0, impulse_clip=None)
-step_fn = jax_ffi.make_step(iterations=10, substeps=4, clamp_kv=0, normal=3, clamp_soft=None, grad_decay=1.0,
+step_fn = jax_ffi.make_step(iterations=10, substeps=4, clamp_kv=1, normal=3, clamp_soft=None, grad_decay=1.0,
                             kinematics=False, contacts=False, cone_mu=0.0, impulse_clip=None)
 ```
 
@@ -81,7 +81,7 @@ options are below; they change only the backward, so one forward and tape serve 
 ```python
 qpos1, qvel1, warm1, info, tape = jax_ffi.forward(qpos, qvel, warm, ctrl, friction, com, *, iterations=10,
                                                   substeps=4, tape=True, kinematics=False, contacts=False, act=None)
-g_qpos, g_qvel, g_ctrl, binfo = jax_ffi.backward(tape, friction, com, g_qpos1, g_qvel1, *, substeps=4, clamp_kv=0,
+g_qpos, g_qvel, g_ctrl, binfo = jax_ffi.backward(tape, friction, com, g_qpos1, g_qvel1, *, substeps=4, clamp_kv=1,
                                                  normal=3, ctrl=None, clamp_soft=None, kinematics=None, act=None,
                                                  g_act=None, cone_mu=0.0, impulse_clip=None, g_contacts=None)
 ```
@@ -95,15 +95,14 @@ the step's `ctrl`. `backward` never applies `grad_decay`.
 
 | option | default | meaning |
 |---|---|---|
-| `clamp_kv` | 0 | dofs whose actuator force is clamped at its limit: 0 keeps the damping term -kv (as MuJoCo Warp's adjoint), 1 drops it (exact), 2 soft clamp of width `clamp_soft` |
+| `clamp_kv` | 1 | dofs whose actuator force is clamped at its limit: 1 drops the damping term -kv (exact), 0 keeps it (as MuJoCo Warp's adjoint; the default up to m36), 2 soft clamp of width `clamp_soft` |
 | `normal` | 3 | contact normal of sphere / capsule self contacts: 3 frozen below 1e-3 m (finite gradients), 0 exact, 1 and 2 other approximations. Any nonzero value also freezes the segment parameters of near-parallel capsule-capsule contacts, where sin²θ < 1.2e-3 (`DK_ADJ_PARALLEL`, `DK_ADJ_PARALLEL_EPS`) |
 | `clamp_soft` | None | width for `clamp_kv=2` (None: 0.2); must stay None for `clamp_kv` 0 and 1 |
 | `grad_decay` | 1.0 | multiplies the returned qpos / qvel cotangents (1.0: no change) |
 
 `clamp_kv=1, normal=0` is the exact derivative of the forward ("exact mode"). The defaults differ from it only on
-dofs at their force limit and near-singular self contacts. Measured: on a robot whose actuators often saturate
-(MuJoCo Playground's H1), median error against finite differences is 1-4% in the default mode and about 1e-6 in exact
-mode.
+near-singular self contacts. Measured: on a robot whose actuators often saturate (MuJoCo Playground's H1), median error
+against finite differences is 1-4% with `clamp_kv=0` and about 1e-6 in exact mode.
 
 The backward differentiates each substep's constraint solve by the implicit function theorem at the solver's last
 iterate (its zones and acceleration); it does not differentiate through the iterations. A substep that stops at
@@ -242,7 +241,7 @@ fills, and contacts removed by foot offsets.
 ## `EnginePhysics`
 
 ```python
-phys = jax_ffi.EnginePhysics(mjm, nworld, foot_pairs, torso_id, *, iterations=None, substeps=4, clamp_kv=0,
+phys = jax_ffi.EnginePhysics(mjm, nworld, foot_pairs, torso_id, *, iterations=None, substeps=4, clamp_kv=1,
                              normal=3, clamp_soft=None, grad_decay=1.0, kinematics=False, use_model=False,
                              params=None, max_contacts=None, max_rows=None, motor_limits=None,
                              contact_forces=False, actuator=None, cone_mu=0.0, impulse_clip=None,

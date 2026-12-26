@@ -65,9 +65,9 @@ Nothing has to be switched on for these: the model's fields are what the engine 
 ### Velocity servos
 
 MuJoCo's `<velocity kv>`, with or without `forcerange`. Gradients at the forcerange follow `clamp_kv`
-(`make_step(clamp_kv=)`): the default 0 keeps the `kv` term on a clamped actuator (a surrogate), 1 gives the exact
-derivative of the clamped force. Use `clamp_kv=1` when the gradient must match the simulated step. Measured with
-`clamp_kv=1`: gradients against float64 MuJoCo C, relative error at most 5.7e-5.
+(`make_step(clamp_kv=)`): the default 1 gives the exact derivative of the clamped force, 0 keeps the `kv` term on a
+clamped actuator (a surrogate). Measured with `clamp_kv=1`: gradients against float64 MuJoCo C, relative error at most
+5.7e-5.
 
 ### Joint dry friction
 

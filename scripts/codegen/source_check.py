@@ -69,6 +69,7 @@ def main():
             print(f"{side}: {rev.stdout.strip()}")
     py = [sys.executable, str(trees["head"] / "scripts" / "codegen" / "source_matrix.py")]
     os.environ["PYTHONHASHSEED"] = "0"
+    os.environ.setdefault("OPENBLAS_NUM_THREADS", "1")  # (one process per core: else 72 x 72 threads on a cluster node)
     n = max(1, a.jobs)
     if "gen" in stages:
         extra = (["--quick"] if a.quick else []) + (["--models", a.models] if a.models else [])

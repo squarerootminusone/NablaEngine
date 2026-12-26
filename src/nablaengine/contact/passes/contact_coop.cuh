@@ -5,7 +5,7 @@
 #define BB_COOP_ON 0
 #endif
 #if @CY@
-#define CY_COOP_ON 1  // convex pairs with a cylinder: cy_coop
+#define CY_COOP_ON 1  // convex pairs with a cylinder or a mesh: cy_coop
 #else
 #define CY_COOP_ON 0
 #endif

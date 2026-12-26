@@ -262,7 +262,7 @@ def apply(src, m, part="engine", damped=False):
             src = ccd_coop.apply(src)
     if part == "engine":
         from nablaengine.contact.passes import contact_coop
-        src = contact_coop.apply(src, box_prim(m), cylinder.ccd_pairs(m))
+        src = contact_coop.apply(src, box_prim(m), cylinder.ccd_pairs(m) or ccd_pairs(m)[0])
     if part == "forward":
         from nablaengine.contact.gradients import exact_replay
         src = exact_replay.apply(src, m)

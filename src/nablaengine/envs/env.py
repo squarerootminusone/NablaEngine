@@ -218,8 +218,8 @@ class Task:
         return self._cuda_fk_cache
 
     def _compute_fk(self, qpos, qvel):
-        plan = self._cuda_fk_plan()
-        if plan and type(qpos).__name__ != "JVPTracer":
+        plan, reverse = self._cuda_fk_plan(), type(qpos).__name__ != "JVPTracer"  # (forward mode: no custom gradients)
+        if plan and reverse:
             idx, rel_p, rel_r, root_id, has_p, has_r = plan
             o = self.o
             com = o.zeros((qpos.shape[0], self._com_words))
@@ -232,7 +232,7 @@ class Task:
             if has_r:
                 xm = o.sum(xm[:, :, :, :, None] * o.const(rel_r)[None, :, None, :, :], -2)
             return kin.Frames(self.kin, o, xp, xm, None, None, _vel_src=(cvel_e, scom_e, idx, root_id))
-        return self.kin.fk(self.o, qpos, qvel)
+        return self.kin.fk(self.o, qpos, qvel, closed=reverse and config.env.get("DK_ENVS_FK_CLOSED", "0") == "1")
 
     def _attach(self, state, like=None):
         if not _REUSE_FRAMES:

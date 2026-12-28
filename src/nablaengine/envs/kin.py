@@ -99,9 +99,75 @@ class Kinematics:
         return Frames(self, o, o.stack(xpos, 1), o.stack(xmat, 1), o.stack(w, 1) if qvel is not None else None,
                       o.stack(v0, 1) if qvel is not None else None)
 
-    def fk(self, o, qpos, qvel=None):
-        """Frames of the batch qpos (B, nq), qvel (B, nv) (None: no velocities)."""
+    def fk(self, o, qpos, qvel=None, closed=False):
+        """Frames of the batch qpos (B, nq), qvel (B, nv) (None: no velocities). closed (JAX, reverse mode only): the
+        gradient from the frames themselves (_fk_grad) instead of through the chain of bodies, which a rematerialized
+        step would run again."""
+        if closed and o.name == "jax" and all(len(j) <= 1 for j in self.joints):
+            return Frames(self, o, *self._fk_closed(o)(qpos, qvel))
         return self._fk_bodies(o, qpos, qvel)
+
+    def _fk_closed(self, o):
+        if getattr(self, "_closed", None) is None:
+            from jax.ad_checkpoint import checkpoint_name
+
+            from nablaengine.jax_ffi import KIN_NAME  # (jax_ffi.remat_policy saves what has this name)
+
+            def run(qpos, qvel):
+                F = self._fk_bodies(o, qpos, qvel)
+                return F.xpos, F.xmat, F.w, F.v0
+
+            def fwd(qpos, qvel):
+                out = o.jax.tree.map(lambda x: checkpoint_name(x, KIN_NAME), run(qpos, qvel))
+                return out, (*o.jax.tree.map(lambda x: checkpoint_name(x, KIN_NAME), (qpos, qvel)), out)
+
+            self._closed = o.jax.custom_vjp(run)
+            self._closed.defvjp(fwd, lambda res, g: self._fk_grad(o, *res, g))
+        return self._closed
+
+    def _fk_grad(self, o, qpos, qvel, out, g):
+        """The gradient of _fk_bodies' outputs, bodies with at most one joint. The cotangents are forces and torques on
+        the bodies: their sums over each joint's subtree, projected on its axis. A free joint is a hinge with the
+        angular velocity as its axis, at the body's origin."""
+        (x, R, w, _), (gx, gR, gw, gv) = out, g
+        J1 = [j[0] if j else (-1, np.zeros(3), np.zeros(3), 0, 0, 0.0) for j in self.joints]
+        axis, jpos = (o.const(np.stack([j[k] for j in J1]))[None, :, None] for k in (1, 2))
+        free, hinge, slide = (o.const([[float(j[0] == k)] for j in J1])
+                              for k in (J.mjJNT_FREE, J.mjJNT_HINGE, J.mjJNT_SLIDE))
+        turn, sub = free + hinge, np.zeros((self.nbody, self.nbody))
+        for b, cs in enumerate(self.sub):
+            sub[b, cs] = 1.0
+        subtree = lambda *ys: o.np.split(  # noqa: E731
+            o.np.einsum("bc,wck->wbk", o.const(sub), o.concat(ys, -1), precision="highest"), len(ys), -1)
+        dot = lambda a, b: o.sum(a * b, -1)[..., None]  # noqa: E731
+        u, a = o.sum(R * axis, -1), x + o.sum(R * jpos, -1)  # the joint's axis and anchor
+        F, N = gx, o.sum(o.np.cross(R, gR, axis=2), -1) + o.cross(x, gx)  # forces, torques about the world's origin
+        dv = None
+        if qvel is not None:
+            GW, GV = subtree(gw, gv)
+            e = free * w + (hinge + slide) * u
+            s = free + (hinge + slide) * qvel[:, np.array([j[4] for j in J1])][..., None]
+            turned = GW + o.cross(GV, a)
+            ge, ga = s * (turn * turned + slide * GV), turn * s * o.cross(e, GV)
+            F, N = F + ga, N + o.cross(e, ge) + o.cross(a, ga)
+            dv = dot(u, turn * turned + slide * GV)[..., 0]
+        F, N = subtree(F, N)
+        T = N - o.cross(a, F)
+        dq = dot(u, hinge * T + slide * F)[..., 0]
+        gq, gqv = [], []
+        for b, j in enumerate(self.joints):  # (the joints' addresses follow the bodies)
+            if not j:
+                continue
+            if j[0][0] != J.mjJNT_FREE:
+                gq.append(dq[:, b:b + 1])
+                gqv.append(None if dv is None else dv[:, b:b + 1])
+                continue
+            Rb, qa = R[:, b], j[0][3]
+            _, back = o.jax.vjp(lambda q: _quat_mat(o, q / o.norm(q)[:, None]), qpos[:, qa + 3:qa + 7])
+            gq += [F[:, b], back(0.5 * o.np.cross(T[:, b, :, None], Rb, axis=1))[0]]
+            if dv is not None:
+                gqv += [GV[:, b], o.sum(Rb * turned[:, b, :, None], 1)]
+        return o.concat(gq, 1), None if dv is None else o.concat(gqv, 1)
 
 
 def _sq(x):

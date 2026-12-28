@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased: this fork (squarerootminusone/NablaEngine), m0 to m39
+## Unreleased: this fork (squarerootminusone/NablaEngine), m0 to m40
 
 Changes on top of 1.0.5. Each merge on `main` has a tag (`m0`, `m1`, ...) and was checked against MuJoCo C in float64
 (`parity/`) before it was merged; the [status board](https://paulm.ist/NablaEngine/) lists each one's results.
@@ -105,12 +105,19 @@ Fixes:
   and removed dangling `del equality, tendon` in `components/bodies/inertials.py`.
 
 Faster, with bitwise the same results:
+- m40: the dynamics queries (`queries.dynamics`: mass matrix, Jacobians, kinematics) can be recorded into XLA's CUDA
+  graphs. A training loop that called them left the graph at every step. Same results (706 of 706 logged values of 60
+  updates). With `DK_ENVS_CUDA_FK=1` (the tasks' kinematics from the engine) a G1 with two hands trains at 366 instead of
+  385 ms per update; with the JAX kinematics, still the default because the digits differ, at 373.
+- Checks: `scripts/api/jax_ffi_check.py` ended with an illegal instruction because the test program's contact buffer had 8
+  instead of 12 words per contact. Its `api` section passes again. `bitwise` and `timing` still compare with the
+  removed tree engine and need a port.
 - m39: rewards that read the contacts (`step(..., contacts=True)`) no longer make a rematerialized rollout run every
   forward twice: the contact table has a checkpoint name now, so `remat_policy()` saves it. The JAX kinematics
   (`envs/kin.py`) splits qpos and qvel into columns once; a slice per joint gave a padded array per joint in the
   gradient. Training a G1 with two hands on a GH200, 1,024 worlds, ms per update: Dex5-S `562 -> 389`, Sharpa W01
-  `547 -> 376`, W02 `460 -> 326`, Dex5-1 `460 -> 329` (the first change alone: 401, 392, 338, 334). All 706 logged values
-  of 60 updates are equal. Play2Perfect with one hand never ran its forward twice and gains 1 to 2%. The generated CUDA
+  `547 -> 376`, W02 `460 -> 326`, Dex5-1 `460 -> 329` (the first change alone: 401, 392, 338, 334; measured with the
+  engine of `feat/surface-pairs`, before and after these two changes). All 706 logged values of 60 updates are equal. Play2Perfect with one hand never ran its forward twice and gains 1 to 2%. The generated CUDA
   code is unchanged. `PERFORMANCE.md` tells how to profile the engine and training.
 - 26 Dec 2026, no new version: models of 49 to 64 dofs factor the solver's matrix in blocks by default
   (`DK_FOREST_CHOL_BLK=auto`; it was opt-in and equal to rounding). A training update of a G1 with two hands (64 dofs)

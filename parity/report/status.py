@@ -227,10 +227,17 @@ CHANGES = [
          before="When a reward read the contacts, training with rematerialization simulated every step twice, the second time "
                 "only to get the contact table back",
          now="Every step is simulated once. The gradient of the tasks' body positions is cheaper too. Training a G1 with two "
-             "hands: 1.40 to 1.46× as many samples per second on four hand models, with the same results bit for bit; "
+             "hands: 1.40 to 1.46× as many samples per second on four hand models (engine of feat/surface-pairs with this "
+             "change), with the same results bit for bit; "
              "Play2Perfect with one hand gains 1 to 2%. New: PERFORMANCE.md, how to profile the engine and training",
          grad="The engine's own code is unchanged, so its check against MuJoCo C stands. 706 of 706 logged values of 60 "
               "training updates are equal; the remat check now covers rewards that read contacts"),
+    dict(tag="m40", name="Queries in CUDA graphs", applies="dynamics queries, DK_ENVS_CUDA_FK=1",
+         before="A training loop that asked the engine for body positions, the mass matrix or Jacobians left the CUDA graph at "
+                "every step",
+         now="These calls are recorded into the graph too. A G1 with two hands that takes its body positions from the engine "
+             "(DK_ENVS_CUDA_FK=1) trains at 366 instead of 385 ms per update on a GH200, with the same results bit for bit",
+         grad="Neither the simulation nor its gradient changed, so the check against MuJoCo C stands"),
 ]
 
 # Open upgrade directions: (direction, metric key, metric label, status, next step). Metrics come from tracker.json.

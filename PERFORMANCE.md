@@ -58,20 +58,27 @@ python scripts/profile/trace_sum.py trace.sqlite --top 12
 - Take kernel times from the node trace and idle time from the graph trace. Tracing nodes makes graph launches slow: the
   same update was idle for 37 ms in the node trace and for 10 ms in the graph trace.
 - Kernels overlap (`k_pre` starts while `k_ccd` runs). `trace_sum.py` therefore lists run time and exposed time, which
-  counts every moment once. Only exposed time can be saved.
+  counts every moment once and splits it evenly between kernels of one kind that run together. Exposed time is a share, not
+  a promise: `k_pre` made 10 ms shorter saves nothing where `k_ccd` still runs.
+- On a node with four GH200, bind each process to its own CPU and memory (`numactl --cpunodebind=$g --membind=$g`).
 
 ### Nsight Compute
 
 ```bash
+rm -rf /tmp/dk-lines   # one build in it: a cached library keeps no sources, a second scene adds a second folder
 DK_KEEP_WORK=1 DK_NVCC_EXTRA=-lineinfo DK_CACHE_DIR=/tmp/dk-lines \
-ncu --kernel-name-base function -k 'regex:^k_post$' --launch-skip 200 --launch-count 1 --kill yes \
-  --set full --cache-control none -o post -f python bench.py ...
+ncu --target-processes all --kernel-name-base function -k 'regex:^k_post$' --launch-skip 200 --launch-count 1 \
+  --kill yes --set full --cache-control none -o post -f python bench.py ...
 python scripts/profile/stalls.py post.ncu-rep /tmp/dk-lines/build_*/
 ```
 
 - `--launch-skip` past the first steps: the states must look like those of training (contacts, Newton iterations).
 - `-lineinfo` needs a cache folder of its own, so that the normal builds stay as they are.
+- ncu runs the kernel once per group of counters. By default it empties the caches before each of these runs; with
+  `--cache-control none` the kernel finds its own data from the run before. Training lies between the two. For kernels
+  that read much global memory (`k_ccd`'s grids, `k_adjoint`'s tape) take both before you trust `long_scoreboard`.
 - ncu fixes the clocks. Its times are longer than those in training; use them only to compare two ncu runs.
+- Without ncu: a build with `-DDK_PROFILE` counts cycles per phase inside the kernels (`docs/configuration.md`).
 - ncu serializes kernels, so gains from overlap don't show.
 
 What the reasons mean for our kernels:
@@ -117,7 +124,11 @@ grep -n 'custom_call_target="dk' /tmp/hlo/*gpu_after_optimizations.txt     # the
 - The kernel `loop_pad_fusion_5` in a trace is `%loop_pad_fusion.5` in `*gpu_after_optimizations.txt`. Its computation's
   `op_name` and `stack_frame_id` lead to the Python line (tables `FileNames`, `FileLocations`, `StackFrames` at the top).
 - `op_name` also tells the autodiff stage. `rematted_computation` marks work done again in the backward.
-- A compilation cache hit writes no dump. Use an empty cache folder.
+- A compilation cache hit writes no dump. Use an empty cache folder. `JAX_EXPLAIN_CACHE_MISSES=1` tells why a program
+  was compiled again.
+- `*buffer-assignment.txt` in the dump shows which arrays share memory and where XLA had to copy.
+- XLA records a loop into a CUDA graph only if every call in it allows that. One custom call without
+  `kCmdBufferCompatible` splits the graph at every step. In the trace: many short graphs instead of a long one.
 - `jax.make_jaxpr` or `jax.ad_checkpoint.print_saved_residuals` shows what a `jax.checkpoint` policy saves, without a GPU.
 - jaxopt is no longer developed (parts of it moved to optax). We don't use such solvers for physics: under `vmap` a
   solver loop runs every world until the slowest is done.
@@ -127,6 +138,7 @@ grep -n 'custom_call_target="dk' /tmp/hlo/*gpu_after_optimizations.txt     # the
 | in the profile | likely cause | example |
 |---|---|---|
 | twice as many engine launches as control steps | a value that the backward needs is not saved by the remat policy | the contact table, m39 |
+| many short graphs where one loop should be one graph | a custom call without `kCmdBufferCompatible` | `DqKin`, 19 ms per update |
 | `pad` fusions that write one array per joint | slices `x[:, i]` in a Python loop; each one's gradient is a padded array | `envs/kin.py`, m39: split once |
 | a small `input_reduce` kernel that takes long | XLA computes the rows inside the sum over them, on one block | NablaPO: `optimization_barrier` before the sum |
 | idle GPU while the host waits in `cuMemcpyDtoHAsync` | values copied one by one, or a traced condition read by the host | NablaPO `to_host`, static arguments |
@@ -146,27 +158,34 @@ A speed change must not change results; one that does is a change of the method 
 
 Time a training run by the wall time between its log rows, divided by the updates between them. The time of a single
 update is wrong in both directions: JAX returns before the GPU is done, and the update that logs waits for all earlier ones
-(Play2Perfect: 311 ms by the logged update, 155 ms by the wall).
+(Play2Perfect: 311 ms by the logged update, 155 ms by the wall). NablaPO prepares the next update while the GPU works
+(`NABLAPO_HOST_AHEAD=1`, the default), so its `update_s` covers about two updates. `NABLAPO_STAGE_TIMERS=1` waits after
+each stage and times the stages.
+
+Runs from scratch get slower as the contacts build up. Compare the same updates, not the medians of two runs.
 
 Five runs with practically the same results (390 of 391 logged values equal) took between 389 and 393 ms per update. A
 gain of 2% or less needs several runs, several scenes, or a trace that shows the kernel getting faster.
 
 ## Where the time goes now
 
-One GH200, 1,024 worlds, G1 with two Dex5-S hands, exact hand surfaces, scanned tools, with the changes of m39. Exposed
-ms per update from a node trace (28 December 2026). The idle column is mostly the tracing.
+One GH200, 1,024 worlds, G1 with two Dex5-S hands, exact hand surfaces, scanned tools. Exposed ms per update from a node
+trace (28 December 2026). The idle column is mostly the tracing. The numbers of this section were measured on:
 
-> **Provenance note:** the 28 Dec G1 runs below compared an early `feat/surface-pairs` snapshot (`9e1eba7`,
-> column header originally labeled `m37`) against m39, using an older NablaPO fork (needed for `learner.actor.experts`,
-> predating `NablaPO main`'s `cc5bc9b` batched D2H and TF32 Muon fixes) with `remat=true`. The `fits` matmul (`44.9 ms`)
-> and idle (`30.1 ms`) numbers therefore reflect that older fork, not `NablaPO main`.
+- engine: branch `feat/surface-pairs` at 9e1eba7 (on m37, for exact finger-on-finger contacts) with the two changes of
+  m39 added;
+- learner: an older copy of NablaPO with one critic head per object (`learner.critic.multi_head`); without the faster fits,
+  TF32 Muon and fewer waits of NablaPO `main`; `learner.window.remat=true`;
+- switches: `DK_FFI_CMDBUF=1 DK_ADJ_GEOM_POOL=1 DK_DEFER_BOX=1 DK_CCD_NT=2 DK_RF_DIV_OOL=1 DK_MAXCON=64 DK_BALL_HL=2e-4`;
+- `XLA_FLAGS`: `--xla_gpu_enable_command_buffer=+WHILE,+CONDITIONAL,+DYNAMIC_SLICE_FUSION,+CUSTOM_CALL,+CUBLAS,+CUBLASLT
+  --xla_gpu_graph_min_graph_size=1 --xla_gpu_command_buffer_scheduling_mode=CONCURRENT`.
 
 | stage | wall | engine | matrix products | other XLA | copies | idle |
 |---|---|---|---|---|---|---|
 | collector (4,096 worlds) | 22.4 | 21.5 | 0.1 | 0.6 | 0.0 | 0.2 |
 | draw of the window's starts | 1.9 | 0.0 | 0.1 | 1.7 | 0.0 | 0.1 |
-| window, forward | 172.3 | 145.1 | 7.9 | 14.4 | 0.8 | 4.0 |
-| window, backward | 90.2 | 29.7 | 13.0 | 39.1 | 2.4 | 6.0 |
+| window, forward | 170.8 | 145.1 | 7.6 | 13.5 | 0.8 | 3.9 |
+| window, backward | 91.7 | 29.8 | 13.3 | 39.9 | 2.5 | 6.1 |
 | fits of policy and critic | 110.4 | 0.0 | 44.9 | 35.2 | 0.2 | 30.1 |
 | sum | 397.3 | 196.4 | 66.0 | 91.0 | 3.5 | 40.4 |
 
@@ -176,14 +195,40 @@ Engine kernels in the window's forward: `k_post` 67.4 ms, `k_ccd` 42.4, `k_pre` 
 `k_post` by function (share of stall samples): Cholesky factor and solve 47%, Hessian 10%, `rows_jtf` 9%, line search and
 the rest of `substep_post` 7%, `matvec` 5% (62% of it waiting for instructions), `con_jv` 4%.
 
+The other kernels, by the same measure (6 to 8 warps per SM in all of them, so none is short of throughput):
+
+- `k_ccd`: reading the surface grids 49% (`surf_at`, `surf_val`), with 6 to 9 of 32 lanes active: 4 lanes search a pair
+  together, and lanes whose walk has ended wait for the longest one.
+- `k_pre`: Cholesky factor of the mass matrix 34%, waiting for global memory 33%.
+- `k_pre_a`: which pairs are near (`collide_pair`, `surf_reach`, `surf_apart`, `obb_separated`) 44%, on 5 to 13 lanes;
+  waiting for global memory 39%.
+- `k_adjoint`: the sweeps over the body tree and their small functions 40%, on 3 to 4 lanes: each lane has one body, and a
+  tree of two arms has few bodies per level. Triangular solves 11%.
+
 ms per training update by the wall time, without a profiler:
 
-| hands | m37 | contact table saved | and one split in the kinematics | samples per second |
+| hands | before | contact table saved | and one split in the kinematics | samples per second |
 |---|---|---|---|---|
 | Dex5-S | 562 | 401 | 389 | 1.44 times |
 | Sharpa (W01) | 547 | 392 | 376 | 1.46 times |
 | Sharpa (W02) | 460 | 338 | 326 | 1.41 times |
 | Dex5-1 | 460 | 334 | 329 | 1.40 times |
+
+The learner alone, on the same engine: NablaPO `main` with `learner.critic.multi_head` added, and with the
+engine's kinematics in the CUDA graph. The same trained policies go on; mean ms per update over the same 110 updates:
+
+| hands | older copy | NablaPO `main` + critic heads | and `DK_ENVS_CUDA_FK=1` |
+|---|---|---|---|
+| Dex5-S | 388 | 356 | 353 |
+| Sharpa (W01) | 387 | 348 | 345 |
+| Sharpa (W02) | 333 | 303 | 302 |
+| Dex5-1 | 330 | 300 | 300 |
+
+About 20 of the 30 ms are Muon in TF32 instead of FP32 (Dex5-S from scratch: 389, 379 with FP32, 359). That changes
+digits, as does the engine's kinematics.
+
+`DK_ENVS_CUDA_FK=1` was slower than the JAX kinematics until its calls could be recorded into XLA's graphs: on the old
+learner 373 ms with the JAX kinematics, 385 with the engine's outside the graph, 366 inside it.
 
 Play2Perfect with one hand (36 dofs, 1,024 worlds) goes from 88.6 to 86.5 ms with `configs/p2p_tools.toml` and from 88.2
 to 87.7 ms with `p2p_tools_readme.toml`. Its rewards' gradients don't read the contact table, so its forward never ran twice;
@@ -197,9 +242,16 @@ G1 with two hands, 1,024 worlds, GH200, 28 December 2026:
 |---|---|
 | block Cholesky starts at the first nonzero column, found by a vote every 4 columns | same bits, 10% slower per control step |
 | the same with one vote per block, from the kinematic trees | same bits, 3% slower (Dex5-S), 0.4% slower (W02) |
-| the same with two loops of fixed length | same bits, 0% (Dex5-S), 1.5% faster (W02); branch `feat/chol-first-column` |
-| `DK_ENVS_CUDA_FK=1`, the engine's kinematics instead of the JAX one | 406 against 401 ms per update |
+| the same with two loops of fixed length | same bits, 0% (Dex5-S), 1.5% faster (W02) |
+| two arms factored side by side where no contact ties them, else as before | same bits, 2% faster (Dex5-1, W02), 7 to 8% slower (Dex5-S, W01), probably because worlds of both kinds run at once and share the instruction cache |
+| the same with one loop instead of a text per block column, a third of the code | same bits, still 5% slower (Dex5-S, W01) |
+| arms side by side for the mass matrix of `k_pre` only | same bits, 0.2 to 0.4% faster: `k_pre` runs beside `k_ccd` |
+| the block Cholesky alone with such a loop | same bits, between 0.5% faster and 1.2% slower |
+| fingers eliminated side by side, fingertips first | not built: a contact ties two fingers together in 36 to 90% of the worlds and in 74 to 97% of the slowest 1%, and those need the full factor |
+| `learner.window.remat=false` for the G1 | 1,009 against 391 ms per update (Dex5-S), 894 against 332 (W02), at 26 GB; reason not looked into |
+| two einsums of the reward (`contacts.py`) as sums of products, which XLA can fuse | 385.7 against 387.7 ms per update: noise |
 | the JAX kinematics by tree level (`_fk_batched`) instead of body by body | 408 against 389 ms per update |
+| `--xla_gpu_enable_address_computation_fusion` for the copy of the tape | unknown flag in our jaxlib |
 | XLA flags `xla_gpu_exhaustive_tiling_search`, `xla_gpu_triton_gemm_any`, `xla_gpu_enable_cublaslt`, `xla_gpu_experimental_enable_fusion_autotuner` | same choices, same time |
 
 Older lists, on Play2Perfect with one hand (36 dofs, 1,024–4,096 worlds, GH200, m31–m34; see also changelog m31–m34):
@@ -224,11 +276,9 @@ Not tried yet, with the most each could save in the update above (389 ms on G1) 
 | lead | at most | same bits? |
 |---|---|---|
 | long walks along the skin in `k_ccd`: steps 5 to 24 cost 0.33 ms per control step | 21 ms | depends |
-| Muon's orthogonalization in the policy fit (older NablaPO fork ran FP32; `NablaPO main` already defaults to TF32 and supports `bf16` — merge `learner.actor.experts` onto `NablaPO main`, see `NablaPO/PERFORMANCE.md`) | 20 ms (vs FP32) | no |
-| Newton matrix ordered from the fingertips to the arm, so that fingers are eliminated side by side (18 instead of 64 steps in a row) | part of 47% of `k_post` | no |
+| `k_adjoint`'s sweeps over the body tree on more lanes (a body's three channels, or several bodies, at once) | part of 40% of `k_adjoint`, 10 ms | yes |
+| blocked triangular solves in `k_adjoint` for 49 to 64 dofs (`DK_ADJ_TRI_BLOCKED_WIDE` ends at 48) | part of 11% of `k_adjoint`, 3 ms | yes |
 | >64-DOF scenes (S3 65 dofs, S1 113 dofs): `adj_geom_pool.active()` refuses `NV > 64`, leaving native box-box duals inlined in `k_adjoint` (~2 MB SASS; S3 `k_adjoint` = 4.2 ms, 12/32 active lanes, 67% `no_instructions`) | scene-dependent (large on S1/S3) | yes |
-| `DqKin` / `DqKinVjp` FFI command-buffer compatibility (`ffi::Traits::kCmdBufferCompatible`) so CUDA-FK paths don't split XLA graphs | removes graph splits on CUDA-FK | yes |
-| `DK_ADJ_TRI_BLOCKED_WIDE` is gated to `36 <= NV <= 48`, leaving 64-DOF G1 on scalar `tri_solve_packed` | small (`k_adjoint`) | check |
 | the backward reads each step's tape (66 MB) through a copy; XLA writes it in place in the forward | 2.4 ms | yes |
 | the last kernel of the kinematics' gradient, 63 us per step on 96 blocks | 3.9 ms | yes |
 | `matvec` over each dof's own tree instead of all 64 dofs | 1 to 2 ms | yes |

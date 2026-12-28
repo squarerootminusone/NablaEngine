@@ -7,9 +7,16 @@ the bulge: the margin's reach and the dropped-contact rule). After settling, per
 kp (target - q) against the numpy normal force at the engine's own finger and ball positions, and the modes against
 numpy's. Then one step's VJP against central differences at a loaded state (random directions of qpos, qvel, ctrl;
 the free joint's quaternion left out). condim 1 (frictionless rows) by default, --condim 3 the pyramid's 4 rows (the
-law's normalisation by the row count).
+law's normalisation by the row count). --cone elliptic: one normal row (without DK_ANCHOR here: held friction forces
+would add to the fingers' normal ones). With condim 3 and 4 run it with DK_FP64=1 for the gradient gate: in float32 the
+central differences themselves are off by 2 to 5% there, on both cones.
 
-  DK_SOFT_JOINT=1 PYTHONPATH=src python scripts/components/bodies/dent_check.py --out runs/dent.json
+--part hold: the ball without modes, on a slide between two pads (boxes, the law's flat row) on position-controlled
+slides, elliptic cone: a slow steady pull along the slide against mu x the pads' forces (GATE_SLIP), then 80% of it held:
+the creep (GATE_CREEP, mm/s; needs DK_ANCHOR), and there one step's VJP against central differences.
+
+  DK_SOFT_JOINT=1 PYTHONPATH=src python scripts/components/bodies/dent_check.py --out runs/dent.json [--cone elliptic]
+  DK_ANCHOR=3 PYTHONPATH=src python scripts/components/bodies/dent_check.py --part hold --condim 4 --out runs/hold.json
 Exit 0 when every gate passes (GATE_F share of the largest finger force, GATE_Q of the largest mode, GATE_GRAD the
 median relative VJP error).
 """
@@ -27,9 +34,10 @@ KP = 2e4
 DIRS = np.array([[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]], float)
 DEPTH_MM = np.array([[0.5, 0.5, 0.5, 0.5, 2.0, 2.0], [1.0] * 6, [0.0, 0.0, 0.0, 0.0, 3.0, 3.0]])
 GATE_F, GATE_Q, GATE_GRAD = 0.02, 0.03, 0.02
+GATE_SLIP, GATE_CREEP = 0.02, 0.01
 
 
-def ball_xml(condim, h, damping, armature, mu=0.5):
+def ball_xml(condim, h, damping, armature, mu=0.5, cone="pyramidal", impratio=1.0):
     names = ["m0", "m1", "m2", "m3", "m4", "m5"]
     jnt = lambda n, k: (f'<joint name="{n}" type="slide" axis="0 0 1" stiffness="{k}" damping="{damping}" '
                         f'armature="{armature}" user="1e-6 0"/>')
@@ -50,7 +58,7 @@ def ball_xml(condim, h, damping, armature, mu=0.5):
         acts.append(f'<position name="a{i}" joint="f{i}" kp="{KP}" ctrlrange="-0.01 0.02"/>')
     law = " ".join(f"{r} {a} {p}" for r, a, p in LAWS)
     return f"""<mujoco><size nuser_jnt="2"/>
-<option timestep="{h}" integrator="implicitfast" gravity="0 0 0" cone="pyramidal"/>
+<option timestep="{h}" integrator="implicitfast" gravity="0 0 0" cone="{cone}" impratio="{impratio}"/>
 <custom><numeric name="dent_modes:ball" data="1"/><numeric name="dent_law:ball" data="{law}"/></custom>
 <worldbody><body name="obj"><freejoint/>{tiny}{inner}</body>{''.join(fingers)}</worldbody>
 <actuator>{''.join(acts)}</actuator></mujoco>"""
@@ -114,10 +122,99 @@ def setup(xml):
     return m, jax_ffi, jax_ffi.real_dtype(), jnp
 
 
+PAD_KP, PULL_KP, PULL_KV = 2e4, 2e5, 900.0        # the pads' servos, the pull's (the ball's slide: 1 kg)
+
+
+def hold_xml(condim, h, mu, impratio):
+    law_ = " ".join(f"{r} {a} {p}" for r, a, p in LAWS)
+    con = f'condim="{condim}" friction="{mu} 0.004 0.0001" solref="{2 * h} 1"'
+    pads = "".join(f'<body name="p{i}" pos="0 {s * (R + 0.012)} 0">'
+                   f'<joint name="p{i}" type="slide" axis="0 {-s} 0" damping="60"/>'
+                   f'<geom type="box" size="0.02 0.01 0.02" mass="0.2" contype="2" conaffinity="1" {con}/></body>'
+                   for i, s in enumerate((1, -1)))
+    return f"""<mujoco>
+<option timestep="{h}" integrator="implicitfast" gravity="0 0 0" cone="elliptic" impratio="{impratio}"/>
+<custom><numeric name="dent_law:ball" data="{law_}"/></custom>
+<worldbody><body name="obj"><joint name="x" type="slide" axis="1 0 0"/>
+<geom name="ball" type="sphere" size="{R}" mass="1" contype="1" conaffinity="2" {con}/></body>{pads}</worldbody>
+<actuator><position joint="x" kp="{PULL_KP}" kv="{PULL_KV}"/><position joint="p0" kp="{PAD_KP}"/>
+<position joint="p1" kp="{PAD_KP}"/></actuator></mujoco>"""
+
+
+def hold(a):
+    import jax
+    depth = np.array([0.2, 0.4, 0.6, 0.8, 1.0, 1.3, 1.6, 2.0]) * 1e-3
+    m, jf, RD, jnp = setup(hold_xml(a.condim, a.h, a.mu, a.impratio))
+    B = len(depth)
+    fr, com = jnp.ones((B,), RD), jnp.zeros((B, jf._com_words()), RD)
+    pad = 0.002 + depth + LAWS[2][1] * depth ** LAWS[2][2] / PAD_KP     # the pads' targets: these depths at rest
+
+    def body(c, x):
+        (q, v, w), (u, f, p) = c, x
+        u = jnp.where(jnp.isnan(u), q[:, 0] + (PULL_KV * v[:, 0] + f) / PULL_KP, u)   # (nan: a pull of force f)
+        F = PULL_KP * (u - q[:, 0]) - PULL_KV * v[:, 0]
+        c = jf.step(q, v, w, jnp.stack([u, p, p], 1), fr, com, iterations=a.iterations, substeps=1)[:3]
+        return c, (F, c[0][:, 0], jnp.stack([p - c[0][:, 1], p - c[0][:, 2]]) * PAD_KP)
+    scan = jax.jit(lambda c, *x: jax.lax.scan(body, c, x))
+
+    def run(c, u, f=None, p=None):
+        n = len(u)
+        full = lambda x: jnp.asarray(np.broadcast_to(x, (n, B)), RD)
+        c, out = scan(c, full(u), full(0.0 if f is None else f), full(pad if p is None else p))
+        return (c,) + tuple(np.asarray(o, np.float64) for o in out)
+    c = (jnp.zeros((B, m.nq), RD), jnp.zeros((B, m.nv), RD), jnp.zeros((B, jf.warm_words()), RD))
+    ramp = lambda n: np.minimum(1.0, (np.arange(n) + 1) / 200)[:, None]
+    st, _, _, N = run(c, np.zeros((600, 1)), p=pad * ramp(600))
+    N0 = N[-1]
+    law_n = LAWS[2][1] * np.maximum(pad - 0.002 - N0 / PAD_KP, 0) ** LAWS[2][2]
+    v = np.concatenate([np.full(150, 2e-3), np.full(150, 2e-4)])
+    _, F, _, N = run(st, (np.cumsum(v) * a.h)[:, None])
+    pull, lim = F[-20:].mean(0), a.mu * N[-20:].mean(0).sum(0)
+    held, _, x, _ = run(st, np.full((600, 1), np.nan), f=0.8 * pull * ramp(600))
+    creep = (x[-1] - x[-251]) / (250 * a.h) * 1e3
+    rng = np.random.default_rng(0)
+    q, v, w = held
+    ct = jnp.asarray(np.stack([np.asarray(q)[:, 0] + 0.8 * pull / PULL_KP, pad, pad], 1), RD)
+    rq, rv = jnp.asarray(rng.standard_normal((B, m.nq)), RD), jnp.asarray(rng.standard_normal((B, m.nv)) * a.h, RD)
+
+    def loss(q_, v_, c_):
+        q1, v1, _ = jf.step(q_, v_, w, c_, fr, com, iterations=a.iterations, substeps=1)
+        return jnp.sum(rq * q1, 1) + jnp.sum(rv * v1, 1)
+    g = jax.grad(lambda *x: jnp.sum(loss(*x)), argnums=(0, 1, 2))(q, v, ct)
+    lf, errs = jax.jit(loss), []
+    for _ in range(a.grad):
+        d = [rng.standard_normal(t.shape) * e for t, e in ((q, 1e-6), (v, 1e-3), (ct, 1e-6))]
+        an = sum((np.asarray(gi, np.float64) * di).sum(1) for gi, di in zip(g, d))
+        lo, hi = [np.asarray(lf(*(t + s * jnp.asarray(di, RD) for t, di in zip((q, v, ct), d))), np.float64)
+                  for s in (-1, 1)]
+        errs.append(np.abs(an - (hi - lo) / 2) / np.maximum(np.abs(an), 1e-12))
+    e_n, e_slip, med = np.abs(N0 / law_n - 1).max(), np.abs(pull / lim - 1).max(), np.median(errs, 0)
+    ok = dict(normal=e_n <= GATE_F, slip=e_slip <= GATE_SLIP, grad=np.median(med) <= GATE_GRAD)
+    if os.environ.get("DK_ANCHOR"):
+        ok["creep"] = np.abs(creep).max() <= GATE_CREEP
+    return dict(part="hold", condim=a.condim, impratio=a.impratio, anchor=os.environ.get("DK_ANCHOR"),
+                depth_mm=(depth * 1e3).tolist(), normal_N=N0[0].round(4).tolist(), normal_err_max=float(e_n),
+                pull_N=pull.round(4).tolist(), limit_N=lim.round(4).tolist(),
+                slip_err_max=float(e_slip), creep_mm_s=creep.round(6).tolist(),
+                moved_mm=(x[-1] * 1e3).round(5).tolist(), grad_median=med.round(5).tolist(),
+                gates={k: bool(b) for k, b in ok.items()}, ok=bool(all(ok.values())))
+
+
+def write(res, out):
+    os.makedirs(os.path.dirname(os.path.abspath(out)), exist_ok=True)
+    with open(out, "w") as f:
+        json.dump(res, f, indent=1)
+    print("ok", res["ok"])
+    sys.exit(0 if res["ok"] else 1)
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--out", required=True)
+    ap.add_argument("--part", choices=("press", "hold"), default="press")
     ap.add_argument("--condim", type=int, default=1)
+    ap.add_argument("--cone", choices=("pyramidal", "elliptic"), default="pyramidal")
+    ap.add_argument("--impratio", type=float, default=None, help="default 1; 5 with --part hold")
     ap.add_argument("--h", type=float, default=0.002)
     ap.add_argument("--steps", type=int, default=3000)
     ap.add_argument("--damping", type=float, default=50.0, help="mode damping (fast settling)")
@@ -128,12 +225,18 @@ def main():
     ap.add_argument("--grad", type=int, default=16)
     ap.add_argument("--grad_eps", type=float, default=1e-3)
     a = ap.parse_args()
-    if os.environ.get("DK_SOFT_JOINT") != "1":
-        sys.exit("dent_check: set DK_SOFT_JOINT=1 (the modes' implicit springs)")
+    a.impratio = a.impratio or (5.0 if a.part == "hold" else 1.0)
     import jax
     if os.environ.get("DK_FP64") == "1":
         jax.config.update("jax_enable_x64", True)
-    xml = ball_xml(a.condim, a.h, a.damping, a.armature, a.mu)
+    if a.part == "hold":
+        a.condim = max(a.condim, 3)
+        res = hold(a)
+        print(json.dumps(res), flush=True)
+        write(res, a.out)
+    if os.environ.get("DK_SOFT_JOINT") != "1":
+        sys.exit("dent_check: set DK_SOFT_JOINT=1 (the modes' implicit springs)")
+    xml = ball_xml(a.condim, a.h, a.damping, a.armature, a.mu, a.cone, a.impratio)
     m, jf, RD, jnp = setup(xml)
     B = len(DEPTH_MM)
     fq = np.array([m.jnt_qposadr[m.joint(f"f{i}").id] for i in range(6)])
@@ -176,7 +279,7 @@ def main():
                          numpy_t_mm=(t_np * 1e3).round(4).tolist(), max_v=float(np.abs(vn[b]).max()),
                          status="pass" if good else "FAIL"))
         print(rows[-1], flush=True)
-    res = dict(rows=rows, condim=a.condim, gates=dict(f=GATE_F, q=GATE_Q, grad=GATE_GRAD))
+    res = dict(rows=rows, condim=a.condim, cone=a.cone, gates=dict(f=GATE_F, q=GATE_Q, grad=GATE_GRAD))
     if a.grad:
         rng = np.random.default_rng(0)
         c0 = jnp.asarray(U, RD)
@@ -208,11 +311,7 @@ def main():
         res["real_dtype"] = str(RD)
         print("grad", res["grad"], flush=True)
     res["ok"] = bool(ok)
-    os.makedirs(os.path.dirname(os.path.abspath(a.out)), exist_ok=True)
-    with open(a.out, "w") as f:
-        json.dump(res, f, indent=1)
-    print("ok", ok)
-    sys.exit(0 if ok else 1)
+    write(res, a.out)
 
 
 if __name__ == "__main__":

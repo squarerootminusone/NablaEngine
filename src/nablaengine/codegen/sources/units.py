@@ -202,6 +202,7 @@ def _forward_host_and_kinematics(ctx):
 
 def _emit_variant_unit(ctx, variant, is_forward, prefix):
     """Emit one adjoint/forward `.cu` translation unit and its baseline `-D` flags."""
+    from nablaengine.contact.shapes import surface
     engine_body = ctx.engine_src + (_forward_host_and_kinematics(ctx) if is_forward else "")
     src = (
         VARIANT_UNIT
@@ -215,6 +216,9 @@ def _emit_variant_unit(ctx, variant, is_forward, prefix):
     )
     if ctx.terrain_pair is not None:
         src += _terrain_unit_shims(prefix, ctx.terrain)
+
+    if surface.FILE in ctx.engine_src:
+        src = surface.file_unit(src)
 
     unit_name = f"{prefix}.cu"
     unit_defs = [f"-DDK_ADJ_CLAMP_KV={variant[0]}", f"-DDK_ADJ_NORMAL={variant[1]}"]
@@ -395,6 +399,10 @@ def _assemble_ffi_unit(ctx):
             .replace("dims_are(com, {B, 3})", f"dims_are(com, {{B, {cw}}})")
             .replace("dims_are(com, {*B, 3})", f"dims_are(com, {{*B, {cw}}})")
         )
+
+    from nablaengine.contact.shapes import surface
+    if surface.FILE in ctx.engine_src:
+        ffi += surface.file_ffi()
 
     units["dk_ffi.cu"] = ffi
 

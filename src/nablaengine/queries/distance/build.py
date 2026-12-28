@@ -107,6 +107,9 @@ def engine_text(m, foot_pairs, com_body, max_contacts=None, max_rows=None, terra
     engine = adjoint.cuda_source(m, mc_in, ter, **({"max_rows": mr_in} if mr_in is not None else {}),
                                  **({"params": params} if params else {}))
     engine = engine.replace("#include <cuda_runtime.h>\n", "")
+    from nablaengine.contact.shapes import surface
+    if surface.FILE in engine:
+        raise ValueError(f"{who}: not with this many smooth surfaces (their tables are in a file)")
     return dict(m=m, params=params, ter=ter, consts=consts, load=load, engine=engine, mc=mc, mr=mr_in)
 
 

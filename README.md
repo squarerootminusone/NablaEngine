@@ -2,7 +2,6 @@
 
 [![validation](https://img.shields.io/endpoint?url=https%3A%2F%2Fpaulm.ist%2FNablaEngine%2Fbadges%2Fvalidation.json)](https://paulm.ist/NablaEngine/)
 [![engine](https://img.shields.io/endpoint?url=https%3A%2F%2Fpaulm.ist%2FNablaEngine%2Fbadges%2Fengine.json)](https://paulm.ist/NablaEngine/#updates)
-[![status page](https://img.shields.io/badge/status%20page-paulm.ist%2FNablaEngine-6a4ce2)](https://paulm.ist/NablaEngine/)
 [![codebase timeline](https://img.shields.io/badge/codebase%20timeline-interactive-3b82f6)](https://htmlpreview.github.io/?https://github.com/squarerootminusone/NablaEngine/blob/main/codebase_timeline.html)
 
 Dexterous manipulation version of [sailab-ai/NablaEngine](https://github.com/sailab-ai/NablaEngine), a differentiable GPU physics engine with MuJoCo's
@@ -95,7 +94,6 @@ Or into an existing environment:
 
 ```bash
 pip install "nablaengine[jax,cuda] @ git+https://github.com/squarerootminusone/NablaEngine.git"
-pip install "nablaengine[torch] @ git+https://github.com/squarerootminusone/NablaEngine.git"   # the PyTorch interface
 ```
 
 To pin a commit for experiments, build it into its own directory (`ENGINE_COMMIT` records the commit):
@@ -104,7 +102,7 @@ To pin a commit for experiments, build it into its own directory (`ENGINE_COMMIT
 bash tools/build_ref.sh <full sha> <engine dir>
 ```
 
-Options, PyTorch only and a manual installation: [`docs/install.md`](docs/install.md).
+Options and a manual installation: [`docs/install.md`](docs/install.md).
 
 ## Quick start
 

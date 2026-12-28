@@ -217,6 +217,7 @@ def _hlo_tape_ops(text, B, cols):
 
 
 REMAT_MODES = ("none", "default", "tape", "named")
+REMAT_LOSSES = ("quadratic", "linear", "contacts")
 
 
 def _window_setup(args):
@@ -237,10 +238,17 @@ def _window_setup(args):
     def lin_loss(q, v, k):
         return jnp.sum(q * cq_lin[k]) + jnp.sum(v * cv_lin[k])
 
+    def con_loss(q, v, table):  # its derivative reads the contact table: the backward needs the table again
+        n = jnp.sum(F.contact_table(table)["valid"], -1).astype(jnp.float32)
+        return 1e-3 * jnp.sum(jax.lax.stop_gradient(n) * jnp.sum(v * v, -1)) / B
+
     def window_loss(theta, q0, v0, step_loss, remat="none"):
         def body(carry, x):
             q, v, w = carry
             th, k = x
+            if step_loss is con_loss:
+                q, v, w, table = F.step(q, v, w, u0 + th, fr, com, contacts=True)
+                return (q, v, w), con_loss(q, v, table)
             q, v, w = F.step(q, v, w, u0 + th, fr, com)
             return (q, v, w), step_loss(q, v, k)
         if remat == "default":
@@ -253,7 +261,7 @@ def _window_setup(args):
         return jnp.sum(ls)
 
     return dict(H=H, B=B, q0=q0, v0=v0, w0=w0, u0=u0, fr=fr, com=com, theta=theta,
-                losses=dict(quadratic=quad_loss, linear=lin_loss), window_loss=window_loss)
+                losses=dict(quadratic=quad_loss, linear=lin_loss, contacts=con_loss), window_loss=window_loss)
 
 
 def sec_window_remat(args):
@@ -326,7 +334,7 @@ def _remat_runs(args):
         runs[mode]["bitwise_vs_no_remat"] = {k: same_bits(g[k], ref[k]) for k in ref.files}
     expect = dict(none=H, default=2 * H, tape=2 * H, named=H)
     calls = {m: {loss: (r.get(loss, {}).get("fwd_calls"), r.get(loss, {}).get("bwd_calls")) for loss in
-                 ("quadratic", "linear")} for m, r in runs.items()}
+                 REMAT_LOSSES} for m, r in runs.items()}
     named = runs.get("named", {})
     from nablaengine import jax_ffi as F
     res = dict(modes=runs, forward_backward_calls=calls, expected_forward_calls=expect,
@@ -334,7 +342,7 @@ def _remat_runs(args):
                policy="jax.checkpoint(body, policy=jax_ffi.remat_policy()) = "
                       f"save_only_these_names{tuple(F.REMAT_NAMES)}")
     res["pass"] = bool("error" not in named and all(named[loss]["fwd_calls"] == H and named[loss]["bwd_calls"] == H
-                                                     for loss in ("quadratic", "linear"))
+                                                     for loss in REMAT_LOSSES)
                        and named.get("bitwise_vs_no_remat") and all(named["bitwise_vs_no_remat"].values()))
     print("window remat", json.dumps(dict(calls=calls, pass_=res["pass"],
                                           times={m: r.get("quadratic", {}).get("window_seconds") for m, r in runs.items()},

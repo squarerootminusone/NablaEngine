@@ -130,7 +130,8 @@ body = jax.checkpoint(body, policy=jax_ffi.remat_policy())   # = save_only_these
 ```
 
 The tape and outputs carry checkpoint names (`TAPE_NAME = "dk_tape"`, `OUT_NAME = "dk_out"`, `KIN_NAME = "dk_kin"`,
-all in `REMAT_NAMES`). With `remat_policy()` a rematerialized rollout still runs one forward per control step; a plain
+all in `REMAT_NAMES`; the contact table of `contacts=True` is an output too). With `remat_policy()` a rematerialized
+rollout still runs one forward per control step; a plain
 `jax.checkpoint(body)` reruns the forward for the tape. `remat_policy(*extra_names)` adds your own names.
 
 ## Contact-gradient surrogates (forest engine; experimental)

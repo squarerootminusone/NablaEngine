@@ -88,7 +88,7 @@ def _make_step_act(iterations, substeps, clamp_kv, normal, grad_decay, con=False
         from jax.ad_checkpoint import checkpoint_name
         r = forward(qpos, qvel, warm, ctrl, friction, com, iterations=iterations, substeps=substeps, tape=True,
                     contacts=con, act=act)
-        outs = tuple(checkpoint_name(x, OUT_NAME) for x in r[:4]) + ((r[5],) if con else ())
+        outs = tuple(checkpoint_name(x, OUT_NAME) for x in tuple(r[:4]) + ((r[5],) if con else ()))
         return outs, (checkpoint_name(r[-1], TAPE_NAME), friction, com, act)
 
     def step_bwd(res, cot):
@@ -123,7 +123,7 @@ def _make_step(iterations, substeps, clamp_kv, normal, clamp_soft, grad_decay, k
         r = forward(qpos, qvel, warm, ctrl, friction, com, iterations=iterations, substeps=substeps, tape=True,
                     kinematics=kin, contacts=con)
         if con:
-            ctab = r[4]
+            ctab = checkpoint_name(r[4], OUT_NAME)  # (unnamed, a reward that reads it would rerun the forward for it)
             r = tuple(r[:4]) + tuple(r[5:])
         outs = tuple(checkpoint_name(x, OUT_NAME) for x in tuple(r[:3]) + tuple(r[5:]))
         if con:

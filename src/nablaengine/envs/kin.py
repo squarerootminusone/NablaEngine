@@ -52,7 +52,7 @@ class Kinematics:
     def geom(self, name):
         return mujoco.mj_name2id(self.m, mujoco.mjtObj.mjOBJ_GEOM, name)
 
-    def _fk_bodies(self, o, qpos, qvel=None):
+    def _fk_bodies(self, o, qpos, qvel=None, barrier=False):
         # multiply-sums, not einsums: under JAX each small einsum is a dot kernel of its own (~215 per control step)
         mv = lambda R, x: o.sum(R * x[:, None, :], -1)
         mm = lambda A, Bm: o.sum(A[:, :, :, None] * Bm[:, None, :, :], -2)
@@ -96,6 +96,8 @@ class Kinematics:
             xmat.append(R)
             w.append(wb)
             v0.append(vb)
+        if barrier:  # (without it XLA puts the whole chain into every fusion that saves or reads the stacked frames)
+            xpos, xmat, w, v0 = o.jax.lax.optimization_barrier((xpos, xmat, w, v0))
         return Frames(self, o, o.stack(xpos, 1), o.stack(xmat, 1), o.stack(w, 1) if qvel is not None else None,
                       o.stack(v0, 1) if qvel is not None else None)
 
@@ -114,7 +116,7 @@ class Kinematics:
             from nablaengine.jax_ffi import KIN_NAME  # (jax_ffi.remat_policy saves what has this name)
 
             def run(qpos, qvel):
-                F = self._fk_bodies(o, qpos, qvel)
+                F = self._fk_bodies(o, qpos, qvel, barrier=True)
                 return F.xpos, F.xmat, F.w, F.v0
 
             def fwd(qpos, qvel):

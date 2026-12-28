@@ -1,0 +1,41 @@
+<!-- Three links of cable_check.py's cable in its slot: contact laws on capsule-box pairs (deformable.firm_ties),
+     elliptic cone. For source_matrix.py. -->
+<mujoco model="cable">
+<size nuser_jnt="2"/>
+<option timestep="0.002" integrator="implicitfast" gravity="0 0 0" cone="elliptic" impratio="5.0"/>
+<custom>
+<numeric name="dent_law:c0" data="0 400000.0 1.5"/>
+<numeric name="dent_law:c1" data="0 400000.0 1.5"/>
+<numeric name="dent_law:c2" data="0 400000.0 1.5"/>
+</custom>
+<worldbody>
+<geom name="w0" type="box" size="0.028 0.01 0.02" pos="-0.028 0.012375 0" contype="0" conaffinity="0"/>
+<geom name="w1" type="box" size="0.028 0.01 0.02" pos="-0.028 -0.012375 0" contype="0" conaffinity="0"/>
+<body name="grip">
+<inertial pos="0 0 0" mass="1" diaginertia="1e-5 1e-5 1e-5"/>
+<joint name="x" type="slide" axis="1 0 0"/>
+<geom name="c0" type="capsule" size="0.0025" fromto="0 0 0 -0.008 0 0" contype="0" conaffinity="0"/>
+<body name="l1" pos="-0.008 0 0">
+<inertial pos="-0.004 0 0" mass="0.000180" diaginertia="5.645049e-10 1.245674e-09 1.245674e-09"/>
+<joint name="y1" type="hinge" axis="0 0 1" stiffness="0.007669" damping="7.006239e-05" armature="6.4e-07" user="1e-9 0"/>
+<geom name="c1" type="capsule" size="0.0025" fromto="0 0 0 -0.008 0 0" contype="0" conaffinity="0"/>
+<body name="l2" pos="-0.008 0 0">
+<inertial pos="-0.004 0 0" mass="0.000180" diaginertia="5.645049e-10 1.245674e-09 1.245674e-09"/>
+<joint name="y2" type="hinge" axis="0 0 1" stiffness="0.007669" damping="7.006239e-05" armature="6.4e-07" user="1e-9 0"/>
+<geom name="c2" type="capsule" size="0.0025" fromto="0 0 0 -0.008 0 0" contype="0" conaffinity="0"/>
+</body>
+</body>
+</body>
+</worldbody>
+<actuator>
+<position name="servo" joint="x" kp="200000.0" kv="900.0"/>
+</actuator>
+<contact>
+<pair geom1="c0" geom2="w0" condim="3" friction="0.5 0.5 0.005 0.0001 0.0001" solref="0.004 1"/>
+<pair geom1="c0" geom2="w1" condim="3" friction="0.5 0.5 0.005 0.0001 0.0001" solref="0.004 1"/>
+<pair geom1="c1" geom2="w0" condim="3" friction="0.5 0.5 0.005 0.0001 0.0001" solref="0.004 1"/>
+<pair geom1="c1" geom2="w1" condim="3" friction="0.5 0.5 0.005 0.0001 0.0001" solref="0.004 1"/>
+<pair geom1="c2" geom2="w0" condim="3" friction="0.5 0.5 0.005 0.0001 0.0001" solref="0.004 1"/>
+<pair geom1="c2" geom2="w1" condim="3" friction="0.5 0.5 0.005 0.0001 0.0001" solref="0.004 1"/>
+</contact>
+</mujoco>

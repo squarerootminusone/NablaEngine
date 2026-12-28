@@ -12,9 +12,8 @@ One build per run (--part):
   slip    worlds with 9 to 47 mm of cable in the slot. A slow steady pull: its force against mu x the links' law forces
           (GATE_STEP) and the slope of a line through the worlds against 2 mu n(C) (GATE_SLOPE). Then 80% of it, held: the
           creep (GATE_CREEP, mm/s; needs DK_ANCHOR). Then faster pulls (reported: MuJoCo's soft cone presses a sliding
-          contact harder, by 1 + mu b v / (k imp depth)). dip_max: in float32 a link flat across the slot's end can lose
-          one of its two contacts for a step (its wall's face and edge are equally near, MuJoCo's capsule-box rule), and
-          with it that contact's anchor, which winds up again in some 30 steps.
+          contact harder, by 1 + mu b v / (k imp depth)). The pull must also stay steady (GATE_STEP, dip_max): a link flat
+          across the slot's end that loses one of its two contacts for a step also loses its anchor (deformable.firm_ties).
   buckle  6 to 9 links free between the gripper and the slot, pushed together by 1 mm: the force against Euler's load of
           a clamped beam, 4 pi^2 EI / L^2 (GATE_EULER), and the chain's own, 4 EI / l^2 sin^2(pi l / L) (GATE_CHAIN).
   grad    the gripper's travel over 1 and 20 steps, holding and sliding: its gradient (servo targets, first state)
@@ -142,7 +141,8 @@ def part_slip(a, C, mu, h, tc):
     st, _, _ = sim.run(sim.state, np.tile(x0, (150, 1)))
     settle = np.abs(np.asarray(st[1])).max()
     _, F, _ = sim.run(st, pull_targets(x0, ((2e-3, 125), (2e-4, 150)), h))
-    pull, dip = np.median(F[-100:], 0), float((1 - F[-100:].min(0) / np.median(F[-100:], 0)).max())
+    pull = F[-20:].mean(0)
+    dip = float((1 - F[-100:].min(0) / np.median(F[-100:], 0)).max())
     s, b = np.polyfit(inside, pull, 1)
     n = 600
     ramp = np.minimum(1.0, (np.arange(n) + 1) / 200)[:, None]
@@ -154,13 +154,14 @@ def part_slip(a, C, mu, h, tc):
         fast[f"{v * 1e3:g} mm/s"] = float(np.median(F[-10:].mean(0) / pull))
     err = np.abs(pull / steps - 1)
     res = dict(squeeze=C, inside_mm=(inside * 1e3).tolist(), pull_N=pull.round(4).tolist(),
-               links_law_N=steps.round(4).tolist(), line_N=(line * inside).round(4).tolist(), step_err_max=float(err.max()), slope_ratio=float(s / line),
+               links_law_N=steps.round(4).tolist(), line_N=(line * inside).round(4).tolist(),
+               step_err_max=float(err.max()), slope_ratio=float(s / line),
                offset_mm=float(b / s * 1e3), ripple_N=float(np.abs(pull - s * inside - b).max()),
                creep_mm_s_max=float(np.abs(creep).max()), hold_moved_mm_max=float(np.abs(x[-1] - x0).max() * 1e3),
                dip_max=dip, force_over_slow=fast, settle_v=float(settle))
     ok = dict(step=err.max() <= GATE_STEP, slope=abs(s / line - 1) <= GATE_SLOPE)
     if os.environ.get("DK_ANCHOR"):
-        ok["creep"] = np.abs(creep).max() <= GATE_CREEP
+        ok.update(creep=np.abs(creep).max() <= GATE_CREEP, steady=dip <= GATE_STEP)
     return res, ok
 
 

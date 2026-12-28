@@ -224,6 +224,8 @@ def main():
     ap.add_argument("--iterations", type=int, default=50)
     ap.add_argument("--grad", type=int, default=16)
     ap.add_argument("--grad_eps", type=float, default=1e-3)
+    ap.add_argument("--grad_ref", help="with DK_FP64=1: write the state and its gradient here; in float32: take that "
+                    "state, and gate this build's gradient against that one")
     a = ap.parse_args()
     a.impratio = a.impratio or (5.0 if a.part == "hold" else 1.0)
     import jax
@@ -285,6 +287,10 @@ def main():
         c0 = jnp.asarray(U, RD)
         rq = jnp.asarray(rng.standard_normal((B, m.nq)), RD)
         rv = jnp.asarray(rng.standard_normal((B, m.nv)) * a.h, RD)
+        fp64 = os.environ.get("DK_FP64") == "1"
+        ref = np.load(a.grad_ref) if a.grad_ref and not fp64 else None
+        if ref is not None:
+            q, v, w = (jnp.asarray(ref[k], RD) for k in ("q", "v", "w"))
 
         def loss(qq, vv, cc):
             q1, v1, _ = jf.step(qq, vv, w, cc, fr, com, iterations=a.iterations, substeps=1)
@@ -293,7 +299,9 @@ def main():
         gq, gv, gc = jax.grad(lambda x, y, z: jnp.sum(loss(x, y, z)), argnums=(0, 1, 2))(q, v, c0)
         lf = jax.jit(loss)
         G = [np.asarray(x) for x in (gq, gv, gc)]
-        errs = [[] for _ in range(B)]
+        if a.grad_ref and fp64:
+            np.savez(a.grad_ref, q=q, v=v, w=w, gq=G[0], gv=G[1], gc=G[2])
+        errs, off = [[] for _ in range(B)], [[] for _ in range(B)]
         for _ in range(a.grad):
             dq = rng.standard_normal((B, m.nq)) * 1e-3
             dq[:, 3:7] = 0.0
@@ -305,8 +313,17 @@ def main():
                   - np.asarray(lf(q - a.grad_eps * J(dq), v - a.grad_eps * J(dv), c0 - a.grad_eps * J(dc)))) / (2 * a.grad_eps)
             for b in range(B):
                 errs[b].append(float(abs(an[b] - fd[b]) / max(abs(fd[b]), abs(an[b]), 1e-12)))
+            if ref is not None:
+                an64 = sum(np.sum(ref[k] * d, 1) for k, d in zip(("gq", "gv", "gc"), (dq, dv, dc)))
+                for b in range(B):
+                    off[b].append(float(abs(an[b] - an64[b]) / max(abs(an64[b]), 1e-12)))
         res["grad"] = [dict(median=round(float(np.median(e)), 6), max=round(float(np.max(e)), 6),
                             status="pass" if np.median(e) <= GATE_GRAD else "FAIL") for e in errs]
+        if ref is not None:  # (the central differences above are then only reported)
+            res["grad_fd"], res["grad"] = res["grad"], [
+                dict(median=round(float(np.median(e)), 6), max=round(float(np.max(e)), 6),
+                     status="pass" if np.median(e) <= GATE_GRAD else "FAIL") for e in off]
+            print("against central differences", res["grad_fd"], flush=True)
         ok &= all(g["status"] == "pass" for g in res["grad"])
         res["real_dtype"] = str(RD)
         print("grad", res["grad"], flush=True)

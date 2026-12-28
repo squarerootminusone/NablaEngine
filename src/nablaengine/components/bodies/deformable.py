@@ -34,6 +34,7 @@ without such numerics. Not with terrain, contact_surrogate, noslip, rolling fric
 contact_grad.
 Both cones take the laws. On the elliptic one a contact has one normal row (nrow = 1 above), and friction anchors
 (DK_ANCHOR, contact.friction.anchor) hold a law contact without creep, their spring k x impratio x the law's F / delta.
+Models with a law on a capsule-box pair also take firm_ties: a capsule across a box's edge keeps both its contacts.
 """
 import re
 
@@ -50,6 +51,7 @@ TUBE = "dent_tube:"
 BEND = "dent_bend:"
 CYLINDER = int(mujoco.mjtGeom.mjGEOM_CYLINDER)
 CAPSULE = int(mujoco.mjtGeom.mjGEOM_CAPSULE)
+BOX = int(mujoco.mjtGeom.mjGEOM_BOX)
 KIND_MODES = {1: 6, 2: 2}
 SLIDE = int(mujoco.mjtJoint.mjJNT_SLIDE)
 FREE = int(mujoco.mjtJoint.mjJNT_FREE)
@@ -525,6 +527,34 @@ def _sub_all(src, old, new, what, at_least=1):
     return src.replace(old, new)
 
 
+# capsule_box and its replays (contact_hooks.capbox_source): the edge test's result, and the two contacts' parameters
+_TIE = "      if (take) {\n"
+_TIE_NEW = "      if (cltype < 0 && !(dsq < 0.9999f * bestdist)) take = false;  // (dent.firm_ties)\n" + _TIE
+_ENDS = ("  for (int e = 0; e < 2; e++) {\n    if (e == 1 && !(second > -3.f)) break;\n", "  segs[0] = bestseg;\n")
+_ENDS_NEW = "  if (second > -3.f && second < 0.f) { bestseg += second; second = -second; }  // (dent.firm_ties)\n"
+
+
+def capsule_box_laws(m):
+    """True with a contact law on a capsule-box pair."""
+    a = pair_laws(m)[:, 0]
+    return any(a[p] > 0 and {int(m.geom_type[m.pair_geom1[p]]), int(m.geom_type[m.pair_geom2[p]])} == {CAPSULE, BOX}
+               for p in range(m.npair))
+
+
+def firm_ties(src):
+    """capsule_box, in the forward and in the adjoint's replay, for a capsule that lies along a box's face across its
+    edge. The face under one end and the edge are then equally near, and where float32 rounding picked the edge, the
+    sign of a tilt that is itself rounding decided whether the second contact was found: a contact, and its anchor, lost
+    for a step at a time (float64 finds both). Now the face wins within 5e-5 of the distance. The contacts' slots go by
+    their place along the capsule, not by which end is nearer, so that an anchor stays with its end."""
+    src = _sub_all(src, _TIE, _TIE_NEW, "capsule_box's edge test")
+    for at in _ENDS:
+        src = src.replace(at, _ENDS_NEW + at)
+    if src.count(_ENDS_NEW) != src.count(_TIE_NEW):
+        raise RuntimeError("forest_engine.dent: capsule_box's contacts: not found once per edge test")
+    return src
+
+
 def engine(src, m):
     """The final engine text (adjoint.cuda_source, after forest_engine.margin) with the dent edits; unchanged when
     off."""
@@ -539,6 +569,8 @@ def engine(src, m):
     src = src[:t] + FUNCS + src[t:i + len(_ADD_HEAD)] + _ADD_IN + src[i + len(_ADD_HEAD):]
     if _margin.active(m):
         src = _patch.sub(src, _MARGIN_ADD, _MARGIN_ADD_NEW, what="add_contact's margin")
+    if capsule_box_laws(m):
+        src = firm_ties(src)
     src = _sub_all(src, _JAC, _JAC_NEW, "the contact Jacobian")
     src = _patch.sub(src, _PHASE2, _PHASE2_NEW, what="the split forward's second pre kernel's geom poses")
     src = _patch.sub(src, _ROWS, _nrow(_ROWS_NEW, _NROW, m), what="the contact rows")

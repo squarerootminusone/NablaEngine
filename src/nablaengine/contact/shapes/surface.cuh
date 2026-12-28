@@ -8,7 +8,7 @@
 #define SURF_MAXC 4       // contacts of a pair, at most
 #define SURF_DIRS 32      // the map of the skin's reach by direction has SURF_DIRS^2 cells
 #ifndef SURF_WALK
-#define SURF_WALK 8       // Newton steps, at most
+#define SURF_WALK 10      // Newton steps, at most
 #endif
 #define SURF_LANES 4      // lanes that search a pair together, each with one walk (surf_lanes)
 #define SURF_FEAT 20      // the starts at a box's 8 corners and 12 edges; then the seeds
@@ -382,9 +382,7 @@ __device__ __forceinline__ void surf_contact(surf_c c, const SurfPose& o, const 
 }
 // a contact's point y in 4 words, the forward's from the tape, for its 12 directions (the pooled adjoint)
 __device__ const float* g_surfy;  // word 0 of record 0; records are SURF_RW words apart
-#ifndef SURF_RW
-#define SURF_RW 4
-#endif
+#define SURF_RW 104  // (= AGP_RW)
 // one contact by its slot, for the adjoint; slot + 256 (i + 1): its point is in record i
 template <class T, class R>
 __device__ int surf_slot(surf_c c, int t1, int slot, const T* p1, const T* X1, const float* sz1, const T* ps, const T* Rs, T* dist, T* pos, T* nrm) {
@@ -541,3 +539,92 @@ __device__ int surf_contacts(surf_c c, int t1, const float* p1, const float* X1,
   }
   return m;
 }
+#define SURF_PAIR(pair) (c_gsurf[PG1(pair)] >= 0 || c_gsurf[PG2(pair)] >= 0)
+// a surface from its geom's size pointer (-1: another geom; object_size's pointers are not in c_gsize)
+__device__ __forceinline__ int surf_of(const float* sz) {
+  const long long k = sz - &c_gsize[0];
+  return k >= 0 && k < 3 * NGEOMC ? c_gsurf[(int)k / 3] : -1;
+}
+// @section pairs
+// capsule-surface (t1 2) or box-surface contacts into o; the normal from geom 1 to geom 2
+__device__ __noinline__ void surf_pair(int sc, bool first, int t1, const float* p1, const float* q1, const float* sz1,
+                                       const float* ps, const float* qs, CSink& o) {
+  float Rs[9], X[9], dist[SURF_MAXC], pos[SURF_MAXC][3], nrm[SURF_MAXC][3];
+  int slot[SURF_MAXC];
+  quat2mat(qs, Rs);
+  if (t1 == 2) zaxis_rn(q1, X); else quat2mat(q1, X);
+  const int n = surf_contacts<RF>(sc, t1, p1, X, sz1, ps, Rs, 0.f, slot, dist, pos, nrm);
+  for (int i = 0; i < n; i++) {
+    float fr[9];
+    if (!first) for (int k = 0; k < 3; k++) nrm[i][k] = -nrm[i][k];
+    make_frame(nrm[i], fr);
+    add_contact(o, 0, slot[i], dist[i], pos[i], fr);
+  }
+}
+// before a pair is queued: whether surf_beyond keeps it apart
+__device__ __noinline__ bool surf_apart(int g1, int t1, const float* p1, const float* q1, int g2, const float* p2, const float* q2) {
+  const int s2 = surf_of(c_gsize + 3 * g2), sc = s2 >= 0 ? s2 : surf_of(c_gsize + 3 * g1);
+  if (sc < 0) return false;
+  const float *ps = s2 >= 0 ? p2 : p1, *qs = s2 >= 0 ? q2 : q1, *p = s2 >= 0 ? p1 : p2, *q = s2 >= 0 ? q1 : q2, *sz = s2 >= 0 ? c_gsize + 3 * g1 : c_gsize + 3 * g2;
+  const bool cap = s2 >= 0 && t1 == 2;
+  const float d[3] = {SA(p[0], -ps[0]), SA(p[1], -ps[1]), SA(p[2], -ps[2])};
+  float X[9], e[3], x[3];
+  if (cap) {
+    zaxis_rn(q, X);
+    const float u = fminf(fmaxf(-surf_dot(d, X), -sz[1]), sz[1]);
+    for (int k = 0; k < 3; k++) e[k] = SF(u, X[k], d[k]);
+  } else {
+    quat2mat(q, X);
+    for (int k = 0; k < 3; k++) e[k] = d[k];
+    for (int j = 0; j < 3; j++) {
+      const float u = fminf(fmaxf(-SF(d[0], X[j], SF(d[1], X[3 + j], SM(d[2], X[6 + j]))), -sz[j]), sz[j]);
+      for (int k = 0; k < 3; k++) e[k] = SF(u, X[3 * k + j], e[k]);
+    }
+  }
+  quat2mat(qs, X);
+  for (int j = 0; j < 3; j++) x[j] = SF(e[0], X[j], SF(e[1], X[3 + j], SM(e[2], X[6 + j])));
+  x[1] = SM(x[1], c_surf[sc].flip);
+  return surf_beyond(sc, x, cap ? sz[0] : 0.f);
+}
+// a pair for k_ccd that SURF_LANES lanes search together: this lane's contact into o, its point into sp
+__device__ __noinline__ void surf_ccd(int g1, int t1, const float* p1, const float* q1, int g2, const float* p2,
+                                      const float* q2, CSink& o, float* sp) {
+  o.n = 0; o.unsupported = 0;
+  const int s2 = surf_of(c_gsize + 3 * g2), sc = s2 >= 0 ? s2 : surf_of(c_gsize + 3 * g1);
+  const float *ps = s2 >= 0 ? p2 : p1, *qs = s2 >= 0 ? q2 : q1, *p = s2 >= 0 ? p1 : p2, *q = s2 >= 0 ? q1 : q2, *sz = s2 >= 0 ? c_gsize + 3 * g1 : c_gsize + 3 * g2;
+  const int t = s2 >= 0 ? t1 : 3;
+  float Rs[9], X[9], dist, pos[3], nrm[3], fr[9];
+  int slot;
+  quat2mat(qs, Rs);
+  if (t == 2) zaxis_rn(q, X); else quat2mat(q, X);
+  if (!surf_lanes<RF>(sc, t, p, X, sz, ps, Rs, 0.f, &slot, &dist, pos, nrm, sp)) return;
+  if (s2 >= 0) for (int k = 0; k < 3; k++) nrm[k] = -nrm[k];
+  make_frame(nrm, fr);
+  add_contact(o, 0, slot, dist, pos, fr);
+}
+// the fused forward's tape: its contacts' points by the same walks again (k_ccd hands the split forward's on)
+#ifdef OFF_SPOINT
+template <class S>
+__device__ __noinline__ void tape_spoint(S& s, float* rec, int lane) {
+  for (int c = lane; c < MAXCON; c += 32) {
+    const int pair = c < min(s.ncon, MAXCON) ? s.con_pair[c] : 0, g1 = PG1(pair), g2 = PG2(pair);
+    const int s2 = surf_of(c_gsize + 3 * g2), sc = c < min(s.ncon, MAXCON) ? (s2 >= 0 ? s2 : surf_of(c_gsize + 3 * g1)) : -1;
+    float sp[4] = {0.f, 0.f, 0.f, 0.f};
+    if (sc >= 0) {
+      const int gs = s2 >= 0 ? g2 : g1, go = s2 >= 0 ? g1 : g2, t = c_gtype[go];
+      float Rs[9], X[9], y[6];
+      quat2mat(s.gq[gs], Rs);
+      if (t == 3) quat2mat(s.gq[go], X); else zaxis_rn(s.gq[go], X);
+      RF p[3], A[9], q[3], Q[9], P[3], M[9];
+      for (int k = 0; k < 3; k++) { p[k] = RF(s.gx[go][k]); q[k] = RF(s.gx[gs][k]); }
+      for (int k = 0; k < 9; k++) Q[k] = RF(Rs[k]);
+      for (int k = 0; k < (t == 3 ? 9 : 3); k++) A[k] = RF(X[k]);
+      SurfPose o;
+      surf_pose(sc, t, p, A, s2 >= 0 ? c_gsize + 3 * g1 : c_gsize + 3 * g2, q, Q, P, M, &o);
+      surf_walk_from(sc, o, s.con_slot[c], 0.f, y);
+      for (int k = 0; k < 4; k++) sp[k] = y[o.r > 0.f ? 2 + k : k];
+    }
+    for (int k = 0; k < 4; k++) __stcs(rec + OFF_SPOINT + 4 * c + k, sp[k]);
+  }
+}
+#endif

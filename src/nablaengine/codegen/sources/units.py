@@ -121,13 +121,11 @@ def _prepare_host_kernel(model, engine_src, host_kernel, cspec, params, foot_off
     from nablaengine.components.bodies import deformable
     from nablaengine.contact.margin import margin_convex
     from nablaengine.contact.passes import defer_cyl
-    from nablaengine.contact.shapes import surface
     from nablaengine.engine.capacity import nv128
 
     host_kernel = nv128.host(host_kernel, model)
     host_kernel = margin_convex.host(host_kernel, model)
     host_kernel = defer_cyl.host(host_kernel, model)
-    host_kernel = surface.host(host_kernel, model)
     host_kernel = deformable.host(host_kernel, model)
 
     if cspec is not None:

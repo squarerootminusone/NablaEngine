@@ -317,10 +317,19 @@ __device__ int bb_box_box_t(const T* p1, const T* R1, const float* s1, const T* 
   return naccept;
 }
 
+// @slot surf_device
 // one contact (slot) of bb_box_box_t: 1 when it exists (dist < 0), its distance, position and normal
 template <class T>
 __device__ DK_BB_SLOT_ATTR int bb_slot_t(const T* p1, const T* R1, const float* s1, const T* p2, const T* R2,
                                          const float* s2, int slot, T* dist, T* pos, T* nrm) {
+#if FEAT_SURFACES
+  if (const int sc = surf_of(s2); sc >= 0) {
+    const int ok = surf_slot<T, RF>(sc, 3, slot, p1, R1, s1, p2, R2, dist, pos, nrm);
+    for (int k = 0; k < 3; k++) nrm[k] = -nrm[k];
+    return ok;
+  }
+  if (const int sc = surf_of(s1); sc >= 0) return surf_slot<T, RF>(sc, 3, slot, p2, R2, s2, p1, R1, dist, pos, nrm);
+#endif
   T cd[BB_MAXVERT], cp[BB_MAXVERT][3];
   const int n = bb_box_box_t(p1, R1, s1, p2, R2, s2, 0.f, cd, cp, nrm);
   if (slot < 0 || slot >= n || !(cd[slot] < 0.f)) return 0;

@@ -145,7 +145,11 @@ __device__ __forceinline__ bool cv_defer(SimP& s, int pair) {
 #if !CV_DEFER
   if (!s.cvq) return false;
 #endif
+#if FEAT_SURFACES
+  const int q = SURF_PAIR(pair) ? CVQ_N - 1 : CVQ_OF(c_gtype[PG1(pair)], c_gtype[PG2(pair)]), i = cvq_next(s.cvn, q);
+#else
   const int q = CVQ_OF(c_gtype[PG1(pair)], c_gtype[PG2(pair)]), i = cvq_next(s.cvn, q);
+#endif
   if (i < s.cvcap) s.cvq[(size_t)q * s.cvcap + i] = make_int2(s.world, pair);
   else atomicOr(&s.unsupported, 4);
   return true;
@@ -366,28 +370,72 @@ __global__ void SPLIT_PRE_BOUNDS k_pre_a(int nw, const float* qpos, const float*
 #endif
 // k_ccd: one thread per queued pair: its contacts appended to the world's. A warp takes as long as its slowest pair, so
 // it gets L pairs instead of 32 while that makes at most CCD_WARPS warps per SM (GH200, 1,024 worlds: boxstack 143 ->
-// 121 us, S3 200 -> 187; with 8 warps per SM 146 and 174)
+// 121 us, S3 200 -> 187; with 8 warps per SM 146 and 174).
+// With smooth surfaces (contact.shapes.surface) their pairs have the last queue, in the warps after the others', SURF_LANES lanes
+// each: always as many, because with more a pair could find other contacts, which must not depend on the other worlds. The launch has
+// at most CCD_FIT warps per SM, which fit there at once, so that none waits for a place and k_pre can start; a longer queue goes
+// round (W01 hands, 1,024 worlds: the control step -2%). Not one per possible pair: the empty ones take places too
+#if FEAT_SURFACES
+#ifndef CCD_FIT
+#define CCD_FIT 12
+#endif
+static inline int dk_ccd_blocks(int cap) {
+  int dev = 0, sms = 0;
+  cudaGetDevice(&dev);
+  cudaDeviceGetAttribute(&sms, cudaDevAttrMultiProcessorCount, dev);
+  return min((cap + 63) / 64 * (2 * CVQ_N + 2), CCD_FIT / 2 * sms);
+}
+#define CVQ_LANES (CVQ_N - 1)  // the queues of one lane a pair
+#define CCD_NEXT continue
+#define CCD_GRID(cap) dk_ccd_blocks(cap)
+#define CCD_BLOCK 64
+#else
+#define CVQ_LANES CVQ_N
+#define CCD_NEXT return
+#define CCD_GRID(cap) (cap + 63) / 64
+#define CCD_BLOCK 64 * CVQ_N
+#endif
 __global__ void k_ccd(const int2* cvq, const int* cvn, int cap, Hand* work, const float* fric) {
   DK_RELEASE_NEXT();  // (k_pre: its smooth part needs nothing from here)
   int sms, total = 0, i = blockIdx.x * blockDim.x + threadIdx.x, q = 0;
   asm("mov.u32 %0, %%nsmid;" : "=r"(sms));
-  for (int j = 0; j < CVQ_N; j++) total += min(cvn[j], cap);
+  for (int j = 0; j < CVQ_LANES; j++) total += min(cvn[j], cap);
   const int warps = min(CCD_WARPS * sms, (int)(gridDim.x * blockDim.x / 32)) - CVQ_N;  // (- the queues' partial ones)
   const int per = (total + warps - 1) / warps, L = per > 16 ? 32 : per < 2 ? 1 : 1 << (32 - __clz(per - 1));
-  if ((i & 31) >= L) return;
+#if FEAT_SURFACES
+  int first = 0;
+  for (int j = 0; j < CVQ_LANES; j++) first += (min(cvn[j], cap) + L - 1) / L;
+  const int need = first + (min(cvn[CVQ_N - 1], cap) * SURF_LANES + 31) / 32;  // (warps with work)
+  for (int i0 = i; (i0 >> 5) < need; i0 += gridDim.x * blockDim.x) {
+  i = i0; q = 0;
+  const bool surf = (i >> 5) >= first;
+  if (surf) {
+    q = CVQ_N - 1;
+    i = (i - 32 * first) / SURF_LANES;
+  } else {
+#endif
+  if ((i & 31) >= L) CCD_NEXT;
   i = (i >> 5) * L + (i & 31);
-  for (; q < CVQ_N - 1; q++) {  // the queues one after the other, each from a warp of its own
+#if FEAT_SURFACES
+  }
+#endif
+  for (; q < CVQ_LANES - 1; q++) {  // the queues one after the other, each from a warp of its own
     const int n = (min(cvn[q], cap) + L - 1) & -L;
     if (i < n) break;
     i -= n;
   }
-  if (i >= min(cvn[q], cap)) return;
+  if (i >= min(cvn[q], cap)) CCD_NEXT;
   const int2 job = cvq[(size_t)q * cap + i];
   const int w = job.x, pair = job.y;
   Hand& g = work[w];
   const int g1 = PG1(pair), g2 = PG2(pair), t1 = c_gtype[g1], t2 = c_gtype[g2];
   CSink o;
   o.n = 0; o.unsupported = 0;
+#if FEAT_SURFACES
+  float sp[4];
+  if (surf) surf_ccd(g1, t1, g.gx[g1], g.gq[g1], g2, g.gx[g2], g.gq[g2], o, sp);
+  else {
+#endif
 #if HAS_MESH
   if (t2 == 4) {
     if (t1 == 0) {
@@ -402,8 +450,11 @@ __global__ void k_ccd(const int2* cvq, const int* cvn, int cap, Hand* work, cons
 #if HAS_BOX
   if (t2 == 3) box_pair(g1, t1, g.gx[g1], g.gq[g1], g2, g.gx[g2], g.gq[g2], o);
 #endif
+#if FEAT_SURFACES
+  }
+#endif
   if (o.unsupported) atomicOr(&g.unsupported, o.unsupported);
-  if (!o.n) return;
+  if (!o.n) CCD_NEXT;
   const int c0 = atomicAdd(&g.ncon, o.n);
   for (int j = 0; j < o.n; j++) {
     const int c = c0 + j;
@@ -427,7 +478,13 @@ __global__ void k_ccd(const int2* cvq, const int* cvn, int cap, Hand* work, cons
     g.con_dist[c] = o.dist[j];
     for (int t = 0; t < 3; t++) g.con_pos[c][t] = o.pos[j][t];
     for (int t = 0; t < 9; t++) g.con_frame[c][t] = o.fr[j][t];
+#ifdef OFF_SPOINT
+    if (surf) for (int t = 0; t < 4; t++) g.con_sp[c][t] = sp[t];
+#endif
   }
+#if FEAT_SURFACES
+  }
+#endif
 }
 #endif
 
@@ -554,7 +611,7 @@ static inline cudaError_t dk_forward_split(cudaStream_t st, int nw, const float*
                 k, nsub, hand, cvq, cvn, tape);
 #ifndef CV_NO_CCD  // (timing experiments)
       // (2 warps per queue in a block: as many blocks as with one queue; empty ones cost 0.7 us per 1,000)
-      DK_LAUNCH(false, split, k_ccd, (cvcap + 63) / 64, 64 * CVQ_N, 0, st, cvq, cvn, cvcap, hand, fric);
+      DK_LAUNCH(false, split, k_ccd, CCD_GRID(cvcap), CCD_BLOCK, 0, st, cvq, cvn, cvcap, hand, fric);
 #endif
     }
 #endif

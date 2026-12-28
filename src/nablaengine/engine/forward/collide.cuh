@@ -291,11 +291,17 @@ __device__ __forceinline__ void capsule_end(const float* p, const float* axis, f
 #endif
 }
 
+// @slot surf_pairs
 #if HAS_BOX
 // capsule-box (t1 2) or box-box (t1 3) into o: inlined into k_ccd to eliminate ABI spills
 __device__ __forceinline__ void box_pair(int g1, int t1, const float* p1, const float* q1, int g2, const float* p2,
                                          const float* q2, CSink& o) {
   o.n = 0; o.unsupported = 0;
+#if FEAT_SURFACES
+  if (const int sc = surf_of(c_gsize + 3 * g2); sc >= 0) { surf_pair(sc, false, t1, p1, q1, c_gsize + 3 * g1, p2, q2, o); return; }
+  if (t1 == 3)
+    if (const int sc = surf_of(c_gsize + 3 * g1); sc >= 0) { surf_pair(sc, true, 3, p2, q2, c_gsize + 3 * g2, p1, q1, o); return; }
+#endif
   float R2[9];
   quat2mat(q2, R2);
   if (t1 == 2) {
@@ -315,6 +321,11 @@ __device__ __forceinline__ void box_pair(int g1, int t1, const float* p1, const 
 template <class S>
 __device__ __forceinline__ bool cv_defer(S&, int) { return false; }
 
+#if FEAT_SURFACES
+#define SLOT_BITS 8  // (a surface has up to 256 slots)
+#else
+#define SLOT_BITS 5
+#endif
 // the contacts in canonical order: by (pair, slot) (unique keys), so that the order does not depend on the order in
 // which they were found (k_ccd's atomics); lane l moves its contacts l, l + 32, .. through registers in 3 passes
 // (scalars, pos + frame[0..2], frame[3..8]: <= 6*CPL regs live at once, 3 barriers instead of 152 regs or 34 barriers)
@@ -325,11 +336,11 @@ __device__ void sort_contacts(S& s, int lane, [[maybe_unused]] float* rec = null
 #pragma unroll
   for (int h = 0; h < CPL; h++) {
     const int c = lane + 32 * h;
-    key[h] = c < n ? (s.con_pair[c] << 5 | s.con_slot[c]) : 0x7fffffff;
+    key[h] = c < n ? (s.con_pair[c] << SLOT_BITS | s.con_slot[c]) : 0x7fffffff;
     rank[h] = 0;
   }
   for (int j = 0; j < n; j++) {
-    const int kj = s.con_pair[j] << 5 | s.con_slot[j];
+    const int kj = s.con_pair[j] << SLOT_BITS | s.con_slot[j];
 #pragma unroll
     for (int h = 0; h < CPL; h++) rank[h] += (kj < key[h] || (kj == key[h] && j < lane + 32 * h)) ? 1 : 0;
   }
@@ -523,6 +534,9 @@ __device__ DK_INL_COLLIDE void collide_pair(S& s, int pair) {
   }
 #if HAS_BOX
   if ((t1 == 2 || t1 == 3) && t2 == 3) {  // capsule-box, box-box: past the OBB test, in k_ccd (the split forward)
+#if FEAT_SURFACES  // (always in k_ccd, past a test with the skin's reach)
+    if (SURF_PAIR(pair) && (obb_separated(g1, p1, q1, g2, p2, q2) || surf_apart(g1, t1, p1, q1, g2, p2, q2) || cv_defer(s, pair))) return;
+#endif
     if (obb_separated(g1, p1, q1, g2, p2, q2) || (DEFER_BOX && cv_defer(s, pair))) return;
     CSink o;
     box_pair(g1, t1, p1, q1, g2, p2, q2, o);

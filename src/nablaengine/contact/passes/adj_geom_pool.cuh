@@ -10,7 +10,14 @@
 #define AGP_BB_PAIR(pair) (AGP_BB_ON && (pair) < NPAIR && c_gtype[PG1(pair)] == 3 && c_gtype[PG2(pair)] == 3)
 #define AGP_CB_PAIR(pair) (AGP_CB_ON && (pair) < NPAIR && (c_gtype[PG1(pair)] == 1 || c_gtype[PG1(pair)] == 2) && c_gtype[PG2(pair)] == 3)
 #define AGP_PAIR(pair) (AGP_BB_PAIR(pair) || AGP_CB_PAIR(pair))
-#define AGP_RW 100  // 0: dist, 1..3: pos, 4..12: fr, 13: ok (1 / -1), 14: br, 16..99: 12 * 7 pose tangents
+// 0: dist, 1..3: pos, 4..12: fr, 13: ok (1 / -1), 14: br, 16..99: 12 * 7 pose tangents, with smooth surfaces 100..103: the contact's point
+#if FEAT_SURFACES
+#define AGP_RW SURF_RW
+#define AGP_SLOT(J) (SURF_PAIR(J[1]) ? J[2] | (J[3] + 1) << 8 : J[2])  // (surf_slot: the point from the record)
+#else
+#define AGP_RW 100
+#define AGP_SLOT(J) J[2]
+#endif
 #if AGP_ON
 // (forest_engine.adj_geom_pool) pool buffers carved from dk_agp_buf (reserved at trace time):
 //   cnt[0]: queued BB contacts, cnt[1]: queued CB contacts, cnt[2]: total res slots allocated (<= cap = wk * MAXCON)
@@ -20,7 +27,12 @@ __device__ AgpPool g_agp;
 #endif
 // @section dev
 #if AGP_ON
-__global__ void k_agp_set(AgpPool p) { g_agp = p; p.cnt[0] = p.cnt[1] = p.cnt[2] = 0; }
+__global__ void k_agp_set(AgpPool p) {
+  g_agp = p; p.cnt[0] = p.cnt[1] = p.cnt[2] = 0;
+#if FEAT_SURFACES
+  g_surfy = p.res + 100;
+#endif
+}
 
 static inline long long agp_bytes(int nw, int nsub) {
   auto al = [](long long x) { return (x + 255) & ~(long long)255; };
@@ -55,7 +67,7 @@ __device__ __forceinline__ void agp_bb_run(AgpS& s, int tid) {
   (void)s;
   const int ci = tid / 12, j = tid - 12 * ci;
   const int* J = g_agp.job_bb + 4 * (size_t)ci;
-  const int wk = J[0], pair = J[1], slot = J[2], rslot = J[3];
+  const int wk = J[0], pair = J[1], slot = AGP_SLOT(J), rslot = J[3];
   const float* P = AGP_POSE(wk);
   const float (*gx)[3] = reinterpret_cast<const float (*)[3]>(P);
   const float (*gq)[4] = reinterpret_cast<const float (*)[4]>(P + 3 * NGEOMC);
@@ -130,7 +142,7 @@ __device__ __forceinline__ void agp_cb_run(AgpS& s, int tid) {
   (void)s;
   const int ci = tid / 12, j = tid - 12 * ci;
   const int* J = g_agp.job_cb + 4 * (size_t)ci;
-  const int wk = J[0], pair = J[1], slot = J[2], rslot = J[3];
+  const int wk = J[0], pair = J[1], slot = AGP_SLOT(J), rslot = J[3];
   const float* P = AGP_POSE(wk);
   const float (*gx)[3] = reinterpret_cast<const float (*)[3]>(P);
   const float (*gq)[4] = reinterpret_cast<const float (*)[4]>(P + 3 * NGEOMC);

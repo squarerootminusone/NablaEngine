@@ -80,6 +80,13 @@ __device__ void cb_point_t(const T* cp, const T* axisw, T hl, const T* bp, const
 template <class T>
 __device__ int cb_slot_t(int t1, int slot, const T* p1, const T* a1, const float* sz1, const T* p2, const T* R2,
                          const float* sz2, T* dist, T* pos, T* nrm) {
+#if FEAT_SURFACES
+  if (const int sc = surf_of(sz2); sc >= 0) {
+    const int ok = surf_slot<T, RF>(sc, t1, slot, p1, a1, sz1, p2, R2, dist, pos, nrm);
+    for (int k = 0; k < 3; k++) nrm[k] = -nrm[k];
+    return ok;
+  }
+#endif
   T Z[3] = {T(sz2[0]), T(sz2[1]), T(sz2[2])};
   if (t1 == 1) {
     if (slot != 0) return 0;

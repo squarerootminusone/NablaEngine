@@ -476,7 +476,7 @@ _PHASE2_NEW = _PHASE2 + ("    geom_poses(s, lane);  // (forest_engine.dent: the 
 _CCD_SIG = "__global__ void k_ccd(const int2* cvq, const int* cvn, int cap, Hand* work, const float* fric) {\n"
 _CCD_SIG_NEW = ("__global__ void k_ccd(const int2* cvq, const int* cvn, int cap, Hand* work, const float* fric,\n"
                 "                      const float* qpos) {  // (forest_engine.dent: qpos for the modes)\n")
-_CCD_N = "  if (!o.n) return;\n  const int c0 = atomicAdd(&g.ncon, o.n);\n"
+_CCD_N = "  if (!o.n) CCD_NEXT;\n  const int c0 = atomicAdd(&g.ncon, o.n);\n"
 _CCD_N_NEW = ("  if (DENT_PAIR(pair)) {  // (forest_engine.dent) the modes' displacement; contacts they open dropped\n"
               "    const float* qw = qpos + (size_t)w * NQ;\n    int n = 0;\n"
               "    for (int j = 0; j < o.n; j++) {\n"

@@ -148,6 +148,7 @@ def cuda_source(m, max_contacts=None, terrain=None, max_rows=None, params=None, 
     src = body_params.engine(src, m, params)
     from nablaengine.contact.terrain import foot_offset
     src = foot_offset.engine(src, m, params, terrain)
+    src = surface.engine(src, m)
     from nablaengine.contact.passes import adj_geom_pool
     src = adj_geom_pool.apply(src, m, terrain=terrain, surrogate=bool(surrogate), noslip=noslip.enabled(m))
     if params and "object_size" in params.fields:
@@ -161,7 +162,6 @@ def cuda_source(m, max_contacts=None, terrain=None, max_rows=None, params=None, 
     from nablaengine.components.bodies import free_gyro
     src = free_gyro.apply(src, m)
     src = margin.engine(src, m)
-    src = surface.engine(src, m)
     src = dent.engine(src, m)
     return rows4095.apply(src, _mc, _nefc) if rows4095.needed(_nefc) else con512.apply(src, _mc)
 

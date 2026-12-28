@@ -36,9 +36,10 @@ def enabled():
 
 def pairs(m):
     """True when DK_ADJ_GEOM_POOL=1 and forest model m has pairs for it (then the tape holds the geoms' poses: tape.py)."""
-    if not enabled() or m.nv > 64:
-        return False
+    from nablaengine.contact.friction import noslip
     from nablaengine.model import topology
+    if not enabled() or noslip.enabled(m):
+        return False
     return bool(topology.box_prim(m) or topology.has_sphere_box(m) or topology.has_capsule_box(m))
 
 
@@ -114,10 +115,10 @@ def apply(src, m, terrain=None, surrogate=False, noslip=False):
                                 "AGP_CB_ON", "capbox")
 
     # 5. Add s.agp_wk to struct Adj and populate in k_adjoint's substep loop
-    hdr_field = "  int hdr;  // the record's header: ncon | nefc << 8 | nlim << 18 | niter << 24\n"
-    if src.count(hdr_field) != 1:
+    hdr_field = re.findall(r"  int hdr;  // the record's header: [^\n]*\n", src)  # (nv128 has its own comment there)
+    if len(hdr_field) != 1:
         raise RuntimeError("adj_geom_pool: Adj::hdr not found once")
-    src = src.replace(hdr_field, hdr_field + "  int agp_wk;  // (adj_geom_pool) the record's index w * nsub + k\n", 1)
+    src = src.replace(hdr_field[0], hdr_field[0] + "  int agp_wk;  // (adj_geom_pool) the record's index w * nsub + k\n", 1)
 
     r_set = "    const size_t r = (size_t)w * nsub + k;\n"
     if src.count(r_set) != 1:
@@ -180,12 +181,20 @@ def apply(src, m, terrain=None, surrogate=False, noslip=False):
 
     # 7. Emit pool kernels right before k_adjoint
     pool_code = POOL_DEVICE.replace("@ROW_ZONE@\n", row_zone)
+    fields, loads = "", ""  # what k_agp_prep's state needs besides the header, the contacts and the zone bits
+    if m.nv > 64:  # (nv128: the active limits are counted in the record's reserved word, not in its header)
+        from nablaengine.engine.capacity import nv128
+        if len(nv128.NLIM_RE.findall(pool_code)) != 1:
+            raise RuntimeError("adj_geom_pool: k_agp_prep's nlim not found once")
+        pool_code = nv128.NLIM_RE.sub("s.nlimw", pool_code)
+        fields, loads = " int nlimw;", nv128.PRE_NLIM
     if "s.q" in row_zone:  # (tendon limits: whether a row is there depends on the pose)
-        for old, new in ((" int hdr; };\n", " int hdr; float q[NQ]; };\n"),
-                         ("  if (lane == 0) s.hdr = ", "  for (int i = lane; i < NQ; i += 32) s.q[i] = __ldcs(rec + OFF_QPOS + i);\n  if (lane == 0) s.hdr = ")):
-            if pool_code.count(old) != 1:
-                raise RuntimeError("adj_geom_pool: k_agp_prep's state not found once")
-            pool_code = pool_code.replace(old, new)
+        fields += " float q[NQ];"
+        loads += "  for (int i = lane; i < NQ; i += 32) s.q[i] = __ldcs(rec + OFF_QPOS + i);\n"
+    for old, new in ((" int hdr; };\n", f" int hdr;{fields} }};\n"), ("  if (lane == 0) s.hdr = ", loads + "  if (lane == 0) s.hdr = ")):
+        if pool_code.count(old) != 1:
+            raise RuntimeError("adj_geom_pool: k_agp_prep's state not found once")
+        pool_code = pool_code.replace(old, new)
     k_decl = "__global__ void k_adjoint("
     if src.count(k_decl) != 1:
         raise RuntimeError("adj_geom_pool: k_adjoint declaration not found once")

@@ -116,24 +116,27 @@ def main():
     ap.add_argument("--batch", type=int, default=256)
     ap.add_argument("--device", default="cpu")
     ap.add_argument("--no-jax", action="store_true")
+    ap.add_argument("--no-torch", action="store_true")
     ap.add_argument("--tol", type=float, default=2e-5)
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--out", default=None)
     a = ap.parse_args()
 
-    import torch
     from nablaengine import envs
-    from nablaengine.envs.ops import TorchOps
     names = a.tasks.split(",") if a.tasks else envs.tasks()
-    ot = TorchOps(a.device)
+    backends = {}
+    if not a.no_torch:
+        import torch
+        from nablaengine.envs.ops import TorchOps
+        ot = TorchOps(a.device)
 
-    def fr_torch(loss, q, v):
-        q, v = q.clone().requires_grad_(True), v.clone().requires_grad_(True)
-        L, d = loss(q, v)
-        gq, gv = torch.autograd.grad(L, (q, v))
-        return ({n: x.detach().double().cpu().numpy() for n, x in d.items()}, gq.double().cpu().numpy(),
-                gv.double().cpu().numpy())
-    backends = {"torch": (ot, lambda x: torch.as_tensor(x, dtype=torch.float32, device=ot.device), fr_torch)}
+        def fr_torch(loss, q, v):
+            q, v = q.clone().requires_grad_(True), v.clone().requires_grad_(True)
+            L, d = loss(q, v)
+            gq, gv = torch.autograd.grad(L, (q, v))
+            return ({n: x.detach().double().cpu().numpy() for n, x in d.items()}, gq.double().cpu().numpy(),
+                    gv.double().cpu().numpy())
+        backends["torch"] = (ot, lambda x: torch.as_tensor(x, dtype=torch.float32, device=ot.device), fr_torch)
     if not a.no_jax:
         import jax
         import jax.numpy as jnp

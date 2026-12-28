@@ -232,7 +232,7 @@ def stage1():
 _OPTIONAL_STAGES = (
     *range(2, 16), *range(17, 39),
 )
-_REQUIRED_STAGES = (*range(39, 47), 53, 90)  # 47-52: the tracker's Play2Perfect steps; 90: engine capacity tests
+_REQUIRED_STAGES = (*range(39, 47), 53, 54, 90)  # 47-52: the tracker's Play2Perfect steps; 90: engine capacity tests
 
 
 _STAGE_GROUP = {
@@ -253,6 +253,7 @@ _STAGE_GROUP = {
     'scenes22': 'hands',
     'scenes23': 'hands',
     'scenes25': 'hands',
+    'scenes54': 'hands',
     'scenes6': 'terrain',
     'scenes9': 'terrain',
     'scenes10': 'terrain',

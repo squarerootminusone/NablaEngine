@@ -55,12 +55,12 @@ link's mesh, hollows included (it need not be convex). In the MJCF it is a box a
 and equal links can share a grid. Of two surfaces the first geom gives the distance and the second the point, so the
 thinner or sharper shape goes second. A box fixed to the world, such as a table, gives the distance itself. With
 `object_size` an object's geom can have a list of surfaces (`FILE LINK 1; FILE LINK 1; ...`), and its on flag picks one
-per world (1 the first). MuJoCo has no such shape, so it is checked against dense samples of the grid and, for
-gradients, against finite differences of whole steps in float64. Where a part is so thin that a contact reaches its
-middle (the distance's slope is under one half) there is no clear way out: the gradient then keeps the contact's
-direction fixed. On four robot hands 81 to 96% of the worlds agree within 1%, over 99% with capsules and boxes. A G1
-with two such hands takes 12 to 14% longer per step (forward + backward) than with capsules and boxes (GH200, float32,
-1,024 worlds). Not with it: terrain, planes and spheres. Models without surfaces keep their results bit for bit.
+per world (1 the first). MuJoCo has no such shape, so parity step 54 gives MuJoCo C this one as a collision function
+(`parity/hoi/surfaces.py`) and compares everything after the contact, gradients included; the contacts themselves are
+checked against MuJoCo C's own on shapes both know. Inside a part thinner than the contact is deep the grid's direction
+turns over, so past its middle the other shape's skin gives the direction. On skin that is flat for the other shape a
+contact point stays on a 1 mm raster of its shape's frame, so it moves with that shape. A fixed box has 3 mm round edges
+for a surface. Not with it: terrain, planes and spheres. Models without surfaces keep their results bit for bit.
 
 The engine does not take ball joints, more than 128 bodies or dofs, or height fields as contact-pair geoms. Height
 fields go through a terrain build ([terrain.md](terrain.md)), or

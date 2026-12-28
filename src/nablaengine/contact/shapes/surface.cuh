@@ -11,20 +11,30 @@
 #define SURF_MAXC 4       // contacts of a pair, at most
 #define SURF_DIRS 32      // the map of the skin's reach by direction has SURF_DIRS^2 cells
 #ifndef SURF_WALK
-#define SURF_WALK 24      // Newton steps, at most
+#define SURF_WALK (sizeof(float) > 4 ? 100 : 24)  // Newton steps, at most
 #endif
 #define SURF_LANES 4      // lanes that search a pair together, each with one walk (surf_lanes)
 #define SURF_FEAT 20      // the starts at a box's 8 corners and 12 edges; then the seeds
 #define SURF_SAME 3e-3f   // two contacts closer than this are one (m)
 #define SURF_APART 8e-3f  // starts are this far apart (m), or a seed gap where that is less
 #define SURF_BEND 5.f     // 1/m: least curvature a Newton step assumes
-#define SURF_FLAT 5.f     // 1/m: on flatter skin a contact point slides with the pose as on this one (the adjoint)
-#define SURF_STILL 5e-6f  // two surfaces: along a direction flatter than SURF_BEND a point moves only if that gains this depth (m)
+#define SURF_STILL 5e-6f  // along a direction flatter than SURF_BEND a point moves only if that gains this depth (m)
+// a search first takes short steps, as on skin bent at least this much: longer ones over bumpy skin end at another point after a
+// nudge of 1e-7 m. From its first step under SURF_CLOSE on they are Newton's own
+#define SURF_CALM 80.f    // 1/m
+#define SURF_STEP 2e-3f   // m, the longest
+#define SURF_CLOSE 2e-4f  // m
+// where a search ends: a step that wins less than SURF_WIN / 2 (m) or moves less than SURF_MOVE (m), a point this near its skin; in
+// double precision it goes on to the end, so that its derivative is that of the smallest distance
+#define SURF_WIN (sizeof(float) > 4 ? 1e-15f : 4e-9f)
+#define SURF_MOVE (sizeof(float) > 4 ? 1e-10f : 1e-6f)
+#define SURF_SKIN (sizeof(float) > 4 ? 1e-9f : 2e-5f)
+#define SURF_RASTER 1e-3f // a point on flat skin is held on lines this far apart (m, surf_hold1)
+#define SURF_REST (sizeof(float) > 4 ? 1e-10f : 3e-5f)  // a held point is done after a step shorter than this (m); the next one would be about its square
 #define SURF_WIDE 2e-4f   // two surfaces: starts this close to touching may be taken for their distance from the others (m),
 #ifndef SURF_NEAR
 #define SURF_NEAR 1e-3f   // those this close for half of it: the skin next to a start can be lower, as at a claw's tip
 #endif
-#define SURF_CLEAR 0.5f   // the least slope of the distance (1 at the skin, 0 in the middle of a thin part) with a clear way out (the adjoint)
 typedef int surf_c;
 struct SurfLink { int at, nx, ny, nz; float lx, ly, lz, h, ih, unit; int seed, nseed; float gap; int group, reach; float flip; };
 @TABLES@
@@ -164,24 +174,31 @@ __device__ __forceinline__ float surf_val(const SurfLink& G, const float* x) {
   return SM(v, G.unit);
 }
 
-// a fixed box as the link of a pair: a row with h 0 and its half sizes at lx; the distance to it at x and its slope
-__device__ __forceinline__ float surf_box(const SurfLink& G, const float* x, float* g) {
-  const float q[3] = {SA(fabsf(x[0]), -G.lx), SA(fabsf(x[1]), -G.ly), SA(fabsf(x[2]), -G.lz)}, w = fmaxf(q[0], fmaxf(q[1], q[2]));
-  float d = w;
-  if (w <= 0.f) {  // inside: the nearest side
+// a fixed box as the link of a pair: a row with h 0 and its half sizes at lx; the distance to it at x, its slope and second derivatives
+// (H, if any). Its edges are round (SURF_EDGE): below a sharp one the nearest side changes at once, and with it the direction
+#define SURF_EDGE 3e-3f  // m
+__device__ __forceinline__ float surf_box(const SurfLink& G, const float* x, float* g, float* H = nullptr) {
+  const float r = fminf(SURF_EDGE, SM(0.5f, fminf(G.lx, fminf(G.ly, G.lz))));
+  const float q[3] = {SA(SA(fabsf(x[0]), -G.lx), r), SA(SA(fabsf(x[1]), -G.ly), r), SA(SA(fabsf(x[2]), -G.lz), r)}, w = fmaxf(q[0], fmaxf(q[1], q[2]));
+  float d = w, i = 0.f;
+  if (w <= 0.f) {  // deep inside: the nearest side
     const int a = q[2] == w ? 2 : q[1] == w ? 1 : 0;
     for (int k = 0; k < 3; k++) g[k] = k == a ? copysignf(1.f, x[k]) : 0.f;
   } else {
     for (int k = 0; k < 3; k++) g[k] = fmaxf(q[k], 0.f);
     d = __fsqrt_rn(surf_dot(g, g));
-    const float i = __fdiv_rn(1.f, d);
+    i = __fdiv_rn(1.f, d);
     for (int k = 0; k < 3; k++) g[k] = copysignf(SM(g[k], i), x[k]);
   }
-  return d;
+  if (H) {
+    for (int k = 0; k < 3; k++) H[k] = q[k] > 0.f ? SM(i, SA(1.f, -SM(g[k], g[k]))) : 0.f;
+    H[3] = -SM(i, SM(g[0], g[1])); H[4] = -SM(i, SM(g[0], g[2])); H[5] = -SM(i, SM(g[1], g[2]));
+  }
+  return SA(d, -r);
 }
 __device__ __forceinline__ float surf_link_at(const SurfLink& G, const float* x, float* g, float* H) {
 #if SURF_FLATS
-  if (G.h == 0.f) { for (int k = 0; k < 6; k++) H[k] = 0.f; return surf_box(G, x, g); }
+  if (G.h == 0.f) return surf_box(G, x, g, H);
 #endif
   return surf_at(G, x, g, H);
 }
@@ -247,13 +264,30 @@ __device__ __forceinline__ float surf_inv(float A, float B, float C, float least
   I[0] = SM(B, d); I[1] = SM(A, d); I[2] = -SM(C, d);
   return lo;
 }
+// surf_inv for slopes f along the two directions, each main direction for itself: one with less curvature than `least` counts as
+// `least`, or is left out (0) if the way along it gains less than `still`. Returns the smaller curvature
+__device__ __forceinline__ float surf_inv2(float A, float B, float C, float least, float still, const float* f, float* I) {
+  const float h = SM(0.5f, SA(A, -B)), c = SM(0.5f, SA(A, B)), r = __fsqrt_rn(SF(h, h, SM(C, C)));
+  // half the turned part of the matrix over r: the main directions are at 1/2 +- it
+  const float i = r > 1e-6f ? __fdiv_rn(0.5f, r) : 0.f, p = SM(h, i), q = SM(C, i);
+  const float up = SF(SF(f[0], f[0], -SM(f[1], f[1])), p, SM(SM(2.f, q), SM(f[0], f[1]))), f2 = SM(0.5f, SF(f[0], f[0], SM(f[1], f[1])));
+  float v[2];
+  for (int k = 0; k < 2; k++) {  // the direction of more curvature (k 0), of less; w: the slope along it, squared
+    const float l = k ? SA(c, -r) : SA(c, r), w = fmaxf(k ? SA(f2, -up) : SA(f2, up), 0.f);
+    v[k] = l >= least ? __fdiv_rn(1.f, l) : w > SM(still, least) ? __fdiv_rn(1.f, least) : 0.f;
+  }
+  const float a = SM(0.5f, SA(v[0], v[1])), b = SA(v[0], -v[1]);
+  I[0] = SF(b, p, a); I[1] = SF(-b, p, a); I[2] = SM(b, q);
+  return SA(c, -r);
+}
 // what a move of the point costs: the directions it may take in the link (D, at most 3) and the inverse of the second derivatives
 // (lo: the least one across a capsule's axis or along a box's free axes, before it is raised)
-struct SurfStep { int n, k[3]; float D[3][3], I[3], b[2], s, lo; };
-// a box at y: along its free axes (not where the box's side stops the way down); a capsule: along its axis and around it
-__device__ __forceinline__ void surf_step(const SurfPose& o, const float* y, const float* g, const float* H, float least, SurfStep* S) {
+struct SurfStep { int n, k[3]; float D[3][3], I[3], b[2], s, lo, C[3]; };  // (C: the curvatures; a capsule: C[0], along its axis)
+// a box at y: along its free axes (not where the box's side stops the way down, nor those y[3] holds: a bit each); a capsule: along its
+// axis and around it. least, still, whole: as for surf_step2
+__device__ __forceinline__ void surf_step(const SurfPose& o, const float* y, const float* g, const float* H, float least, float still, SurfStep* S, bool whole = false) {
   float h0[3], h1[3], h2[3];
-  S->n = 0; S->s = S->lo = 0.f;
+  S->n = 0; S->s = 0.f; S->lo = 1e9f;
   if (o.r > 0.f) {
     const float *e = y + 3, a[3] = {o.M[2], o.M[5], o.M[8]}, q = surf_dot(g, a);
     const bool m = fabsf(e[0]) < 0.6f;  // two directions across e
@@ -266,34 +300,44 @@ __device__ __forceinline__ void surf_step(const SurfPose& o, const float* y, con
     float* w = S->D[1];
     w[0] = SF(e[1], t[2], -SM(e[2], t[1])); w[1] = SF(e[2], t[0], -SM(e[0], t[2])); w[2] = SF(e[0], t[1], -SM(e[1], t[0]));
     surf_mul(H, t, h0); surf_mul(H, w, h1);
-    const float r = __fdiv_rn(fmaxf(surf_dot(g, e), 0.2f), o.r);
-    S->lo = surf_inv(SA(surf_dot(t, h0), r), SA(surf_dot(w, h1), r), surf_dot(t, h1), fminf(least, SM(0.5f, r)), S->I);
+    const float r = __fdiv_rn(whole ? surf_dot(g, e) : fmaxf(surf_dot(g, e), 0.2f), o.r);
+    S->lo = surf_inv(SA(surf_dot(t, h0), r), SA(surf_dot(w, h1), r), surf_dot(t, h1), whole ? least : fminf(least, SM(0.5f, r)), S->I);
     S->n = 2;
     if (o.b[2] > 1e-6f && !((y[2] >= o.b[2] && q <= 0.f) || (y[2] <= -o.b[2] && q >= 0.f))) {
       for (int k = 0; k < 3; k++) S->D[2][k] = a[k];
       surf_mul(H, a, h2);
       const float b0 = surf_dot(a, h0), b1 = surf_dot(a, h1);
       S->b[0] = SF(S->I[0], b0, SM(S->I[2], b1)); S->b[1] = SF(S->I[2], b0, SM(S->I[1], b1));
-      S->s = __fdiv_rn(1.f, fmaxf(SA(surf_dot(a, h2), -SF(b0, S->b[0], SM(b1, S->b[1]))), least));
+      const float c = SA(surf_dot(a, h2), -SF(b0, S->b[0], SM(b1, S->b[1]))), f = SA(q, -SF(surf_dot(g, t), S->b[0], SM(surf_dot(g, w), S->b[1])));
+      S->C[0] = c;
+      S->s = c >= least ? __fdiv_rn(1.f, c) : SM(f, f) > SM(still, least) ? __fdiv_rn(1.f, least) : 0.f;
       S->n = 3;
     }
     return;
   }
   bool to[3];
+  const int held = (int)y[3];
+  int side = -1;
+  float low = 1e9f;
   for (int k = 0; k < 3; k++) {
-    const float a[3] = {o.M[k], o.M[3 + k], o.M[6 + k]}, q = surf_dot(g, a);
+    const float a[3] = {o.M[k], o.M[3 + k], o.M[6 + k]}, q = surf_dot(g, a), l = fabsf(q);
     to[k] = !(o.b[k] <= 1e-6f || (y[k] >= o.b[k] && q <= 0.f) || (y[k] <= -o.b[k] && q >= 0.f));
-    S->n += to[k];
+    if (fabsf(y[k]) >= o.b[k] && !(held >> k & 1) && l < low) { low = l; side = k; }
   }
+  // the point stays on the box's surface where the way down goes on inside it, as when it holds a thin part whole: on the side that pulls least
+  if (to[0] && to[1] && to[2]) for (int k = 0; k < 3; k++) if (k == side) to[k] = false;
+  for (int k = 0; k < 3; k++) { to[k] = to[k] && !(held >> k & 1); S->n += to[k]; }
   S->k[0] = to[0] ? 0 : to[1] ? 1 : 2; S->k[1] = to[0] && to[1] ? 1 : 2; S->k[2] = 2;
   for (int j = 0; j < 3; j++) { S->D[0][j] = surf_pick(o.M + 3 * j, S->k[0]); S->D[1][j] = surf_pick(o.M + 3 * j, S->k[1]); S->D[2][j] = o.M[3 * j + 2]; }
+  const float f[2] = {surf_dot(g, S->D[0]), surf_dot(g, S->D[1])};
   if (S->n == 1) {
     surf_mul(H, S->D[0], h0);
-    S->lo = surf_dot(S->D[0], h0);
-    S->I[0] = __fdiv_rn(1.f, fmaxf(S->lo, least)); S->I[1] = S->I[2] = 0.f;
+    S->lo = S->C[0] = surf_dot(S->D[0], h0);
+    S->I[0] = S->lo >= least ? __fdiv_rn(1.f, S->lo) : SM(f[0], f[0]) > SM(still, least) ? __fdiv_rn(1.f, least) : 0.f; S->I[1] = S->I[2] = 0.f;
   } else if (S->n == 2) {
     surf_mul(H, S->D[0], h0); surf_mul(H, S->D[1], h1);
-    S->lo = surf_inv(surf_dot(S->D[0], h0), surf_dot(S->D[1], h1), surf_dot(S->D[0], h1), least, S->I);
+    S->C[0] = surf_dot(S->D[0], h0); S->C[1] = surf_dot(S->D[1], h1); S->C[2] = surf_dot(S->D[0], h1);
+    S->lo = surf_inv2(S->C[0], S->C[1], S->C[2], least, still, f, S->I);
   }
 }
 // the move t along S->D that takes slopes f along them to zero
@@ -305,75 +349,140 @@ __device__ __forceinline__ void surf_solve(const SurfPose& o, const SurfStep& S,
   if (S.n > 1) t[1] = (f0 * S.I[2] + f1 * S.I[1]) * -1.f;
   if (o.r > 0.f && S.n == 3) { t[0] = t[0] - t[2] * S.b[0]; t[1] = t[1] - t[2] * S.b[1]; }
 }
+// the point z moved by q t (fall: what it gains at first); returns the longest way it went along one direction. Where a side of the box
+// (a capsule's end) stops one direction short, the others go to the lowest point for that
+__device__ __forceinline__ float surf_move(const SurfPose& o, const SurfStep& S, const float* f, float* t, float q, float least, float most, float* z, float* fall) {
+  float move = 0.f, down = 0.f;
+  if (o.r > 0.f) {
+    const float u = fminf(fmaxf(SF(q, t[2], z[2]), -o.b[2]), o.b[2]), w = __fdiv_rn(-q, o.r);
+    if (S.n == 3) {
+      const float d = SA(SM(q, t[2]), SA(z[2], -u));
+      if (fabsf(d) > SURF_MOVE) for (int k = 0; k < 2; k++) t[k] = SF(__fdiv_rn(d, q), S.b[k], t[k]);
+    }
+    move = fmaxf(fabsf(SA(u, -z[2])), SM(q, fmaxf(fabsf(t[0]), fabsf(t[1]))));
+    down = SF(SA(u, -z[2]), f[2], SM(q, SF(f[0], t[0], SM(f[1], t[1]))));
+    z[2] = u;
+    for (int k = 0; k < 3; k++) z[3 + k] = SF(w, SF(S.D[0][k], t[0], SM(S.D[1][k], t[1])), z[3 + k]);
+    const float i = __fdiv_rn(1.f, __fsqrt_rn(surf_dot(z + 3, z + 3)));
+    for (int k = 3; k < 6; k++) z[k] = SM(z[k], i);
+  } else {
+    float d[2] = {SM(q, t[0]), SM(q, t[1])};
+    if (S.n == 2) {
+      float c[2];
+      for (int j = 0; j < 2; j++) {
+        const float v = surf_pick(z, S.k[j]), b = surf_pick(o.b, S.k[j]);
+        c[j] = SA(fminf(fmaxf(SA(v, d[j]), -b), b), -v);
+      }
+      const bool c0 = fabsf(SA(c[0], -d[0])) > SURF_MOVE, c1 = fabsf(SA(c[1], -d[1])) > SURF_MOVE;
+      if (c0 && !c1) d[1] = fminf(fmaxf(__fdiv_rn(-SF(S.C[2], c[0], f[1]), fmaxf(S.C[1], least)), -most), most);
+      if (c1 && !c0) d[0] = fminf(fmaxf(__fdiv_rn(-SF(S.C[2], c[1], f[0]), fmaxf(S.C[0], least)), -most), most);
+    }
+    for (int k = 0; k < 3; k++) {
+      const int j = S.n > 0 && S.k[0] == k ? 0 : S.n > 1 && S.k[1] == k ? 1 : -1;
+      if (j < 0) continue;
+      const float n = fminf(fmaxf(SA(z[k], j ? d[1] : d[0]), -o.b[k]), o.b[k]);
+      move = fmaxf(move, fabsf(SA(n, -z[k])));
+      down = SF(SA(n, -z[k]), surf_pick(f, j), down);
+      z[k] = n;
+    }
+  }
+  *fall = down;
+  return move;
+}
+__device__ __forceinline__ void surf_moves(const SurfPose& o, const SurfStep& S, const float* g, float* f, float* t) {  // slopes and Newton's step
+  RF F[3], T_[3] = {RF(0.f), RF(0.f), RF(0.f)};
+  for (int k = 0; k < 3; k++) { f[k] = k < S.n ? surf_dot(g, S.D[k]) : 0.f; F[k] = RF(f[k]); }
+  surf_solve(o, S, F, T_);
+  for (int k = 0; k < 3; k++) t[k] = T_[k].v;
+}
+// (by value: with the point written through a pointer nvcc 12.9 takes it for undefined where the adjoint uses it, and puts NaN there)
+struct SurfEnd { float y[6], d; };
+#define SURF_ON_RASTER(v) SM(floorf(SF(v, 1.f / SURF_RASTER, 0.5f)), SURF_RASTER)
+// where the skin is flat for the other shape, along one direction or both, a point found by a search lies anywhere: its place hangs on
+// the whole way there. Once close it goes to the next line of a raster in the shape's frame (flat both ways: to the next crossing) and is held
+// there, and so moves with its shape; along the other direction it is again the lowest point. A box: y[3] has a bit for each
+// coordinate held (the second one too where the way left is flat); a capsule: held along its axis where it is flat
+// (S: the walk's last look at the skin; returns whether there is a way left to go)
+__device__ __forceinline__ bool surf_hold1(const SurfPose& o, const SurfStep& S, float* y) {
+  if (o.r > 0.f) { y[2] = fminf(fmaxf(SURF_ON_RASTER(y[2]), -o.b[2]), o.b[2]); return true; }
+  const int k0 = S.k[0], k1 = S.k[1];
+  if (S.n == 0) return false;
+  const bool both = S.n == 2 && SA(SA(S.C[0], S.C[1]), -S.lo) < SURF_BEND;
+  const float p = SA(S.lo, -S.C[0]), q = SA(S.lo, -S.C[1]);
+  const bool big = fabsf(p) > fabsf(q);  // the flat direction: along k0 and k1
+  const float e0 = S.n == 1 ? 1.f : big ? S.C[2] : q, e1 = S.n == 1 ? 0.f : big ? p : S.C[2];
+  const bool one = fabsf(e0) >= fabsf(e1);
+  const int a = one ? k0 : k1, b = one ? k1 : k0;
+  const float ya = surf_pick(y, a), ra = SURF_ON_RASTER(ya), ea = one ? e0 : e1, s = fabsf(ea) > 1e-20f ? __fdiv_rn(SA(ra, -ya), ea) : 0.f;
+  for (int k = 0; k < 3; k++) {
+    float v = y[k];
+    if (k == a) v = ra;
+    else if (k == b && both) v = SURF_ON_RASTER(v);
+    else if (k == b && S.n == 2) v = SF(s, one ? e1 : e0, v);
+    y[k] = fminf(fmaxf(v, -o.b[k]), o.b[k]);
+  }
+  y[3] = (int)y[3] | 1 << a | (both ? 1 << b : 0);
+  return S.n == 2 && !both;
+}
 // from start s down to a smallest distance (returned), its point in y; gives up where it stays far above lim
 __device__ __forceinline__ float surf_walk(const SurfLink& G, const SurfPose& o, int s, float lim, float* y) {
-  float z[6] = {0.f, 0.f, 0.f, 0.f, 0.f, 0.f}, best = 1e9f, x[3], g[3], H[6], most = fminf(1e-2f, G.gap), fall = 0.f;
+  float z[6] = {0.f, 0.f, 0.f, 0.f, 0.f, 0.f}, best = 1e9f, x[3], g[3], H[6], most = fminf(SURF_STEP, G.gap), fall = 0.f;
+  bool close = false, flat = false, held = false, again = false;  // (again: the point did not move, look at it as a close one)
+  SurfStep S;
   surf_start(G, o, s, z);
   for (int k = 0; k < 6; k++) y[k] = z[k];
   for (int it = 0; it < SURF_WALK; it++) {
     surf_point(o, z, x);
     const float v = surf_at(G, x, g, H);
-    if (v < best) {
-      const bool same = it > 0 && SA(best, -v) < 1e-9f;
+    bool end, rest = false;  // done; at rest but for the small step just made
+    if (v < best || again) {
+      end = it > 0 && !again && SA(best, -v) < 0.25f * SURF_WIN;
       best = v;
       for (int k = 0; k < 6; k++) y[k] = z[k];
-      if (same) break;
     } else {  // too far: back to the lowest point of the parabola through both distances and the slope at the first (fall: along the step)
       most = SM(most, 0.5f);
-      if (most < 2e-5f) break;
-      const float a = fminf(fmaxf(__fdiv_rn(SM(-0.5f, fall), fmaxf(SA(SA(v, -best), -fall), 1e-12f)), 0.1f), 0.6f);
-      fall = SM(fall, a);
-      for (int k = 0; k < 6; k++) z[k] = SF(a, SA(z[k], -y[k]), y[k]);
-      if (o.r > 0.f) {
-        const float i = __fdiv_rn(1.f, fmaxf(__fsqrt_rn(surf_dot(z + 3, z + 3)), 1e-9f));
-        for (int k = 3; k < 6; k++) z[k] = SM(z[k], i);
-      }
-      continue;
-    }
-    if (it == 1 && v > SA(lim, 1e-2f)) break;
-    SurfStep S;
-    float f[3], t[3] = {0.f, 0.f, 0.f};
-    surf_step(o, z, g, H, SURF_BEND, &S);
-    if (!S.n) break;
-    for (int k = 0; k < 3; k++) f[k] = k < S.n ? surf_dot(g, S.D[k]) : 0.f;
-    if (o.r == 0.f && S.n == 3) for (int k = 0; k < 3; k++) t[k] = SM(-4e-3f, f[k]);  // (inside the box)
-    else {
-      RF F[3], T_[3] = {RF(0.f), RF(0.f), RF(0.f)};
-      for (int k = 0; k < 3; k++) F[k] = RF(f[k]);
-      surf_solve(o, S, F, T_);
-      for (int k = 0; k < 3; k++) t[k] = T_[k].v;
-    }
-    const float l = surf_dot(t, t), q = l > SM(most, most) ? __fdiv_rn(most, __fsqrt_rn(l)) : 1.f;
-    // no contact in reach: still above lim after four times what this step can win (never for the adjoint, its lim is 1e9)
-    if (it > 0 && SF(4.f, surf_dot(f, t), v) > SA(lim, 2e-4f)) break;
-    const bool last = q == 1.f && surf_dot(f, t) > -4e-9f;  // (it wins less than 2 nm: not looked at again)
-    float move = 0.f;
-    fall = 0.f;
-    if (o.r > 0.f) {
-      const float u = fminf(fmaxf(SF(q, t[2], z[2]), -o.b[2]), o.b[2]), w = __fdiv_rn(-q, o.r);
-      move = fmaxf(fabsf(SA(u, -z[2])), SM(q, fmaxf(fabsf(t[0]), fabsf(t[1]))));
-      fall = SF(SA(u, -z[2]), f[2], SM(q, SF(f[0], t[0], SM(f[1], t[1]))));
-      z[2] = u;
-      for (int k = 0; k < 3; k++) z[3 + k] = SF(w, SF(S.D[0][k], t[0], SM(S.D[1][k], t[1])), z[3 + k]);
-      const float i = __fdiv_rn(1.f, __fsqrt_rn(surf_dot(z + 3, z + 3)));
-      for (int k = 3; k < 6; k++) z[k] = SM(z[k], i);
-    } else {
-      for (int k = 0; k < 3; k++) {
-        const int j = S.k[0] == k ? 0 : S.n > 1 && S.k[1] == k ? 1 : S.n > 2 && k == 2 ? 2 : -1;
-        if (j < 0) continue;
-        const float n = fminf(fmaxf(SF(q, surf_pick(t, j), z[k]), -o.b[k]), o.b[k]);
-        move = fmaxf(move, fabsf(SA(n, -z[k])));
-        fall = SF(SA(n, -z[k]), surf_pick(f, j), fall);
-        z[k] = n;
+      end = most < SURF_SKIN;
+      if (!end) {
+        const float a = fminf(fmaxf(__fdiv_rn(SM(-0.5f, fall), fmaxf(SA(SA(v, -best), -fall), 1e-12f)), 0.1f), 0.6f);
+        fall = SM(fall, a);
+        for (int k = 0; k < 6; k++) z[k] = SF(a, SA(z[k], -y[k]), y[k]);
+        if (o.r > 0.f) {
+          const float i = __fdiv_rn(1.f, fmaxf(__fsqrt_rn(surf_dot(z + 3, z + 3)), 1e-9f));
+          for (int k = 3; k < 6; k++) z[k] = SM(z[k], i);
+        }
+        continue;
       }
     }
-    if (last) for (int k = 0; k < 6; k++) y[k] = z[k];
-    if (last || move < 1e-6f) break;
+    if (!end) {
+      if (it == 1 && v > SA(lim, 1e-2f)) break;
+      float f[3], t[3];
+      surf_step(o, z, g, H, close ? SURF_BEND : SURF_CALM, close ? SURF_STILL : SURF_STILL * SURF_BEND / SURF_CALM, &S);
+      if (o.r > 0.f && held && S.n == 3) S.n = 2;
+      flat = o.r > 0.f ? S.n == 3 && S.C[0] < SURF_BEND : S.lo < SURF_BEND;
+      if (!S.n) break;
+      surf_moves(o, S, g, f, t);
+      const float l = surf_dot(t, t), q = l > SM(most, most) ? __fdiv_rn(most, __fsqrt_rn(l)) : 1.f;
+      // no contact in reach: still above lim after four times what this step can win (never for the adjoint, its lim is 1e9)
+      if (it > 0 && SF(4.f, surf_dot(f, t), v) > SA(lim, 2e-4f)) break;
+      const bool near = l < SURF_CLOSE * SURF_CLOSE, more = !close && near, last = !more && q == 1.f && surf_dot(f, t) > -SURF_WIN;  // (it wins less than 2 nm: not looked at again)
+      const float move = surf_move(o, S, f, t, q, close ? SURF_BEND : SURF_CALM, most, z, &fall);
+      again = more && move == 0.f;
+      if (last) for (int k = 0; k < 6; k++) y[k] = z[k];
+      end = last || (!more && move < SURF_MOVE) || (!held && it > SURF_WALK - 5);  // (the last steps are for a held point)
+      rest = close && near;
+      close = close || more;
+    }
+    if (flat && (!held || (S.n == 1 && !(o.r > 0.f))) && best < 0.f && (end || rest)) {  // (0, not lim: the adjoint's walk has another lim and must end at the same point)
+      if (end) for (int k = 0; k < 6; k++) z[k] = y[k];
+      held = close = true;
+      end = !surf_hold1(o, S, z);
+      for (int k = 0; k < 6; k++) y[k] = z[k];
+      if (!end) { best = 1e9f; most = fminf(SURF_STEP, G.gap); }
+    }
+    if (end) break;
   }
   return best;
 }
-// (by value: with the point written through a pointer nvcc 12.9 takes it for undefined where the adjoint uses it, and puts NaN there)
-struct SurfEnd { float y[6], d; };
 __device__ __noinline__ SurfEnd surf_walk_from(surf_c c, SurfPose o, int s, float lim) {
   const SurfLink G = c_surf[c];
   SurfEnd e;
@@ -395,7 +504,7 @@ __device__ __forceinline__ float surf_meet(const SurfLink& G, const SurfLink& K,
   for (int j = 0;; j++) {
     m->b = surf_at(K, y, m->q, m->Q);
     i = __fdiv_rn(1.f, fmaxf(surf_dot(m->q, m->q), 0.25f));
-    if (!back || j == 3 || !(fabsf(m->b) > 2e-5f)) break;
+    if (!back || j == (sizeof(float) > 4 ? 9 : 3) || !(fabsf(m->b) > SURF_SKIN)) break;
     for (int k = 0; k < 3; k++) y[k] = SF(-SM(m->b, i), m->q[k], y[k]);
   }
   surf_point(o, y, x);
@@ -404,26 +513,18 @@ __device__ __forceinline__ float surf_meet(const SurfLink& G, const SurfLink& K,
   m->mu = -SM(surf_dot(m->g, n), i);
   return SF(m->mu, m->b, a);
 }
-// surf_inv for slopes f along the two directions, each main direction for itself: one with less curvature than `least` counts as
-// `least`, or is left out (0) if the way along it gains less than `still`
-__device__ __forceinline__ void surf_inv2(float A, float B, float C, float least, float still, const float* f, float* I) {
-  const float h = SM(0.5f, SA(A, -B)), c = SM(0.5f, SA(A, B)), r = __fsqrt_rn(SF(h, h, SM(C, C)));
-  // half the turned part of the matrix over r: the main directions are at 1/2 +- it
-  const float i = r > 1e-6f ? __fdiv_rn(0.5f, r) : 0.f, p = SM(h, i), q = SM(C, i);
-  const float up = SF(SF(f[0], f[0], -SM(f[1], f[1])), p, SM(SM(2.f, q), SM(f[0], f[1]))), f2 = SM(0.5f, SF(f[0], f[0], SM(f[1], f[1])));
-  float v[2];
-  for (int k = 0; k < 2; k++) {  // the direction of more curvature (k 0), of less; w: the slope along it, squared
-    const float l = k ? SA(c, -r) : SA(c, r), w = fmaxf(k ? SA(f2, -up) : SA(f2, up), 0.f);
-    v[k] = l >= least ? __fdiv_rn(1.f, l) : w > SM(still, least) ? __fdiv_rn(1.f, least) : 0.f;
-  }
-  const float a = SM(0.5f, SA(v[0], v[1])), b = SA(v[0], -v[1]);
-  I[0] = SF(b, p, a); I[1] = SF(-b, p, a); I[2] = SM(b, q);
+// the direction along the skin (its frame) in which its coordinate a stays
+__device__ __forceinline__ void surf_held(const SurfMeet& m, int a, float* w) {
+  const float x = m.q[0], y = m.q[1], z = m.q[2];
+  w[0] = a == 0 ? 0.f : a == 1 ? -z : y; w[1] = a == 0 ? z : a == 1 ? 0.f : -x; w[2] = a == 0 ? -y : a == 1 ? x : 0.f;
+  const float i = __fdiv_rn(1.f, fmaxf(__fsqrt_rn(surf_dot(w, w)), 1e-6f));
+  for (int k = 0; k < 3; k++) w[k] = SM(w[k], i);
 }
-// as surf_step: along the skin, whose curvature adds to the link's. E: S->D in the skin's frame
-__device__ __forceinline__ void surf_step2(const SurfPose& o, const SurfMeet& m, float least, float still, SurfStep* S, float (*E)[3]) {
+// as surf_step: along the skin, whose curvature adds to the link's (whole: also where it takes away, past the middle of a thin part). E: S->D in the skin's frame
+__device__ __forceinline__ void surf_step2(const SurfPose& o, const SurfMeet& m, float least, float still, SurfStep* S, float (*E)[3], bool whole = false) {
   float n[3], h0[3], h1[3], q0[3], q1[3];
   surf_turn(o, m.q, n);
-  const float l = __fdiv_rn(1.f, fmaxf(__fsqrt_rn(surf_dot(n, n)), 1e-6f)), u = fmaxf(m.mu, 0.f);
+  const float l = __fdiv_rn(1.f, fmaxf(__fsqrt_rn(surf_dot(n, n)), 1e-6f)), u = whole ? m.mu : fmaxf(m.mu, 0.f);
   for (int k = 0; k < 3; k++) n[k] = SM(n[k], l);
   const bool a = fabsf(n[0]) < 0.6f;
   const float na = a ? n[0] : n[1];
@@ -436,48 +537,119 @@ __device__ __forceinline__ void surf_step2(const SurfPose& o, const SurfMeet& m,
   surf_back(o, t, E[0]); surf_back(o, w, E[1]);
   surf_mul(m.H, t, h0); surf_mul(m.H, w, h1); surf_mul(m.Q, E[0], q0); surf_mul(m.Q, E[1], q1);
   const float f[2] = {surf_dot(m.g, t), surf_dot(m.g, w)};
-  S->n = 2; S->s = S->lo = 0.f;
-  surf_inv2(SF(u, surf_dot(E[0], q0), surf_dot(t, h0)), SF(u, surf_dot(E[1], q1), surf_dot(w, h1)),
-            SF(u, surf_dot(E[0], q1), surf_dot(t, h1)), least, still, f, S->I);
+  S->C[0] = SF(u, surf_dot(E[0], q0), surf_dot(t, h0)); S->C[1] = SF(u, surf_dot(E[1], q1), surf_dot(w, h1));
+  S->C[2] = SF(u, surf_dot(E[0], q1), surf_dot(t, h1));
+  S->n = 2; S->s = 0.f;
+  S->lo = surf_inv2(S->C[0], S->C[1], S->C[2], least, still, f, S->I);
 }
-// surf_walk along the skin of K, from its seed s
+// surf_hold1 for a point on the skin of K, on a raster in its skin's frame. y[3] says which coordinate is held: its axis + 1, or 4 for
+// the whole point (0: none)
+// (q: the skin's slope at the walk's last point, S and E: its last step; returns the axis the point then goes back to the skin along, if
+// it is held whole)
+__device__ __forceinline__ int surf_hold(const SurfStep& S, const float (*E)[3], const float* q, float* y) {
+  const float A = S.C[0], B = S.C[1], C = S.C[2];
+  if (SA(SA(A, B), -S.lo) < SURF_BEND) {
+    const float a0 = fabsf(q[0]), a1 = fabsf(q[1]), a2 = fabsf(q[2]);
+    const int c = a0 >= a1 && a0 >= a2 ? 0 : a1 >= a2 ? 1 : 2;
+    for (int k = 0; k < 3; k++) if (k != c) y[k] = SURF_ON_RASTER(y[k]);
+    y[3] = 4.f;
+    return c;
+  }
+  const float p = SA(S.lo, -A), r = SA(S.lo, -B);
+  const bool big = fabsf(p) > fabsf(r);  // the flat direction, in the skin's frame
+  float f[3];
+  for (int k = 0; k < 3; k++) f[k] = SF(big ? C : r, E[0][k], SM(big ? p : C, E[1][k]));
+  const float a0 = fabsf(f[0]), a1 = fabsf(f[1]), a2 = fabsf(f[2]);
+  const int a = a0 >= a1 && a0 >= a2 ? 0 : a1 >= a2 ? 1 : 2;
+  const float ya = surf_pick(y, a), to = SURF_ON_RASTER(ya);
+  const float fa = surf_pick(f, a), s = fabsf(fa) > 1e-20f ? __fdiv_rn(SA(to, -ya), fa) : 0.f;
+  for (int k = 0; k < 3; k++) y[k] = k == a ? to : SF(s, f[k], y[k]);
+  y[3] = a + 1;
+  return 0;
+}
+// the next step of a held point y; false: it was the last one (c: from surf_hold)
+__device__ __forceinline__ bool surf_held_step(const SurfPose& o, const SurfMeet& m, int c, float* y) {
+  if (y[3] > 3.5f) {
+    const float q = surf_pick(m.q, c), s = -__fdiv_rn(m.b, copysignf(fmaxf(fabsf(q), 0.3f), q));
+    for (int k = 0; k < 3; k++) if (k == c) y[k] = SA(y[k], s);
+    return !(fabsf(s) < SURF_REST);
+  }
+  const int a = (int)y[3] - 1;
+  float w[3], v[3], h[3], z[3];
+  surf_held(m, a, w);
+  surf_turn(o, w, v); surf_mul(m.H, v, h); surf_mul(m.Q, w, z);
+  const float u = SF(fmaxf(m.mu, 0.f), surf_dot(w, z), surf_dot(v, h));
+  const float t = fminf(fmaxf(-__fdiv_rn(surf_dot(m.g, v), fmaxf(u, SURF_BEND)), -5e-4f), 5e-4f);
+  const float r = SA(surf_dot(m.q, m.q), -SM(surf_pick(m.q, a), surf_pick(m.q, a)));  // (back to the skin without that coordinate)
+  const float i = -__fdiv_rn(SF(SM(0.5f, t), SM(t, surf_dot(w, z)), m.b), fmaxf(r, 0.05f));
+  for (int k = 0; k < 3; k++) if (k != a) y[k] = SF(t, w[k], SF(i, m.q[k], y[k]));
+  return !(fabsf(t) < SURF_REST && fabsf(m.b) < SURF_REST);
+}
+// surf_walk along the skin of K, from its seed s; y: 4 numbers
 __device__ __forceinline__ float surf_walk2(const SurfLink& G, const SurfLink& K, const SurfPose& o, int s, float lim, float* y) {
-  float z[3], best = 1e9f, most = fminf(1e-2f, K.gap), fall = 0.f;
+  float z[4], best = 1e9f, most = fminf(SURF_STEP, K.gap), fall = 0.f, E[2][3], n[3] = {0.f, 0.f, 0.f};
+  bool close = false, flat = false, again = false;
+  int held = 0, c = 0;  // steps since the point is held
+  SurfStep S;
   for (int k = 0; k < 3; k++) y[k] = z[k] = c_surfs[3 * (K.seed + s - SURF_FEAT) + k];
+  y[3] = z[3] = 0.f;
   for (int it = 0; it < SURF_WALK; it++) {
     SurfMeet m;
-    const float v = surf_meet(G, K, o, z, true, &m);
-    if (v < best) {
-      const bool same = it > 0 && SA(best, -v) < 1e-9f;
+    const float v = surf_meet(G, K, o, z, held == 0, &m);
+    if (held) {
       best = v;
+      const bool on = surf_held_step(o, m, c, z);
       for (int k = 0; k < 3; k++) y[k] = z[k];
-      if (same) break;
-    } else {
-      most = SM(most, 0.5f);
-      if (most < 2e-5f) break;
-      const float a = fminf(fmaxf(__fdiv_rn(SM(-0.5f, fall), fmaxf(SA(SA(v, -best), -fall), 1e-12f)), 0.1f), 0.6f);
-      fall = SM(fall, a);
-      for (int k = 0; k < 3; k++) z[k] = SF(a, SA(z[k], -y[k]), y[k]);
+      if (!on || ++held > (sizeof(float) > 4 ? 12 : 4)) break;
       continue;
     }
-    if (it == 1 && v > SA(lim, 1e-2f)) break;
-    SurfStep S;
-    float E[2][3], e[3], h[3];
-    surf_step2(o, m, SURF_BEND, SURF_STILL, &S, E);
-    const float f0 = surf_dot(m.g, S.D[0]), f1 = surf_dot(m.g, S.D[1]);
-    const float t0 = -SF(f0, S.I[0], SM(f1, S.I[2])), t1 = -SF(f0, S.I[2], SM(f1, S.I[1]));
-    const float l = SF(t0, t0, SM(t1, t1)), q = l > SM(most, most) ? __fdiv_rn(most, __fsqrt_rn(l)) : 1.f, win = SF(f0, t0, SM(f1, t1));
-    if (it > 0 && SF(4.f, win, v) > SA(lim, 2e-4f)) break;
-    const bool last = q == 1.f && win > -4e-9f && fabsf(m.b) < 1e-6f;
-    for (int k = 0; k < 3; k++) e[k] = SM(q, SF(t0, E[0][k], SM(t1, E[1][k])));
-    // (back to the skin, which bends away along the step: at most half as far as the step)
-    surf_mul(m.Q, e, h);
-    const float r = SM(0.5f, __fsqrt_rn(surf_dot(e, e))), c = SA(m.b, fminf(fmaxf(SM(0.5f, surf_dot(e, h)), -r), r)),
-                i = __fdiv_rn(-c, fmaxf(surf_dot(m.q, m.q), 0.25f));
-    for (int k = 0; k < 3; k++) z[k] = SA(z[k], SF(i, m.q[k], e[k]));
-    fall = SM(q, win);
-    if (last) for (int k = 0; k < 3; k++) y[k] = z[k];
-    if (last || SM(q, fmaxf(fabsf(t0), fabsf(t1))) < 1e-6f) break;
+    bool end, rest = false;  // (as in surf_walk)
+    if (v < best || again) {
+      end = it > 0 && !again && SA(best, -v) < 0.25f * SURF_WIN;
+      best = v;
+      for (int k = 0; k < 3; k++) y[k] = z[k];
+    } else {
+      most = SM(most, 0.5f);
+      end = most < SURF_SKIN;
+      if (!end) {
+        const float a = fminf(fmaxf(__fdiv_rn(SM(-0.5f, fall), fmaxf(SA(SA(v, -best), -fall), 1e-12f)), 0.1f), 0.6f);
+        fall = SM(fall, a);
+        for (int k = 0; k < 3; k++) z[k] = SF(a, SA(z[k], -y[k]), y[k]);
+        continue;
+      }
+    }
+    if (!end) {
+      if (it == 1 && v > SA(lim, 1e-2f)) break;
+      float e[3], h[3];
+      surf_step2(o, m, close ? SURF_BEND : SURF_CALM, close ? SURF_STILL : SURF_STILL * SURF_BEND / SURF_CALM, &S, E);
+      flat = S.lo < SURF_BEND;
+      for (int k = 0; k < 3; k++) n[k] = m.q[k];
+      const float f0 = surf_dot(m.g, S.D[0]), f1 = surf_dot(m.g, S.D[1]);
+      const float t0 = -SF(f0, S.I[0], SM(f1, S.I[2])), t1 = -SF(f0, S.I[2], SM(f1, S.I[1]));
+      const float l = SF(t0, t0, SM(t1, t1)), q = l > SM(most, most) ? __fdiv_rn(most, __fsqrt_rn(l)) : 1.f, win = SF(f0, t0, SM(f1, t1));
+      if (it > 0 && SF(4.f, win, v) > SA(lim, 2e-4f)) break;
+      const bool near = l < SURF_CLOSE * SURF_CLOSE, more = !close && near, last = !more && q == 1.f && win > -SURF_WIN && fabsf(m.b) < SURF_MOVE;
+      for (int k = 0; k < 3; k++) e[k] = SM(q, SF(t0, E[0][k], SM(t1, E[1][k])));
+      // (back to the skin, which bends away along the step: at most half as far as the step)
+      surf_mul(m.Q, e, h);
+      const float r = SM(0.5f, __fsqrt_rn(surf_dot(e, e))), b = SA(m.b, fminf(fmaxf(SM(0.5f, surf_dot(e, h)), -r), r)),
+                  i = __fdiv_rn(-b, fmaxf(surf_dot(m.q, m.q), 0.25f));
+      for (int k = 0; k < 3; k++) z[k] = SA(z[k], SF(i, m.q[k], e[k]));
+      fall = SM(q, win);
+      again = more && l == 0.f;
+      if (last) for (int k = 0; k < 3; k++) y[k] = z[k];
+      end = last || (!more && SM(q, fmaxf(fabsf(t0), fabsf(t1))) < SURF_MOVE) || it > SURF_WALK - 5;
+      rest = close && near;
+      close = close || more;
+    }
+    if (flat && best < 0.f && (end || rest)) {  // (0: as in surf_walk)
+      if (end) for (int k = 0; k < 3; k++) z[k] = y[k];
+      c = surf_hold(S, E, n, z);
+      held = 1;
+      for (int k = 0; k < 4; k++) y[k] = z[k];
+      continue;
+    }
+    if (end) break;
   }
   return best;
 }
@@ -485,7 +657,7 @@ __device__ __noinline__ SurfEnd surf_walk2_from(surf_c c, surf_c k, SurfPose o, 
   const SurfLink G = c_surf[c], K = c_surf[k];
   SurfEnd e;
   e.d = surf_walk2(G, K, o, s, lim, e.y);
-  e.y[3] = e.y[4] = e.y[5] = 0.f;
+  e.y[4] = e.y[5] = 0.f;
   return e;
 }
 template <class T>
@@ -517,6 +689,35 @@ __device__ __forceinline__ void surf_pose2(surf_c c, surf_c k, const T* p1, cons
   surf_pose(c, 3, p1, R1, none, ps, Rs, P, M, o);
   for (int i = 0; i < 3; i++) { M[3 * i + 1] = M[3 * i + 1] * f; o->M[3 * i + 1] = surf_v(M[3 * i + 1]); }
 }
+// in the middle of a thin part the link's distance has no slope, and so no direction, and past it the slope points out on the far side.
+// The skin that touches it has one, the same where the distance is smallest: the slope g is raised to 1 against its direction q (made a
+// unit vector here), by this much
+__device__ __forceinline__ float surf_thin(const float* g, float* q) {
+  const float i = __fdiv_rn(1.f, fmaxf(__fsqrt_rn(surf_dot(q, q)), 1e-6f));
+  for (int k = 0; k < 3; k++) q[k] = SM(q[k], i);
+  return fmaxf(SA(1.f, surf_dot(g, q)), 0.f);
+}
+template <class D>  // the changes u of the point and t of the slope into x and n, with the slope raised to c against q (its change dq)
+__device__ __forceinline__ void surf_raise(float c, const float* g, const float* t, const float* q, const float* dq, D* x, const float* u, D* n) {
+  const float b = fmaxf(c + surf_dot(g, q), 0.f), db = b > 0.f ? surf_dot(t, q) + surf_dot(g, dq) : 0.f;
+  for (int k = 0; k < 3; k++) { x[k].d = u[k]; n[k].d = t[k] - b * dq[k] - db * q[k]; }
+}
+// that direction q for a capsule, or for a box's side; at a box's edge or corner the middle one, and the slope is raised to a half
+__device__ __forceinline__ float surf_sign(const SurfPose& o, const float* y, int k) {
+  const float v = surf_pick(y, k), b = surf_pick(o.b, k);
+  return ((int)y[3] >> k & 1) || fabsf(v) < b ? 0.f : v < 0.f ? -1.f : 1.f;
+}
+__device__ __forceinline__ float surf_sides(const SurfPose& o, const float* y) {
+  float n = 0.f;
+  for (int k = 0; k < 3; k++) n = SA(n, fabsf(surf_sign(o, y, k)));
+  return __fdiv_rn(1.f, __fsqrt_rn(fmaxf(n, 1.f)));
+}
+__device__ __forceinline__ float surf_side(const SurfPose& o, const float* y, float* q) {  // returns what the slope is raised to
+  if (o.r > 0.f) { for (int k = 0; k < 3; k++) q[k] = -y[3 + k]; return 1.f; }
+  const float i = surf_sides(o, y);
+  for (int k = 0; k < 3; k++) q[k] = SM(i, SF(surf_sign(o, y, 0), o.M[3 * k], SF(surf_sign(o, y, 1), o.M[3 * k + 1], SM(surf_sign(o, y, 2), o.M[3 * k + 2]))));
+  return i < 0.99f ? 0.5f : 1.f;
+}
 // how the point x, the slope n there and the distance move with the pose (the adjoint; nothing in the forward pass): the point slides
 // along the other shape's surface as the smallest distance does
 __device__ __forceinline__ void surf_slide(const SurfPose&, const float*, const float*, const float*, const RF*, const RF*, RF*, RF*, RF*) {}
@@ -525,14 +726,11 @@ __device__ __forceinline__ void surf_slide(const SurfPose& o, const float* y, co
   float u[3], h[3], t[3], f[3];
   for (int i = 0; i < 3; i++) u[i] = P[i].d + M[3 * i].d * y[0] + M[3 * i + 1].d * y[1] + M[3 * i + 2].d * y[2];
   d->d = g[0] * u[0] + g[1] * u[1] + g[2] * u[2];
-  if (surf_dot(g, g) < SURF_CLEAR * SURF_CLEAR) {  // no clear way out: the point goes with the other shape, the direction stays
-    for (int k = 0; k < 3; k++) { x[k].d = u[k]; n[k].d = 0.f; }
-    return;
-  }
   SurfStep S;
-  surf_step(o, y, g, H, SURF_FLAT, &S);
-  if (o.r > 0.f && S.n == 3 && S.s * SURF_FLAT > 0.999f) S.n = 2;  // (too flat along the axis, given the way around it)
-  if (S.n && S.lo >= 0.f && !(o.r == 0.f && S.n == 3)) {
+  surf_step(o, y, g, H, 0.2f * SURF_BEND, 1e9f, &S, true);
+  if (o.r > 0.f && S.n == 3 && S.C[0] < SURF_BEND) S.n = 2;  // (surf_hold1)
+  float v[3] = {0.f, 0.f, 0.f};  // the way around a capsule
+  if (S.n) {
     surf_mul(H, u, h);
     for (int j = 0; j < S.n; j++) f[j] = surf_dot(h, S.D[j]);
     if (o.r > 0.f) { if (S.n == 3) f[2] += g[0] * M[2].d + g[1] * M[5].d + g[2] * M[8].d; }
@@ -544,31 +742,57 @@ __device__ __forceinline__ void surf_slide(const SurfPose& o, const float* y, co
     D F[3], T_[3];
     for (int j = 0; j < S.n; j++) F[j] = D(0.f, f[j]);
     surf_solve(o, S, F, T_);
-    for (int j = 0; j < S.n; j++) for (int k = 0; k < 3; k++) u[k] += S.D[j][k] * T_[j].d;
+    for (int j = 0; j < S.n; j++) for (int k = 0; k < 3; k++) { u[k] += S.D[j][k] * T_[j].d; if (j < 2) v[k] += S.D[j][k] * T_[j].d; }
   }
   surf_mul(H, u, t);
-  for (int k = 0; k < 3; k++) { x[k].d = u[k]; n[k].d = t[k]; }
+  float q[3], dq[3];
+  const float c = surf_side(o, y, q), i = c < 1.f ? surf_sides(o, y) : 1.f;
+  for (int k = 0; k < 3; k++) {
+    dq[k] = 0.f;
+    if (o.r > 0.f) dq[k] = v[k] / o.r;
+    else for (int j = 0; j < 3; j++) dq[k] += i * surf_sign(o, y, j) * M[3 * k + j].d;
+  }
+  surf_raise(c, g, t, q, dq, x, u, n);
 }
 __device__ __forceinline__ void surf_slide2(const SurfPose&, const float*, const SurfMeet&, const RF*, const RF*, RF*, RF*, RF*) {}
 template <class D>
 __device__ __forceinline__ void surf_slide2(const SurfPose& o, const float* y, const SurfMeet& m, const D* P, const D* M, D* x, D* n, D* d) {
   const float* g = m.g;
-  float u[3], h[3], t[3], f[2], E[2][3], a[3];
+  float u[3], h[3], t[3], f[2], E[2][3], a[3], w[3] = {0.f, 0.f, 0.f}, v[3] = {0.f, 0.f, 0.f};
   for (int i = 0; i < 3; i++) u[i] = P[i].d + M[3 * i].d * y[0] + M[3 * i + 1].d * y[1] + M[3 * i + 2].d * y[2];
   d->d = g[0] * u[0] + g[1] * u[1] + g[2] * u[2];
-  if (surf_dot(g, g) < SURF_CLEAR * SURF_CLEAR) {
-    for (int k = 0; k < 3; k++) { x[k].d = u[k]; n[k].d = 0.f; }
-    return;
+  // w: how the point moves along its skin (its frame), v: the same in the link's
+  if (y[3] == 0.f || y[3] < 3.5f) {
+    surf_mul(m.H, u, h);
+    for (int k = 0; k < 3; k++) a[k] = g[0] * M[k].d + g[1] * M[3 + k].d + g[2] * M[6 + k].d;
+    if (y[3] == 0.f) {
+      SurfStep S;
+      surf_step2(o, m, 0.2f * SURF_BEND, 1e9f, &S, E, true);
+      for (int j = 0; j < 2; j++) f[j] = surf_dot(h, S.D[j]) + surf_dot(a, E[j]);
+      const float t0 = -(f[0] * S.I[0] + f[1] * S.I[2]), t1 = -(f[0] * S.I[2] + f[1] * S.I[1]);
+      for (int k = 0; k < 3; k++) { v[k] = S.D[0][k] * t0 + S.D[1][k] * t1; w[k] = E[0][k] * t0 + E[1][k] * t1; }
+    } else {  // (surf_hold)
+      float z[3];
+      surf_held(m, (int)y[3] - 1, w);
+      surf_turn(o, w, v); surf_mul(m.Q, w, z);
+      const float s = -(surf_dot(h, v) + surf_dot(a, w));
+      surf_mul(m.H, v, h);
+      const float i = s / fmaxf(m.mu * surf_dot(w, z) + surf_dot(v, h), SURF_BEND);
+      for (int k = 0; k < 3; k++) { v[k] = v[k] * i; w[k] = w[k] * i; }
+    }
   }
-  SurfStep S;
-  surf_step2(o, m, SURF_BEND, 1e9f, &S, E);  // (along a flat direction the point stays where it is on its skin)
-  surf_mul(m.H, u, h);
-  for (int k = 0; k < 3; k++) a[k] = g[0] * M[k].d + g[1] * M[3 + k].d + g[2] * M[6 + k].d;
-  for (int j = 0; j < 2; j++) f[j] = surf_dot(h, S.D[j]) + surf_dot(a, E[j]);
-  const float t0 = -(f[0] * S.I[0] + f[1] * S.I[2]), t1 = -(f[0] * S.I[2] + f[1] * S.I[1]);
-  for (int k = 0; k < 3; k++) u[k] += S.D[0][k] * t0 + S.D[1][k] * t1;
+  for (int k = 0; k < 3; k++) u[k] += v[k];
   surf_mul(m.H, u, t);
-  for (int k = 0; k < 3; k++) { x[k].d = u[k]; n[k].d = t[k]; }
+  float n0[3], dn[3];
+  surf_turn(o, m.q, n0);
+  const float i = 1.f / fmaxf(sqrtf(surf_dot(n0, n0)), 1e-6f);
+  surf_thin(g, n0);
+  surf_mul(m.Q, w, h);
+  for (int k = 0; k < 3; k++)
+    dn[k] = i * (M[3 * k].d * m.q[0] + M[3 * k + 1].d * m.q[1] + M[3 * k + 2].d * m.q[2] + o.M[3 * k] * h[0] + o.M[3 * k + 1] * h[1] + o.M[3 * k + 2] * h[2]);
+  const float s = surf_dot(n0, dn);
+  for (int k = 0; k < 3; k++) dn[k] -= s * n0[k];
+  surf_raise(1.f, g, t, n0, dn, x, u, n);
 }
 // the contact at y: distance, point (half way between the two surfaces) and direction out of the link, in the world. TWO: the other
 // shape is the surface k2
@@ -582,14 +806,18 @@ __device__ __forceinline__ void surf_contact(surf_c c, surf_c k2, const SurfPose
   if constexpr (TWO) {
     const SurfLink K = c_surf[k2];
     SurfMeet m;
-    float z[3] = {y[0], y[1], y[2]};
+    float z[3] = {y[0], y[1], y[2]}, q[3];
     d = T(surf_meet(G, K, o, z, false, &m));
-    for (int k = 0; k < 3; k++) n[k] = T(m.g[k]);
+    surf_turn(o, m.q, q);
+    const float b = surf_thin(m.g, q);
+    for (int k = 0; k < 3; k++) n[k] = T(SF(-b, q[k], m.g[k]));
     surf_slide2(o, y, m, P, M, x, n, &d);
   } else {
     float H[6];
     d = T(surf_at(G, xv, g, H));
-    for (int k = 0; k < 3; k++) n[k] = T(g[k]);
+    float q[3];
+    const float c = surf_side(o, y, q), b = fmaxf(SA(c, surf_dot(g, q)), 0.f);
+    for (int k = 0; k < 3; k++) n[k] = T(SF(-b, q[k], g[k]));
     surf_slide(o, y, g, H, P, M, x, n, &d);
   }
   const T w = T(1.f) / t_sqrt(n[0] * n[0] + n[1] * n[1] + n[2] * n[2]);
@@ -616,7 +844,7 @@ __device__ int surf_slot(surf_c c, int t1, int slot, const T* p1, const T* X1, c
   if (slot >> 8) {
     const float* q = g_surfy + (size_t)((slot >> 8) - 1) * SURF_RW;
     if (o.r > 0.f) { y[0] = y[1] = 0.f; for (int k = 0; k < 4; k++) y[2 + k] = q[k]; }
-    else for (int k = 0; k < 6; k++) y[k] = k < 3 ? q[k] : 0.f;
+    else for (int k = 0; k < 6; k++) y[k] = k < 4 ? q[k] : 0.f;
   } else {
     SurfEnd e;
     if constexpr (TWO) e = surf_walk2_from(c, k2, o, slot, 1e9f);
@@ -816,7 +1044,7 @@ __device__ int surf_lanes(surf_c c, int t1, const float* p1, const float* X1, co
   surf_contact<TWO>(c, k2, o, y, P, M, q, Rs, &e, l, g);
   if (!(surf_v(e) < lim)) return 0;
   *slot = start; *dist = surf_v(e);
-  for (int k = 0; k < 4; k++) sp[k] = TWO && k == 3 ? 0.f : y[o.r > 0.f ? 2 + k : k];  // (the point in 4 words: the tape's)
+  for (int k = 0; k < 4; k++) sp[k] = y[o.r > 0.f ? 2 + k : k];  // (the point in 4 words: the tape's)
   for (int k = 0; k < 3; k++) { pos[k] = surf_v(l[k]); nrm[k] = surf_v(g[k]); }
   return 1;
 }

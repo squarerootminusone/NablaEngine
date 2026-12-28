@@ -1,14 +1,14 @@
 """Smooth surfaces: one shape for a whole link, such as a fingertip or a palm, as a signed-distance grid (surface.cuh).
 
-MuJoCo has no contact shape like it that the engine could be compared with. In the MJCF it is a box geom that encloses the skin (so
+MuJoCo C has no such shape; parity step 54 gives it this one (parity/hoi/surfaces.py). In the MJCF it is a box geom that encloses the skin (so
 every bound and the bounding-box test hold; margin 0) and a custom text nablaengine_surface_<geom name> with "FILE.npz LINK 1", or
 "FILE.npz LINK -1" for the mirror image in y. The file holds per link, in mm in the link's frame: LINK/grid (int16 coefficients of a
 quadratic B-spline), LINK/seeds (points spread over the skin) and LINK/meta = the grid's origin (3), cell and unit, the seeds' widest
 gap, the geom's centre (3) and half sizes (3). The geom sits at that centre (mirrored: y turned round), its axes along the link's.
 A surface collides with capsules, boxes and other surfaces (up to 4 contacts each). Of two surfaces the first geom gives the distance
 and the second one the points (surface.cuh): a thin blade or a sharp edge belongs in the second. A box fixed to the world gives the
-distance as well. An object geom of object_size can have
-one of several surfaces per world: its text lists them, parted by "; ", and its on flag is 1 for the first, 2 for the second.
+distance as well, with its edges rounded by 3 mm. An object geom of object_size can have one of several surfaces per world: its text
+lists them, parted by "; ", and its on flag is 1 for the first, 2 for the second.
 A model without surfaces gets the engine's text unchanged."""
 import re
 

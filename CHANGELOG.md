@@ -119,6 +119,10 @@ Faster, with bitwise the same results:
 - m41: smooth surfaces read the 27 values around a point of their distance grid with one wait for memory instead of nine
   (`surf_read`). Same bits, in float32 and float64. G1 with two exact hands, 1,024 worlds: 2 to 2.5% less time per forward
   control step on four hand models, 0.7 to 1.1% per training update; Play2Perfect with one hand: 0.1 to 0.8%.
+- m44: the contact gradients of boxes, capsules and exact hand shapes run in kernels of their own by default
+  (`DK_ADJ_GEOM_POOL=1`; `0` compiles them into `k_adjoint` as before), and on models up to 128 dofs instead of 64.
+  Play2Perfect with one hand and exact shapes at the default settings: 268.9 -> 150.2 ms per update. Same bits, except with
+  smooth surfaces, whose gradients round differently (at most 2e-14 in the 336 parity scenes the pool reaches, float64). Takes `worlds x substeps x contacts x 0.4 kB` of GPU memory.
 - m43: the backward's triangular solves go 8 columns at a time on models with 49 to 64 dofs too (`DK_ADJ_TRI_BLOCKED_64`, on
   by default; 33 to 48 dofs had it). Same bits, in float32 and float64. G1 with two exact hands, 1,024 worlds: `k_adjoint`
   21% faster on Dex5-S and Sharpa W01 (4 to 5 ms, a bit over 1%, per training update), 1% on Sharpa W02 and Dex5-1 (nothing

@@ -245,7 +245,7 @@ __device__ __noinline__ void tape_spoint(S& s, float* rec, int lane) {
       for (int k = 0; k < (t == 3 ? 9 : 3); k++) A[k] = RF(X[k]);
       SurfPose o;
       surf_pose(sc, t, p, A, s2 >= 0 ? @S1@ : @S2@, q, Q, P, M, &o);
-      surf_walk(sc, o, s.con_slot[c], 0.f, y);
+      surf_walk_from(sc, o, s.con_slot[c], 0.f, y);
       for (int k = 0; k < 4; k++) sp[k] = y[o.r > 0.f ? 2 + k : k];
     }
     for (int k = 0; k < 4; k++) __stcs(rec + OFF_SPOINT + 4 * c + k, sp[k]);

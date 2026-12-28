@@ -1,10 +1,12 @@
 """Where the GPU time of a training update goes, from an Nsight Systems trace exported to sqlite (PERFORMANCE.md).
 
-    python scripts/profile/trace_sum.py TRACE.sqlite [--top N] [--gaps N]
+    python scripts/profile/trace_sum.py TRACE.sqlite [--top N] [--gaps N] [--split MS]
 
 Every moment counts once: for an engine kernel (k_*) if one runs, else a matrix product, another XLA kernel, a copy, or
 idle. A trace with --cuda-graph-trace=node gives this per stage of an update (the collector, the window's forward and
-backward, the fits) and per kernel; the stages come from the order of the engine's kernels. A trace with
+backward, the fits) and per kernel. The stages come from the order of the engine's kernels: the backward starts after the
+window's last k_post (so it has the value of the last state too), the fits after its last k_adjoint (so they have the rest
+of the first step's backward); a collector is told apart by its world count, else it counts as forward. A trace with
 --cuda-graph-trace=graph has no kernels inside graphs: it gives the time per graph and the idle time, which the node trace
 overstates. --gaps N lists the N longest idle moments and what the host did in them."""
 import argparse
@@ -36,16 +38,18 @@ def load(path):
     if "CUPTI_ACTIVITY_KIND_GRAPH_TRACE" in tables:
         rows += [(s, e, f"graph {i}", "xla", 0) for s, e, i in
                  db.execute("select start, end, graphId from CUPTI_ACTIVITY_KIND_GRAPH_TRACE")]
-    host = [(s, e, names[n]) for s, e, n in db.execute("select start, end, nameId from CUPTI_ACTIVITY_KIND_RUNTIME")]
+    host = []
+    if "CUPTI_ACTIVITY_KIND_RUNTIME" in tables:
+        host = [(s, e, names[n]) for s, e, n in db.execute("select start, end, nameId from CUPTI_ACTIVITY_KIND_RUNTIME")]
     return sorted(rows), sorted(host), nodes
 
 
-def stages(rows):
+def stages(rows, split=20.0):
     """[(stage, start, end)] and the number of updates: one update runs from the end of a backward to the next one's"""
     adj = [r for r in rows if r[2].startswith("k_adjoint")]
     groups = []
-    for a in adj:  # adjoint calls more than 20 ms apart belong to different updates
-        if groups and a[0] - groups[-1][-1][1] < 20e6:
+    for a in adj:  # adjoint calls more than `split` ms apart belong to different updates
+        if groups and a[0] - groups[-1][-1][1] < split * 1e6:
             groups[-1].append(a)
         else:
             groups.append([a])
@@ -58,7 +62,8 @@ def stages(rows):
         collector = None
     out = []
     for g, h in zip(groups, groups[1:]):
-        a, z, back = g[-1][1], h[-1][1], h[0][0]
+        a, z = g[-1][1], h[-1][1]
+        back = max(p[1] for p in post if p[1] <= h[0][0])
         col = [p for p in post if a < p[0] < z and p[4] == collector]
         starts = [r[0] for r in pre if a < r[0] < z]
         if col:
@@ -102,8 +107,8 @@ def exposed(rows, a, b):
     return kinds, kernels
 
 
-def report(rows, top):
-    parts, n = stages(rows)
+def report(rows, top, split):
+    parts, n = stages(rows, split)
     wall = collections.Counter()
     kinds = collections.defaultdict(collections.Counter)
     kernels = collections.defaultdict(lambda: collections.defaultdict(lambda: [0, 0.0, 0.0]))
@@ -152,15 +157,16 @@ def main():
     p.add_argument("trace")
     p.add_argument("--top", type=int, default=12, help="kernels per stage")
     p.add_argument("--gaps", type=int, default=0, help="list the N longest idle moments")
+    p.add_argument("--split", type=float, default=20.0, help="ms without k_adjoint that separate two updates")
     a = p.parse_args()
     rows, host, nodes = load(a.trace)
     if nodes:
-        report(rows, a.top)
+        report(rows, a.top, a.split)
     else:
         busy = collections.Counter()
         for s, e, name, *_ in rows:
             busy[name] += (e - s) / 1e6
-        print("ms in the trace:", ", ".join(f"{k} {v:.1f}" for k, v in busy.most_common(a.top)))
+        print("ms in the whole trace:", ", ".join(f"{k} {v:.1f}" for k, v in busy.most_common(a.top)))
     if a.gaps or not nodes:
         gaps(rows, host, a.gaps or 10)
 

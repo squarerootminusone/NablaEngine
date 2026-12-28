@@ -64,7 +64,10 @@ def main():
         wf = next((a, b) for s, a, b in parts if s == "window forward")
         kinds, _ = trace_sum.exposed(rows, *wf)
         assert abs(sum(kinds.values()) - (wf[1] - wf[0]) / MS) < 1e-6
-        assert abs(kinds["engine"] - 13.0) < 1e-6 and abs(kinds["copy"] - 2.0) < 1e-6
+        assert abs(kinds["engine"] - 13.0) < 1e-6 and abs(kinds["copy"]) < 1e-6
+        wb = next((a, b) for s, a, b in parts if s == "window backward")  # (from the end of the last k_post)
+        kinds, _ = trace_sum.exposed(rows, *wb)
+        assert abs(kinds["engine"] - 10.0) < 1e-6 and abs(kinds["copy"] - 2.0) < 1e-6
 
         p_graph = Path(td) / "graph.sqlite"
         _make_db(p_graph, ["cuMemcpyDtoHAsync_v2"],

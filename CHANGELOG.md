@@ -54,6 +54,8 @@ Code layout (the compiled code is unchanged):
 - The equality rows are in the engine's text under `#if FEAT_EQUALITY` / `FEAT_CONNECT` instead of string edits in `equality.py`.
 
 Fixes:
+- 28 Dec 2026, no new version: a terrain build in the default heightfield mode (`TerrainConfig(mode="analytic")`) did not
+  compile (`MESH_GTYPE` undefined in the adjoint, since 22 Dec). `mode="native"` builds are unchanged.
 - 26 Dec 2026, no new version: gradients are exact by default for servos at their force limit (`clamp_kv=1`; the default was 0, MuJoCo Warp's
   rule, which keeps the servo's damping term there and was off by up to 197% on hands). `clamp_kv=0` gives the old
   gradients. `jax_ffi.FWD_VARIANT` is now `(1, 3)`. The forward step is unchanged.

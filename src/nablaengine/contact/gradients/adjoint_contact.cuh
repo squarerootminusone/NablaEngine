@@ -564,6 +564,9 @@ __device__ __noinline__ int adj_terrain_geom(int slot, unsigned aux, int gt, con
     }
     terrain_sphere_box(c, sz[0], b, dist, pos, n);
   } else {
+#ifndef MESH_GTYPE
+#define MESH_GTYPE 4
+#endif
 #if TERRAIN_HF_NATIVE
     // the native contact: its candidate (aux: the tape's taux, HfCand.pid) recomputed from its prism alone
     (void)k;
@@ -575,9 +578,6 @@ __device__ __noinline__ int adj_terrain_geom(int slot, unsigned aux, int gt, con
     hf_world_point(hh, con[k1].pos, pos);
     hf_mv3(hh + 3, con[k1].n, n);
     if (gt == 2) w = 2.f * con[k1].t - 1.f;
-#ifndef MESH_GTYPE
-#define MESH_GTYPE 4
-#endif
     if (gt == 3 || gt == MESH_GTYPE || gt == 5 || gt == 7)  // (NablaMimic 0013, 0014, 0016) box, mesh, cylinder, ellipsoid: EPA witness, a material point
       for (int t = 0; t < 3; t++) c[t] = pos[t] + 0.5f * (*dist) * n[t];
     if (con[k1].type == HF_POINT) {  // normal from the fixed prism point q to the core point

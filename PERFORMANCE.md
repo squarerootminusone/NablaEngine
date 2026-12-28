@@ -140,6 +140,8 @@ grep -n 'custom_call_target="dk' /tmp/hlo/*gpu_after_optimizations.txt     # the
 
 | in the profile | likely cause | example |
 |---|---|---|
+| `k_adjoint` takes milliseconds per step | contact gradients compiled into it | `DK_ADJ_GEOM_POOL=1` |
+| thousands of small `dynamic_update_slice` kernels per update | `remat=false`: one write per intermediate value and step | Play2Perfect with one hand: `remat=true` |
 | twice as many engine launches as control steps | a value that the backward needs is not saved by the remat policy | the contact table, m39 |
 | many short graphs where one loop should be one graph | a custom call without `kCmdBufferCompatible` | `DqKin`, 19 ms per update |
 | `pad` fusions that write one array per joint | slices `x[:, i]` in a Python loop; each one's gradient is a padded array | `envs/kin.py`, m39: split once |
@@ -245,6 +247,21 @@ learner 373 ms with the JAX kinematics, 385 with the engine's outside the graph,
 Play2Perfect with one hand (36 dofs, 1,024 worlds) goes from 88.6 to 86.5 ms with `configs/p2p_tools.toml` and from 88.2
 to 87.7 ms with `p2p_tools_readme.toml`. Its rewards' gradients don't read the contact table, so its forward never ran twice;
 the G1's do.
+
+Play2Perfect with one hand and its exact shapes (`configs/p2p_tools_readme.yaml`, 36 dofs, 1,024 worlds, one GH200, `main` of the
+three repositories on 28 December, JAX 0.12.2), mean ms per update over updates 170 to 410 (170 to 250 in the first row):
+
+| switches | `learner.window.remat=false` | `true`, with `task.remat_names=true` |
+|---|---|---|
+| defaults | 268.9 | |
+| `DK_ADJ_GEOM_POOL=1` | 150.2 | |
+| the same with `DK_DEFER_BOX=1 DK_CCD_NT=2 DK_RF_DIV_OOL=1` | 140.0 | 107.0 |
+
+With JAX 0.12.0.1 and the last row's switches: 111.9 without remat, 105.7 with it.
+
+Without the pool the gradients of the smooth surfaces are part of `k_adjoint`: about 100 ms per update instead of 9. Without remat XLA
+stores every intermediate value for the backward with a kernel of its own: 9,476 kernels and 29 ms per update against 957
+and 2.3 ms.
 
 Exact gradients of the smooth surfaces (m42), G1 with two hands and the training tools, ms per control step, forward and
 backward, without the learner:

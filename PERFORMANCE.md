@@ -55,6 +55,9 @@ python scripts/profile/trace_sum.py trace.sqlite --top 12
   range never opens and the trace is empty.
 - With command buffers XLA's kernels run inside CUDA graphs. `--cuda-graph-trace=node` shows each kernel;
   `--cuda-graph-trace=graph` shows a graph as one block.
+  In a loop inside a graph, `node` leaves a hole after each `set_while_condition` (0.5 ms per step of the policy fit,
+  0.23 ms per step of the critic's) that isn't there without the profiler: 3.72 ms per policy step with `node`, 3.16 with
+  `graph`. That is 18 ms of a G1 update's trace. Time a loop with `graph` before calling a hole a loss.
 - Take kernel times from the node trace and idle time from the graph trace. Tracing nodes makes graph launches slow: the
   same update was idle for 37 ms in the node trace and for 10 ms in the graph trace.
 - Kernels overlap (`k_pre` starts while `k_ccd` runs). `trace_sum.py` therefore lists run time and exposed time, which

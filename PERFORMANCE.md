@@ -289,7 +289,7 @@ Not tried yet, with the most each could save in the update above (343 ms without
 
 | lead | at most | same bits? |
 |---|---|---|
-| long walks along the skin in `k_ccd`: steps 5 to 24 cost 0.33 ms per control step | 21 ms | depends |
+| long walks along the skin in `k_ccd`: steps 5 to 24 cost 0.33 ms per control step, with 6 to 9 of 32 lanes active. A lane whose walk has ended could take one of the next pair (search the starts of several pairs, then walk them all in one loop, then the contacts); a guess: a quarter of `k_ccd`, 10 ms | 21 ms | yes, if every walk stays as it is |
 | `k_adjoint`'s sweeps over the body tree on more lanes (a body's three channels, or several bodies, at once) | part of 40% of `k_adjoint`, 10 ms | yes |
 | blocked triangular solves in `k_adjoint` for 49 to 64 dofs (`DK_ADJ_TRI_BLOCKED_WIDE` ends at 48) | part of 11% of `k_adjoint`, 3 ms | yes |
 | >64-DOF scenes (S3 65 dofs, S1 113 dofs): `adj_geom_pool.active()` refuses `NV > 64`, leaving native box-box duals inlined in `k_adjoint` (~2 MB SASS; S3 `k_adjoint` = 4.2 ms, 12/32 active lanes, 67% `no_instructions`) | scene-dependent (large on S1/S3) | yes |

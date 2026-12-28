@@ -567,7 +567,11 @@ static inline int dk_pre_split(int nw, size_t pre) {
   cudaDeviceGetAttribute(&sms, cudaDevAttrMultiProcessorCount, dev);
   cudaDeviceGetAttribute(&mem, cudaDevAttrMaxSharedMemoryPerMultiprocessor, dev);
   if (2 * nw > SPLIT_PRE_MINB * sms) return -1;
-  const int per = min(SPLIT_PRE_MINB, (nw + sms - 1) / sms);  // (the worlds an SM gets: the rest of its memory is L1)
+#if FEAT_SURFACES  // only for the worlds an SM gets: the rest is L1, through which the distance grids are read (G1 with W01 hands: the
+  const int per = min(SPLIT_PRE_MINB, (nw + sms - 1) / sms);  // control step -6%; without surfaces, G1 and a box: +7%)
+#else
+  const int per = SPLIT_PRE_MINB;
+#endif
   const long long pct = (100ll * per * (long long)pre + mem - 1) / mem;
   return pct < 100 ? (int)pct : 100;
 }

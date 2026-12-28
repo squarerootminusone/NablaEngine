@@ -46,7 +46,7 @@ def main():
     import jax.numpy as jnp
     import mujoco
     from nablaengine import jax_ffi
-    from nablaengine.params import PhysicsParams
+    from nablaengine.engine.per_world.params import PhysicsParams
     m = mujoco.MjModel.from_xml_path(str(MODELS / ("condim6_mix_ell.xml" if a.ell else "condim6_mix.xml")))
     m.opt.iterations, m.opt.ls_iterations, m.opt.tolerance, m.opt.ls_tolerance = 200, 100, 1e-12, 1e-12
     R = jax_ffi.real_dtype()

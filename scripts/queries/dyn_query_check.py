@@ -73,7 +73,7 @@ SLIDE_TENDON_XML = """
 def load_case(name):
     """(MjModel, foot_pairs, com_body, PhysicsParams or None)."""
     import mujoco
-    from nablaengine.params import PhysicsParams
+    from nablaengine.engine.per_world.params import PhysicsParams
     if name in ("g1", "g1_params", "torch", "g1_gravity"):
         m = mujoco.MjModel.from_binary_path(str(REPO / "fixtures" / "mjlab" / "g1_train.mjb"))
         meta = json.loads((REPO / "fixtures" / "mjlab" / "g1_meta.json").read_text())
@@ -566,9 +566,10 @@ def run_terrain(name, B):
     import jax.numpy as jnp
     import mujoco
     from nablaengine.queries import dynamics as dyn_query
-    from nablaengine import jax_ffi, terrain as T
+    from nablaengine import jax_ffi
+    from nablaengine.contact import terrain as T
     R = lambda x: jnp.asarray(x, jax_ffi.real_dtype())   # (float64 in a DK_FP64=1 process)
-    from nablaengine.params import PhysicsParams
+    from nablaengine.engine.per_world.params import PhysicsParams
     rng = np.random.default_rng(20 if name == "terrain_g1" else 21)
     if name == "terrain_g1":
         m, fp, com_body = kin_model("kin_g1_forest")
@@ -677,10 +678,6 @@ def main():
         env = dict(os.environ)
         if c == "kin_tree_ref":
             env["PYTHONPATH"] = a.ref_src
-        if c.startswith("kin_tree"):
-            env.pop("DK_ENGINE", None)
-        if c in ("kin_g1_forest", "terrain_g1"):
-            env["DK_ENGINE"] = "forest"
         cmd = [sys.executable, __file__, "--worker", "kin_tree" if c == "kin_tree_ref" else c, "--worker-out", str(o), "--B",
                str(a.B), "--P", str(a.P), "--vjp-worlds", str(a.vjp_worlds), "--timing-B", str(a.timing_B)]
         if c == "g1":

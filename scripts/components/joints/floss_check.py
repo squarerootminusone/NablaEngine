@@ -51,7 +51,6 @@ import numpy as np
 
 REPO = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(REPO / "src"))
-os.environ.setdefault("DK_ENGINE", "forest")
 G1 = REPO / "fixtures" / "mjlab" / "g1_train.mjb"
 META = REPO / "fixtures" / "mjlab" / "g1_meta.json"
 FRIC = np.array([1.299, 0.933, 0.905, 1.121, 1.495, 0.146] * 2)
@@ -462,7 +461,7 @@ def _world_model(m, fields, F, sr, si, k):
 
 def cmd_params(a):
     from nablaengine import jax_ffi
-    from nablaengine.params import PhysicsParams
+    from nablaengine.engine.per_world.params import PhysicsParams
     fields = tuple(a.fields)
     m = model(a.imp, 1.0, pinned=a.pinned)
     B = a.nworld
@@ -593,7 +592,8 @@ def cmd_time(a):
     reference (fixtures/mjlab/mjw317_terrain_feet.npz, its stairs scene, the feet's analytic terrain pairs)."""
     import jax
     import mujoco
-    from nablaengine import jax_ffi, terrain as T
+    from nablaengine import jax_ffi
+    from nablaengine.contact import terrain as T
     m = model(a.imp, a.fric) if a.fric > 0 else mujoco.MjModel.from_binary_path(str(G1))
     B = a.nworld
     kw = {}

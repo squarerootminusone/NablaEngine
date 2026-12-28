@@ -493,6 +493,6 @@ def pair_geoms(m, foot_pairs=(), terrain=None):
     import numpy as np
     out = [topology.pair_order(m, int(m.pair_geom1[p]), int(m.pair_geom2[p])) for p in range(m.npair)]
     if terrain is not None:
-        from nablaengine import terrain as _terrain
+        from nablaengine.contact import terrain as _terrain
         out += [(-1, int(g)) for g, _, _ in _terrain.robot_terrain_geoms(m, foot_pairs, terrain.geoms)]
     return np.asarray(out, np.int64).reshape(-1, 2)

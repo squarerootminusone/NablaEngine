@@ -17,7 +17,6 @@ import _check_util as _cu
 
 from nablaengine.testing import checks, provenance, workdir
 from nablaengine.codegen import cuda
-from nablaengine import engines
 from nablaengine.data import fixtures
 from nablaengine.codegen.cuda import compile_cuda
 from nablaengine.engine.assembly import source
@@ -606,12 +605,12 @@ def main():
     ap.add_argument("--digests-replace", action="store_true",
                     help="--digests write: replace an entry of this key whose digests differ")
     ap.add_argument("--engine", default=None, choices=("tree", "forest"),
-                    help="the engine whose build is checked (default: $DK_ENGINE, nablaengine.engines.default: tree, else forest)")
+                    help="the engine whose build is checked (default: forest)")
     ap.add_argument("--out", required=True)
     workdir.add_argument(ap)
     args = ap.parse_args()
     workdir.configure(args)
-    args.engine = args.engine or engines.default()
+    args.engine = args.engine or "forest"
     if args.engine == "forest" and (args.tape or args.profile):
         ap.error("--tape / --profile: the tree engine's checks only")
     if args.digests == "write" and not args.digests_file:

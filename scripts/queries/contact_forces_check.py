@@ -1,7 +1,7 @@
 """The contact-force outputs (init(contact_forces=, foot_wrench=, contact_frame=); g1_engine.contact_forces, on the
 forest engine forest_engine.contact_forces) against float64 MuJoCo C, and their bitwise properties.
 
---engine forest runs the mjlab G1 on the forest engine (engines.prefer_forest, com_body torso_link as the tree engine)
+--engine forest runs the mjlab G1 on the forest engine (com_body torso_link as the tree engine)
 and adds the scene multitree (scripts/contact_forces/multitree.xml: a box, a sphere, a capsule and a hinged arm, four
 trees; foot_wrench on all four bodies; states from MuJoCo C trajectories). On the forest engine the default build
 already has the last substep's 12-word table: compare checks it bitwise against the option builds' last substep.
@@ -60,15 +60,15 @@ FLOOR_FRAC = 1e-3
 def engine_model(scene, engine):
     """(model, foot_pairs, init() keyword arguments for the model) of a scene on an engine."""
     import mujoco
-    from nablaengine import engines
+    from nablaengine.model import topology
     from nablaengine.data import fixtures
     if scene == "multitree":
         m = mujoco.MjModel.from_xml_path(str(MULTITREE_SCENE))
-        engines.prefer_forest(m)
+        topology.no_com_body(m)
         return m, [], dict(model=m, foot_pairs=[])
     m, mt = fixtures.load_model(fixtures.fixtures_dir(), check=None)
     if engine == "forest":
-        engines.prefer_forest(m)
+        topology.no_com_body(m)
         return m, mt["foot_pairs"], dict(model=m, foot_pairs=mt["foot_pairs"],
                                          com_body=mt.get("torso_body", "torso_link"))
     return m, mt["foot_pairs"], {}
@@ -120,7 +120,7 @@ def inputs(scene, B, params, m, fp):
         extra = dict(cot_qpos=f("cot_qpos")[:, 0], cot_qvel=f("cot_qvel")[:, 0])
     pv = None
     if params:
-        from nablaengine.params import PhysicsParams
+        from nablaengine.engine.per_world.params import PhysicsParams
         P = PhysicsParams(PARAMS)
         d = P.defaults(m, fp)
         rng = np.random.default_rng(3)
@@ -135,7 +135,7 @@ def inputs(scene, B, params, m, fp):
 
 def cmd_run(a):
     import mujoco
-    from nablaengine import terrain as T
+    from nablaengine.contact import terrain as T
     m, fp, mkw = engine_model(a.scene, a.engine)
     kw = dict(build_kw(a.build, a.scene), **mkw)
     if a.params:
@@ -363,7 +363,7 @@ def ref_compare(z, scene, params, nmax, stepped):
     """The engine's per-substep contact forces and foot wrenches (the "full" build's dump z) against MuJoCo C."""
     import mujoco
     from nablaengine.queries import contact_forces as cf
-    from nablaengine import terrain as T
+    from nablaengine.contact import terrain as T
     mc, m, mt, foot_pairs_scene, torso = mj_setup(scene, params)
     meta = z["meta"]
     info = dict(maxcon=meta["maxcon"], con_words=meta["con_words"], contact_forces=meta["contact_forces"])
@@ -463,7 +463,7 @@ def consistency(z):
     """Within the full build's dump: the per-substep tables and wrenches against the chained one-substep calls, the
     chained state against the control step's, each foot's normal-force maximum against the table, the force's
     decomposition into normal and the two tangents."""
-    from nablaengine import terrain as T
+    from nablaengine.contact import terrain as T
     from nablaengine.queries import contact_forces as cf
     meta = z["meta"]
     info = dict(maxcon=meta["maxcon"], con_words=meta["con_words"], contact_forces=meta["contact_forces"])

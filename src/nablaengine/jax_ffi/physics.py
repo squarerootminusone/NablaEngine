@@ -1,29 +1,25 @@
-"""High-level JAX physics object (EnginePhysics) and model verification (check_model), re-exported by jax_ffi."""
+"""The physics object of a model (EnginePhysics) and the check that a model is the library's (check_model)."""
 import numpy as np
 
-from nablaengine import engines
 from nablaengine.codegen import compiler as _compiler
 from nablaengine.model import capability
+
+from .calls import _soft, _sur
 
 
 def check_model(mjm, foot_pairs=None, torso_id=None):
     """Raise ValueError unless the MjModel mjm (with its foot-floor pair indices and torso body id) is a model its
-    engine supports (engines.require: nablaengine.model.capability's G1 engine scope or forest scope, UnsupportedModel,
-    a ValueError, lists the failing checks; the packed constants below cannot see physics the engine does not model,
-    such as joint damping or the integrator) and the model whose constants the library holds (init()): the engine,
+    engine supports (nablaengine.model.capability.require: UnsupportedModel, a ValueError, lists the failing checks;
+    the packed constants below cannot see physics the engine does not model, such as the integrator) and the model whose constants the library holds (init()):
     nq / nv / nu, the timestep, the foot pairs (in order), the torso id (the COM-offset body's; -1 for none) and the
     packed physics constants (the engine's adjoint.engine_constants with the library's COM-offset body, compared
     bitwise; the solver iterations are an option of the call, not a constant). Returns the library info."""
     from nablaengine import jax_ffi as _jf
+    from nablaengine.engine.backward import adjoint
     info = _jf.init()
     fp = info["foot_pairs"] if foot_pairs is None else [int(p) for p in np.asarray(foot_pairs).ravel()]
-    E = engines.modules(mjm)
     com = info.get("com_body", capability.COM_BODY)
-    if E.name != info.get("engine", engines.G1):
-        raise ValueError(f"nablaengine.jax_ffi: the model is one for the {E.name} engine, the library's is for the "
-                         f"{info.get('engine')} engine (nablaengine.engines; init(model=, foot_pairs=) builds it for "
-                         f"this model)")
-    engines.require(mjm, fp, com, "jax_ffi.check_model")
+    capability.require(mjm, fp, com, "forest", "jax_ffi.check_model")
     msg = []
     if (mjm.nq, mjm.nv, mjm.nu) != (info["nq"], info["nv"], info["nu"]):
         msg.append(f"nq / nv / nu {(mjm.nq, mjm.nv, mjm.nu)} != {(info['nq'], info['nv'], info['nu'])}")
@@ -37,7 +33,7 @@ def check_model(mjm, foot_pairs=None, torso_id=None):
         try:
             tcfg = _jf._STATE.get("terrain_cfg")
             if tcfg is not None:
-                from nablaengine import terrain as _T
+                from nablaengine.contact import terrain as _T
                 ter = (tcfg, _T.robot_terrain_geoms(mjm, fp, tcfg.geoms))
             else:
                 ter = None
@@ -45,14 +41,11 @@ def check_model(mjm, foot_pairs=None, torso_id=None):
             if dt == np.float64:
                 from nablaengine.engine.assembly import fp64 as _fp64
                 with _fp64.wide_numpy():
-                    consts, lays, sizes = (E.adjoint.engine_constants(mjm, fp, com, **({"terrain": ter} if ter else {}))
-                                           if E.forest else E.adjoint.engine_constants(mjm, fp, ter, com))
+                    consts, lays, sizes = adjoint.engine_constants(mjm, fp, com, **({"terrain": ter} if ter else {}))
             else:
-                consts, lays, sizes = (E.adjoint.engine_constants(mjm, fp, com, **({"terrain": ter} if ter else {}))
-                                       if E.forest else E.adjoint.engine_constants(mjm, fp, ter, com))
+                consts, lays, sizes = adjoint.engine_constants(mjm, fp, com, **({"terrain": ter} if ter else {}))
         except AssertionError as e:
-            raise ValueError(f"nablaengine.jax_ffi: the {E.name} engine's constant packing rejects the model "
-                             f"({e!r})") from None
+            raise ValueError(f"nablaengine.jax_ffi: the engine's constant packing rejects the model ({e!r})") from None
         mine = _jf._STATE["consts"]
         uview = np.uint64 if dt == np.float64 else np.uint32
         consts_dt = np.ascontiguousarray(consts, dt)
@@ -83,11 +76,10 @@ class EnginePhysics:
     physics-only form of the gradient decay, see docs/api.md; kinematics=True: .step also returns the output
     state's qpos_n, xpos, xquat, cvel, subtree_com). The model constants come from the fixtures (init()), and mjm (with
     foot_pairs and torso_id) must then be the same model (check_model, else ValueError), unless use_model=True: then
-    from mjm, for either engine (nablaengine.engines: the G1 engine or the forest engine, info["engine"]; torso_id is
-    the COM-offset body's id, -1 for none, the forest engine's default). Either way a model its engine does not
+    from mjm (torso_id is the COM-offset body's id, -1 for none). Either way a model the engine does not
     support raises nablaengine.model.capability.UnsupportedModel (a ValueError) before anything runs. Other keyword options (those of a MuJoCo Warp based physics object, such as
     graph modes, capacities or a warm-started recompute) are accepted and ignored: the engine has none of them, and
-    its tape replaces the recompute. params: per-world physics parameters (nablaengine.params.PhysicsParams or field
+    its tape replaces the recompute. params: per-world physics parameters (nablaengine.engine.per_world.params.PhysicsParams or field
     names, e.g. ("foot_solref", "foot_solimp", "dof_damping")): .step then takes them as rand=, a (B, width) array
     (.pack_rand(**values); .rand_layout(): {field: (offset, width)}), and com stays (B, com_words - param_words): (B, 3)
     without engine extras (info["com_layout"]). max_contacts, max_rows:
@@ -106,7 +98,7 @@ class EnginePhysics:
                  contact_forces=False, actuator=None, cone_mu=0.0, impulse_clip=None, foot_wrench=None,
                  contact_frame=False, contacts=False, **_ignored):
         from nablaengine import jax_ffi as _jf
-        from nablaengine.params import as_params
+        from nablaengine.engine.per_world.params import as_params
         substeps = _jf.SUBSTEPS if substeps is None else substeps
         clamp_kv = _jf.CLAMP_KV if clamp_kv is None else clamp_kv
         normal = _jf.NORMAL if normal is None else normal
@@ -121,7 +113,7 @@ class EnginePhysics:
             kw["foot_wrench"] = foot_wrench
         if contact_frame:
             kw["contact_frame"] = True
-        if _jf._sur(cone_mu, impulse_clip) is not None:
+        if _sur(cone_mu, impulse_clip) is not None:
             kw["contact_surrogate"] = True
         if use_model:
             self.info = _jf.init(model=mjm, foot_pairs=foot_pairs, **kw)
@@ -135,7 +127,7 @@ class EnginePhysics:
         self.nconmax, self.njmax = int(self.info["maxcon"]), int(self.info["nefc"])
         self.iterations = int(iterations if iterations is not None else (mjm.opt.iterations if mjm is not None else _jf.ITERATIONS))
         self.options = dict(iterations=self.iterations, substeps=int(substeps), clamp_kv=int(clamp_kv),
-                            normal=int(normal), clamp_soft=_jf._soft(clamp_kv, clamp_soft),
+                            normal=int(normal), clamp_soft=_soft(clamp_kv, clamp_soft),
                             grad_decay=float(np.float32(grad_decay)), kinematics=bool(kinematics),
                             cone_mu=float(np.float32(cone_mu or 0.0)),
                             impulse_clip=None if impulse_clip is None else float(np.float32(impulse_clip)))
@@ -162,7 +154,7 @@ class EnginePhysics:
         return self.params.layout(int(self.info["nv"]))
 
     def pack_rand(self, **values):
-        """.step's rand (B, width) float32 from per-field arrays (nablaengine.params.PhysicsParams.pack)."""
+        """.step's rand (B, width) float32 from per-field arrays (nablaengine.engine.per_world.params.PhysicsParams.pack)."""
         return self.params.pack(int(self.info["nv"]), **values)
 
     def stats(self):

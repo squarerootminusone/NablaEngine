@@ -7,7 +7,8 @@ IMU, with optional gradients with respect to the poses (`jax_ffi`, `nablaengine.
 ## Per-world objects
 
 ```python
-from nablaengine import jax_ffi, terrain as T
+from nablaengine import jax_ffi
+from nablaengine.contact import terrain as T
 
 cfg = T.TerrainConfig(geoms="body", objects=8)   # 8 object slots per world (kinematic boxes)
 jax_ffi.init(terrain=cfg)
@@ -109,11 +110,12 @@ agreement 1.0, distance error median 1.3e-7.
 
 ## Object geometry
 
-`nablaengine.object_geometry.ObjectGeometry` returns the scene's object and terrain geometry per world from the
+`nablaengine.queries.object_geometry.ObjectGeometry` returns the scene's object and terrain geometry per world from the
 engine's state, batched over B and JAX-traceable:
 
 ```python
-from nablaengine import jax_ffi, object_geometry as og
+from nablaengine import jax_ffi
+from nablaengine.queries import object_geometry as og
 
 info = jax_ffi.init(model=m, foot_pairs=fp, terrain=cfg, params=P)
 geo = og.ObjectGeometry(m, geoms=("box_collision",), info=info, params=P, slot_faces="exposed",

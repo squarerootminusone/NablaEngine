@@ -216,7 +216,7 @@ def cmd_ref(a):
 
 def engine(m, fp, plain=False, foot_normal=False, contact_grad=False, terrain=None):
     from nablaengine import jax_ffi
-    from nablaengine.params import PhysicsParams
+    from nablaengine.engine.per_world.params import PhysicsParams
     P = None if plain else PhysicsParams(("foot_offset",))
     kw = dict(model=m, foot_pairs=fp, com_body="torso_link")
     if P is not None:
@@ -305,7 +305,8 @@ def cmd_fd(a):
     import jax
     import jax.numpy as jnp
     import mujoco
-    from nablaengine import jax_ffi, terrain as T
+    from nablaengine import jax_ffi
+    from nablaengine.contact import terrain as T
     m, fp, z = load()
     fgn = None
     if a.terrain:
@@ -531,7 +532,8 @@ def cmd_time(a):
     import jax
     import jax.numpy as jnp
     import mujoco
-    from nablaengine import jax_ffi, terrain as T
+    from nablaengine import jax_ffi
+    from nablaengine.contact import terrain as T
     m, fp, z = load()
     ter = None
     if a.terrain:

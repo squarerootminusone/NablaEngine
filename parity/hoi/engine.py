@@ -119,7 +119,7 @@ def hfield_terrain(sc, m):
         return None
     import re
     import mujoco
-    from nablaengine import terrain as TT
+    from nablaengine.contact import terrain as TT
     g = hf["geom"]
     xml = re.sub(rf'<geom name="{g}"[^>]*/>', "", sc.xml, count=1)
     xml = re.sub(rf'<pair [^>]*geom[12]="{g}"[^>]*/>', "", xml)

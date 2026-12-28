@@ -202,6 +202,12 @@ Tooling:
     modules (`spatial`, `muscle`, `equality`, `foot_offset`, `queries/distance`, extended `sensors/`).
   - Mirrored `scripts/` 1-to-1 with `src/`, grouped `parity/hoi/scenes/` into `{primitives,hands,terrain,clutter,datasets}/`,
     and moved `parity/bench_{diffsim,mimic}` → `benchmarks/{diffsim,mimic}`.
+- Only `config.py` is left at the top of the package (generated code unchanged). Imports move without a shim:
+  - `nablaengine.terrain` → `nablaengine.contact.terrain`, `nablaengine.params` → `nablaengine.engine.per_world.params`,
+    `nablaengine.object_geometry` → `nablaengine.queries.object_geometry`.
+  - `nablaengine.jax_ffi` is a folder (`library`, `calls`, `vjp`, `terrain`, `counters`, `physics`) with the same names.
+  - `nablaengine.engines` is gone: `engines.prefer_forest(m)` → `model.topology.no_com_body(m)`. `DK_ENGINE` is a removed
+    knob: `auto` and `forest` are accepted, `tree` raises.
 - Domain DAG decoupling (0 diffs across 2,653 `source_matrix.py --quick` cases):
   - Extracted pure `MjModel` query helpers out of `engine/forward/step.py` and `engine/assembly/model_hooks.py` into
     `model/topology.py`, moved `contact_row_line()` to `codegen/text/patch.py` and `capbox_segs_source()` to

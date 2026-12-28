@@ -1,8 +1,7 @@
 """Forest terrain check: a terrain build on the forest engine against the same build on the tree engine (the parity
 reference; not bitwise: the engines' solver code differs).
 
-  dump  one engine (--engine tree | forest; forest: engines.prefer_forest on the fixture's G1, else $DK_ENGINE's
-        routing is not used) on a terrain_check reference's states (REF.npz, the terrain from --scene or REF.mjb):
+  dump  the engine on a terrain_check reference's states (REF.npz, the terrain from --scene or REF.mjb):
         one control step with the contact table, the tape and the output kinematics, and the VJP of a fixed random
         output cotangent; the kinematics (and its VJP) of the input state; --sensors: depth / height scan
         (nablaengine.sensors.g1) on the input state's kinematics and the IMU; --objects K: K object slots per world;
@@ -15,7 +14,7 @@ reference; not bitwise: the engines' solver code differs).
         exits 1 unless the contact sets agree in at least --min-sets of the worlds and the VJP medians are below
         --max-grad
 
-  python scripts/forest/terrain_check.py dump --engine forest --ref fixtures/mjlab/mjw317_terrain_feet.npz \\
+  python scripts/forest/terrain_check.py dump --ref fixtures/mjlab/mjw317_terrain_feet.npz \\
       --scene fixtures/mjlab/g1_terrain_feet.mjb --mode analytic --out runs/forest_terrain/forest.npz
   python scripts/forest/terrain_check.py cmp runs/forest_terrain/tree.npz runs/forest_terrain/forest.npz --gate
 """
@@ -35,7 +34,8 @@ def cmd_dump(a):
     import jax
     import jax.numpy as jnp
     import mujoco
-    from nablaengine import engines, jax_ffi, terrain as T
+    from nablaengine import jax_ffi
+    from nablaengine.contact import terrain as T
     from nablaengine.data import fixtures
     if a.course:
         r = dict(np.load(a.ref))
@@ -52,16 +52,11 @@ def cmd_dump(a):
         mt = {"foot_pairs": meta["foot_pairs"], "torso_body": meta["com_body"]}
     else:
         m, mt = fixtures.load_model(check=None)
-    if a.engine == "forest":
-        engines.prefer_forest(m)
-    else:
-        engines.prefer_tree(m)
     cfg = T.TerrainConfig(geoms=a.geoms or str(r["geoms"]), mode=a.mode, objects=a.objects, maxcon=a.maxcon)
     info = jax_ffi.init(model=m, foot_pairs=mt["foot_pairs"], com_body=mt.get("torso_body", "torso_link"), terrain=cfg,
                         max_rows=a.max_rows, contact_forces=a.contact_forces) if not a.no_terrain else \
         jax_ffi.init(model=m, foot_pairs=mt["foot_pairs"], com_body=mt.get("torso_body", "torso_link"),
                      max_rows=a.max_rows)
-    assert engines.name(m) == ("forest" if a.engine == "forest" else "g1"), info["engine"]
     if not a.no_terrain:
         jax_ffi.set_terrain(ter)
     B = min(a.nworld, len(r["qpos"]))
@@ -98,7 +93,7 @@ def cmd_dump(a):
                 jax.block_until_ready(fn(*args))
                 ts.append(1e3 * (time.perf_counter() - t0))
             res[name] = float(np.median(ts))
-        print(json.dumps(dict(engine=engines.name(m), nworld=B, reps=a.time, **res)))
+        print(json.dumps(dict(engine=info["engine"], nworld=B, reps=a.time, **res)))
         return
     out = jax_ffi.forward(f("qpos"), f("qvel"), f("warm"), f("ctrl"), fr, com, iterations=it, substeps=S, tape=True,
                           kinematics=True, contacts=True)
@@ -117,7 +112,7 @@ def cmd_dump(a):
     kin_in = jax_ffi.kinematics_forward(f("qpos"), f("qvel"), com)
     kc = [jnp.asarray(rng.standard_normal(x.shape).astype(np.float32)) for x in kin_in]
     kin_vjp = jax_ffi.kinematics_backward(f("qpos"), f("qvel"), com, *kc)
-    res = dict(engine=engines.name(m), qpos=np.asarray(q1), qvel=np.asarray(v1), info=np.asarray(inf),
+    res = dict(engine=info["engine"], qpos=np.asarray(q1), qvel=np.asarray(v1), info=np.asarray(inf),
                pair=np.asarray(ct["pair"]), dist=np.asarray(ct["dist"]), pos=np.asarray(ct["pos"]),
                normal=np.asarray(ct["normal"]), gq=np.asarray(gq), gv=np.asarray(gv), gu=np.asarray(gu),
                npair=m.npair, q0=np.asarray(f("qpos")), v0=np.asarray(f("qvel")), com=np.asarray(com))
@@ -154,7 +149,7 @@ def cmd_dump(a):
         res["force"] = np.asarray(ct["force"])
     Path(a.out).parent.mkdir(parents=True, exist_ok=True)
     np.savez(a.out, **res)
-    print(json.dumps(dict(engine=engines.name(m), nworld=B, ncon_mean=float((res["pair"] >= 0).sum(1).mean()))))
+    print(json.dumps(dict(engine=info["engine"], nworld=B, ncon_mean=float((res["pair"] >= 0).sum(1).mean()))))
 
 
 def _rel(x, y):
@@ -229,7 +224,6 @@ def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sp = p.add_subparsers(dest="cmd", required=True)
     d = sp.add_parser("dump")
-    d.add_argument("--engine", choices=("tree", "forest"), required=True)
     d.add_argument("--ref", required=True, help="terrain_check's REF.npz, or with --course the states")
     d.add_argument("--course", default=None, help="a course (Terrain.save); --ref then holds its states")
     d.add_argument("--iterations", type=int, default=10, help="(--course)")

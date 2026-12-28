@@ -77,15 +77,16 @@ def quat2mat(q):
 def engine_init(scene, velocity=True):
     """(jax_ffi, info, MjModel, friction input) of the engine build of scene ("box" / "g1") with one object slot."""
     import mujoco
-    from nablaengine import engines, jax_ffi, terrain as T
+    from nablaengine import jax_ffi
+    from nablaengine.model import topology
+    from nablaengine.contact import terrain as T
     if scene in GEOM:
         m = mujoco.MjModel.from_xml_string(box_xml(False, scene))
-        engines.prefer_forest(m)
+        topology.no_com_body(m)
         cfg = T.TerrainConfig(geoms="body", objects=1, object_velocity=velocity)
         info = jax_ffi.init(model=m, foot_pairs=[0], terrain=cfg)
         mu = 1.0
     else:
-        os.environ["DK_ENGINE"] = "forest"
         from nablaengine.data import fixtures
         m, meta = fixtures.load_model(check=None)
         cfg = T.TerrainConfig(geoms="feet", objects=1, object_velocity=velocity)
@@ -97,7 +98,7 @@ def engine_init(scene, velocity=True):
 
 
 def pack(objs, vel, B, velocity=True):
-    from nablaengine import terrain as T
+    from nablaengine.contact import terrain as T
     return T.pack_com(np.zeros((B, 3), np.float32), np.asarray(objs, np.float32).reshape(B, 1, 15),
                       np.asarray(vel, np.float32).reshape(B, 1, NVW) if velocity else None)
 
@@ -105,7 +106,7 @@ def pack(objs, vel, B, velocity=True):
 def cmd_conveyor(a):
     import jax.numpy as jnp
     ffi, info, m, _ = engine_init("box")
-    from nablaengine import terrain as T
+    from nablaengine.contact import terrain as T
     I3 = np.eye(3)
     Resc, _ = rot([0, 1, 0], -np.deg2rad(15.0))
     Ryaw, _ = rot([0, 0, 1], np.deg2rad(30.0))

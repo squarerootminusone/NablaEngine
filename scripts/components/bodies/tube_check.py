@@ -246,12 +246,13 @@ def tube_xml(condim, h, mu, modes=False, damping=50.0, armature=0.65):
 
 def setup(xml, contact_forces=False):
     import jax.numpy as jnp
-    from nablaengine import engines, jax_ffi
+    from nablaengine import jax_ffi
+    from nablaengine.model import topology
     from nablaengine.envs import convert
     from nablaengine.components.bodies import deformable as dent
     m = convert.to_engine(xml, {}).model
     dent.prepare(m)
-    engines.prefer_forest(m)
+    topology.no_com_body(m)
     jax_ffi.init(model=m, foot_pairs=[], **({"contact_forces": True} if contact_forces else {}))
     return m, jax_ffi, jax_ffi.real_dtype(), jnp
 

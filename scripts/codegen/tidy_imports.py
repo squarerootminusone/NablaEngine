@@ -105,7 +105,7 @@ class Package:
 
     def mentions(self):
         """{name: files} of every x.name, whatever x is, and every string: what might read a name in a way reads() cannot
-        follow (engines.modules(m).step.name, a parameter called jax_ffi, getattr)."""
+        follow (a parameter called jax_ffi, getattr)."""
         out = collections.defaultdict(set)
         for f in self.files:
             for n in ast.walk(f.tree):

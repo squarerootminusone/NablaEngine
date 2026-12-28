@@ -52,7 +52,7 @@ def scene(name, noslip, a):
 
 
 def _scene(name, noslip, a):
-    from nablaengine import engines
+    from nablaengine.model import topology
     from nablaengine.data import fixtures
     if name == "grip":
         m = grip_model(noslip)
@@ -61,7 +61,7 @@ def _scene(name, noslip, a):
     if name == "g1":
         m, _ = fixtures.load_model(check=None)
         m.opt.noslip_iterations = noslip
-        engines.prefer_forest(m)
+        topology.no_com_body(m)
         return m, g1_states(m, a.n, a.seed)
     if name == "arm":
         m, st = arm_hold(noslip)
@@ -476,7 +476,7 @@ def cmd_params(a):
                    box's island (--island box)."""
     import mujoco
     from nablaengine import jax_ffi
-    from nablaengine.params import PhysicsParams
+    from nablaengine.engine.per_world.params import PhysicsParams
     m0, g, st0, hands = params_model(a)
     if a.ns_tol is not None:
         m0.opt.noslip_tolerance = a.ns_tol

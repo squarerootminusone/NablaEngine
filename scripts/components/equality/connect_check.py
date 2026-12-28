@@ -231,8 +231,9 @@ def stats(x):
 
 
 def engine_init(m):
-    from nablaengine import engines, jax_ffi
-    engines.prefer_forest(m)
+    from nablaengine import jax_ffi
+    from nablaengine.model import topology
+    topology.no_com_body(m)
     return jax_ffi.init(model=m, foot_pairs=[])
 
 

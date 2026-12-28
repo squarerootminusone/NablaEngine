@@ -2,7 +2,7 @@
 
 One thread per (world, ray). A ray is given in a per-world sensor frame (pos (B, 3), rot (B, 3, 3) row major): origin
 pos + rot off, direction rot dir (dir unit, off / dir (N, 3)); it is cast against
-  terrain    the static boxes and heightfields of a nablaengine.terrain.Terrain (pack(cell): its 2-D broad-phase grid),
+  terrain    the static boxes and heightfields of a nablaengine.contact.terrain.Terrain (pack(cell): its 2-D broad-phase grid),
              walked cell by cell along the ray (2-D DDA), stopping at the first cell whose exit lies beyond the nearest
              hit; heightfields by a DDA over their cells (two triangles per cell, MuJoCo Warp's ray_hfield split along
              the (c, r)-(c+1, r+1) diagonal) plus their base box and side walls, as ray_hfield;

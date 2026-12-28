@@ -285,7 +285,7 @@ def variant_model(m0, v, nominal_meaninertia=False, setconst=True):
 def params(m0, iw="per_world", osize=None, osize_variant=None, basic=False):
     """The parameter build: osize None (no object_size: the box at the model's size in every world) or the factor
     of object_size_max (a world is bitwise its size's plain build only at that size: object_size's bounds)."""
-    from nablaengine.params import PhysicsParams
+    from nablaengine.engine.per_world.params import PhysicsParams
     f = ("torso_mass", "torso_inertia", "body_inertial", "sole_thickness")
     if basic:
         return PhysicsParams(("object_size", "torso_mass", "torso_inertia"), invweight0=iw,

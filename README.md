@@ -182,13 +182,12 @@ The [status board](https://paulm.ist/NablaEngine/) lists every open problem. Fou
 ```text
 NablaEngine/
 ├── src/nablaengine/          the package (JAX XLA FFI, domain-organized .py + co-located .cuh)
-│   ├── jax_ffi.py            JAX interface (XLA FFI) and EnginePhysics
+│   ├── jax_ffi/              JAX interface (XLA FFI): init, step, forward / backward, EnginePhysics
 │   ├── config.py             every DK_* switch in one place
-│   ├── params.py             PhysicsParams per-world randomization spec
-│   ├── terrain.py            Terrain and TerrainConfig spec
 │   ├── engine/               forward step, backward adjoint, solver (Newton line search, packed/blocked Cholesky), assembly,
-│   │                         capacity (nb64/nb128/nv128), per_world
-│   ├── contact/              shapes, convex/box CCD, friction (elliptic/anchor/noslip), margin, terrain, gradients, passes
+│   │                         capacity (nb64/nb128/nv128), per_world (PhysicsParams)
+│   ├── contact/              shapes, convex/box CCD, friction (elliptic/anchor/noslip), margin, terrain (Terrain, TerrainConfig),
+│   │                         gradients, passes
 │   ├── components/           bodies (kinematics, inertials, deformable, free_gyro, world_forces), joints, tendons, actuators, equality
 │   ├── queries/              contact_forces, dynamics, distance, object_geometry, capacity_diag
 │   ├── sensors/              cameras, rays (CUDA/OptiX) and height scan, with gradients

@@ -149,8 +149,8 @@ def child(a):
 
 
 def _collision_geoms(m):
-    from nablaengine import engines
-    return engines.modules(m).step.collision_geoms(m)
+    from nablaengine.model import topology
+    return topology.collision_geoms(m)
 
 
 def main():

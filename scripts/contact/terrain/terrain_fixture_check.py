@@ -65,7 +65,9 @@ def main():
     import jax
     import jax.numpy as jnp
     import mujoco
-    from nablaengine import engines, jax_ffi, terrain as T
+    from nablaengine import jax_ffi
+    from nablaengine.model import topology
+    from nablaengine.contact import terrain as T
     meta = json.loads(Path(a.model).with_suffix(".json").read_text())
     mf, m0 = crate_model(Path(a.model).with_suffix(".xml"), meta)
     feet = {id(m0): list(meta["foot_pairs"]),
@@ -95,7 +97,7 @@ def main():
     cv = jnp.asarray(rng.standard_normal((B, m0.nv)).astype(np.float32))
 
     def run(m, objects, fix_t, slot):
-        engines.prefer_forest(m)
+        topology.no_com_body(m)
         info = jax_ffi.init(model=m, foot_pairs=feet[id(m)], com_body=meta["com_body"],
                             terrain=T.TerrainConfig(geoms=str(r["geoms"]), mode=a.mode, objects=objects))
         jax_ffi.set_terrain(ter)

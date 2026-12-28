@@ -16,16 +16,16 @@ _LOCK = threading.Lock()
 
 
 def _resolve(model, foot_pairs, com_body, params):
-    from nablaengine import engines
+    from nablaengine.model import capability
     from nablaengine.codegen.ffi_common import resolve_model
     from nablaengine.engine.forward import step as fstep
     from nablaengine.engine.per_world import world_params
-    from nablaengine.params import as_params
+    from nablaengine.engine.per_world.params import as_params
     if model is not None and foot_pairs is None:
         foot_pairs = []
     m, fp, com = resolve_model(None, model, foot_pairs, com_body)
     params = as_params(params)
-    engines.require_forest(m, com, "dyn_query.init", fp)
+    capability.require(m, fp, com, "forest", "dyn_query.init")
     if fstep.fixture_groups(m):
         raise ValueError("nablaengine.dyn_query: models with per-world fixture placements are not supported")
     if params:

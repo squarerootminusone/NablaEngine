@@ -1,4 +1,4 @@
-"""Terrain builds on the forest engine (nablaengine.terrain; the tree engine's g1_engine.step.TERRAIN_DEVICE text)."""
+"""Terrain builds on the forest engine (nablaengine.contact.terrain; the tree engine's g1_engine.step.TERRAIN_DEVICE text)."""
 
 import mujoco
 import numpy as np
@@ -55,7 +55,7 @@ def has_box_geoms(m, terrain):
 
 def com_words(m, terrain):
     """Per-world com words of a terrain build: the forest's (COM offset, fixtures) and the object slots."""
-    from nablaengine import terrain as T
+    from nablaengine.contact import terrain as T
     cfg = _cfg(terrain)
     return (step.com_words(m) + (T.OBJ_WORDS + (T.OBJ_VEL_WORDS if cfg.object_velocity else 0)) * int(cfg.objects)
             + (T.OBJ_MAT_WORDS * int(cfg.objects) if getattr(cfg, "object_material", False) else 0))
@@ -106,7 +106,7 @@ def pair_constants(m, foot_pairs, terrain):
 
 def defines(m, terrain):
     """The terrain's #defines (the tree engine's step_header terrain block; COM_WORDS: the forest's com_words)."""
-    from nablaengine import terrain as T
+    from nablaengine.contact import terrain as T
     cfg, tg = terrain
     return (f"#define HAS_TERRAIN 1\n#define NTG {len(tg)}  // robot geoms that collide with the terrain\n"
             f"#define TERRAIN_FLOOR {int(cfg.floor)}  // keep the model's floor plane pairs\n"
@@ -311,7 +311,7 @@ def object_hooks(src, hooks, terrain, m=None):
     vel, mat = _cfg(terrain).object_velocity, getattr(_cfg(terrain), "object_material", False)
     ptr = _OBJ_PTR + ("  dk_objc = dk_obj;  // (OBJ_VEL: obj_advance's source)\n" if vel else "")
     if mat:
-        from nablaengine import terrain as T
+        from nablaengine.contact import terrain as T
         off = (T.OBJ_WORDS + (T.OBJ_VEL_WORDS if vel else 0)) * int(_cfg(terrain).objects)
         ptr += f"  dk_omat = dk_obj + {off};  // the world's slot materials (forest_engine.terrain, OBJ_MAT)\n"
     for a, b, n in tuple((a, b.replace(_OBJ_PTR, ptr), n) for a, b, n in OBJECT_HOOKS[hooks]):

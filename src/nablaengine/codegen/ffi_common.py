@@ -106,12 +106,11 @@ def validate_soft(clamp_kv, clamp_soft, default_soft, err_fn, float32=False):
 
 def resolve_model(model_dir=None, model=None, foot_pairs=None, com_body=None):
     """Resolve (MjModel, foot_pairs, com_body) from explicit model/foot_pairs or the fixtures directory."""
-    from nablaengine import engines
     from nablaengine.data import fixtures
-    from nablaengine.model import capability
+    from nablaengine.model import capability, topology
     if model is not None:
         assert foot_pairs is not None, "init(model=...) needs foot_pairs (the foot-floor pair indices)"
-        if com_body is None and engines.tree_defaults(model) and mujoco.mj_name2id(
+        if com_body is None and topology.has_default_com_body(model) and mujoco.mj_name2id(
                 model, mujoco.mjtObj.mjOBJ_BODY, capability.COM_BODY) >= 1:
             com_body = capability.COM_BODY
         return model, [int(p) for p in foot_pairs], com_body
@@ -127,18 +126,20 @@ def prepare_build(where, arch, model_dir=None, model=None, foot_pairs=None, terr
     """Shared model/actuator/capacity/contact/build-plan preparation for jax_ffi._init."""
     import nablaengine
     from nablaengine.components.actuators.torque_speed import spec as actuators
-    from nablaengine import config, engines
+    from nablaengine import config
     from nablaengine.codegen import sources
-    from nablaengine.params import as_params
+    from nablaengine.components.bodies import kinematics
+    from nablaengine.engine.backward import tape
+    from nablaengine.engine.forward import step
+    from nablaengine.engine.per_world.params import as_params
+    from nablaengine.model import capability
     if resolved is not None:
         params, act = resolved
     else:
         params, act = as_params(params), actuators.resolve(actuator, motor_limits, where)
     motor = act.motor if act is not None else None
     m, fp, com = resolve_model(model_dir, model, foot_pairs, com_body)
-    E = engines.modules(m)
-    g1_kin, g1_step, g1_tape = E.kinematics, E.step, E.tape
-    engines.require(m, fp, com, where)
+    capability.require(m, fp, com, "forest", where)
     mc_in, mr_in, mc, nefc = sources.capacity(m, terrain, max_contacts, max_rows)
     mkey = motor.key(m) if motor is not None else None
     akey = act.key(m) if act is not None else None
@@ -150,10 +151,10 @@ def prepare_build(where, arch, model_dir=None, model=None, foot_pairs=None, terr
                               **({"surrogate": True} if contact_surrogate else {}),
                               **({"noslip_pairs": nsp} if nsp is not None else {}),
                               **({"capacity_diag": True} if capacity_diag else {}))
-    rec = g1_tape.rec_words(m, mc, g1_tape.kind(terrain), mr_in, **({"motor": True} if motor is not None else {}))
+    rec = tape.rec_words(m, mc, tape.kind(terrain), mr_in, **({"motor": True} if motor is not None else {}))
     rec += sources._gain_tape_words(m, params) + sources._iw_tape_words(m, params)
     try:
-        g1_kin.check_model(m)
+        kinematics.check_model(m)
         kin_error = None
     except AssertionError as e:
         kin_error = f"the model does not meet the kinematics outputs' assumptions ({e!r})"
@@ -161,13 +162,13 @@ def prepare_build(where, arch, model_dir=None, model=None, foot_pairs=None, terr
     chash = hashlib.sha256(consts.tobytes()).hexdigest()
     base_info = dict(
         config=config.snapshot(), arch=arch, version=nablaengine.__version__,
-        engine=E.name, adj_stage=sources.adj_stage(E, m), com_body=com,
+        engine="forest", adj_stage=sources.adj_stage(m), com_body=com,
         com_layout=sources.com_layout(m, terrain, params), rec_words=rec,
         nq=m.nq, nv=m.nv, nu=m.nu, nbody=m.nbody, kinematics_error=kin_error,
         maxcon=mc, nefc=nefc,
         terrain=terrain.key() if terrain is not None else None,
         elliptic=bool(int(m.opt.cone) == int(mujoco.mjtCone.mjCONE_ELLIPTIC)),
-        com_words=(((g1_step.com_words(m) if E.forest else 3) + (terrain.com_words() - 3 if terrain is not None else 0))
+        com_words=((step.com_words(m) + (terrain.com_words() - 3 if terrain is not None else 0))
                    + params.width(m.nv)),
         params=params.key() if params else None, param_words=params.width(m.nv) if params else 0,
         obj_vel_words=terrain.velocity_words() if terrain is not None else 0,
@@ -184,7 +185,7 @@ def prepare_build(where, arch, model_dir=None, model=None, foot_pairs=None, terr
         forward_unit=plan["forward_unit"],
         forward="fused" if "-DDK_SPLIT=0" in plan["forward_defines"] else "split",
     )
-    return dict(m=m, fp=fp, com=com, E=E, params=params, act=act, motor=motor,
+    return dict(m=m, fp=fp, com=com, params=params, act=act, motor=motor,
                 mc_in=mc_in, mr_in=mr_in, mc=mc, nefc=nefc, mkey=mkey, akey=akey,
                 cspec=cspec, contact_forces=contact_forces, nsp=nsp, plan=plan, rec=rec,
                 kin_error=kin_error, consts=consts, chash=chash, base_info=base_info)

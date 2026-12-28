@@ -1,4 +1,4 @@
-"""Per-world gravity and external wrenches (nablaengine.params fields gravity and xfrc) in the forest engine's text
+"""Per-world gravity and external wrenches (nablaengine.engine.per_world.params fields gravity and xfrc) in the forest engine's text
 via #if FEAT_WORLD_FORCES."""
 import numpy as np
 from nablaengine.codegen.text import patch as _patch

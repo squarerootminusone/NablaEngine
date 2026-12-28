@@ -84,8 +84,8 @@ class Task:
         self.time_limit = int(round(spec.time_limit / spec.control_dt))
         self.max_reward = spec.max_reward
         self._reward = reward
-        from nablaengine import engines
-        engines.prefer_forest(m)
+        from nablaengine.model import topology
+        topology.no_com_body(m)
         from nablaengine import jax_ffi
         self.info = jax_ffi.init(model=m, foot_pairs=[])
         self._ffi = jax_ffi

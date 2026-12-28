@@ -129,7 +129,7 @@ UNIT_BOX = None
 def unit_box():
     global UNIT_BOX
     if UNIT_BOX is None:
-        from nablaengine.terrain import Terrain
+        from nablaengine.contact.terrain import Terrain
         t, _, _ = terrain_triangles(Terrain(boxes=np.concatenate([np.zeros(3), np.eye(3).ravel(), np.ones(3)])[None]))
         UNIT_BOX = t
     return UNIT_BOX

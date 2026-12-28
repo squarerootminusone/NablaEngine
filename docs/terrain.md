@@ -11,7 +11,8 @@ replaced at any time without recompiling, and can be large (thousands of boxes, 
 
 ```python
 import mujoco
-from nablaengine import jax_ffi, terrain as T
+from nablaengine import jax_ffi
+from nablaengine.contact import terrain as T
 
 scene = mujoco.MjModel.from_xml_path("scene_with_terrain.xml")  # box / hfield geoms on the world body
 ter = T.Terrain.from_model(scene)            # or Terrain.load("terrain.npz"); Terrain.save() writes one
@@ -118,7 +119,7 @@ Sand next to hard ground on one terrain: each element gets a sand fraction k tha
 (`foot_offset`, experimental, [api.md](api.md) "Foot offsets") on the foot contacts with that element.
 
 ```python
-from nablaengine.params import PhysicsParams
+from nablaengine.engine.per_world.params import PhysicsParams
 
 P = PhysicsParams(("foot_offset",))
 cfg = T.TerrainConfig(geoms="feet", terrain_sand=True)            # needs the foot_offset parameter

@@ -66,12 +66,13 @@ def main():
     if os.environ.get("DK_FP64") == "1":
         jax.config.update("jax_enable_x64", True)
     import jax.numpy as jnp
-    from nablaengine import engines, jax_ffi
+    from nablaengine import jax_ffi
+    from nablaengine.model import topology
     from nablaengine.envs import convert
     from nablaengine.components.bodies import deformable as dent
     m = convert.to_engine(xml(a.h, a.laws, a.condim, a.mu, a.solref, a.box, a.modes), {}).model
     dent.prepare(m)
-    engines.prefer_forest(m)
+    topology.no_com_body(m)
     jax_ffi.init(model=m, foot_pairs=[])
     RD = jax_ffi.real_dtype()
     q0 = np.tile(m.qpos0, (NW, 1))

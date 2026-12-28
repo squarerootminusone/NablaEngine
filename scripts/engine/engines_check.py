@@ -1,11 +1,5 @@
-"""The two engines' shared conventions (docs/engines.md), without a GPU: routing, the forest engine's capability check
-and the generated text of the conventions' opt-ins.
+"""The engine's conventions (docs/engines.md), without a GPU: the default COM-offset body, the capability check and the generated text of the conventions' opt-ins.
 
-  routing     ($DK_ENGINE unset) the mjlab G1 and the arm scene (an arm with a gripper and a free box,
-              scripts/collision/models/midphase_arm_box.xml) go to the forest engine
-              (the default); engines.prefer_tree routes a G1-class model to the tree engine and
-              prefer_forest to the forest engine, held weakly (a model freed and a new one at its address is not
-              routed by it)
   forest      capability.check_forest: the arm scene has no errors; each modified copy raises exactly its own code
               (fluid H22, the CG solver H24a, RK4 T8, contype contacts H15, gear 2 T5, a condim-6 pair H17; a cylinder
               pair, per-joint limit sets, per-dof frictionloss solref / solimp sets, direct solrefs on a pair and a
@@ -23,7 +17,7 @@ and the generated text of the conventions' opt-ins.
               strided storage budget but inside the packed one none (forest_engine.spatial.compact), a muscle on it
               none (converted by convert.to_engine; also with MuJoCo's muscle parameters set on the converted motor),
               a muscle and a filter actuator on a hinge none, a muscle under implicitfast and a user dyntype T12
-              (forest_engine.muscle); engines.require_forest raises UnsupportedModel (a ValueError)
+              (forest_engine.muscle); capability.require raises UnsupportedModel (a ValueError)
               naming the code, and $DK_ALLOW_UNSUPPORTED=<code> turns it into a RuntimeWarning; the size limits:
               hinge-chain models with nv 65 / 66 bodies and nv 127 / 128 bodies have no errors and no warnings, nv
               128 / 129 bodies raises T1, nv 129 H4, nv 130 / 131 bodies both, and the nb128 unit scene
@@ -32,11 +26,9 @@ and the generated text of the conventions' opt-ins.
               their tips with a contact support of 32 dofs none, of 33 T11; contact margins (forest_engine.margin,
               margin_convex): a margin (and gap) on the arm scene's plane-box, plane-capsule or box-box pair (a
               convex pair) none, a negative margin T10
-  switch      the explicit routing switch: $DK_ENGINE=tree routes the G1 to the tree engine, forest / auto / unset to
-              the forest engine (the default), another value raises; prefer_tree beats $DK_ENGINE=forest, prefer_forest beats
-              $DK_ENGINE=tree, the last of the two calls wins, prefer_tree of a multi-tree model raises; the tree
-              engine's defaults on the forest engine (F6): jax_ffi._model gives a G1-class model routed by $DK_ENGINE
-              the COM-offset body torso_link, one routed by prefer_forest none, and the forest library's constants
+  switch      the removed $DK_ENGINE: a build refuses tree, g1 and unknown values, and accepts auto, forest and unset; the
+              default COM-offset body (F6): jax_ffi._model gives a G1-class model torso_link, one marked with
+              topology.no_com_body none (held weakly: a model freed and a new one at its address), and the constants
               hold torso_link's body id; $DK_CCD_NT reaches a forest build with CCD pairs (F13: CY_NT of the Apollo's
               box-box feet routed to the forest engine); foot_offset / foot_normal on the forest G1 (F14: the text with
               the contacts' pass and the split words, none without the field, the tree engine refuses it); per-element
@@ -86,73 +78,42 @@ def g1():
     return fixtures.load_model(fixtures.fixtures_dir(), check=None)
 
 
-def sec_routing():
-    from nablaengine import engines
-    old = os.environ.pop(engines.ENV, None)
-    try:
-        m, _ = g1()
-        res = dict(g1=engines.name(m), arm=engines.name(arm()))
-        m2, _ = g1()
-        try:
-            engines.prefer_tree(m2)
-            res["prefer_tree"] = "accepted"
-        except ValueError:
-            res["prefer_tree"] = "ValueError"
-        m3, _ = g1()
-        engines.prefer_forest(m3)
-        res["prefer_forest"] = engines.name(m3)
-        del m2, m3
-        gc.collect()
-        res["weak_entries_after_free"] = len(list(engines._PREFER_FOREST))
-    finally:
-        if old is not None:
-            os.environ[engines.ENV] = old
-    ok = (res["g1"] == "forest" and res["arm"] == "forest" and res["prefer_tree"] == "ValueError"
-          and res["prefer_forest"] == "forest" and res["weak_entries_after_free"] == 0)
-    return ok, res
-
-
 def sec_switch():
     import re
     import numpy as np
-    from nablaengine import engines, jax_ffi
-    from nablaengine.params import as_params
-    old = os.environ.pop(engines.ENV, None)
+    from nablaengine import config, jax_ffi
+    from nablaengine.engine.assembly import source
+    from nablaengine.engine.per_world.params import as_params
+    from nablaengine.model import topology
+    old = os.environ.pop("DK_ENGINE", None)
     res = {}
     try:
-        m, mt = g1()
-        for v in ("", "auto", "forest", "Forest"):
-            os.environ[engines.ENV] = v
-            res[f"env_{v or 'unset'}"] = engines.name(m)
-        for v in ("tree", "g1", "bogus"):
-            os.environ[engines.ENV] = v
+        for v in ("", "auto", "forest", "tree", "g1", "bogus"):
+            os.environ["DK_ENGINE"] = v
             try:
-                engines.name(m)
-                res[f"env_{v}"] = "accepted"
+                with config.frozen():
+                    res[f"env_{v or 'empty'}"] = "accepted"
             except ValueError:
                 res[f"env_{v}"] = "ValueError"
-        os.environ[engines.ENV] = "forest"
-        m2, _ = g1()
-        res["f6_env_forest_com_body"] = jax_ffi._model(model=m2, foot_pairs=mt["foot_pairs"])[2]
+        os.environ.pop("DK_ENGINE")
+        m2, mt = g1()
+        res["f6_com_body"] = jax_ffi._model(model=m2, foot_pairs=mt["foot_pairs"])[2]
         res["f6_fixtures_com_body"] = jax_ffi._model()[2]
-        os.environ.pop(engines.ENV, None)
-        m5, _ = g1()
-        res["f6_default_engine"] = engines.name(m5)
-        res["f6_default_com_body"] = jax_ffi._model(model=m5, foot_pairs=mt["foot_pairs"])[2]
-        os.environ[engines.ENV] = "forest"
         m3, _ = g1()
-        engines.prefer_forest(m3)
-        res["f6_prefer_forest_com_body"] = jax_ffi._model(model=m3, foot_pairs=mt["foot_pairs"])[2]
-        E = engines.modules(m2)
-        c_t = E.source.constants(m2, res["f6_env_forest_com_body"])[0]
-        c_n = E.source.constants(m2, None)[0]
+        topology.no_com_body(m3)
+        res["f6_no_com_body"] = jax_ffi._model(model=m3, foot_pairs=mt["foot_pairs"])[2]
+        del m3
+        gc.collect()
+        res["weak_entries_after_free"] = len(list(topology._NO_COM_BODY))
+        c_t = source.constants(m2, res["f6_com_body"])[0]
+        c_n = source.constants(m2, None)[0]
         tid = mujoco.mj_name2id(m2, mujoco.mjtObj.mjOBJ_BODY, "torso_link")
         d = np.flatnonzero(c_t != c_n)
         res["f6_forest_torso_id"] = bool(len(d) == 1 and c_t[d[0]] == tid and c_n[d[0]] == -1)
         root = Path(__file__).resolve().parents[2] / "fixtures" / "robots" / "apollo"
         meta = json.loads((root / "apollo_flat.json").read_text())
         ap_m = mujoco.MjModel.from_xml_path(str(root / "apollo_flat.xml"))
-        engines.prefer_forest(ap_m)
+        topology.no_com_body(ap_m)
         nt_old = os.environ.get("DK_CCD_NT")
         try:
             for nt in ("1", "4", "12"):
@@ -172,7 +133,7 @@ def sec_switch():
         res["f4_without_field"] = sum(v.count("s.musw") + v.count("#define FEAT_TORS_PW 1") for v in u_s.values())
         res["f4_sum"] = "else if (q == 7) s.gpw[PW_TORS" in u_t["dk_kv0_n3.cu"]
         mo, _ = g1()
-        engines.prefer_forest(mo)
+        topology.no_com_body(mo)
         sp_o = jax_ffi.contact_spec(mo, foot_normal=True)
         u_o = jax_ffi.library_sources(mo, mt["foot_pairs"], com_body="torso_link", contact_forces=sp_o,
                                       params=as_params(("foot_solref", "foot_offset")))[0]
@@ -181,7 +142,7 @@ def sec_switch():
         res["f14_pass"] = sum(v.count("foff_contacts(s, lane);") for v in u_o.values())
         res["f14_split_words"] = "#define CF_FSPLIT 1" in u_o["dk_kv0_n3.cu"] and sp_o.con_words == 14
         res["f14_without_field"] = sum(v.count("#define FEAT_FOOT_OFFSET 1") + v.count("#define PW_FOFF") + v.count("CF_FSPLIT") for v in u_n.values())
-        from nablaengine import terrain as T
+        from nablaengine.contact import terrain as T
         cs, c0 = T.TerrainConfig(geoms="feet", terrain_sand=True), T.TerrainConfig(geoms="feet")
         sp_s = jax_ffi.contact_spec(mo, foot_normal=True, terrain=cs)
         u_s = jax_ffi.library_sources(mo, mt["foot_pairs"], com_body="torso_link", contact_forces=sp_s, terrain=cs,
@@ -210,14 +171,12 @@ def sec_switch():
         res["f16_without"] = sum(v.count("#define FEAT_CAPACITY_DIAG 1") for v in u_p.values())
         res["f16_off_is_plain"] = u_f == u_p
     finally:
-        os.environ.pop(engines.ENV, None)
         if old is not None:
-            os.environ[engines.ENV] = old
+            os.environ["DK_ENGINE"] = old
     ok = (res["env_tree"] == res["env_g1"] == res["env_bogus"] == "ValueError"
-          and res["env_unset"] == res["env_auto"] == res["env_forest"] == res["env_Forest"] == "forest"
-          and res["f6_env_forest_com_body"] == "torso_link" and res["f6_fixtures_com_body"] == "torso_link"
-          and res["f6_default_engine"] == "forest" and res["f6_default_com_body"] == "torso_link"
-          and res["f6_prefer_forest_com_body"] is None and res["f6_forest_torso_id"]
+          and res["env_empty"] == res["env_auto"] == res["env_forest"] == "accepted"
+          and res["f6_com_body"] == "torso_link" and res["f6_fixtures_com_body"] == "torso_link"
+          and res["f6_no_com_body"] is None and res["weak_entries_after_free"] == 0 and res["f6_forest_torso_id"]
           and all(res[f"f13_ccd_nt_{nt}"] == [nt] for nt in ("1", "4", "12"))
           and res["f4_musw_reads"] > 0 and res["f4_without_field"] == 0 and res["f4_sum"]
           and res["f14_pass"] > 0 and res["f14_split_words"] and res["f14_without_field"] == 0
@@ -253,7 +212,6 @@ def _tips(n1, n2):
 
 
 def sec_forest():
-    from nablaengine import engines
     from nablaengine.model import capability
     I, Sv = mujoco.mjtIntegrator, mujoco.mjtSolver
 
@@ -476,7 +434,7 @@ def sec_forest():
     m = arm()
     gear(m)
     try:
-        engines.require_forest(m, None, "engines_check")
+        capability.require(m, None, None, "forest", "engines_check")
         res["require"] = "accepted"
         ok = False
     except capability.UnsupportedModel as e:
@@ -486,7 +444,7 @@ def sec_forest():
     try:
         with warnings.catch_warnings(record=True) as w:
             warnings.simplefilter("always")
-            engines.require_forest(m, None, "engines_check")
+            capability.require(m, None, None, "forest", "engines_check")
         res["allow"] = [str(x.category.__name__) for x in w]
         ok &= any(x.category is RuntimeWarning for x in w)
     finally:
@@ -504,7 +462,8 @@ def _packed_xml(u1):
 
 
 def sec_text():
-    from nablaengine import engines, jax_ffi
+    from nablaengine import jax_ffi
+    from nablaengine.model import topology
     m, mt = g1()
     fp = mt["foot_pairs"]
     u0, c0, d0 = jax_ffi.library_sources(m, fp, com_body="torso_link")
@@ -513,7 +472,7 @@ def sec_text():
                cf_ffi_12="MAXCON * 12" in u1["dk_ffi.cu"] and "MAXCON * 8" not in u1["dk_ffi.cu"],
                same_consts=bool((c0 == c1).all()), same_defines=d0 == d1,
                same_units=sorted(u0) == sorted(u1), com_layout=jax_ffi.com_layout(m))
-    from nablaengine import terrain as _ter
+    from nablaengine.contact import terrain as _ter
     sp = jax_ffi.contact_spec(m, "substeps", True, True)
     u2, c2, _ = jax_ffi.library_sources(m, fp, com_body="torso_link", contact_forces=sp)
     u3, _, _ = jax_ffi.library_sources(m, fp, com_body="torso_link", terrain=_ter.TerrainConfig(), contact_forces=True)
@@ -527,7 +486,7 @@ def sec_text():
     res["forest_con_words"] = jax_ffi.con_words(f)
     st = os.environ.pop("DK_ADJ_STAGE", None)
     try:
-        res["adj_stage_default"] = [jax_ffi.adj_stage(engines.modules(x)) for x in (m, f)]
+        res["adj_stage_default"] = [jax_ffi.adj_stage(x) for x in (m, f)]
     finally:
         if st is not None:
             os.environ["DK_ADJ_STAGE"] = st
@@ -542,7 +501,7 @@ def sec_text():
     for name, xml in (("muscle", sp1), ("packed", _packed_xml(u1x))):
         try:
             ms = convert.to_engine(xml, {}).model
-            engines.prefer_forest(ms)
+            topology.no_com_body(ms)
             us, _, _ = jax_ffi.library_sources(ms, [])
             txt = "".join(us.values())
             res["spatial_text"][name] = dict(act="DkStepAct" in us["dk_ffi.cu"], packed="#define TS_JW " in txt)
@@ -560,7 +519,7 @@ def sec_text():
     uf, _, _ = jax_ffi.library_sources(arm(), [])
     tf = "".join(uf.values())
     mg, mgt = g1()
-    engines.prefer_forest(mg)
+    topology.no_com_body(mg)
     ug, _, _ = jax_ffi.library_sources(mg, mgt["foot_pairs"])
     res["free_gyro_text"] = dict(arm="#define FEAT_FREE_GYRO 1" in tf,
                                  g1="#define FEAT_FREE_GYRO 1" in "".join(ug.values()))
@@ -589,9 +548,9 @@ def sec_sass():
     return engines_sass.run(PTXAS)
 
 
-SECTIONS = {"routing": sec_routing, "switch": sec_switch, "forest": sec_forest, "text": sec_text,
+SECTIONS = {"switch": sec_switch, "forest": sec_forest, "text": sec_text,
             "sass": sec_sass}
-DEFAULT = ("routing", "switch", "forest", "text")
+DEFAULT = ("switch", "forest", "text")
 
 
 def main():

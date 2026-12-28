@@ -232,16 +232,16 @@ def build(a):
     """(engine model, reference model, pairs, init kwargs, terrain or None, geom_map)."""
     import mujoco
     from nablaengine.queries import distance as dist_query
-    from nablaengine import engines
+    from nablaengine.model import topology
     if a.model == "g1":
         from nablaengine.data import fixtures
         m, meta = fixtures.load_model(check=None)
-        engines.prefer_forest(m)
+        topology.no_com_body(m)
         return m, m, G1_PAIRS, dict(foot_pairs=meta["foot_pairs"], com_body=meta.get("torso_body")), None, None
     m = mujoco.MjModel.from_xml_string(scene_xml())
     if a.model == "scene":
         return m, m, SCENE_PAIRS, {}, None, None
-    from nablaengine import terrain as T
+    from nablaengine.contact import terrain as T
     m_ref = mujoco.MjModel.from_xml_string(scene_xml(terrain=True))
     ter = T.Terrain.from_model(mujoco.MjModel.from_xml_string(terrain_only_xml()))
     pairs = [("geom", "ball_g", dist_query.TERRAIN), ("geom", "rod_g", dist_query.TERRAIN),

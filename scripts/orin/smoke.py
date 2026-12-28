@@ -37,7 +37,6 @@ REPO = Path(__file__).resolve().parents[2]
 
 def setup_env(engine):
     os.environ.setdefault("XLA_PYTHON_CLIENT_PREALLOCATE", "false")
-    os.environ["DK_ENGINE"] = engine
     if not os.environ.get("DK_FIXTURES") and (REPO / "fixtures" / "mjlab").is_dir():
         os.environ["DK_FIXTURES"] = str(REPO / "fixtures" / "mjlab")
     try:

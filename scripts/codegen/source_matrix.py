@@ -110,17 +110,25 @@ def knob_values():
 
 # --- models ----------------------------------------------------------------------------------------------------------
 
+def _module(name, old):
+    """The module nablaengine.<name>, in a base commit from before the move of 28 Dec 2026 nablaengine.<old>."""
+    import importlib
+    import importlib.util
+    return importlib.import_module(f"nablaengine.{old if importlib.util.find_spec(f'nablaengine.{old}') else name}")
+
+
 def model_specs(root, quick):
     """[(name, loader)] with loader() -> (MjModel, foot_pairs, com_body)."""
     import mujoco
-    from nablaengine import engines
     from nablaengine.data import fixtures
+    top = _module("model.topology", "engines")
+    no_com_body = getattr(top, "no_com_body", None) or top.prefer_forest
     specs = []
 
     def g1():
         def load():
             m, mt = fixtures.load_model()
-            engines.prefer_forest(m)
+            no_com_body(m)
             return m, [int(p) for p in mt["foot_pairs"]], "torso_link"
         return load
 
@@ -146,7 +154,7 @@ def model_specs(root, quick):
     def scene(path):
         def load():
             m = mujoco.MjModel.from_xml_path(str(path))
-            engines.prefer_forest(m)
+            no_com_body(m)
             return m, [], None
         return load
 
@@ -157,8 +165,7 @@ def model_specs(root, quick):
 
 def option_cases(name):
     """[(option name, kwargs builder(m, foot_pairs))]: the init options each model is tried with."""
-    from nablaengine import params as P
-    from nablaengine import terrain as T
+    P, T = _module("engine.per_world.params", "params"), _module("contact.terrain", "terrain")
 
     def k(**kw):
         return lambda m, fp: kw
@@ -192,7 +199,7 @@ COMBINE = (("surrogate", {"surrogate": True}),)  # (option, kwargs): built with 
 
 def _params(m, fields):
     """PhysicsParams with the extras its fields need (actuator count, a moving body for the body fields)."""
-    from nablaengine import params as P
+    P = _module("engine.per_world.params", "params")
     body = next((b for b in range(1, m.nbody) if m.body_parentid[b] != b and m.body_dofnum[b] > 0), 1)
     kw = {}
     if {"actuator_kp", "actuator_kv"} & set(fields):

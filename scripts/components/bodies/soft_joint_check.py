@@ -85,10 +85,11 @@ def run_mujoco(xml, U):
 
 def engine_setup(xml):
     import jax.numpy as jnp
-    from nablaengine import engines, jax_ffi
+    from nablaengine import jax_ffi
+    from nablaengine.model import topology
     from nablaengine.envs import convert
     m = convert.to_engine(xml, {}).model
-    engines.prefer_forest(m)
+    topology.no_com_body(m)
     jax_ffi.init(model=m, foot_pairs=[])
     RD = jax_ffi.real_dtype()
     return m, jax_ffi, RD, jnp

@@ -194,7 +194,7 @@ def cmd_ref(a):
 
 
 def params_for(fields):
-    from nablaengine.params import PhysicsParams
+    from nablaengine.engine.per_world.params import PhysicsParams
     fields = tuple(fields)
     return PhysicsParams(fields, **({"xfrc_bodies": WRENCH_BODIES} if "xfrc" in fields else {}))
 
@@ -413,8 +413,8 @@ def support_model(moving):
         xml = xml.replace('  <actuator><motor name="m0" joint="obj" gear="1" ctrlrange="-1 1"/></actuator>\n', "")
     m = convert.to_engine(xml).model
     m.opt.tolerance, m.opt.ls_tolerance, m.opt.iterations = 0.0, 1e-12, 100
-    from nablaengine import engines
-    engines.prefer_forest(m)
+    from nablaengine.model import topology
+    topology.no_com_body(m)
     return m
 
 
@@ -479,7 +479,7 @@ def support_engine(a_vec, moving, steps, sub, g=None):
     import jax.numpy as jnp
     import mujoco
     from nablaengine import jax_ffi
-    from nablaengine.params import PhysicsParams
+    from nablaengine.engine.per_world.params import PhysicsParams
     m = support_model(moving)
     if moving:
         P = PhysicsParams(("xfrc",) + (("gravity",) if g is not None else ()), xfrc_bodies=("floor",))

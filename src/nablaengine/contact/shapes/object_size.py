@@ -1,4 +1,4 @@
-"""Per-world object size (nablaengine.params field object_size) in the forest engine's text: the half-extents of one box
+"""Per-world object size (nablaengine.engine.per_world.params field object_size) in the forest engine's text: the half-extents of one box
 geom (PhysicsParams.size_geom, or com_body's single box collision geom) are each world's, read from its com row, in
 every place the engine reads that geom's size. A build without the field is unchanged.
 
@@ -86,7 +86,7 @@ def check(m, params, com_body, terrain=None):
         return
     gs = size_geoms(m, params, com_body)
     if terrain is not None:
-        from nablaengine import terrain as _terrain
+        from nablaengine.contact import terrain as _terrain
         if any(int(x) in gs for x, _, _ in _terrain.robot_terrain_geoms(m, [], terrain.geoms)):
             raise ValueError("PhysicsParams object_size: the object geom against the terrain is not supported")
 

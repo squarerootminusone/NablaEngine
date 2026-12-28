@@ -4,6 +4,7 @@ Kept free of CUDA codegen and engine imports so contact/ and components/ can ins
 on engine/.
 """
 import warnings
+import weakref
 
 import mujoco
 import numpy as np
@@ -76,6 +77,20 @@ def is_g1_class(m):
     if m.nbody < 2 or m.body_jntnum[1] != 1 or m.jnt_type[m.body_jntadr[1]] != mujoco.mjtJoint.mjJNT_FREE:
         return False
     return all(int(m.body_rootid[b]) == 1 for b in range(1, m.nbody))
+
+
+_NO_COM_BODY = weakref.WeakSet()  # (weak: a new model at a freed one's address is not in it)
+
+
+def no_com_body(m):
+    """Build model m without the COM-offset body a G1-class model gets by default (torso_link); init(com_body=) still
+    sets one. Call it before init()."""
+    _NO_COM_BODY.add(m)
+
+
+def has_default_com_body(m):
+    """Whether model m gets the default COM-offset body: G1-class models without no_com_body(m)."""
+    return is_g1_class(m) and m not in _NO_COM_BODY
 
 
 def box_pairs(m):

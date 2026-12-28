@@ -35,7 +35,7 @@ def cmd_ref(a):
     import warp as wp
     import mujoco_warp as mjw
     from nablaengine.data import fixtures
-    from nablaengine import terrain as T
+    from nablaengine.contact import terrain as T
     m = mujoco.MjModel.from_binary_path(str(a.scene))
     tnames = [m.geom(g).name for g in range(m.ngeom) if m.geom_bodyid[g] == 0]
     geoms = "body" if "_body" in Path(a.scene).stem else "feet"
@@ -120,7 +120,7 @@ def ref_terrain(ref):
     """The terrain of reference REF.npz: REF.terrain.npz when present (written here on first use), else read from
     REF.mjb's world body."""
     import mujoco
-    from nablaengine import terrain as T
+    from nablaengine.contact import terrain as T
     tp = Path(ref).with_suffix(".terrain.npz")
     if tp.exists():
         return T.Terrain.load(tp)
@@ -133,7 +133,7 @@ GATES = dict(box_qvel_rel_median=1e-5, box_ncon_equal=0.99, overflow=0)
 
 def cmd_check(a):
     import mujoco
-    from nablaengine import terrain as T
+    from nablaengine.contact import terrain as T
     r = np.load(a.ref)
     ter = (T.Terrain.from_model(mujoco.MjModel.from_binary_path(str(a.scene))) if a.scene else ref_terrain(a.ref))
     cfg = T.TerrainConfig(geoms=str(r["geoms"]), maxcon=a.maxcon, mode=a.mode)
@@ -194,7 +194,8 @@ def cmd_grad(a):
     --flat: the flat build on the corpus states (the finite differences' own noise on the floor)."""
     import jax.numpy as jnp
     from nablaengine.data import fixtures
-    from nablaengine import jax_ffi, terrain as T
+    from nablaengine import jax_ffi
+    from nablaengine.contact import terrain as T
     if a.flat:
         z = fixtures.load_corpus("mf_s0")
         B = a.nworld
@@ -255,7 +256,8 @@ def cmd_grad64(a):
     MuJoCo C (qvel relative < 1e-4), per region; the fixture's G1 (its terrain build, --mode)."""
     import jax.numpy as jnp
     import mujoco
-    from nablaengine import jax_ffi, terrain as T
+    from nablaengine import jax_ffi
+    from nablaengine.contact import terrain as T
     r = np.load(a.ref)
     m = mujoco.MjModel.from_binary_path(str(Path(a.ref).with_suffix(".mjb")))
     S = int(r["substeps"]) if "substeps" in r.files else 4
@@ -334,7 +336,8 @@ def cmd_flathf(a):
     terrain is one flat heightfield at z = 0 (--mode analytic / native) without the floor; writes q1, v1, info."""
     import jax.numpy as jnp
     from nablaengine.data import fixtures
-    from nablaengine import jax_ffi, terrain as T
+    from nablaengine import jax_ffi
+    from nablaengine.contact import terrain as T
     z = fixtures.load_corpus("mf_s0")
     B = a.nworld
     if a.build == "flat":
@@ -363,7 +366,8 @@ def cmd_time(a):
     import time
     import jax
     import jax.numpy as jnp
-    from nablaengine import jax_ffi, terrain as T
+    from nablaengine import jax_ffi
+    from nablaengine.contact import terrain as T
     r = np.load(a.ref)
     if a.mode == "flat":
         jax_ffi.init()
@@ -473,7 +477,8 @@ def cmd_rays(a):
     """jax_ffi.raycast against raysref's MuJoCo Warp rays: distance differences and hit agreement per pattern."""
     import jax
     import jax.numpy as jnp
-    from nablaengine import jax_ffi, terrain as T
+    from nablaengine import jax_ffi
+    from nablaengine.contact import terrain as T
     z = np.load(a.rays)
     jax_ffi.init(terrain=T.TerrainConfig(geoms="feet", mode=a.mode))
     jax_ffi.set_terrain(ref_terrain(a.ref))
@@ -500,7 +505,8 @@ def cmd_vjp(a):
     terrain, through jax_ffi; writes --out."""
     import jax
     import jax.numpy as jnp
-    from nablaengine import jax_ffi, terrain as T
+    from nablaengine import jax_ffi
+    from nablaengine.contact import terrain as T
     r = np.load(a.ref)
     B = len(r["qpos"])
     rng = np.random.default_rng(0)
@@ -654,7 +660,8 @@ def cmd_replay(a):
     import tempfile
     import mujoco
     from nablaengine.codegen import cuda
-    from nablaengine import jax_ffi, terrain as T
+    from nablaengine import jax_ffi
+    from nablaengine.contact import terrain as T
     if (a.scene is None) == (a.ref is None):
         sys.exit("replay: give --scene or --ref")
     ter = T.Terrain.from_model(mujoco.MjModel.from_binary_path(str(a.scene))) if a.scene else ref_terrain(a.ref)

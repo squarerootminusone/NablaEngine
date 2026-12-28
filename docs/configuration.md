@@ -40,7 +40,6 @@ knobs. There are two kinds of `DK_*` knobs:
 
 | variable | default | effect | changes results? |
 |---|---|---|---|
-| `DK_ENGINE` | `auto` (forest) | engine for G1-class models: `forest`, `tree` (or `g1`), `auto`; `engines.prefer_forest/prefer_tree(m)` override per model | `tree` vs `forest`: rounding |
 | `DK_MAXCON` | 64 (32 for models with at most 64 pairs) | contact capacity per world; experiment switch, warns when set (prefer `init(max_contacts=)`) | yes |
 | `DK_OVERFLOW_WARN` | `0` | `1`: diagnostics readers warn on contact / row capacity overflow | no |
 | `DK_ALLOW_UNSUPPORTED` | unset | comma-separated capability codes (or `all`) turned into warnings; the result is no longer MuJoCo's physics | yes, for the models it lets through |
@@ -127,6 +126,7 @@ Setting one to anything but the value of the code that was kept makes `init()` r
 | `DK_CY_POOL=0` | cylinder pairs' dual passes inside `k_adjoint` (now pooled before it whenever `DK_CCD_NT` >= 2, bitwise the same) |
 | `DK_DEFER_CYL=0` | cylinder pairs on their world's lanes in `k_pre` (now in the split forward's `k_ccd` queue, except in BAM builds, which have no queue) |
 | `DK_IW_HOIST=0` | per-world inverse weights recomputed on every step's path (now once per call, cached) |
+| `DK_ENGINE=tree`, `=g1` | the single-tree G1 engine (the forest engine is the only one; `auto` and `forest` are accepted) |
 | `-DDK_UNIFORM=0`, `-DDK_JTF_GATHER=0`, `-DDK_JV_VEC=0`, `-DDK_HESS_DOFPAR=0`, `-DDK_GRAD_COST=0` | the slower side of five forward A / B switches (now always on; same results) |
 
 ## Build options

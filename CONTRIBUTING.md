@@ -45,7 +45,7 @@ Every `DK_*` variable the engine reads is listed in `docs/configuration.md` and 
 
 ## Terrain traps
 
-- `Terrain.from_model` (`src/nablaengine/terrain.py`) takes every static world box as a terrain element as well. A
+- `Terrain.from_model` (`src/nablaengine/contact/terrain/scene.py`) takes every static world box as a terrain element as well. A
   world-box table that is also an ordinary geom then collides twice; empty `t.boxes` if the boxes are geoms already.
 - Terrain contacts come in the engine model's compiled floor-pair order. MuJoCo sorts pairs by body, so this is not
   the MJCF order; match contacts by geom ids, not by position in the list.

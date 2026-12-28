@@ -259,7 +259,7 @@ object are accepted and ignored.
 ## Per-world physics parameters
 
 Domain randomization and system identification beyond `friction` and `com`. Choose the fields at build time with
-`params` (`nablaengine.params.PhysicsParams`, or a tuple of names). Each field gets its own gradient.
+`params` (`nablaengine.engine.per_world.params.PhysicsParams`, or a tuple of names). Each field gets its own gradient.
 
 | field | width | meaning |
 |---|---|---|
@@ -350,7 +350,7 @@ Notes per field:
   com = jnp.asarray(np.concatenate([com_offset, P.pack(m.nv, dof_frictionloss=F)], 1))
   ```
 
-The G1 engine raises `ValueError` for every forest-only field; route a G1-class model with `engines.prefer_forest(m)`.
+The G1 engine raises `ValueError` for every forest-only field; route a G1-class model with `topology.no_com_body(m)`.
 
 ### Foot offsets, foot normal force and sand (forest engine; experimental)
 

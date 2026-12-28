@@ -61,7 +61,7 @@ def cuda_source(m, max_contacts=None, terrain=None, max_rows=None, params=None, 
     (step.check_capacity; None: step.maxcon, step.nefc). An elliptic model gets forest_engine.elliptic's edits, a model
     with per-geom contact inverse weights nablaengine.model.invweight's. motor: a nablaengine.motor.MotorLimits
     (torque-speed limits: motor_hooks, applied first; None: the text unchanged). params: a
-    nablaengine.params.PhysicsParams (per-world parameters: forest_engine.world_params, last; none: the text
+    nablaengine.engine.per_world.params.PhysicsParams (per-world parameters: forest_engine.world_params, last; none: the text
     unchanged; gravity / xfrc: forest_engine.world_forces, on the final text; object_size: forest_engine.object_size,
     on the final text, params resolved by object_size.resolve and m its bound_model). surrogate: the backward-only contact-gradient surrogates (forest_engine.surrogate: k_adjoint takes
     cone_mu, impulse_clip after its other arguments; False: the text unchanged). terrain: (TerrainConfig, robot geoms)

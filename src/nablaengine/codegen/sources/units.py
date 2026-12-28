@@ -2,7 +2,7 @@
 from dataclasses import dataclass, field
 import contextlib
 
-from nablaengine import config, engines
+from nablaengine import config
 from nablaengine.codegen import cuda
 from nablaengine.engine.assembly.helpers import with_adj_bounds
 from nablaengine.model.shared import loader as _const_loader
@@ -23,7 +23,6 @@ from .shims import (
 @dataclass
 class _BuildCtx:
     """Resolved inputs and mutable outputs shared across translation-unit assembly stages."""
-    engine_mods: object
     model: object
     consts: object
     load_consts: str
@@ -65,7 +64,7 @@ def _resolve_params(model, params, foot_pairs, com_body, terrain, motor, surroga
     params = body_params.resolve(model, params, foot_pairs)
 
     if foot_offset.active(params):
-        from nablaengine import terrain as terrain_mod
+        from nablaengine.contact import terrain as terrain_mod
         ter_arg = (
             (terrain, terrain_mod.robot_terrain_geoms(model, foot_pairs, terrain.geoms))
             if terrain is not None else None
@@ -87,7 +86,7 @@ def _resolve_terrain(model, foot_pairs, terrain, params):
     """Validate terrain options and return (terrain, robot_terrain_geoms) or None."""
     if terrain is None:
         return None
-    from nablaengine import terrain as terrain_mod
+    from nablaengine.contact import terrain as terrain_mod
 
     if getattr(terrain, "terrain_sand", False) and not (params and "foot_offset" in params.fields):
         raise ValueError(
@@ -184,9 +183,9 @@ def _terrain_unit_shims(prefix, terrain):
 
 def _forward_host_and_kinematics(ctx):
     """Compose host kernels + kinematics device code for the unit that hosts forward/kinematics."""
-    step = ctx.engine_mods.step
-    kin = ctx.engine_mods.kinematics
-    model_hooks = ctx.engine_mods.model_hooks
+    from nablaengine.components.bodies import kinematics as kin
+    from nablaengine.engine.assembly import model_hooks
+    from nablaengine.engine.forward import step
     m, params, ter, pw_off = ctx.model, ctx.params, ctx.terrain_pair, ctx.params_offset
 
     host_src = step.object_hooks(ctx.host_kernel, step.OBJECT_HOST_HOOKS, ter, m=m)
@@ -220,7 +219,7 @@ def _emit_variant_unit(ctx, variant, is_forward, prefix):
     unit_name = f"{prefix}.cu"
     unit_defs = [f"-DDK_ADJ_CLAMP_KV={variant[0]}", f"-DDK_ADJ_NORMAL={variant[1]}"]
     if config.env.get("DK_ADJ_STAGE"):
-        unit_defs.append(f"-DDK_ADJ_STAGE={adj_stage(ctx.engine_mods, ctx.model)}")
+        unit_defs.append(f"-DDK_ADJ_STAGE={adj_stage(ctx.model)}")
 
     ctx.units[unit_name] = src
     ctx.defines[unit_name] = unit_defs
@@ -261,8 +260,8 @@ def _apply_unit_defines(ctx, target):
 def _ffi_macro_defs(ctx):
     """Build `#define` lines for `dk_ffi.cu`."""
     m = ctx.model
-    tape = ctx.engine_mods.tape
-    adjoint = ctx.engine_mods.adjoint
+    from nablaengine.engine.assembly import plumbing
+    from nablaengine.engine.backward import tape
     motor_kw = {"motor": True} if ctx.motor else {}
     rec_words = (
         tape.rec_words(m, ctx.max_contacts, tape.kind(ctx.terrain_pair), ctx.max_rows_in, **motor_kw)
@@ -273,10 +272,10 @@ def _ffi_macro_defs(ctx):
         ("NQ", m.nq), ("NV", m.nv), ("NU", m.nu), ("NB", m.nbody), ("MAXCON", ctx.max_contacts),
         ("REC_WORDS", rec_words),
         ("OFF_FLAGS", tape.layout(m)["flags"][0]),
-        ("TAPE_REFACT", f"{tape.FLAG_REFACT}u"),
-        ("TAPE_NONCONV", f"{tape.FLAG_NONCONV}u"),
-        ("TAPE_SINGULAR", f"{tape.FLAG_SINGULAR}u"),
-        ("ADJ_REPLAY_MISMATCH", adjoint.ADJ_REPLAY_MISMATCH),
+        ("TAPE_REFACT", f"{plumbing.FLAG_REFACT}u"),
+        ("TAPE_NONCONV", f"{plumbing.FLAG_NONCONV}u"),
+        ("TAPE_SINGULAR", f"{plumbing.FLAG_SINGULAR}u"),
+        ("ADJ_REPLAY_MISMATCH", plumbing.ADJ_REPLAY_MISMATCH),
         ("NONFINITE_QPOS", NONFINITE_QPOS),
         ("ADJ_NOSLIP_DEPENDENT", f"{_ns_dep()}u"),
         ("NONFINITE_QVEL", NONFINITE_QVEL),
@@ -387,7 +386,8 @@ def _assemble_ffi_unit(ctx):
             .replace("all_finite(gu + (size_t)w * NU, NU, lane)", f"all_finite(gu + (size_t)w * {gw}, {gw}, lane)")
         )
 
-    if (ctx.terrain_pair is not None and ctx.terrain.objects) or ctx.params or ctx.engine_mods.step.com_words(m) != 3:
+    from nablaengine.engine.forward import step
+    if (ctx.terrain_pair is not None and ctx.terrain.objects) or ctx.params or step.com_words(m) != 3:
         cw = ctx.params_offset + ctx.params.width(m.nv)
         assert ffi.count("dims_are(com, {B, 3})") == 2 and ffi.count("dims_are(com, {*B, 3})") == 1
         ffi = (
@@ -436,10 +436,11 @@ def library_sources(
 ):
     """Return `(units, consts, defines)` for the compiled CUDA step library."""
     from nablaengine.components.actuators.torque_speed.motor import as_motor
-    from nablaengine.params import as_params
+    from nablaengine.engine.per_world.params import as_params
 
     params, motor = as_params(params), as_motor(motor)
-    engine_mods = engines.modules(m)
+    from nablaengine.engine.backward import adjoint
+    from nablaengine.engine.forward import host, step
     m, params, world_params, body_params, foot_offset, object_size = _resolve_params(
         m, params, foot_pairs, com_body, terrain, motor, surrogate
     )
@@ -449,7 +450,7 @@ def library_sources(
     _validate_build_options(m, foot_pairs, terrain, params, cspec, surrogate, noslip_pairs)
 
     ter_kw = {"terrain": ter} if ter else {}
-    consts, lays, sizes = engine_mods.adjoint.engine_constants(m, foot_pairs, com_body, **ter_kw)
+    consts, lays, sizes = adjoint.engine_constants(m, foot_pairs, com_body, **ter_kw)
     load_consts = _const_loader(lays, sizes, async_stream=True)
 
     mc_in, mr_in, mc, _ = capacity(m, terrain, max_contacts, max_rows)
@@ -465,21 +466,21 @@ def library_sources(
     if noslip_pairs is not None:
         adj_kw["noslip_pairs"] = noslip_pairs
 
-    engine_src = engine_mods.adjoint.cuda_source(m, mc_in, ter, **adj_kw)
+    engine_src = adjoint.cuda_source(m, mc_in, ter, **adj_kw)
     assert engine_src.count("#include <cuda_runtime.h>\n") == 1 and engine_src.count("#include") == 1, (
         "the engine source may only include cuda_runtime.h (it is wrapped in a namespace)"
     )
     engine_src = engine_src.replace("#include <cuda_runtime.h>\n", "")
 
     engine_src, host_kernel, muscle_hooks, muscle_act_n, cap_diag_mod = _prepare_host_kernel(
-        m, engine_src, engine_mods.host.KERNEL, cspec, params, foot_offset, capacity_diag
+        m, engine_src, host.KERNEL, cspec, params, foot_offset, capacity_diag
     )
 
-    params_offset = engine_mods.step.com_words(m) + (terrain.com_words() - 3 if terrain is not None else 0)
+    params_offset = step.com_words(m) + (terrain.com_words() - 3 if terrain is not None else 0)
     fwd_prefix = FWD_UNIT if forward_unit else _tag(FWD_VARIANT)
 
     ctx = _BuildCtx(
-        engine_mods=engine_mods, model=m, consts=consts, load_consts=load_consts,
+        model=m, consts=consts, load_consts=load_consts,
         engine_src=engine_src, host_kernel=host_kernel, max_contacts=mc, max_rows_in=mr_in,
         terrain_pair=ter, terrain=terrain, params=params, motor=motor,
         params_offset=params_offset, contact_spec=cspec, contact_forces=contact_forces,

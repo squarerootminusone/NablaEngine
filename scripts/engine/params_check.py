@@ -1,4 +1,4 @@
-"""Per-world physics parameters (nablaengine.params): the engine with random per-world foot solref / solimp and dof
+"""Per-world physics parameters (nablaengine.engine.per_world.params): the engine with random per-world foot solref / solimp and dof
 damping against MuJoCo Warp with the same values as batched model fields, and its gradients against float64 MuJoCo C.
 
   ref     (MuJoCo Warp env): one control step of --nworld corpus states, each world with its own random parameters
@@ -168,7 +168,7 @@ def cmd_ref(a):
 
 def engine(a, m, fp, com_body, plain=False, flds=FIELDS):
     from nablaengine import jax_ffi
-    from nablaengine.params import PhysicsParams
+    from nablaengine.engine.per_world.params import PhysicsParams
     P = PhysicsParams(flds)
     kw = dict(model=m, foot_pairs=fp, com_body=com_body)
     jax_ffi.init(**kw) if plain else jax_ffi.init(**kw, params=P)

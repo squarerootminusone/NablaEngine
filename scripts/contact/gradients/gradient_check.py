@@ -23,8 +23,7 @@ the self-test fails, 1 otherwise. Other gradient modes (--clamp-kv 0 --normal 3,
 same thresholds.
 
 --engine forest: the same on the forest engine's build of the fixtures' G1 ($DK_ENGINE=forest for jax_ffi.init:
-nablaengine.engines, the tree engine's default COM-offset body), against the same truth and THRESHOLDS; default
-$DK_ENGINE (nablaengine.engines.default: tree, else forest). The result records the engine the library went to (info["engine"]).
+the default COM-offset body), against the same truth and THRESHOLDS (the default). The result records the engine the library went to (info["engine"]).
 
   PYTHONPATH=src python scripts/gradient_check.py --out runs/gradient_check.json
   PYTHONPATH=src python scripts/gradient_check.py --corpora mf_s0 --groups G0 --out runs/gradient_quick.json
@@ -147,7 +146,7 @@ def main(argv=None):
     ap.add_argument("--normal", type=int, default=0)
     ap.add_argument("--perturb", type=float, default=3e-3, help="the self-test's relative perturbation (0: none)")
     ap.add_argument("--engine", default=None, choices=("tree", "forest"),
-                    help="the engine (default: $DK_ENGINE, nablaengine.engines.default: tree, else forest)")
+                    help="the engine (default: forest; tree is refused)")
     ap.add_argument("--out", required=True)
     a = ap.parse_args(argv)
     if a.engine:

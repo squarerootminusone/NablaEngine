@@ -53,7 +53,7 @@ def rows_needed(max_contacts, m=None):
 def nefc(max_contacts, m=None, max_rows=None):
     """Constraint row capacity per world for a contact capacity: max_rows when given, else rows_needed (at least 192)
     up to 1023 (the tape header's 10 bits; rows beyond are dropped, unsupported bit 16). A G1-class model (m None, or
-    engines.is_g1_class) without condim-4 or -6 pairs keeps 192 rows up to 64 contacts, the tree engine's capacity: its
+    topology.is_g1_class) without condim-4 or -6 pairs keeps 192 rows up to 64 contacts, the tree engine's capacity: its
     contacts (feet, hands) stay well below the 32 that fill 192 rows. Multi-tree models get rows for every contact
     (they once had 192 rows up to 64 contacts too: a G1 in a 9-piece mesh tub ran out of rows at ~48
     contacts and its hand went through the wall)."""

@@ -132,8 +132,9 @@ def main():
                nv=int(m.nv), reference=a.reference, states=a.states, seed=a.seed, mujoco=mujoco.__version__, by_substeps={})
     q, v, u = cc.corpus(mo, max(a.states, 1), a.seed)
     if a.max_contacts:
-        from nablaengine import engines, jax_ffi
-        engines.prefer_forest(m)
+        from nablaengine import jax_ffi
+        from nablaengine.model import topology
+        topology.no_com_body(m)
         info = jax_ffi.init(model=m, foot_pairs=[], max_contacts=a.max_contacts)
     else:
         info = cc.engine_init(m)

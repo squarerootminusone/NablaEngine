@@ -103,12 +103,13 @@ def numpy_eq(cen, t0):
 
 def setup(xml):
     import jax.numpy as jnp
-    from nablaengine import engines, jax_ffi
+    from nablaengine import jax_ffi
+    from nablaengine.model import topology
     from nablaengine.envs import convert
     from nablaengine.components.bodies import deformable as dent
     m = convert.to_engine(xml, {}).model
     dent.prepare(m)
-    engines.prefer_forest(m)
+    topology.no_com_body(m)
     jax_ffi.init(model=m, foot_pairs=[])
     return m, jax_ffi, jax_ffi.real_dtype(), jnp
 

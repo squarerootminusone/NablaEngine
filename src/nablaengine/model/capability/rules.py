@@ -107,7 +107,7 @@ def _check_contacts(ctx, add):
     tnames = sorted({mujoco.mjtGeom(int(m.geom_type[g])).name for g in cg})
     types = {GEOM_CODE.get(int(m.geom_type[g]), -1) for g in cg}
     add("T7", types <= FOREST_TYPES, "contact pair geoms are planes, spheres, capsules, ellipsoids, cylinders, boxes "
-        "or meshes (convex hulls); a heightfield: nablaengine.terrain (Terrain.from_model, TerrainConfig: sphere, capsule "
+        "or meshes (convex hulls); a heightfield: nablaengine.contact.terrain (Terrain.from_model, TerrainConfig: sphere, capsule "
         "and box geoms against it), or envs.convert.to_engine(drop_types=(mjGEOM_HFIELD,)) where its pairs are "
         "decoration (e.g. a flat heightfield under the floor plane)", tnames)
     fp = filter_pairs(m)

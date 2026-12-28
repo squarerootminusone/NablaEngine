@@ -73,7 +73,7 @@ def resolve(m, pairs, who="nablaengine.dist_query"):
 
 def check_terrain_params(terrain, params, who="nablaengine.dist_query"):
     """ValueError for a terrain build with per-world parameters."""
-    from nablaengine.params import as_params
+    from nablaengine.engine.per_world.params import as_params
     if terrain is not None and as_params(params):
         raise ValueError(f"{who}: per-world parameters (params=) with a terrain build (terrain=) are not supported")
 
@@ -81,13 +81,10 @@ def check_terrain_params(terrain, params, who="nablaengine.dist_query"):
 def engine_text(m, foot_pairs, com_body, max_contacts=None, max_rows=None, terrain=None, params=None,
                 who="nablaengine.dist_query"):
     """The forest engine's text a query library is built on and its inputs."""
-    from nablaengine import engines
     from nablaengine.engine.backward import adjoint
     from nablaengine.contact.shapes import object_size
     from nablaengine.engine.per_world import world_params
-    from nablaengine.params import as_params
-    if not engines.is_forest(m):
-        raise ValueError(f"{who}: the forest engine's models only (nablaengine.engines)")
+    from nablaengine.engine.per_world.params import as_params
     params = as_params(params)
     check_terrain_params(terrain, params, who)
     if params:
@@ -99,7 +96,7 @@ def engine_text(m, foot_pairs, com_body, max_contacts=None, max_rows=None, terra
         m = object_size.bound_model(m, params)
     ter = None
     if terrain is not None:
-        from nablaengine import terrain as _terrain
+        from nablaengine.contact import terrain as _terrain
         if getattr(terrain, "terrain_sand", False):
             raise ValueError(f"{who}: TerrainConfig.terrain_sand is not supported in this build")
         ter = (terrain, _terrain.robot_terrain_geoms(m, foot_pairs, terrain.geoms))

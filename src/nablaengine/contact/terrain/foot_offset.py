@@ -1,4 +1,4 @@
-"""The per-world foot support offset (nablaengine.params field foot_offset) and the foot contacts' heel / toe split of
+"""The per-world foot support offset (nablaengine.engine.per_world.params field foot_offset) and the foot contacts' heel / toe split of
 the contact output (jax_ffi.init(foot_normal=True): contact_forces Spec.foot_split) on the forest engine. Applied to
 the generated text only for a build with them; every other build is unchanged."""
 import mujoco
@@ -155,7 +155,7 @@ def _sand_cfg(terrain):
 
 def sand_words(terrain):
     """The device's words per terrain element (TER_MW) of a terrain_sand build: 12 (the material and sand fields)."""
-    from nablaengine import terrain as T
+    from nablaengine.contact import terrain as T
     return T.TER_MAT_SAND_WORDS
 
 

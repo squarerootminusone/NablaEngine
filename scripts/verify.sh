@@ -2,11 +2,11 @@
 # One-command verification of the G1 engine on the public corpora (benchmarks/data/mf_s0, mf_s1):
 #   scripts/verify.sh [--engine tree|forest] [--quick] [OUTDIR]          (default OUTDIR: runs/verify)
 #
-# --engine forest: the mjlab G1 through the forest engine ($DK_ENGINE=forest for every check: nablaengine.engines; the
+# --engine forest: the mjlab G1 through the forest engine (the
 # tree engine's default COM-offset body) against the same MuJoCo Warp / truth gates: env, the control-step checks
 # (engine_step_check.py --engine forest, without --tape), the gradients, the robots (forest builds of the G1-class
 # robots), capability. The tree engine's binaries and terrain builds (ffi_bitwise / ffi, kinematics, terrain_*) are
-# left out. Default: the forest engine ($DK_ENGINE unset, auto or forest; --engine tree or DK_ENGINE=tree: the tree engine).
+# left out. The forest engine is the only one; --engine tree is refused.
 #
 # --quick (a few minutes on one GPU):
 #   env              scripts/api/env_check.py (versions, nvcc, the fixture model, a test kernel, JAX's devices)
@@ -42,7 +42,6 @@ if [ "${1:-}" = "--engine" ]; then
   case "${2:-}" in forest|auto|"") ;; *) echo "--engine: only forest is supported (tree/g1_engine removed)" >&2; exit 2 ;; esac
   shift 2
 fi
-export DK_ENGINE=forest
 if [ "${1:-}" = "--quick" ]; then QUICK=1; shift; fi
 O=${1:-runs/verify}
 mkdir -p "$O" || exit 1

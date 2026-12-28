@@ -81,8 +81,9 @@ def engine_init(m, max_contacts=None):
     some 40 contacts in their margin bands, beyond the default 32 of a model with at most 64 pairs)."""
     if not max_contacts:
         return cc.engine_init(m)
-    from nablaengine import engines, jax_ffi
-    engines.prefer_forest(m)
+    from nablaengine import jax_ffi
+    from nablaengine.model import topology
+    topology.no_com_body(m)
     return jax_ffi.init(model=m, foot_pairs=[], max_contacts=max_contacts)
 
 

@@ -425,7 +425,7 @@ def base_findings(rep):
 def run_variants(make_spec, finish, foot, res, tag):
     """Each variant: its new error codes against the base (made by make_spec, finished by finish) and the entry points'
     verdicts. Fills res, returns the pass."""
-    from nablaengine import engines, jax_ffi
+    from nablaengine import jax_ffi
     base = finish(make_spec().compile())
     rep0 = capability.check(base, foot)
     res["base"] = dict(errors=rep0.codes("error"), warnings=rep0.codes("warn"), infos=rep0.codes("info"))
@@ -459,8 +459,6 @@ def run_variants(make_spec, finish, foot, res, tag):
             entry["require"] = "UnsupportedModel " + ",".join(e.report.codes("error"))
         if entry["require"] != "accepted":
             try:
-                if scope != "forest" and engines.is_g1_class(vm):
-                    engines.prefer_tree(vm)
                 jax_ffi.init(model=vm, foot_pairs=foot)
                 entry["jax_ffi.init"] = "accepted"
             except capability.UnsupportedModel as e:
@@ -565,7 +563,7 @@ def _branches(n1, n2):
 
 
 def section_limits(res):
-    from nablaengine import engines
+    from nablaengine.model import topology
     want = {
         58: ([], []), 59: (["H4"], []), 62: (["H1", "H2", "H4"], []), 122: (["H1", "H2", "H4"], []),
         123: (["H1", "H2", "H4"], ["H4"]), 127: (["H1", "H2", "H4"], ["H4", "T1"])}
@@ -574,7 +572,7 @@ def section_limits(res):
         m = mujoco.MjModel.from_xml_string(_tree(nh))
         t = sorted(set(capability.check(m, None, scope="engine").codes()) & {"H1", "H2", "H4"})
         f = capability.check_forest(m)
-        r = dict(nv=int(m.nv), nbody=int(m.nbody), g1_class=bool(engines.is_g1_class(m)), tree=t,
+        r = dict(nv=int(m.nv), nbody=int(m.nbody), g1_class=bool(topology.is_g1_class(m)), tree=t,
                  forest=f.codes(), forest_warnings=f.codes("warn"))
         r["ok"] = bool(r["g1_class"] and t == wt and f.codes() == wf and not f.codes("warn"))
         res[f"nv{m.nv}_nb{m.nbody}"] = r

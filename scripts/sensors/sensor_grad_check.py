@@ -16,7 +16,7 @@ from nablaengine.model.shared import quat_mul
 from nablaengine.sensors import cameras
 from nablaengine.sensors.rays import raycore as rc
 from nablaengine.sensors.gradients import raygrad
-from nablaengine.terrain import Terrain
+from nablaengine.contact.terrain import Terrain
 
 CATS = {0: "terrain_box", 1: "heightfield", 2: "floor", 3: "object", 4: "robot_mesh"}
 

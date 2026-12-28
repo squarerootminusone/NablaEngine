@@ -1,4 +1,4 @@
-"""Per-world body inertials, sole thickness and per-world constraint inverse weights (nablaengine.params: the fields
+"""Per-world body inertials, sole thickness and per-world constraint inverse weights (nablaengine.engine.per_world.params: the fields
 body_inertial and sole_thickness, PhysicsParams(invweight0="per_world")) in the forest engine's text. A build without
 them is unchanged (every function here returns its text as is)."""
 import numpy as np

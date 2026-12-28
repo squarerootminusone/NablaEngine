@@ -29,7 +29,7 @@ def _lib():
 
 
 def setup(terrain=None, cell=1.0, floor_z=None, robot=None, nbody=0, exclude_body=-1, devices=None, backend="software"):
-    """Upload the static scene to the JAX GPU devices (default all): terrain (nablaengine.terrain.Terrain), an optional
+    """Upload the static scene to the JAX GPU devices (default all): terrain (nablaengine.contact.terrain.Terrain), an optional
     floor plane z = floor_z, robot meshes (robot_mesh.load's dict) on nbody bodies, exclude_body (-1: none). backend:
     "software" (raycore, the default), "optix" (an optional backend: RT cores, needs an OptiX SDK at $OPTIX_ROOT,
     sensors/optix_rays), "auto" (OptiX where $OPTIX_ROOT is set, else software)."""

@@ -11,7 +11,7 @@ The library this produces holds sm_87 device code and a host part for THIS machi
 the device code compiles and links for sm_87, not that it runs. On the Orin itself the same command (or simply the
 first jax_ffi.init) builds the aarch64 library that the engine loads.
 
-  PYTHONPATH=src python scripts/orin/build_sm87.py [--arch sm_87] [--compare sm_86] [--engine forest|tree]
+  PYTHONPATH=src python scripts/orin/build_sm87.py [--arch sm_87] [--compare sm_86] 
       [--cache DIR] [--out result.json] [--cross-nvcc NVCC --cross-ccbin G++ --cross-target-dir DIR]
 
 --cross-ccbin adds a cross build of --arch's library for another host CPU (e.g. aarch64 from x86, with a cross g++
@@ -146,9 +146,10 @@ def cross_build(plan, arch, include, nvcc, ccbin, target_dir, work):
 
 
 def model_and_pairs(engine):
-    from nablaengine import engines, jax_ffi
+    from nablaengine import jax_ffi
+    from nablaengine.model import topology
     m, fp, com = jax_ffi._model()
-    (engines.prefer_forest if engine == "forest" else engines.prefer_tree)(m)
+    topology.no_com_body(m)
     return m, fp, com
 
 
@@ -156,7 +157,7 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("--arch", default="sm_87")
     ap.add_argument("--compare", default="sm_86", help="another target for the table ('' for none)")
-    ap.add_argument("--engine", default="forest", choices=("forest", "tree"))
+    ap.add_argument("--engine", default="forest", choices=("forest",))
     ap.add_argument("--cache", default=None, help="cache directory of the built libraries (default a temporary one)")
     ap.add_argument("--out", default=None)
     ap.add_argument("--keep-work", action="store_true", help="keep the temporary work directory")

@@ -95,8 +95,8 @@ def cmd_engine(a):
     t1, t2 = a.pair.split("-")
     m = mujoco.MjModel.from_xml_string(model_xml(t1, t2, a.seed, not a.no_nativeccd, True))
     Q = samples(a.pair, a.n, a.seed)
-    from nablaengine import engines
-    engines.prefer_forest(m)
+    from nablaengine.model import topology
+    topology.no_com_body(m)
     jax_ffi.init(model=m, foot_pairs=[])
     z = jnp.zeros((a.n, m.nv))
     out = jax_ffi.step(jnp.asarray(Q, jnp.float32), z, z, jnp.zeros((a.n, m.nu)), jnp.ones(a.n), jnp.zeros((a.n, 3)),

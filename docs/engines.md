@@ -5,10 +5,9 @@ the **forest engine**). It supports both single-tree legged robots (G1, Go1, Go2
 multi-tree scenes (arms, dexterous hands with free objects, DMC and Brax tasks, hinge/slide roots, motors, Euler
 integrators, and joint springs).
 
-The legacy single-tree `g1_engine` backend was removed; `info["engine"]` is always `"forest"`, and `engines.py` is kept
-as a compatibility shim (`engines.name(m)` returns `"forest"`; requesting `DK_ENGINE=tree` or `engines.prefer_tree(m)`
-raises `ValueError`). For a G1-class single-tree model, `init()` keeps the default `com_body="torso_link"` unless
-overridden (or cleared via `engines.prefer_forest(m)`).
+The legacy single-tree `g1_engine` backend was removed: `info["engine"]` is always `"forest"`, and `DK_ENGINE=tree`
+raises `ValueError`. For a G1-class single-tree model, `init()` keeps the default `com_body="torso_link"` unless
+overridden (or cleared with `nablaengine.model.topology.no_com_body(m)`).
 
 ## Interface and validation
 

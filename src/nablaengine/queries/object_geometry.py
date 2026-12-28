@@ -408,7 +408,7 @@ class ObjectGeometry:
         self.com_words = max(o + w for o, w in self.com_layout.values())
         tkey = (info or {}).get("terrain") or {}
         o, w = self.com_layout.get("objects", (0, 0))
-        from nablaengine import terrain as T
+        from nablaengine.contact import terrain as T
         self.ks = w // T.OBJ_WORDS
         self.slot_off = o
         self.slot_vel = self.com_layout.get("object_velocity")

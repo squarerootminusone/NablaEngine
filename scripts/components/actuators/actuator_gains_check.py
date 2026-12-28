@@ -48,7 +48,6 @@ import numpy as np
 
 REPO = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(REPO / "src"))
-os.environ.setdefault("DK_ENGINE", "forest")
 os.environ.setdefault("XLA_PYTHON_CLIENT_PREALLOCATE", "false")
 FIELDS = ("actuator_kp", "actuator_kv")
 
@@ -279,7 +278,7 @@ def j32(x):
 
 def engine(S, mode, api="jax"):
     from nablaengine import jax_ffi as ffi
-    from nablaengine.params import PhysicsParams
+    from nablaengine.engine.per_world.params import PhysicsParams
     m = S["eng"]
     P = PhysicsParams(FIELDS, nu=m.nu) if mode != "plain" else None
     kw = {"params": P} if P else {}
@@ -489,8 +488,9 @@ def cmd_compare(a):
 def cmd_refusals(a):
     """Each unsupported model or build raises ValueError (library_sources, CPU only); exit 1 if one does not."""
     import mujoco
-    from nablaengine import engines, jax_ffi
-    from nablaengine.params import PhysicsParams
+    from nablaengine import jax_ffi
+    from nablaengine.model import topology
+    from nablaengine.engine.per_world.params import PhysicsParams
     from nablaengine.components.actuators.torque_speed.motor import MotorCurve, MotorLimits
     P = lambda m: PhysicsParams(FIELDS, nu=m.nu)
 
@@ -515,7 +515,7 @@ def cmd_refusals(a):
     }
     out, bad = {}, []
     for name, (m, kw) in cases.items():
-        engines.prefer_forest(m)
+        topology.no_com_body(m)
         kw = dict(kw)
         pr = kw.pop("params", None) or P(m)
         try:
@@ -534,15 +534,6 @@ def cmd_refusals(a):
             bad.append(name)
         except ValueError as e:
             out[name] = str(e)[:160]
-    g1 = mujoco.MjModel.from_binary_path(str(REPO / "fixtures" / "mjlab" / "g1_train.mjb"))
-    fp = json.loads((REPO / "fixtures" / "mjlab" / "g1_meta.json").read_text())["foot_pairs"]
-    engines.prefer_tree(g1)
-    try:
-        jax_ffi.library_sources(g1, fp, params=P(g1))
-        out["tree engine"] = "accepted"
-        bad.append("tree engine")
-    except ValueError as e:
-        out["tree engine"] = str(e)[:160]
     res = dict(refused_all=not bad, not_refused=bad, messages=out)
     _out(a, res)
     sys.exit(1 if bad else 0)
@@ -556,7 +547,7 @@ def cmd_time(a):
     m = S["eng"]
     sub, it = int(r["substeps"]), int(r["iterations"]) if a.iterations is None else a.iterations
     if a.fields:
-        from nablaengine.params import PhysicsParams
+        from nablaengine.engine.per_world.params import PhysicsParams
         P = PhysicsParams(tuple(a.fields), **({"nu": m.nu} if set(a.fields) & set(FIELDS) else {}))
         info = jax_ffi.init(model=m, foot_pairs=S["fp"], com_body=S["cb"], params=P)
     else:

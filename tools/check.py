@@ -7,7 +7,7 @@ imports     scripts/codegen/tidy_imports.py: unused and repeated imports removed
 names       pyflakes: no undefined names
 knobs       scripts/codegen/check_knobs.py: every $DK_* variable registered and documented
 modules     every nablaengine module imports (without the optional packages)
-engine      scripts/engine/engines_check.py: routing, switches, capability codes, generated text
+engine      scripts/engine/engines_check.py: switches, capability codes, generated text
 
 The generated code itself is compared by scripts/codegen/source_check.py (a cluster CPU node: AGENTS.md)."""
 import os
@@ -45,7 +45,7 @@ def main():
     tidy = [py, "scripts/codegen/tidy_imports.py"] + (["--check"] if check else [])
     bad = subprocess.run(tidy, cwd=REPO, env=env).returncode  # (first and alone: it may edit what the others read)
     jobs = dict(names=[py, "-c", NAMES], knobs=[py, "scripts/codegen/check_knobs.py"], modules=[py, "-c", MODULES],
-                engine=[py, "scripts/engine/engines_check.py", "--sections", "routing,switch,forest,text"])
+                engine=[py, "scripts/engine/engines_check.py", "--sections", "switch,forest,text"])
     t0 = time.time()
     run = {k: subprocess.Popen(c, cwd=REPO, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
            for k, c in jobs.items()}

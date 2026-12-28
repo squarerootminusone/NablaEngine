@@ -4,17 +4,14 @@ float64 central differences, with the actuator forcerange clamp, for both adjoin
 MuJoCo's <velocity kv> is gaintype fixed, gainprm[0] = kv, biastype affine, biasprm = (0, 0, -kv): f = kv (u - qdot)
 with ctrl the target velocity. On the forest engine it is its affine actuator form (f = kp u - kq q - kv qdot with
 kp = kv, kq = 0), clamped to ctrlrange, then at the actuator forcerange, then at jnt_actfrcrange; under implicitfast kv
-enters M + h kv, and is dropped from it while the force sits at the forcerange (MuJoCo Warp's rule). The tree engine
-refuses velocity servos (capability code H11v); a single-tree robot with them runs on the forest engine through
-nablaengine.engines.prefer_forest(m).
+enters M + h kv, and is dropped from it while the force sits at the forcerange (MuJoCo Warp's rule).
 
 Cases (--case; "all" runs each in a process of its own, one library per process):
   arm       a slide cart under the world with three hinges in a chain: velocity servos on the slide (kv 20) and two
             hinges (kv 3; kv 0.2 with forcerange +-0.3 on the last), a position servo (kp 10, kv 0.5) on the middle one;
             joint damping, no contacts
   floating  a free-floating base (the G1 class) with four hinges driven by velocity servos (one with forcerange
-            +-0.8), falling under gravity, no contacts: first the tree engine's refusal (jax_ffi.init raises
-            UnsupportedModel with H11v), then the same model through engines.prefer_forest on the forest engine
+            +-0.8), falling under gravity, no contacts
 
 Per case: --nworld random states (qpos, qvel, ctrl uniform; ctrl wide enough that a share of the worlds reaches the
 forcerange), one control step of --substeps substeps. Forward: qvel against MuJoCo C (mj_step, float64), relative
@@ -82,26 +79,14 @@ def run_case(name, nworld, substeps, fd_worlds, eps, seed):
     import mujoco
     import jax
     import jax.numpy as jnp
-    from nablaengine import engines, jax_ffi
-    from nablaengine.model import capability
+    from nablaengine import jax_ffi
     xml, lim_name, vs, us = CASES[name]
     m = mujoco.MjModel.from_xml_string(xml)
     res = dict(case=name, nq=int(m.nq), nv=int(m.nv), nu=int(m.nu), substeps=substeps, nworld=nworld)
-    free = engines.name(m) == engines.G1
-    if free:
-        try:
-            jax_ffi.init(model=m, foot_pairs=[], com_body=None)
-            res["tree_refusal"] = None
-        except capability.UnsupportedModel as e:
-            res["tree_refusal"] = sorted({c for c in ("H11a", "H11v") if c in str(e)})
-        engines.prefer_forest(m)
     rng = np.random.default_rng(seed)
     qpos = np.tile(m.qpos0, (nworld, 1))
     hinge_q = [int(m.jnt_qposadr[j]) for j in range(m.njnt) if m.jnt_type[j] != mujoco.mjtJoint.mjJNT_FREE]
     qpos[:, hinge_q] = rng.uniform(-0.6, 0.6, (nworld, len(hinge_q)))
-    if free:
-        qv = rng.normal(size=(nworld, 4))
-        qpos[:, 3:7] = qv / np.linalg.norm(qv, axis=1, keepdims=True)
     qvel = rng.uniform(-vs, vs, (nworld, m.nv))
     ctrl = rng.uniform(-us, us, (nworld, m.nu))
     lim = mujoco.mj_name2id(m, mujoco.mjtObj.mjOBJ_ACTUATOR, lim_name)
@@ -174,8 +159,6 @@ def gates(r):
     ok &= all(v["max"] <= GATE_GRAD for v in r["grad_clamp_kv1"].values())
     ok &= all((v["max_unclamped"] or 0.0) <= GATE_GRAD for v in r["grad_clamp_kv0"].values())
     ok &= 0 < r["fd_clamped_worlds"] < r["fd_worlds"] and r["engine"] == "forest"
-    if "tree_refusal" in r:
-        ok &= r["tree_refusal"] == ["H11a", "H11v"]
     return bool(ok)
 
 
@@ -216,7 +199,7 @@ def main():
             continue
         fw = r["forward_qvel"]
         print(f"{r['case']:9s} engine {r['engine']} nv {r['nv']} clamped worlds {r['clamped_worlds']}/{r['nworld']} "
-              f"(fd {r['fd_clamped_worlds']}/{r['fd_worlds']}) tree refusal {r.get('tree_refusal', '-')}")
+              f"(fd {r['fd_clamped_worlds']}/{r['fd_worlds']})")
         print(f"          forward qvel median {fw['median']:.2e} max {fw['max']:.2e}")
         for ckv in (1, 0):
             g = r[f"grad_clamp_kv{ckv}"]

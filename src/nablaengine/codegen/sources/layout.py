@@ -4,30 +4,31 @@ import re
 import mujoco
 
 from nablaengine.model import topology as _topology
-from nablaengine import config, engines
+from nablaengine import config
 
 
 def _tag(v):
     return f"dk_kv{v[0]}_n{v[1]}"
 
 
-def adj_stage_default(E):
-    """The engine E's (engines.modules) default DK_ADJ_STAGE: its adjoint text's #define."""
-    hit = re.search(r"#ifndef DK_ADJ_STAGE\n#define DK_ADJ_STAGE (\d)", E.adjoint.ADJ_DEVICE)
+def adj_stage_default():
+    """The default DK_ADJ_STAGE: the adjoint text's #define."""
+    from nablaengine.engine.backward import adjoint
+    hit = re.search(r"#ifndef DK_ADJ_STAGE\n#define DK_ADJ_STAGE (\d)", adjoint.ADJ_DEVICE)
     return int(hit.group(1))
 
 
-def adj_stage(E, m=None):
+def adj_stage(m=None):
     """The adjoint stage a build gets (info["adj_stage"]): $DK_ADJ_STAGE, else the default (adj_stage_default)."""
     v = (config.env.get("DK_ADJ_STAGE") or "").strip()
     if v == "auto":
         if m is not None:
             from nablaengine.engine.backward import adjoint as _fadj
             return _fadj.auto_stage(m)
-        return adj_stage_default(E)
+        return adj_stage_default()
     if v and v not in ("1", "2", "3"):
         raise ValueError(f"DK_ADJ_STAGE={v!r}: 1, 2, 3 or auto")
-    return int(v) if v else adj_stage_default(E)
+    return int(v) if v else adj_stage_default()
 
 
 def com_layout(m, terrain=None, params=None):
@@ -38,7 +39,7 @@ def com_layout(m, terrain=None, params=None):
     if nfix:
         out["fixtures"], o = (3, nfix), 3 + nfix
     if terrain is not None and terrain.com_words() > 3:
-        from nablaengine import terrain as _terrain
+        from nablaengine.contact import terrain as _terrain
         nobj = _terrain.OBJ_WORDS * int(terrain.objects)
         out["objects"], o = (o, nobj), o + nobj
         nvel = terrain.com_words() - 3 - nobj - terrain.material_words()
@@ -102,15 +103,15 @@ def con_width(info, substeps):
 def capacity(m, terrain=None, max_contacts=None, max_rows=None):
     """A build's capacities per world: (max_contacts, max_rows) as the engine generators take them (None: their
     defaults; a terrain build's TerrainConfig.maxcon when max_contacts is None) and the resulting (contacts, rows)."""
-    E = engines.modules(m)
+    from nablaengine.engine.forward import step as fstep
     tmc = terrain.maxcon if terrain is not None and terrain.maxcon else None
     if tmc is not None and max_contacts is not None and int(max_contacts) != int(tmc):
         raise ValueError(f"max_contacts={max_contacts} but the terrain configuration's maxcon={tmc}")
     mc_in = int(max_contacts) if max_contacts is not None else tmc
     mr_in = int(max_rows) if max_rows is not None else None
-    E.step.check_capacity(m, mc_in, mr_in)
-    mc = mc_in or E.step.maxcon(m)
-    out = mc_in, mr_in, mc, E.step.nefc(mc, m, mr_in)
+    fstep.check_capacity(m, mc_in, mr_in)
+    mc = mc_in or _topology.maxcon(m)
+    out = mc_in, mr_in, mc, fstep.nefc(mc, m, mr_in)
     _warn_rows(m, *out)
     return out
 
@@ -141,7 +142,7 @@ def _muscle_build(m):
 
 
 def _act_info(m):
-    if engines.is_forest(m) and _muscle_build(m):
+    if _muscle_build(m):
         return dict(act_words=int(m.na), act_layout="mujoco_act")
     return dict(act_words=0, act_layout=None)
 

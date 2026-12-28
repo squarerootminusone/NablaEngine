@@ -19,7 +19,6 @@ export PYTHONPATH="$ROOT/src${PYTHONPATH:+:$PYTHONPATH}"
 export DK_FIXTURES="${DK_FIXTURES:-$ROOT/fixtures/mjlab}"
 export DK_BUILD_JOBS="${DK_BUILD_JOBS:-4}"
 export XLA_PYTHON_CLIENT_PREALLOCATE=false
-export DK_ENGINE=forest
 
 echo "== 1. environment" | tee "$OUT/env.txt"
 {

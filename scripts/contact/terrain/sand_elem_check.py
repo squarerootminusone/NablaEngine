@@ -78,7 +78,7 @@ def grid_scene(xs_l, xs_r, rows_l, rows_r, tops=None):
     a ledge between cells: different tops). Returns (scene MjModel, Terrain with the
     material rows, {box geom id: element index})."""
     import mujoco
-    from nablaengine import terrain as T
+    from nablaengine.contact import terrain as T
     s = mujoco.MjModel.from_binary_path(str(REPO / SCENE))
     boxes = [g for g in range(s.ngeom) if int(s.geom_type[g]) == int(mujoco.mjtGeom.mjGEOM_BOX)]
     hfs = [g for g in range(s.ngeom) if int(s.geom_type[g]) == int(mujoco.mjtGeom.mjGEOM_HFIELD)]
@@ -135,7 +135,7 @@ def scene(kind, seed=0, bx=0.04, dz=0.0):
 
 def course_terrain(k="half"):
     import mujoco
-    from nablaengine import terrain as T
+    from nablaengine.contact import terrain as T
     s = mujoco.MjModel.from_binary_path(str(REPO / SCENE))
     ter = T.Terrain.from_model(s)
     n = len(ter.boxes) + len(ter.hf_head)
@@ -148,8 +148,8 @@ def course_terrain(k="half"):
 
 def engine(build, foot_normal=False, contact_grad=False, api="jax", floor_k=None, max_rows=None):
     from nablaengine.data import fixtures
-    from nablaengine import terrain as T
-    from nablaengine.params import PhysicsParams
+    from nablaengine.contact import terrain as T
+    from nablaengine.engine.per_world.params import PhysicsParams
     m, mt = fixtures.load_model()
     fp = [int(p) for p in mt["foot_pairs"]]
     P = None if build == "plain" else PhysicsParams(("foot_offset",))
@@ -459,7 +459,7 @@ def cmd_force(a):
     if a.floor_k is None:
         s, ter, emap = scene(a.scene, a.seed)
     else:
-        from nablaengine import terrain as T
+        from nablaengine.contact import terrain as T
         s = m
         ter = T.Terrain(boxes=np.asarray([T.box_object((30.0, 30.0, -1.0), np.eye(3), (0.1, 0.1, 0.1))], np.float64))
         emap = {0: 0}

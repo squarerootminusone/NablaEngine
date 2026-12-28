@@ -312,6 +312,9 @@ __global__ void __launch_bounds__(32) k_agp_prep(int nw, int nsub, const float* 
     k_agp_prep<<<nw * agp_ns, 32, sizeof(Adj), st>>>(nw, agp_ns, tape, com);
     const long long agp_blocks = ((long long)agp.cap * 12 + 63) / 64;
     const int agp_grid = (int)(agp_blocks < 1 ? 1 : (agp_blocks < 4096 ? agp_blocks : 4096));
+#ifdef SURF_RW  // (contact.shapes.surface: the contacts' points)
+    k_agp_surf<<<agp_grid, 64, 0, st>>>(agp_ns, com);
+#endif
 #if AGP_BB_ON
     k_agp_bb<<<agp_grid, 64, 0, st>>>(agp_ns, com);
 #endif

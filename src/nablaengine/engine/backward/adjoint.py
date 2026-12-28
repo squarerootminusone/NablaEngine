@@ -77,6 +77,8 @@ def cuda_source(m, max_contacts=None, terrain=None, max_rows=None, params=None, 
     _nefc = step.nefc(_mc, m, max_rows)
     rows4095.check(m, _mc, terrain, _ns.enabled(m), _nefc)
     margin.check(m, terrain, bool(surrogate), _ns.enabled(m))
+    from nablaengine.contact.shapes import surface
+    surface.check(m, terrain)
     from nablaengine.components.bodies import deformable as dent
     dent.check(m, terrain, bool(surrogate), _ns.enabled(m))
     from nablaengine.contact.friction import rolling
@@ -159,6 +161,7 @@ def cuda_source(m, max_contacts=None, terrain=None, max_rows=None, params=None, 
     from nablaengine.components.bodies import free_gyro
     src = free_gyro.apply(src, m)
     src = margin.engine(src, m)
+    src = surface.engine(src, m)
     src = dent.engine(src, m)
     return rows4095.apply(src, _mc, _nefc) if rows4095.needed(_nefc) else con512.apply(src, _mc)
 

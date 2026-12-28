@@ -333,12 +333,14 @@ def defer_queues(m):
     a pair's geom types: mesh, convex cylinder (forest_engine.defer_cyl), with defer_boxes() box-box and capsule-box.
     Each has a queue of its own; empty: no deferred pairs."""
     from nablaengine.contact.passes import defer_cyl
+    from nablaengine.contact.shapes import surface
     types = {tuple(sorted((GEOM_TYPE[int(m.geom_type[a])], GEOM_TYPE[int(m.geom_type[b])])))
              for a, b in zip(m.pair_geom1, m.pair_geom2)}
     has = ((any(convex.MESH in t for t in types), f"(t2) == {convex.MESH}"),
            (defer_cyl.active(m), defer_cyl.COND),
            (defer_boxes() and (3, 3) in types, "(t1) == 3 && (t2) == 3"),
-           (defer_boxes() and (2, 3) in types, "(t1) == 2 && (t2) == 3"))
+           (defer_boxes() and (2, 3) in types, "(t1) == 2 && (t2) == 3"),
+           (surface.surfaces(m), "0"))  # (the last one: surface.host)
     return [cond for on, cond in has if on]
 
 

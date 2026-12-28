@@ -262,12 +262,15 @@ _HOST = (
   // Always as many: with more a pair could find other contacts, and which it gets must not depend on the other worlds
   int first = 0;
   for (int j = 0; j < CVQ_N - 1; j++) first += (min(cvn[j], cap) + L - 1) / L;
+  const int need = first + (min(cvn[CVQ_N - 1], cap) * SURF_LANES + 31) / 32;  // (warps with work: dk_ccd_blocks)
+  for (int i0 = i; (i0 >> 5) < need; i0 += gridDim.x * blockDim.x) {
+  i = i0; q = 0;
   const bool surf = (i >> 5) >= first;
   if (surf) {
     q = CVQ_N - 1;
     i = (i - 32 * first) / SURF_LANES;
   } else {
-    if ((i & 31) >= L) return;
+    if ((i & 31) >= L) continue;
     i = (i >> 5) * L + (i & 31);
   }
   for (; q < CVQ_N - 2; q++) {"""),
@@ -275,7 +278,22 @@ _HOST = (
      "  float sp[4];\n  if (surf) surf_ccd(g1, t1, g.gx[g1], g.gq[g1], g2, g.gx[g2], g.gq[g2], o, sp);\n"
      "  else if (t2 == 3) box_pair(g1, t1, g.gx[g1], g.gq[g1], g2, g.gx[g2], g.gq[g2], o);\n"),
     ("    g.con_dist[c] = o.dist[j];\n", "    g.con_dist[c] = o.dist[j];\n#ifdef OFF_SPOINT\n    if (surf) for (int t = 0; t < 4; t++) g.con_sp[c][t] = sp[t];\n#endif\n"),
-    ("k_ccd, (cvcap + 63) / 64, 64 * CVQ_N,", "k_ccd, (cvcap + 63) / 64 * ((4 * CVQ_N + 5) / (2 * CVQ_N)), 64 * CVQ_N,"),  # (8 warps a world for the last queue)
+    ("  if (i >= min(cvn[q], cap)) return;\n", "  if (i >= min(cvn[q], cap)) continue;\n"),
+    ("  if (!o.n) return;\n  const int c0 = atomicAdd(&g.ncon, o.n);\n", "  if (!o.n) continue;\n  const int c0 = atomicAdd(&g.ncon, o.n);\n"),
+    ("    for (int t = 0; t < 9; t++) g.con_frame[c][t] = o.fr[j][t];\n  }\n}\n", "    for (int t = 0; t < 9; t++) g.con_frame[c][t] = o.fr[j][t];\n  }\n  }\n}\n"),
+    ("static inline cudaError_t dk_forward_split(", '''// k_ccd's blocks (2 warps each) with smooth surfaces: at most CCD_FIT warps per SM, which fit there at once, so that none waits for
+// a place and k_pre can start; a longer queue goes round (k_ccd's loop). Not one per possible pair: the empty ones take places too
+#ifndef CCD_FIT
+#define CCD_FIT 12
+#endif
+static inline int dk_ccd_blocks(int cap) {
+  int dev = 0, sms = 0;
+  cudaGetDevice(&dev);
+  cudaDeviceGetAttribute(&sms, cudaDevAttrMultiProcessorCount, dev);
+  return min((cap + 63) / 64 * (2 * CVQ_N + 2), CCD_FIT / 2 * sms);
+}
+static inline cudaError_t dk_forward_split('''),
+    ("k_ccd, (cvcap + 63) / 64, 64 * CVQ_N,", "k_ccd, dk_ccd_blocks(cvcap), 64,"),
 )
 
 

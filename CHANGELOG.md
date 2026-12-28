@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased: this fork (squarerootminusone/NablaEngine), m0 to m41
+## Unreleased: this fork (squarerootminusone/NablaEngine), m0 to m42
 
 Changes on top of 1.0.5. Each merge on `main` has a tag (`m0`, `m1`, ...) and was checked against MuJoCo C in float64
 (`parity/`) before it was merged; the [status board](https://paulm.ist/NablaEngine/) lists each one's results.
@@ -38,6 +38,14 @@ New:
 - m37: smooth surfaces (`contact/shapes/surface.py`): one contact shape for a whole link as a signed-distance grid, against
   capsules and boxes, gradients included. A G1 with two robot hands takes 12 to 14%
   longer per step (forward + backward) than with capsules and boxes. Contacts are searched by 4 lanes a pair; the split kernels get more cache on models with surfaces. Models without surfaces keep their results bit for bit.
+- m42: two smooth surfaces collide (finger on finger, a hand and a scanned tool), with up to 4 contacts. A box fixed to the
+  world gives a surface its distance itself, so that thin tools lie flat on a table. With `object_size` an object's geom can
+  be one of several surfaces per world. The gradients of surface contacts are exact: in the middle of a thin part the other
+  shape's skin gives the direction, and a contact on flat skin moves with its shape. Parity step 54 (`parity/hoi/surfaces.py`)
+  gives MuJoCo C the same contact routine: hands and tools now go through the same checks as every other scene. Three faults
+  of the search are gone, for all smooth surfaces: a first small step of no length ended it above the lowest point, a step cut
+  off at a box's edge could point uphill, and with the adjoint pool off the backward pass could end at another point than the
+  forward pass. The grids are stored in blocks of 2 x 2 x 2 values (`surf_cells`, in place of m41's `surf_read`).
 - `DK_ENVS_CUDA_FK=1` (opt-in, default `0`): runs `jax_ffi.kinematics` CUDA forward kinematics inside `Task.frames`
   instead of pure-JAX body-tree walks (faster compile and step on B200; default off since GH200 backward scatter is
   slightly slower).

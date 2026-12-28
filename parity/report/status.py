@@ -244,6 +244,16 @@ CHANGES = [
          now="It asks for all 27 first and waits once. G1 with two exact hands: 2 to 2.5% less time per forward control step on "
              "four hand models, about 1% per training update; Play2Perfect with one hand 0.1 to 0.8%",
          grad="Same results and gradients bit for bit, in float32 and float64. The code of models without smooth surfaces is unchanged"),
+    dict(tag="m42", name="Surfaces that touch surfaces, exact gradients", applies="models with smooth surfaces (hands)",
+         before="A smooth surface could only touch capsules and boxes, so fingers met each other through simpler stand-in "
+                "shapes, and real tools could not be used. Gradients were approximate where a hand part is thin or flat",
+         now="New: two surfaces collide, such as two fingers or a finger and a scanned tool, and thin tools lie flat on a "
+             "table. The gradients are exact there too. This makes a training step of the engine 4 to 9% longer with exact hands. Models without surfaces run the same code as before",
+         grad="MuJoCo C now gets the same contact routine (step 54), so hands are checked like every other scene: 15 scenes "
+              "with four robot hands, boxes and scanned tools all pass in float64. One step differs by about 1e-6 (at most 2e-5 "
+              "in 99% of states), and 98 to 100% of gradients are within 10% of finite differences, most within 0.01%. All 561 scenes: "
+              "535 match forward, 8 more within MuJoCo C's own tolerance, and the gradients of 503 are right; none is worse than on m41. The full run was made before the last "
+              "fixes to the search on surfaces, and the 15 hand scenes again after them; the compiled code of the others is the same"),
 ]
 
 # Open upgrade directions: (direction, metric key, metric label, status, next step). Metrics come from tracker.json.
@@ -277,6 +287,9 @@ OPEN = [
      "fixed on 28 Dec 2026; flat ground and the other terrain mode are unchanged"),
     ("Scene size", "256", "collision shapes per scene that terrain builds allow", "open",
      "m12 lifted the limit elsewhere; check scenes of about 400 shapes"),
+    ("Small scanned tools on a table", "0.55 mm", "deepest an eraser sinks into the table while it trembles, instead of lying "
+     "still (12 to 83°/s); a short screwdriver and a marker rock or roll. 8 of 12 scanned tools lie still (under 4°/s)", "open",
+     "give flat faces start points that stay the same from step to step; longer search steps hardly helped"),
     ("Cylinder contacts", "2.7×", "slower backward pass with P2P's cylinder tools than with a cube", "open",
      "measure again: m34 made gradients of cylinder contacts much faster"),
     ("Forward solve speed", "1.25 ms", "P2P's forward + backward per control step at 1,024 worlds on a GH200 (1.58 ms "

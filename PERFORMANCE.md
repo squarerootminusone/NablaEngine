@@ -142,7 +142,7 @@ grep -n 'custom_call_target="dk' /tmp/hlo/*gpu_after_optimizations.txt     # the
 | `pad` fusions that write one array per joint | slices `x[:, i]` in a Python loop; each one's gradient is a padded array | `envs/kin.py`, m39: split once |
 | a small `input_reduce` kernel that takes long | XLA computes the rows inside the sum over them, on one block | NablaPO: `optimization_barrier` before the sum |
 | idle GPU while the host waits in `cuMemcpyDtoHAsync` | values copied one by one, or a traced condition read by the host | NablaPO `to_host`, static arguments |
-| `long_scoreboard` on one line that loads and at once uses, in a short loop | the loop is not unrolled: one wait per iteration | m41: 27 grid values with one wait instead of nine |
+| `long_scoreboard` on one line that loads and at once uses, in a short loop | the loop is not unrolled: one wait per iteration | m41: 27 grid values with one wait instead of nine; since m42 the same with 8 loads of 16 bytes, from a grid stored in blocks of 2 x 2 x 2 (`surf_cells`): equally fast on the training tools, up to 1.2% faster with scanned tools |
 | few active lanes and `no_instructions` | lanes claim slots one by one | m34, workspace slots |
 | two kernels that could overlap | a stream or dependency too strict | m33, `k_pre` beside `k_ccd` |
 
@@ -242,6 +242,19 @@ Play2Perfect with one hand (36 dofs, 1,024 worlds) goes from 88.6 to 86.5 ms wit
 to 87.7 ms with `p2p_tools_readme.toml`. Its rewards' gradients don't read the contact table, so its forward never ran twice;
 the G1's do.
 
+Exact gradients of the smooth surfaces (m42), G1 with two hands and the training tools, ms per control step, forward and
+backward, without the learner:
+
+| hands | exact surfaces, m41 | exact surfaces, m42 | 32 simple shapes, m41 | 32 simple shapes, m42 |
+|---|---|---|---|---|
+| Dex5-S | 2.29 | 2.47 | 2.03 | 2.03 |
+| Sharpa (W01) | 2.39 | 2.60 | 2.14 | 2.14 |
+| Sharpa (W02) | 1.87 | 2.02 | 1.70 | 1.70 |
+| Dex5-1 | 1.58 | 1.64 | 1.48 | 1.48 |
+
+The extra time is the step of the walk that keeps a point on flat skin at a fixed place of its shape. As a pass of its own after
+the walk it cost 6 to 9% of a step, inside the walk 4 to 5% (scanned tools, exact finger on finger).
+
 ## Tried without success
 
 G1 with two hands, 1,024 worlds, GH200, 28 December 2026:
@@ -259,9 +272,10 @@ G1 with two hands, 1,024 worlds, GH200, 28 December 2026:
 | fewer pairs of two hand surfaces per warp in `k_ccd` (4 lanes search a pair; 4, 2 or 1 instead of 8 pairs a warp), so that a warp waits for fewer slow ones | same bits, slower on all four hands: 13 to 18% per forward control step with 4 pairs, 40 to 58% with 2. The number of warps counts, not the slowest pair |
 | the walks along two surfaces' skin (`k_ccd`) shared by a block of 8 warps: every lane finds its starts, then 2, 4 or 8 of the warps do all walks, a lane that is done taking the next | same bits, slower per forward control step on all four hands: 33 to 38% with 2 warps, 14 to 22% with 4, 10 to 19% with 8. A warp has 9 to 10 lanes busy during the walks (6 steps on average, the longest of 32 takes 13 to 23; measured on `feat/surface-pairs` before a fix that shortens the longest walks), so a third of the warp-steps would do. Yet the fewer warps walked, the longer it took; why was not profiled |
 | surface grids in bricks of 4 x 4 x 4 values, one cache line each | same bits, 5 to 12% slower per forward control step, though a point then touches 3 lines instead of 9: the 27 values no longer lie in rows |
-| three neighbouring grid values from two aligned words instead of three shorts | same bits, 0 to 1% faster, against 2 to 2.5% for the plain loads of m41 |
+| three neighbouring grid values from two aligned words instead of three shorts | same bits, 0 to 1% faster, against 2 to 2.5% for the plain loads of m41 (m42: blocks of 2 x 2 x 2) |
 | a surface's seed points read 2 or 4 at a time, one wait for all | same bits, 3 to 5% and 8 to 11% slower than one at a time |
 | the triangles `L = M` and the tape's `L` copied with 8 loads to a wait | same bits, between 1% faster and 0.6% slower |
+| longer steps of the surface walks where the skin is flat | as many contacts missed: the deepest one within 0.02 mm in 97 to 98% of the pairs with and without; not timed |
 | `learner.window.remat=false` for the G1 | 1,009 against 391 ms per update (Dex5-S), 894 against 332 (W02), at 26 GB; reason not looked into |
 | two einsums of the reward (`contacts.py`) as sums of products, which XLA can fuse | 385.7 against 387.7 ms per update: noise |
 | Muon in bf16 instead of TF32 | 343.0 against 343.4 ms per update: noise |

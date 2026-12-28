@@ -22,6 +22,8 @@ PYTHONHASHSEED=0 .venv/bin/python scripts/codegen/source_matrix.py run --src src
 
 Once local verification passes (plus GPU parity on Clariden/Lyra whenever generated CUDA semantics change), update `CHANGELOG.md` (under `## Unreleased`) for any notable feature, bug fix, perf change, or tooling refactor, then merge directly to `main` and let GitHub CI confirm asynchronously rather than blocking between iterations.
 
+Before work on speed, read `PERFORMANCE.md`; add what you measured, also when an idea failed.
+
 ## Code Layout Conventions
 
 - **Imports**: import a name from the file that defines it, or from a folder whose `__init__.py` lists it (the folder's import file). Not through another file that only imports it: `tools/check.py` reports that as a `detour`. Keep a deliberate re-export or a side-effect import with `# noqa: F401 (why)`.

@@ -1,0 +1,157 @@
+# Finding out where the time goes
+
+How to profile this engine and the JAX training around it, what to look for, what was found so far, and what was tried
+without success. Every number names its scene, world count and GPU. Add yours at the end, also when an idea fails.
+
+The target is a training update on one GH200 (sm_90, nvcc 12.9): 1,024 worlds, windows of 64 control steps, the G1 upper
+body with two robot hands (64 dofs, 425 contact pairs).
+
+## Order of work
+
+1. Time a whole training update, not the engine alone. Half of an update can be outside the engine, and the largest gain
+   so far (1.4 times) was an engine call that nobody had asked for.
+2. Trace a few updates with Nsight Systems and read the time per stage (`scripts/profile/trace_sum.py`). Compare the
+   number of launches with the number you expect from the algorithm.
+3. For the largest XLA kernels, look up in the HLO which Python line they come from.
+4. For the largest engine kernel, take an Nsight Compute report and read the stall samples per function
+   (`scripts/profile/stalls.py`).
+5. Change one thing. Compare the bits first, then the time, on more than one scene.
+
+## Tools
+
+| question | tool | what it costs |
+|---|---|---|
+| Which stage, which kernel, is the GPU idle? | Nsight Systems (`nsys`) | little with whole graphs, a lot with graph nodes |
+| Why is this kernel slow? | Nsight Compute (`ncu`) | the kernel runs many times; minutes |
+| Which Python line made this XLA kernel? | HLO dump (`--xla_dump_to`) | one compile |
+| Does JAX recompile, or copy to the host? | `JAX_LOG_COMPILES=1`, `jax.transfer_guard("log")` | none |
+| Where does the GPU memory go? | `compiled.memory_analysis()`, `jax.profiler.save_device_memory_profile` | none |
+| How large is the machine code, how many registers? | `cuobjdump -res-usage`, `nvdisasm`, `scripts/codegen/sass_check.py` | none |
+| Invalid reads, races? | `compute-sanitizer --tool memcheck` or `racecheck` | much slower |
+
+### Nsight Systems
+
+```bash
+nsys profile -o trace --trace=cuda,nvtx --sample=none --cpuctxsw=none --cuda-graph-trace=node \
+  --capture-range=nvtx --nvtx-capture=PROFILE --capture-range-end=stop \
+  --env-var=NSYS_NVTX_PROFILER_REGISTER_ONLY=0 python train.py ...
+nsys export --type=sqlite -o trace.sqlite trace.nsys-rep
+python scripts/profile/trace_sum.py trace.sqlite --top 12
+```
+
+- Capture updates after the first ones, or the trace shows compilation. The capture range is an NVTX range that the
+  program opens itself (NablaPO: `NABLAPO_PROF_START` and `NABLAPO_PROF_N`). Without the Python package `nvtx` the
+  range never opens and the trace is empty.
+- With command buffers XLA's kernels run inside CUDA graphs. `--cuda-graph-trace=node` shows each kernel;
+  `--cuda-graph-trace=graph` shows a graph as one block.
+- Take kernel times from the node trace and idle time from the graph trace. Tracing nodes makes graph launches slow: the
+  same update was idle for 37 ms in the node trace and for 10 ms in the graph trace.
+- Kernels overlap (`k_pre` starts while `k_ccd` runs). `trace_sum.py` therefore lists run time and exposed time, which
+  counts every moment once. Only exposed time can be saved.
+
+### Nsight Compute
+
+```bash
+DK_KEEP_WORK=1 DK_NVCC_EXTRA=-lineinfo DK_CACHE_DIR=/tmp/dk-lines \
+ncu --kernel-name-base function -k 'regex:^k_post$' --launch-skip 200 --launch-count 1 --kill yes \
+  --set full --cache-control none -o post -f python bench.py ...
+python scripts/profile/stalls.py post.ncu-rep /tmp/dk-lines/build_*/
+```
+
+- `--launch-skip` past the first steps: the states must look like those of training (contacts, Newton iterations).
+- `-lineinfo` needs a cache folder of its own, so that the normal builds stay as they are.
+- ncu fixes the clocks. Its times are longer than those in training; use them only to compare two ncu runs.
+- ncu serializes kernels, so gains from overlap don't show.
+
+What the reasons mean for our kernels:
+
+| reason | meaning | what to try |
+|---|---|---|
+| `no_instructions` | the warp waits for its next instructions: the code is larger than the instruction cache | rare paths as function calls, less unrolling |
+| `wait` | fixed latency between dependent instructions | shorter chains of dependent steps |
+| `short_scoreboard` | shared memory, shuffles, square roots, divisions | fewer divisions, fewer shuffles |
+| `long_scoreboard` | global memory | several loads in flight, copies in shared memory |
+| `selected` | the warp issues: this is work | less work |
+
+Look at the active lanes per instruction as well. A function with 1 to 4 lanes runs almost alone. This happens when lanes
+claim something one after the other.
+
+At 1,024 worlds a GH200 has about 8 worlds per SM. The kernels then wait for single warps, not for throughput: a kernel
+ends with its slowest world. An edit that saves work in most worlds, but not in the slowest, saves nothing.
+
+### JAX and XLA
+
+```bash
+XLA_FLAGS="--xla_dump_to=/tmp/hlo --xla_dump_hlo_as_text" JAX_COMPILATION_CACHE_DIR=/tmp/none python train.py ...
+grep -n 'custom_call_target="dk' /tmp/hlo/*gpu_after_optimizations.txt     # the engine's calls
+```
+
+- The kernel `loop_pad_fusion_5` in a trace is `%loop_pad_fusion.5` in `*gpu_after_optimizations.txt`. Its computation's
+  `op_name` and `stack_frame_id` lead to the Python line (tables `FileNames`, `FileLocations`, `StackFrames` at the top).
+- `op_name` also tells the autodiff stage. `rematted_computation` marks work done again in the backward.
+- A compilation cache hit writes no dump. Use an empty cache folder.
+- `jax.make_jaxpr` or `jax.ad_checkpoint.print_saved_residuals` shows what a `jax.checkpoint` policy saves, without a GPU.
+- jaxopt is no longer developed (parts of it moved to optax). We don't use such solvers for physics: under `vmap` a
+  solver loop runs every world until the slowest is done.
+
+## What to look for
+
+| in the profile | likely cause | example |
+|---|---|---|
+| twice as many engine launches as control steps | a value that the backward needs is not saved by the remat policy | the contact table, m39 |
+| `pad` fusions that write one array per joint | slices `x[:, i]` in a Python loop; each one's gradient is a padded array | `envs/kin.py`, m39: split once |
+| a small `input_reduce` kernel that takes long | XLA computes the rows inside the sum over them, on one block | NablaPO: `optimization_barrier` before the sum |
+| idle GPU while the host waits in `cuMemcpyDtoHAsync` | values copied one by one, or a traced condition read by the host | NablaPO `to_host`, static arguments |
+| few active lanes and `no_instructions` | lanes claim slots one by one | m34, workspace slots |
+| two kernels that could overlap | a stream or dependency too strict | m33, `k_pre` beside `k_ccd` |
+
+## Comparing bits
+
+A speed change must not change results; one that does is a change of the method and needs its own evidence.
+
+- Engine: hash the outputs and gradients on recorded states, before and after, at 1,024 and 4,096 worlds.
+- Training: XLA picks matrix product kernels by timing them, so two compiles of the same program can differ in the last
+  bits. Compare with `--xla_gpu_autotune_level=0`: then every logged value must be equal. (Slower, so not for timing.
+  JAX 0.12.2 can also save and reload the choices, `--xla_dump_autotune_cache_to` and `--xla_load_autotune_cache_from`;
+  not tried here.)
+- Moving code can change which multiply and add nvcc fuses. Compare even when only the order of functions changed.
+
+## Where the time goes now
+
+One GH200, 1,024 worlds, G1 with two Dex5-S hands, exact hand surfaces, scanned tools, with the changes of m39. Exposed
+ms per update from a node trace (28 December 2026). The idle column is mostly the tracing.
+
+| stage | wall | engine | matrix products | other XLA | copies | idle |
+|---|---|---|---|---|---|---|
+| collector (4,096 worlds) | 22.4 | 21.5 | 0.1 | 0.6 | 0.0 | 0.2 |
+| draw of the window's starts | 1.9 | 0.0 | 0.1 | 1.7 | 0.0 | 0.1 |
+| window, forward | 172.3 | 145.1 | 7.9 | 14.4 | 0.8 | 4.0 |
+| window, backward | 90.2 | 29.7 | 13.0 | 39.1 | 2.4 | 6.0 |
+| fits of policy and critic | 110.4 | 0.0 | 44.9 | 35.2 | 0.2 | 30.1 |
+| sum | 397.3 | 196.4 | 66.0 | 91.0 | 3.5 | 40.4 |
+
+Engine kernels in the window's forward: `k_post` 67.4 ms, `k_ccd` 42.4, `k_pre` 20.8, `k_pre_a` 13.6. In the backward:
+`k_adjoint` 25.3, `k_agp_*` 3.6.
+
+`k_post` by function (share of stall samples): Cholesky factor and solve 47%, Hessian 10%, `rows_jtf` 9%, line search and
+the rest of `substep_post` 7%, `matvec` 5% (62% of it waiting for instructions), `con_jv` 4%.
+
+ms per training update, without a profiler:
+
+| hands | m37 | contact table saved | and one split in the kinematics | samples per second |
+|---|---|---|---|---|
+| Dex5-S | 556 | 393 | 383 | 1.45 times |
+| Sharpa (W01) | 540 | 387 | 367 | 1.47 times |
+| Sharpa (W02) | 456 | 334 | 323 | 1.41 times |
+| Dex5-1 | 459 | 339 | 329 | 1.40 times |
+
+## Tried without success
+
+G1 with two hands, 1,024 worlds, GH200, 28 December 2026:
+
+| idea | result |
+|---|---|
+| block Cholesky starts at the first nonzero column, found by a vote every 4 columns | same bits, 10% slower per control step |
+| the same with one vote per block, from the kinematic trees | same bits, 3% slower (Dex5-S), 0.4% slower (W02) |
+| the same with two loops of fixed length | same bits, 0% (Dex5-S), 1.5% faster (W02); branch `feat/chol-first-column` |
+| `DK_ENVS_CUDA_FK=1`, the engine's kinematics instead of the JAX one | 1.4% slower per update |

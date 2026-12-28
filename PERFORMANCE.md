@@ -140,7 +140,7 @@ grep -n 'custom_call_target="dk' /tmp/hlo/*gpu_after_optimizations.txt     # the
 
 | in the profile | likely cause | example |
 |---|---|---|
-| `k_adjoint` takes milliseconds per step | contact gradients compiled into it | `DK_ADJ_GEOM_POOL=1` |
+| `k_adjoint` takes milliseconds per step | contact gradients compiled into it | `DK_ADJ_GEOM_POOL=1` (the default since m44) |
 | thousands of small `dynamic_update_slice` kernels per update | `remat=false`: one write per intermediate value and step | Play2Perfect with one hand: `remat=true` |
 | twice as many engine launches as control steps | a value that the backward needs is not saved by the remat policy | the contact table, m39 |
 | many short graphs where one loop should be one graph | a custom call without `kCmdBufferCompatible` | `DqKin`, 19 ms per update |
@@ -267,8 +267,8 @@ three repositories on 28 December, JAX 0.12.2), mean ms per update over updates 
 
 | switches | `learner.window.remat=false` | `true`, with `task.remat_names=true` |
 |---|---|---|
-| defaults | 268.9 | |
-| `DK_ADJ_GEOM_POOL=1` | 150.2 | |
+| defaults before m44 | 268.9 | |
+| `DK_ADJ_GEOM_POOL=1` (the default since m44) | 150.2 | |
 | the same with `DK_DEFER_BOX=1 DK_CCD_NT=2 DK_RF_DIV_OOL=1` | 140.0 | 107.0 |
 
 With JAX 0.12.0.1 and the last row's switches: 111.9 without remat, 105.7 with it.
@@ -276,6 +276,19 @@ With JAX 0.12.0.1 and the last row's switches: 111.9 without remat, 105.7 with i
 Without the pool the gradients of the smooth surfaces are part of `k_adjoint`: about 100 ms per update instead of 9. Without remat XLA
 stores every intermediate value for the backward with a kernel of its own: 9,476 kernels and 29 ms per update against 957
 and 2.3 ms.
+
+The pool on models of other sizes (m44: up to 128 dofs), one control step of parity scenes on their own states, float32, 1,024 worlds,
+one GH200, median of 30:
+
+| scene | dofs | substeps | forward, ms | forward + backward, pool off | pool on |
+|---|---|---|---|---|---|
+| `s1_push_cube` | 9 | 4 | 0.47 | 0.63 | 0.62 |
+| `s12_clutter4_mug` | 58 | 10 | 61.3 | 137.3 | 137.3 |
+| `s10_g1_smallbox_free_boards` | 65 | 10 | 38.7 | 58.0 | 55.5 |
+| `s22_twohands_binoculars_bowl_clutter2_artic` | 101 | 10 | 130.3 | 272.5 | 268.6 |
+
+The gradients have the same bits. The backward alone is 13% faster at 65 dofs and 3% at 101: on these scenes most of its time is not in
+the contacts' geometry, unlike with exact hand shapes.
 
 Exact gradients of the smooth surfaces (m42), G1 with two hands and the training tools, ms per control step, forward and
 backward, without the learner:
@@ -349,7 +362,6 @@ Not tried yet, with the most each could save in the update above (343 ms without
 | lead | at most | same bits? |
 |---|---|---|
 | `k_adjoint`'s sweeps over the body tree on more lanes: a body's three channels at once in `adj_tree_down` and `adj_tree_up`, the palm's five fingers at once in `adj_tree_up` | about 28% of `k_adjoint`'s samples are in these two, on 3 to 4 lanes; an estimated 2 to 3 ms, for a rewrite of the gradient code | only if every sum keeps its order and its fused operations |
-| >64-DOF scenes (S3 65 dofs, S1 113 dofs): `adj_geom_pool.active()` refuses `NV > 64`, leaving native box-box duals inlined in `k_adjoint` (~2 MB SASS; S3 `k_adjoint` = 4.2 ms, 12/32 active lanes, 67% `no_instructions`) | scene-dependent (large on S1/S3) | yes |
 | the backward reads each step's tape (66 MB) through a copy; XLA writes it in place in the forward | 2.4 ms | yes |
 | `matvec` over each dof's own tree instead of all 64 dofs | 1 to 2 ms | yes |
 

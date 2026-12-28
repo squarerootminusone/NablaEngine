@@ -67,8 +67,8 @@ Faster, with bitwise the same results:
 - Cylinder and box contact gradients use the whole warp: the backward pass is 2.2× faster with cylinders, 1.5× with a
   cube.
 - Speed switches for Play2Perfect training: 458 → 308 ms per update at 1,024 worlds, then a faster forward solve with many
-  contacts, a smaller backward kernel, and pooled box-box / capsule-box contact-geometry adjoints (`DK_ADJ_GEOM_POOL=1`:
-  23% faster updates at 1,024 worlds, 32% at 2,048).
+  contacts, a smaller backward kernel, and pooled box-box / capsule-box contact-geometry adjoints (`DK_ADJ_GEOM_POOL`,
+  on by default since m44: 23% faster updates at 1,024 worlds, 32% at 2,048).
 
 Tooling:
 - `parity/`: a ladder of scenes from one object on a table to two hands and the G1 among furniture, run against MuJoCo

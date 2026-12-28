@@ -260,7 +260,15 @@ CHANGES = [
          now="It takes 8 columns at a time, as smaller models did already. G1 with two exact hands: the backward kernel takes 21% "
              "less time on two hand models and 1% less on two others, up to 1.4% of a training update",
          grad="Same results and gradients bit for bit, in float32 and float64: all 33 scenes of this size were run again and equal "
-              "m42's parity runs in every number. Models of other sizes run the same code as before"),
+              "m42's parity runs in every number. Models of other sizes run the same code as before"),    dict(tag="m44", name="Faster contact gradients by default", applies="boxes, capsules and exact hand shapes, up to 128 degrees of freedom",
+         before="The gradients of these contacts were computed inside the large backward kernel. A faster way, in kernels of "
+                "their own, was there since m30 but off by default, and did nothing on models with more than 64 degrees of freedom",
+         now="It is on by default and works up to 128 degrees of freedom. Play2Perfect with one hand and exact shapes, at the "
+             "default settings: 269 to 150 ms per training update. On scenes without exact hand shapes the gain is small: the "
+             "backward pass takes 13% less time on a G1 with a small box and 3% less on two hands with several objects",
+         grad="All 336 parity scenes it reaches were run again in float64. The forward step is the same bit for bit in every one, "
+              "the gradients in 333; the other three, with exact hand shapes, differ by at most 2e-14. The verdicts are those of "
+              "m42's full run: 325 match forward and 325 gradients are right. Other scenes run the same code as before"),
 ]
 
 # Open upgrade directions: (direction, metric key, metric label, status, next step). Metrics come from tracker.json.

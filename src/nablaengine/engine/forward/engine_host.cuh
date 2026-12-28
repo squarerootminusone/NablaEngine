@@ -510,7 +510,8 @@ static inline int dk_pre_split(int nw, size_t pre) {
   cudaDeviceGetAttribute(&sms, cudaDevAttrMultiProcessorCount, dev);
   cudaDeviceGetAttribute(&mem, cudaDevAttrMaxSharedMemoryPerMultiprocessor, dev);
   if (2 * nw > SPLIT_PRE_MINB * sms) return -1;
-  const long long pct = (100ll * SPLIT_PRE_MINB * (long long)pre + mem - 1) / mem;
+  const int per = min(SPLIT_PRE_MINB, (nw + sms - 1) / sms);  // (the worlds an SM gets: the rest of its memory is L1)
+  const long long pct = (100ll * per * (long long)pre + mem - 1) / mem;
   return pct < 100 ? (int)pct : 100;
 }
 // one control step (k_substep's arguments) on stream st; work: dk_work_bytes(nw) bytes (16-byte aligned); smem_pre /

@@ -246,6 +246,9 @@ OPEN = [
      "a dedicated gradient for curved-shape contacts"),
     ("Float64 differences", "bad64", "scenes that still differ from MuJoCo C in float64", "open",
      "look at object piles with nearly tied contacts"),
+    ("Terrain in the default mode", "100%", "of the checked worlds have correct gradients. This mode had not compiled "
+     "since 22 Dec 2026, which also stopped NablaPO's terrain training", "done",
+     "fixed on 28 Dec 2026; flat ground and the other terrain mode are unchanged"),
     ("Scene size", "256", "collision shapes per scene that terrain builds allow", "open",
      "m12 lifted the limit elsewhere; check scenes of about 400 shapes"),
     ("Cylinder contacts", "2.7×", "slower backward pass with P2P's cylinder tools than with a cube", "open",

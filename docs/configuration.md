@@ -152,7 +152,7 @@ the default `clamp_kv=1` is the exact derivative and 0 is MuJoCo Warp's surrogat
 | `DK_SPLIT_ORDER`, `SPLIT_NBUCKET`, `SPLIT_ROW_SHIFT` | `1`, `64`, `1` | `k_post` dispatch by row count | no |
 | `SPLIT_PRE_MINB`, `SPLIT_POST_MINB`, `SPLIT_POST_MAXNREG` | `12`, `12`, undefined | forward register caps | no at the defaults and 16 / 128 |
 | `SPLIT_NCON`, `SPLIT_NEFC`, `DK_SPLIT_ALL_BIG` | `min(MAXCON, 32)`, `min(NEFC, 128)` (64 and `min(NEFC, 384)` at `MAXCON` 64), undefined | `k_post` shared-memory capacity; debug: all worlds in global memory | no |
-| `DK_PDL` | `1` on `sm_90`/`sm_90a` (`nvcc >= 12.4`), else `0` | programmatic dependent launches overlapping `k_pre` with `k_ccd` and `k_agp_bb`/`k_agp_cb` with `k_adjoint` | no |
+| `DK_PDL` | `1` on `sm_90`/`sm_90a` (`nvcc >= 12.4`), else `0` | programmatic dependent launches overlapping `k_pre` with `k_ccd` and `k_agp_bb`/`k_agp_cb` with `k_adjoint`. While `2 * worlds <= SPLIT_PRE_MINB * SMs` (up to 1,056 worlds on a GH200) `k_pre_a`, `k_ccd` and `k_pre` reserve shared memory only for the worlds an SM gets, and the rest is L1 cache; with more worlds the driver chooses | no |
 | `NEWTON_REUSE` | on for 33-35 dofs | reuse the Cholesky factor when no row changed zone | rounding |
 | `CHOL_BCAST`, `CHOL_COMPACT`, `CHOL_INLINE` | model / architecture dependent | Cholesky variant and inlining | rounding |
 | `CHOL_SMALL`, `CHOL_TREES`, `CHOL_COMPS`, `CB` | model dependent | forest Cholesky variants (small, per tree, per component) | rounding |

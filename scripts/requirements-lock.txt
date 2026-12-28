@@ -1,6 +1,6 @@
-# The tested freeze (Python 3.12, Linux x86_64): exactly what pip install -r requirements.txt installs, at the
-# tested versions; scripts/setup_env.sh installs this file. warp-lang 1.18.0+cu12 is not listed: it is installed
-# from the pinned wheel named in requirements.txt.
+# The tested freeze (Python 3.12, Linux x86_64): the dependencies in pyproject.toml with the jax, cuda and checks extras,
+# at the tested versions; setup_env.sh installs this file. warp-lang 1.18.0+cu12 is not listed: setup_env.sh installs it
+# from a pinned wheel (docs/install.md has the command).
 absl-py==2.5.1
 etils==1.14.0
 fsspec==2026.9.0

@@ -41,4 +41,4 @@ Before work on speed, read `PERFORMANCE.md` (engine CUDA/FFI), plus sibling `Nab
 - **Do NOT commit clutter or generated artifacts**:
   - No one-off diagnostic, probe, or throwaway experiment scripts in `tools/`, `scripts/`, or `parity/` (run ad-hoc investigations from `/tmp` or local scratch, and fold durable checks into `scripts/` or `parity/hoi/{validate,gradcheck,contacts_check}.py`).
   - No raw benchmark/eval dumps, job logs (`*.out`, `*.jsonl`), or unreferenced binary `.npz` dumps.
-  - No duplicated `tools/build_codebase_timeline.py`: configure milestones in `docs/timeline.json`; GitHub Actions pulls the shared builder from `squarerootminusone/squarerootminusone.github.io` and updates `codebase_timeline.html` at the repo root.
+  - No duplicated `tools/build_codebase_timeline.py`: configure milestones in `docs/timeline.json`; GitHub Actions pulls the shared builder from `squarerootminusone/squarerootminusone.github.io` and updates `docs/codebase_timeline.html`.

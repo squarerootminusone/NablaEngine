@@ -26,7 +26,7 @@ source .dk_env/activate.sh
 python scripts/env_check.py
 ```
 
-`setup_env.sh` creates a Python 3.12 venv; installs `requirements-lock.txt` (the tested versions: numpy, mujoco
+`setup_env.sh` creates a Python 3.12 venv; installs `scripts/requirements-lock.txt` (the tested versions: numpy, mujoco
 3.17.0, JAX 0.12 with its CUDA 12 plugins, MJX, SciPy) and NVIDIA's CUDA 12 build of Warp 1.18.0 (checked by its
 sha256); installs MuJoCo Warp 3.17.0 from PyPI (step `mjw`: only the comparison tools need it, such as
 `scripts/make_mjw_reference.py`; the engine, the JAX interface and the checks against the committed references do
@@ -38,7 +38,7 @@ not; skip it with `--steps venv,deps,nvcc,activate`); finds a CUDA 12.x nvcc (`$
 
 ```bash
 python3.12 -m venv .venv && . .venv/bin/activate
-pip install -r requirements-lock.txt
+pip install -r scripts/requirements-lock.txt
 pip install "warp-lang @ https://github.com/NVIDIA/warp/releases/download/v1.18.0/warp_lang-1.18.0+cu12-py3-none-manylinux_2_28_x86_64.whl"
 pip install --no-deps mujoco-warp==3.17.0   # optional: the comparison tools
 export NVCC=/path/to/cuda-12.x/bin/nvcc     # the pip wheel nvidia-cuda-nvcc-cu12 has no nvcc, only ptxas

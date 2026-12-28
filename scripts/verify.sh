@@ -33,7 +33,7 @@
 #
 # Each check prints one line, PASS or FAIL, with its log (and JSON) in OUTDIR; the exit status is 1 when any check
 # failed, else 0. The pass criteria are the scripts' own (their GATES / THRESHOLDS, documented in each script).
-# Needs: the packages of requirements.txt, nvcc of CUDA 12 or newer ($NVCC, CUDA_HOME or on PATH), one GPU (the first
+# Needs: the packages of scripts/requirements-lock.txt, nvcc of CUDA 12 or newer ($NVCC, CUDA_HOME or on PATH), one GPU (the first
 # visible one), PYTHONPATH=src (the default here) or an installed nablaengine; $PYTHON names the interpreter.
 set -u
 cd "$(dirname "${BASH_SOURCE[0]}")/.." || exit 1

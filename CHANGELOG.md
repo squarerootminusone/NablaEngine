@@ -234,6 +234,9 @@ Tooling:
     modules (`spatial`, `muscle`, `equality`, `foot_offset`, `queries/distance`, extended `sensors/`).
   - Mirrored `scripts/` 1-to-1 with `src/`, grouped `parity/hoi/scenes/` into `{primitives,hands,terrain,clutter,datasets}/`,
     and moved `parity/bench_{diffsim,mimic}` → `benchmarks/{diffsim,mimic}`.
+- The repo's top level is smaller: `CONTRIBUTING.md` is in `.github/`, `requirements-lock.txt` in `scripts/`,
+  `codebase_timeline.html` in `docs/`. `requirements.txt` is gone (`pyproject.toml` and the lock hold the same versions), and so
+  is the `torch` extra, whose interface was removed before.
 - Only `config.py` is left at the top of the package (generated code unchanged). Imports move without a shim:
   - `nablaengine.terrain` → `nablaengine.contact.terrain`, `nablaengine.params` → `nablaengine.engine.per_world.params`,
     `nablaengine.object_geometry` → `nablaengine.queries.object_geometry`.

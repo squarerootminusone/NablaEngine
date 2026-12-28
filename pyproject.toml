@@ -23,8 +23,8 @@ classifiers = [
     "Topic :: Scientific/Engineering :: Physics",
 ]
 # The package's runtime dependencies. The CUDA library is compiled by nvcc on first use, so a CUDA 12.x toolkit is
-# needed as well (not a Python package; see README.md). requirements.txt and requirements-lock.txt hold the tested
-# versions, the checks' packages included; scripts/setup_env.sh installs the lock.
+# needed as well (not a Python package; see README.md). scripts/requirements-lock.txt holds the tested
+# versions, the checks' packages included; scripts/setup_env.sh installs it.
 dependencies = [
     "numpy>=2.2",
     "mujoco==3.17.0",   # fixtures/mjlab/g1_train.mjb is in the binary format of this version
@@ -40,9 +40,6 @@ cuda = [  # JAX on NVIDIA GPUs: the CUDA 12 plugin with the CUDA libraries as wh
     "jax-cuda12-pjrt==0.12.0.1",
     "nvidia-cuda-nvcc-cu12==12.9.86",
 ]
-torch = [  # nablaengine.torch_ffi (on a V100, a PyTorch build that targets sm_70: docs/api_torch.md)
-    "torch>=2.6",
-]
 dmc = [  # nablaengine.envs' DeepMind Control Suite tasks: the suite's models (tested: dm_control 1.0.50 with mujoco 3.17.0)
     "dm_control",
 ]
@@ -54,7 +51,7 @@ checks = [  # the verification scripts: MJX (the kinematics check) and SciPy (st
     "scipy==1.18.1",
 ]
 # The checks against MuJoCo Warp also need warp-lang from a pinned wheel and MuJoCo Warp itself; neither is on this
-# list (see requirements.txt and README.md).
+# list (see scripts/setup_env.sh and docs/install.md).
 
 [project.urls]
 Repository = "https://github.com/squarerootminusone/NablaEngine"
@@ -66,7 +63,6 @@ where = ["src"]
 [tool.setuptools.package-data]
 "nablaengine" = ["_fixtures/README.md", "**/*.cuh"]  # setup.py adds the default fixtures next to it (G1 model, corpus mf_s0)
 "nablaengine.sensors" = ["data/*"]  # the MID-360 scan pattern (Livox, MIT) and its license
-"nablaengine.actuators" = ["bam_params/LICENSE", "bam_params/*/*.json"]  # BAM's XL330 M6 parameters (Rhoban, Apache-2.0)
 
 [tool.setuptools.dynamic]
 version = {attr = "nablaengine.__version__"}

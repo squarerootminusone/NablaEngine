@@ -1,8 +1,7 @@
 # Working on this engine
 
 This is the single home of our NablaEngine: upstream `sailab-ai/NablaEngine` plus our changes as commits. Consumer
-repos (supermimic `nabla/`, play2perfect `bptt/`, wmsim, ...) do not keep engine patch files; they pin a commit
-of this repo.
+repos (NablaPO, SuperPlay, ...) do not keep engine patch files; they pin a commit or tag of this repo.
 
 ## Branches
 
@@ -21,7 +20,7 @@ e1ec350 is 1.0.5 plus six upstream commits, not an older engine.
 3. The kernel cache key covers the final generated source (`compiler._build`), so engine commits can share a
    `DK_CACHE_DIR`. A separate one per commit still keeps old libraries easy to delete.
 4. Log `nablaengine.engine_commit()` and the build's knobs into each run's directory: `jax_ffi.init()` returns them
-   as `info["config"]` (`torch_ffi.build()` writes them into the artifact's JSON).
+   as `info["config"]`.
 5. Always set `DK_FP64` explicitly. On `main` an unset `DK_FP64` means float32. On `legacy/p2p`, `legacy/p2p-anchor`
    and `legacy/p2p-objects` (nabla-objects patch 0009) unset means float64. `legacy/p2p-repro` has no float64 build at
    all.
@@ -31,14 +30,14 @@ e1ec350 is 1.0.5 plus six upstream commits, not an older engine.
    `_patch.feature(src, NAME)`. Code generated for the model goes into a `// @slot <name>` line with
    `_patch.slot`. Don't add search-and-replace edits (`_patch.sub`). The older features still use them and are
    being moved over; `surrogate` and `chol_blk` show the pattern.
-8. A refactor that should not change any build: run `python scripts/source_check.py origin/main HEAD` on a machine
+8. A refactor that should not change any build: run `python scripts/codegen/source_check.py origin/main HEAD` on a machine
    with a few cores. It preprocesses every build case whose text changed, and the code the compiler sees must be
    byte-identical.
 
 ## Physics flags that change results
 
 Every `DK_*` variable the engine reads is listed in `docs/configuration.md` and `nablaengine.config.KNOBS`
-(CI: `scripts/check_knobs.py`). A new knob goes into both.
+(CI: `scripts/codegen/check_knobs.py`). A new knob goes into both.
 
 
 `DK_FP64`, `DK_HSCALE` (`legacy/p2p*`), `DK_ANCHOR` (`legacy/p2p-anchor`). Record them with the commit.

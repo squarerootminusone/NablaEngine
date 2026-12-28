@@ -2,7 +2,7 @@
 
 [![validation](https://img.shields.io/endpoint?url=https%3A%2F%2Fpaulm.ist%2FNablaEngine%2Fbadges%2Fvalidation.json)](https://paulm.ist/NablaEngine/)
 [![engine](https://img.shields.io/endpoint?url=https%3A%2F%2Fpaulm.ist%2FNablaEngine%2Fbadges%2Fengine.json)](https://paulm.ist/NablaEngine/#updates)
-[![codebase timeline](https://img.shields.io/badge/codebase%20timeline-interactive-3b82f6)](https://htmlpreview.github.io/?https://github.com/squarerootminusone/NablaEngine/blob/main/codebase_timeline.html)
+[![codebase timeline](https://img.shields.io/badge/codebase%20timeline-interactive-3b82f6)](https://htmlpreview.github.io/?https://github.com/squarerootminusone/NablaEngine/blob/main/docs/codebase_timeline.html)
 
 Dexterous manipulation version of [sailab-ai/NablaEngine](https://github.com/sailab-ai/NablaEngine), a differentiable GPU physics engine with MuJoCo's
 physics and exact gradients. We extend the engine to hands, arms, tools, assembly, and humanoids among objects and terrain. Every

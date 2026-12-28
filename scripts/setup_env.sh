@@ -5,7 +5,7 @@
 #
 # Steps (in this order; each is skipped when its result is already there):
 #   venv      a Python 3.12 venv in DIR/venv (DIR: --env, default <repo>/.dk_env; the locked versions need 3.12)
-#   deps      requirements-lock.txt (the tested freeze: numpy, mujoco 3.17.0, JAX 0.12 with its CUDA 12 plugins, scipy,
+#   deps      scripts/requirements-lock.txt (the tested freeze: numpy, mujoco 3.17.0, JAX 0.12 with its CUDA 12 plugins, scipy,
 #             ...) and Warp 1.18.0+cu12 (the CUDA 12 build: CUDA 13 dropped Volta), the wheel checked by its sha256
 #   mjw       MuJoCo Warp 3.17.0 from PyPI (mujoco-warp==3.17.0, --no-deps: its dependencies are in the lock), only
 #             for the comparison tools (scripts/make_mjw_reference.py, nablaengine.reference.warp_physics); the engine,
@@ -87,8 +87,8 @@ fi
 # ---------------------------------------------------------------- deps
 if has_step deps; then
   [ -x "$VPY" ] || [ "$DRY" = 1 ] || die "no venv at $ENV_DIR/venv (run the venv step)"
-  say "deps: requirements-lock.txt and Warp 1.18.0+cu12"
-  run "$VPY" -m pip install -r "$REPO/requirements-lock.txt"
+  say "deps: scripts/requirements-lock.txt and Warp 1.18.0+cu12"
+  run "$VPY" -m pip install -r "$REPO/scripts/requirements-lock.txt"
   run "$VPY" -m pip install "warp-lang @ $WARP_WHEEL#sha256=$WARP_SHA256"
 fi
 

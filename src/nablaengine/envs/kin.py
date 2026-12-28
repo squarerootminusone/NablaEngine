@@ -64,6 +64,9 @@ class Kinematics:
         eye = o.const(np.eye(3))[None] * one[:, :, None]
         zero = o.zeros_like(qpos[:, :1]) * o.const(np.zeros(3))[None]
         xpos, xmat, w, v0 = [zero], [eye], [zero], [zero]
+        # one split into columns: its gradient is one concatenation, a slice per joint gives a padded (B, nq) array each
+        qs = _split(o, qpos, [1] * qpos.shape[1], 1)
+        vs = _split(o, qvel, [1] * qvel.shape[1], 1) if qvel is not None else None
         for b in range(1, self.nbody):
             p = self.parent[b]
             x = xpos[p] + mv(xmat[p], o.const(self.pos[b])[None] * one)
@@ -71,26 +74,26 @@ class Kinematics:
             wb, vb = w[p], v0[p]
             for jt, axis, jpos, qa, da, q0 in self.joints[b]:
                 if jt == J.mjJNT_FREE:
-                    x = qpos[:, qa:qa + 3]
-                    q = qpos[:, qa + 3:qa + 7]
+                    x = o.concat(qs[qa:qa + 3], 1)
+                    q = o.concat(qs[qa + 3:qa + 7], 1)
                     q = q / o.norm(q)[:, None]
                     R = _quat_mat(o, q)
                     if qvel is not None:
-                        wb = mv(R, qvel[:, da + 3:da + 6])
-                        vb = qvel[:, da:da + 3] - o.cross(wb, x)
+                        wb = mv(R, o.concat(vs[da + 3:da + 6], 1))
+                        vb = o.concat(vs[da:da + 3], 1) - o.cross(wb, x)
                     continue
                 u = mv(R, o.const(axis)[None] * one)
                 if jt == J.mjJNT_SLIDE:
-                    x = x + u * (qpos[:, qa:qa + 1] - q0)
+                    x = x + u * (qs[qa] - q0)
                     if qvel is not None:
-                        vb = vb + u * qvel[:, da:da + 1]
+                        vb = vb + u * vs[da]
                     continue
                 assert jt == J.mjJNT_HINGE, "ball joints: not supported"
                 anchor = x + mv(R, o.const(jpos)[None] * one)
-                R = mm(R, _axis_angle(o, axis, qpos[:, qa] - q0))
+                R = mm(R, _axis_angle(o, axis, qs[qa][:, 0] - q0))
                 x = anchor - mv(R, o.const(jpos)[None] * one)
                 if qvel is not None:
-                    wj = u * qvel[:, da:da + 1]
+                    wj = u * vs[da]
                     wb = wb + wj
                     vb = vb - o.cross(wj, anchor)
             xpos.append(x)

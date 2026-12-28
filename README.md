@@ -25,7 +25,7 @@ change on `main` is checked against MuJoCo C first. Results per scene, speed and
 - **Deformable objects**: a squash ball and a toilet roll that dent and change shape under contact, at nearly the speed
   of rigid ones.
 
-<p align="center"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/speed-dark.svg"><img src="docs/assets/readme/speed-light.svg" alt="Physics steps per second with gradients on one GH200, at 1,024 and 4,096 worlds: our NablaEngine m33 2.15 M and 3.16 M; the original NablaEngine 1.0.5 0.99 M at 1,024; MuJoCo Warp with pull request 1535 342k and 753k; MuJoCo C with finite differences on 288 CPU cores 61k and 73k; Genesis 9k and 31k; MJX 14k and 18k; DiffMJX 8k, and over 7 minutes per call at 4,096" width="880"></picture></p>
+<p align="center"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/speed-dark.svg"><img src="docs/assets/readme/speed-light.svg" alt="Physics steps per second with gradients on one GH200, at 1,024 and 4,096 worlds: NablaEngine (this fork, m38) 2.20 M and 3.23 M; MuJoCo Warp with pull request 1535 342k and 753k; MuJoCo C with finite differences on 288 CPU cores 61k and 73k; Genesis 9k and 31k; MJX 14k and 18k; DiffMJX 8k, and over 7 minutes per call at 4,096" width="880"></picture></p>
 
 Benchmarked on [Play2Perfect](https://arxiv.org/abs/2606.26428) with a 6.67 ms physics step (float32 on one GH200 each; MuJoCo C in float64 on 288 CPU cores). On [∇Mimic](https://github.com/sailab-ai/NablaMimic) it matches the performance of the original NablaEngine 1.0.5 ([`benchmarks/mimic`](benchmarks/mimic/README.md)).
 

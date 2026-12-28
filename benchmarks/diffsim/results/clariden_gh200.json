@@ -1872,6 +1872,92 @@
     "jax": "0.12.2",
     "engine_commit": "7bed7a7"
    }
+  },
+  {
+   "sim": "NablaEngine",
+   "mode": "fwd",
+   "worlds": 1024,
+   "steps_per_s": 3280684.0661955676,
+   "s_per_call": 0.004994080401957035,
+   "reps": 500,
+   "gpu_mem_mb": 644.0,
+   "finite": true,
+   "tool_z_end_median": 0.03788853995501995,
+   "tool_moved_1cm": 0.0,
+   "iterations": 10,
+   "clamp_kv": 1,
+   "switches": {
+    "DK_RF_DIV_OOL": "1",
+    "DK_ADJ_GEOM_POOL": "1",
+    "DK_CCD_NT": "2",
+    "DK_FP64": "0",
+    "DK_DEFER_BOX": "1"
+   },
+   "first_result_s": 22.3
+  },
+  {
+   "sim": "NablaEngine",
+   "mode": "fwd",
+   "worlds": 4096,
+   "steps_per_s": 5142481.445970278,
+   "s_per_call": 0.012744042091071606,
+   "reps": 393,
+   "gpu_mem_mb": 860.0,
+   "finite": true,
+   "tool_z_end_median": 0.03788964822888374,
+   "tool_moved_1cm": 0.0,
+   "iterations": 10,
+   "clamp_kv": 1,
+   "switches": {
+    "DK_RF_DIV_OOL": "1",
+    "DK_ADJ_GEOM_POOL": "1",
+    "DK_CCD_NT": "2",
+    "DK_FP64": "0",
+    "DK_DEFER_BOX": "1"
+   },
+   "first_result_s": 1.4
+  },
+  {
+   "sim": "NablaEngine",
+   "mode": "grad",
+   "worlds": 1024,
+   "steps_per_s": 2204516.6354429442,
+   "s_per_call": 0.0074320146813988686,
+   "reps": 500,
+   "gpu_mem_mb": 946.0,
+   "finite": true,
+   "grad_abs_mean": 0.004303706809878349,
+   "iterations": 10,
+   "clamp_kv": 1,
+   "switches": {
+    "DK_RF_DIV_OOL": "1",
+    "DK_ADJ_GEOM_POOL": "1",
+    "DK_CCD_NT": "2",
+    "DK_FP64": "0",
+    "DK_DEFER_BOX": "1"
+   },
+   "first_result_s": 1.47
+  },
+  {
+   "sim": "NablaEngine",
+   "mode": "grad",
+   "worlds": 4096,
+   "steps_per_s": 3230562.1396731404,
+   "s_per_call": 0.020286252722144127,
+   "reps": 247,
+   "gpu_mem_mb": 1820.0,
+   "finite": true,
+   "grad_abs_mean": 0.004552640952169895,
+   "iterations": 10,
+   "clamp_kv": 1,
+   "switches": {
+    "DK_RF_DIV_OOL": "1",
+    "DK_ADJ_GEOM_POOL": "1",
+    "DK_CCD_NT": "2",
+    "DK_FP64": "0",
+    "DK_DEFER_BOX": "1"
+   },
+   "first_result_s": 2.43
   }
  ],
  "cold_start": [

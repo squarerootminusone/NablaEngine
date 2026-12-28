@@ -30,6 +30,7 @@ KNOBS = frozenset((
     "DK_DEFER_BOX",
     "DK_DIGESTS",
     "DK_ENVS_CUDA_FK",
+    "DK_ENVS_FK_CLOSED",
     "DK_ENVS_REUSE_FRAMES",
     "DK_FFI_CMDBUF",
     "DK_FIXTURES",

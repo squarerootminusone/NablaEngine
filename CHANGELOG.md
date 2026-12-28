@@ -46,6 +46,8 @@ New:
   of the search are gone, for all smooth surfaces: a first small step of no length ended it above the lowest point, a step cut
   off at a box's edge could point uphill, and with the adjoint pool off the backward pass could end at another point than the
   forward pass. The grids are stored in blocks of 2 x 2 x 2 values (`surf_cells`, in place of m41's `surf_read`).
+- `DK_ENVS_FK_CLOSED=1` (opt-in, default `0`): the gradient of the tasks' JAX kinematics in closed form from the saved
+  frames, for models with at most one joint per body; 2 to 3% per update for a G1 with two hands, changes the last digits.
 - `DK_ENVS_CUDA_FK=1` (opt-in, default `0`): runs `jax_ffi.kinematics` CUDA forward kinematics inside `Task.frames`
   instead of pure-JAX body-tree walks (faster compile and step on B200; default off since GH200 backward scatter is
   slightly slower).

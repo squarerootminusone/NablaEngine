@@ -145,6 +145,7 @@ grep -n 'custom_call_target="dk' /tmp/hlo/*gpu_after_optimizations.txt     # the
 | twice as many engine launches as control steps | a value that the backward needs is not saved by the remat policy | the contact table, m39 |
 | many short graphs where one loop should be one graph | a custom call without `kCmdBufferCompatible` | `DqKin`, 19 ms per update |
 | `pad` fusions that write one array per joint | slices `x[:, i]` in a Python loop; each one's gradient is a padded array | `envs/kin.py`, m39: split once |
+| a `dynamic_update_slice` fusion that takes 0.1 ms or more to save a small array | XLA computes the array inside the write, once per element, with everything it depends on | `envs/kin.py`: `optimization_barrier` on the bodies' frames before the stack (all such writes: 50 to 4 ms per update) |
 | a small `input_reduce` kernel that takes long | XLA computes the rows inside the sum over them, on one block | NablaPO: `optimization_barrier` before the sum |
 | idle GPU while the host waits in `cuMemcpyDtoHAsync` | values copied one by one, or a traced condition read by the host | NablaPO `to_host`, static arguments |
 | `long_scoreboard` on one line that loads and at once uses, in a short loop | the loop is not unrolled: one wait per iteration | m41: 27 grid values with one wait instead of nine; since m42 the same with 8 loads of 16 bytes, from a grid stored in blocks of 2 x 2 x 2 (`surf_cells`): equally fast on the training tools, up to 1.2% faster with scanned tools |
@@ -241,6 +242,15 @@ m41 on top of the second column: 343.4 instead of 345.7 ms (Dex5-S) and 338.0 in
 About 20 of the 30 ms are Muon in TF32 instead of FP32 (Dex5-S from scratch: 389, 379 with FP32, 359). That changes
 digits, as does the engine's kinematics.
 
+The gradient of the tasks' JAX kinematics in closed form (`DK_ENVS_FK_CLOSED=1`, opt-in). The rematerialized backward ran the
+chain of bodies again and then backwards; now the forward saves the frames (5 MB per step for 66 bodies) and the gradient
+is two sums over subtrees. Mean ms per update over the same 80 updates, NablaPO `main`, engine m43's solver:
+
+| hands | through the chain | closed form | window's backward in a trace |
+|---|---|---|---|
+| Dex5-S | 345.6 | 338.6 | 73.0 to 62.5 |
+| Sharpa (W02) | 297.5 | 288.9 | 71.0 to 58.8 |
+
 `DK_ENVS_CUDA_FK=1` was slower than the JAX kinematics until its calls could be recorded into XLA's graphs: on the old
 learner 373 ms with the JAX kinematics, 385 with the engine's outside the graph, 366 inside it.
 
@@ -297,7 +307,9 @@ G1 with two hands, 1,024 worlds, GH200, 28 December 2026:
 | a surface's seed points read 2 or 4 at a time, one wait for all | same bits, 3 to 5% and 8 to 11% slower than one at a time |
 | the triangles `L = M` and the tape's `L` copied with 8 loads to a wait | same bits, between 1% faster and 0.6% slower |
 | longer steps of the surface walks where the skin is flat | as many contacts missed: the deepest one within 0.02 mm in 97 to 98% of the pairs with and without; not timed |
-| `learner.window.remat=false` for the G1 | 1,009 against 391 ms per update (Dex5-S), 894 against 332 (W02), at 26 GB; reason not looked into |
+| `learner.window.remat=false` for the G1 | 1,009 against 391 ms per update (Dex5-S), 894 against 332 (W02), at 26 GB: XLA put the tasks' whole kinematics into every write of a saved value. With `DK_ENVS_FK_CLOSED=1` 363 against 339 (Dex5-S) and 314 against 289 (W02): the backward gets 10 to 11 ms shorter, the forward 36 to 47 ms longer, most of it idle |
+| the policy's matrix products saved for the backward instead of done again (NablaPO `_linear`, `checkpoint_name`) | 336.0 against 338.6 ms per update (Dex5-S), 290.6 against 288.9 (W02): noise |
+| the frames of the closed-form kinematics saved without a barrier, or with one after the stack | 376 and 386 against 346 ms per update without the closed form (Dex5-S) |
 | two einsums of the reward (`contacts.py`) as sums of products, which XLA can fuse | 385.7 against 387.7 ms per update: noise |
 | Muon in bf16 instead of TF32 | 343.0 against 343.4 ms per update: noise |
 | the JAX kinematics by tree level (`_fk_batched`) instead of body by body | 408 against 389 ms per update |
@@ -335,7 +347,6 @@ Not tried yet, with the most each could save in the update above (343 ms without
 | `k_adjoint`'s sweeps over the body tree on more lanes: a body's three channels at once in `adj_tree_down` and `adj_tree_up`, the palm's five fingers at once in `adj_tree_up` | about 28% of `k_adjoint`'s samples are in these two, on 3 to 4 lanes; an estimated 2 to 3 ms, for a rewrite of the gradient code | only if every sum keeps its order and its fused operations |
 | >64-DOF scenes (S3 65 dofs, S1 113 dofs): `adj_geom_pool.active()` refuses `NV > 64`, leaving native box-box duals inlined in `k_adjoint` (~2 MB SASS; S3 `k_adjoint` = 4.2 ms, 12/32 active lanes, 67% `no_instructions`) | scene-dependent (large on S1/S3) | yes |
 | the backward reads each step's tape (66 MB) through a copy; XLA writes it in place in the forward | 2.4 ms | yes |
-| the gradient of the tasks' JAX kinematics (`envs/kin.py`) in the window's backward, about 20 kernels per step | part of 13 ms; `DK_ENVS_CUDA_FK=1` saves 0 to 3 ms of the update and changes digits | depends |
 | `matvec` over each dof's own tree instead of all 64 dofs | 1 to 2 ms | yes |
 
 ## Sources

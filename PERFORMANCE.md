@@ -209,7 +209,8 @@ The other kernels, by the same measure (6 to 8 warps per SM in all of them, so n
 - `k_pre_a`: which pairs are near (`collide_pair`, `surf_reach`, `surf_apart`, `obb_separated`) 44%, on 5 to 13 lanes;
   waiting for global memory 39%.
 - `k_adjoint`: the sweeps over the body tree and their small functions 40%, on 3 to 4 lanes: each lane has one body, and a
-  tree of two arms has few bodies per level. Triangular solves 11%.
+  tree of two arms has few bodies per level. Triangular solves 11%, in blocks of 8 columns since m43: `k_adjoint` takes 21%
+  less time on Dex5-S and Sharpa W01, 1% less on Sharpa W02 and Dex5-1 (why so uneven was not profiled).
 
 ms per training update by the wall time, without a profiler (older learner, before m41):
 
@@ -281,6 +282,9 @@ G1 with two hands, 1,024 worlds, GH200, 28 December 2026:
 | Muon in bf16 instead of TF32 | 343.0 against 343.4 ms per update: noise |
 | the JAX kinematics by tree level (`_fk_batched`) instead of body by body | 408 against 389 ms per update |
 | `--xla_gpu_enable_address_computation_fusion` for the copy of the tape | unknown flag in our jaxlib |
+| a walk along a surface's skin starts where the same pair's walk from the same seed ended one substep before | 65 to 67% of the walks start warm and all walks take 4.1 steps on average instead of 6.1, yet the forward control step is 0.1 to 1% slower on four hands. The steps a warp takes fall by about a quarter as well; why that saves no time was not profiled. Other contacts in 14 to 25% of the worlds |
+| damping of these walks that eases while they go down | 0.6% faster to 0.2% slower; the contacts end up further from those of walks with 100 steps than without it |
+| at most 20, 16 or 12 steps a walk instead of 24 | 1.1 to 1.6%, 2.2 to 3.9%, 4.1 to 5.8% faster forward control steps, but other contacts in 8 to 14% (16 steps) and 16 to 29% (12 steps) of the worlds. 24 steps against 100: 5 to 7% |
 | `matvec` or `rows_jv` as one copy in `k_post` (`-DDK_INL_MATVEC=__noinline__`, `-DDK_INL_ROWSJV=__noinline__`), because `matvec` waits for instructions 62% of its time | same bits, 0.1 to 1.3% slower per forward control step on four hands |
 | `--xla_gpu_command_buffer_update_mode=SKIP_TEMP` or `SKIP_PROFILED` | 338.0 against 338.3 ms per update; 346.1 against 339.0 |
 | `--xla_gpu_command_buffer_unroll_loops=true` | fails with our engine calls: CUDA can't add their graphs as child nodes |
@@ -308,9 +312,7 @@ Not tried yet, with the most each could save in the update above (343 ms without
 
 | lead | at most | same bits? |
 |---|---|---|
-| shorter walks along the skin in `k_ccd`, e.g. from the last step's contact: steps 5 to 24 cost 0.33 ms per control step | 21 ms | no, a pair can end in another contact |
-| `k_adjoint`'s sweeps over the body tree on more lanes (a body's three channels, or several bodies, at once) | part of 40% of `k_adjoint`, 10 ms | yes |
-| blocked triangular solves in `k_adjoint` for 49 to 64 dofs (`DK_ADJ_TRI_BLOCKED_WIDE` ends at 48) | part of 11% of `k_adjoint`, 3 ms | yes |
+| `k_adjoint`'s sweeps over the body tree on more lanes: a body's three channels at once in `adj_tree_down` and `adj_tree_up`, the palm's five fingers at once in `adj_tree_up` | about 28% of `k_adjoint`'s samples are in these two, on 3 to 4 lanes; an estimated 2 to 3 ms, for a rewrite of the gradient code | only if every sum keeps its order and its fused operations |
 | >64-DOF scenes (S3 65 dofs, S1 113 dofs): `adj_geom_pool.active()` refuses `NV > 64`, leaving native box-box duals inlined in `k_adjoint` (~2 MB SASS; S3 `k_adjoint` = 4.2 ms, 12/32 active lanes, 67% `no_instructions`) | scene-dependent (large on S1/S3) | yes |
 | the backward reads each step's tape (66 MB) through a copy; XLA writes it in place in the forward | 2.4 ms | yes |
 | the gradient of the tasks' JAX kinematics (`envs/kin.py`) in the window's backward, about 20 kernels per step | part of 13 ms; `DK_ENVS_CUDA_FK=1` saves 0 to 3 ms of the update and changes digits | depends |

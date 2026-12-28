@@ -254,6 +254,13 @@ CHANGES = [
               "in 99% of states), and 98 to 100% of gradients are within 10% of finite differences, most within 0.01%. All 561 scenes: "
               "535 match forward, 8 more within MuJoCo C's own tolerance, and the gradients of 503 are right; none is worse than on m41. The full run was made before the last "
               "fixes to the search on surfaces, and the 15 hand scenes again after them; the compiled code of the others is the same"),
+    dict(tag="m43", name="Faster solves in the backward pass", applies="models with 49 to 64 degrees of freedom",
+         before="The backward pass solves two triangular systems per step. On models of this size it went through the matrix one "
+                "column at a time",
+         now="It takes 8 columns at a time, as smaller models did already. G1 with two exact hands: the backward kernel takes 21% "
+             "less time on two hand models and 1% less on two others, up to 1.4% of a training update",
+         grad="Same results and gradients bit for bit, in float32 and float64: all 33 scenes of this size were run again and equal "
+              "m42's parity runs in every number. Models of other sizes run the same code as before"),
 ]
 
 # Open upgrade directions: (direction, metric key, metric label, status, next step). Metrics come from tracker.json.

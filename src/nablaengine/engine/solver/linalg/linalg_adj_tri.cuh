@@ -86,6 +86,65 @@ __device__ __noinline__ void tri_solve_packed(const float* L, float* b, int lane
 }
 #undef TRI_NT
 #else
+#ifndef DK_ADJ_TRI_BLOCKED_64
+#define DK_ADJ_TRI_BLOCKED_64 (NV > 48 && NV <= 64)
+#endif
+#if DK_ADJ_TRI_BLOCKED_64
+// blocks of 8 columns; every row subtracts the same terms in the same order as column by column (same bits)
+__device__ __noinline__ void tri_solve_packed(const float* L, float* b, int lane) {
+  static_assert(NV > 32 && NV <= 64, "two entries per lane");
+  const int r0 = lane;
+  const int r1 = min(lane + 32, NV - 1);  // clamped to a valid row (its y1 is not written back)
+  const bool has1 = lane + 32 < NV;
+  const int t0 = TRI(r0, 0), t1 = TRI(r1, 0);  // the rows' starts
+  __syncwarp();
+  float y0 = b[r0], y1 = has1 ? b[r1] : 0.f;
+#pragma unroll
+  for (int kb = 0; kb < NV; kb += 8) {  // forward: L y = b
+    const int n = NV - kb < 8 ? NV - kb : 8;
+    float yb[8];
+#pragma unroll
+    for (int j = 0; j < n; j++) yb[j] = __shfl_sync(0xffffffffu, kb < 32 ? y0 : y1, (kb + j) & 31);
+#pragma unroll
+    for (int j = 0; j < n; j++) {
+      float u = yb[j];
+#pragma unroll
+      for (int i = 0; i < j; i++) u = u - L[TRI(kb + j, kb + i)] * yb[i];
+      const float d = L[TRI(kb + j, kb + j)];
+      yb[j] = div_fast(u, d, rcp_step(d));
+    }
+#pragma unroll
+    for (int j = 0; j < n; j++) {
+      if (kb < 32) y0 = r0 >= kb + n ? y0 - L[t0 + min(kb + j, r0)] * yb[j] : (r0 == kb + j ? yb[j] : y0);
+      y1 = r1 >= kb + n ? y1 - L[t1 + min(kb + j, r1)] * yb[j] : (r1 == kb + j ? yb[j] : y1);
+    }
+  }
+#pragma unroll
+  for (int kb = (NV - 1) / 8 * 8; kb >= 0; kb -= 8) {  // backward: L' x = y
+    const int n = NV - kb < 8 ? NV - kb : 8;
+    float xb[8];
+#pragma unroll
+    for (int j = 0; j < n; j++) xb[j] = __shfl_sync(0xffffffffu, kb < 32 ? y0 : y1, (kb + j) & 31);
+#pragma unroll
+    for (int j = n - 1; j >= 0; j--) {
+      float u = xb[j];
+#pragma unroll
+      for (int i = n - 1; i > j; i--) u = u - L[TRI(kb + i, kb + j)] * xb[i];
+      const float d = L[TRI(kb + j, kb + j)];
+      xb[j] = div_fast(u, d, rcp_step(d));
+    }
+#pragma unroll
+    for (int j = n - 1; j >= 0; j--) {
+      y0 = r0 < kb ? y0 - L[TRI(kb + j, min(r0, kb))] * xb[j] : (r0 == kb + j ? xb[j] : y0);
+      if (kb >= 32) y1 = r1 < kb ? y1 - L[TRI(kb + j, min(r1, kb))] * xb[j] : (r1 == kb + j ? xb[j] : y1);
+    }
+  }
+  __syncwarp();
+  b[r0] = y0;
+  if (has1) b[r1] = y1;
+  __syncwarp();
+}
+#else
 __device__ __noinline__ void tri_solve_packed(const float* L, float* b, int lane) {
   static_assert(NV <= 64, "two entries per lane");
   const int r0 = lane, r1 = min(lane + 32, NV - 1);  // r1: clamped to a valid row (only lanes with has1 use it)
@@ -113,6 +172,7 @@ __device__ __noinline__ void tri_solve_packed(const float* L, float* b, int lane
   if (has1) b[r1] = y1;
   __syncwarp();
 }
+#endif
 #endif
 
 // out = L (L' x) for a packed lower-triangular L (Q x for L = L_Q); tmp: NV scratch; all shared (-DDK_ADJ_DEBUG: |M a*|)

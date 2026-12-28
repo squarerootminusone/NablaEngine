@@ -6,6 +6,8 @@
 imports     scripts/codegen/tidy_imports.py: unused and repeated imports removed; missing names and detours reported
 names       pyflakes: no undefined names
 knobs       scripts/codegen/check_knobs.py: every $DK_* variable registered and documented
+cmdbuf      scripts/codegen/check_cmdbuf.py: hot-path FFI handlers declare kCmdBufferCompatible
+profile     scripts/profile/trace_sum_check.py: trace_sum stage split, graphs, and copy exposure
 modules     every nablaengine module imports (without the optional packages)
 engine      scripts/engine/engines_check.py: switches, capability codes, generated text
 
@@ -45,7 +47,9 @@ def main():
     tidy = [py, "scripts/codegen/tidy_imports.py"] + (["--check"] if check else [])
     bad = subprocess.run(tidy, cwd=REPO, env=env).returncode  # (first and alone: it may edit what the others read)
     jobs = dict(names=[py, "-c", NAMES], knobs=[py, "scripts/codegen/check_knobs.py"], modules=[py, "-c", MODULES],
-                engine=[py, "scripts/engine/engines_check.py", "--sections", "switch,forest,text"])
+                engine=[py, "scripts/engine/engines_check.py", "--sections", "switch,forest,text"],
+                cmdbuf=[py, "scripts/codegen/check_cmdbuf.py"],
+                profile=[py, "scripts/profile/trace_sum_check.py"])
     t0 = time.time()
     run = {k: subprocess.Popen(c, cwd=REPO, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
            for k, c in jobs.items()}

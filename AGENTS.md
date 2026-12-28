@@ -20,7 +20,7 @@ PYTHONHASHSEED=0 .venv/bin/python scripts/codegen/source_matrix.py run --src src
 #   .venv/bin/python scripts/codegen/source_matrix.py compare-pp /tmp/pp_base.json /tmp/pp_head.json
 ```
 
-Once local verification passes (plus GPU parity on Clariden/Lyra whenever generated CUDA semantics change), update `CHANGELOG.md` (under `## Unreleased`) for any notable feature, bug fix, perf change, or tooling refactor, then merge directly to `main` and let GitHub CI confirm asynchronously rather than blocking between iterations.
+Once local verification passes (plus GPU parity whenever generated CUDA semantics change — include `scripts/api/jax_ffi_check.py` on any FFI or codegen PR), update `CHANGELOG.md` (under `## Unreleased`) for any notable feature, bug fix, perf change, or tooling refactor, then merge directly to `main` and let GitHub CI confirm asynchronously rather than blocking between iterations.
 
 Before work on speed, read `PERFORMANCE.md` (engine CUDA/FFI), plus sibling `NablaPO/PERFORMANCE.md` (JAX/XLA/learner) and `SuperPlay/PERFORMANCE.md` (E2E/physics presets). Add what you measured, also when an idea failed, and keep durable perf knowledge in git (`PERFORMANCE.md`) rather than harness-private memory (e.g. `~/.claude/.../memory/`).
 

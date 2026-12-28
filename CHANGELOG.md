@@ -23,6 +23,8 @@ New:
 - m35: weld equalities, with gradients; mocap bodies as part of the state (`envs.convert.mocap_to_free`).
 - m35: Gymnasium-Robotics' FetchSlide (`fetch-slide`, `fetch-slide-dense`).
 - m35: opt-in gradients for cylinders lying flat on boxes (`nablaengine_convex_grad64`, `nablaengine_flat_cylinder`).
+- Checks: `tools/check.py` now enforces `kCmdBufferCompatible` coverage across FFI handlers (`scripts/codegen/check_cmdbuf.py`)
+  and runs a unit test on `scripts/profile/trace_sum.py` (`scripts/profile/trace_sum_check.py`).
 - m14: no-slip with the elliptic cone, on models up to 128 joints.
 - m24: soft joints (`DK_SOFT_JOINT`; joint user words `k3`, `eta`): a cubic spring and friction loss that grows with
   the spring force, the spring implicit.

@@ -23,6 +23,10 @@ body with two robot hands (64 dofs, 425 contact pairs).
 4. For the largest engine kernel, take an Nsight Compute report and read the stall samples per function
    (`scripts/profile/stalls.py`).
 5. Change one thing. Compare the bits first, then the time, on more than one scene.
+6. Before closing a profiling pass, record every captured artifact alongside its takeaway (so no capture goes unread):
+   - `nsys` (`node` + `graph`): `<top stage / exposed ms / graph-mode idle ms>`
+   - `ncu_*` (list every `.ncu-rep` captured): `<top function + stall reason, or "not inspected">`
+   - `hlo` (if dumped): `<top fusion + Python line, or "not dumped">`
 
 ## Tools
 

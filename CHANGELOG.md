@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased: this fork (squarerootminusone/NablaEngine), m0 to m44
+## Unreleased: this fork (squarerootminusone/NablaEngine), m0 to m45
 
 Changes on top of 1.0.5. Each merge on `main` has a tag (`m0`, `m1`, ...) and was checked against MuJoCo C in float64
 (`parity/`) before it was merged; the [status board](https://paulm.ist/NablaEngine/) lists each one's results.
@@ -119,6 +119,12 @@ Faster, with bitwise the same results:
 - m41: smooth surfaces read the 27 values around a point of their distance grid with one wait for memory instead of nine
   (`surf_read`). Same bits, in float32 and float64. G1 with two exact hands, 1,024 worlds: 2 to 2.5% less time per forward
   control step on four hand models, 0.7 to 1.1% per training update; Play2Perfect with one hand: 0.1 to 0.8%.
+- m45: soft contact laws (`dent_law`) also on the elliptic cone, so that they work with friction anchors (`DK_ANCHOR`):
+  a soft object can be held without creep. Both stay opt-in. In a rubber cable pulled through a tight slot
+  (`scripts/components/bodies/cable_check.py`) the pull is within 1% of friction times the walls' force. With a law on a
+  capsule-box pair, a capsule across a box's edge keeps both contacts in float32, where it could lose one for a step.
+  Fixed: since m44, models with a law and sphere-box or capsule-box contacts did not build. Models without laws run the
+  same code as before.
 - m44: the contact gradients of boxes, capsules and exact hand shapes run in kernels of their own by default
   (`DK_ADJ_GEOM_POOL=1`; `0` compiles them into `k_adjoint` as before), and on models up to 128 dofs instead of 64.
   Play2Perfect with one hand and exact shapes at the default settings: 268.9 -> 150.2 ms per update. Same bits, except with

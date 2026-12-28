@@ -30,8 +30,11 @@ a contact the modes may close (forest_engine.margin's culls and tests); a dent p
 
 The model: custom numeric "dent_modes:<geom>" = [kind] (1: sphere, 6 modes) or [2, b] (a tube's ring, 2 modes; b the
 bore's ring amplitude over the outer side's). Off (the text and constants unchanged)
-without such numerics. Not with terrain, contact_surrogate, noslip, elliptic cones on a law pair, or
-contact_vjp's contact_grad.
+without such numerics. Not with terrain, contact_surrogate, noslip, rolling friction (condim 6), or contact_vjp's
+contact_grad.
+Both cones take the laws. On the elliptic one a contact has one normal row (nrow = 1 above), and friction anchors
+(DK_ANCHOR, contact.friction.anchor) hold a law contact without creep, their spring k x impratio x the law's F / delta.
+Models with a law on a capsule-box pair also take firm_ties: a capsule across a box's edge keeps both its contacts.
 """
 import re
 
@@ -48,6 +51,7 @@ TUBE = "dent_tube:"
 BEND = "dent_bend:"
 CYLINDER = int(mujoco.mjtGeom.mjGEOM_CYLINDER)
 CAPSULE = int(mujoco.mjtGeom.mjGEOM_CAPSULE)
+BOX = int(mujoco.mjtGeom.mjGEOM_BOX)
 KIND_MODES = {1: 6, 2: 2}
 SLIDE = int(mujoco.mjtJoint.mjJNT_SLIDE)
 FREE = int(mujoco.mjtJoint.mjJNT_FREE)
@@ -276,8 +280,6 @@ def check(m, terrain=None, surrogate=False, noslip=False):
         if laws[p, 0] > 0 and m.pair_solref[p, 0] <= 0:
             raise ValueError(f"forest_engine.dent: pair {p}: a contact law needs solref's (time constant, damping ratio) "
                              "form (its damping ratio sets the law's damping)")
-    if (laws[:, 0] > 0).any() and m.opt.cone != mujoco.mjtCone.mjCONE_PYRAMIDAL:
-        raise ValueError("forest_engine.dent: contact laws need the pyramidal cone")
 
 
 def constants(m):
@@ -350,6 +352,21 @@ _MARGIN_ADD = "  s.con_dist[c] = RSUB(dist, PMARGIN(pair));  // (forest_engine.m
 _MARGIN_ADD_NEW = ("  s.con_dist[c] = DENT_PAIR(pair) ? dist : RSUB(dist, PMARGIN(pair));  // (forest_engine.margin, "
                    "dent: a dent pair's distance is d - u)\n")
 
+# the rows that share a contact's normal force: the pyramid's 4 (condim 3) or 6 (condim 4) edges; one normal row on the
+# elliptic cone, whose friction rows (D x impratio) and anchors (k K I s) then follow the law's D like the normal row
+_NROW = "tri ? (HAS_CONDIM4 && s.con_dim[c] == 4 ? 6 : 4) : 1"
+_NROW_ADJ = "dim >= 3 ? (dim == 4 ? 6 : 4) : 1"
+
+
+def _nrow(text, pyr, m):
+    """text (_ROWS_NEW, _IMP_NEW) with its normal row count pyr as it is, or 1 where m has the elliptic cone."""
+    if int(m.opt.cone) != int(mujoco.mjtCone.mjCONE_ELLIPTIC):
+        return text
+    if text.count(pyr) != 1:
+        raise RuntimeError("forest_engine.dent: the law's row count not found once")
+    return text.replace(pyr, "1")
+
+
 _JAC = "\n          for (int dd = 0; dd < 3; dd++) s.con_J[c][dd][k] = dot3(fr + 3 * dd, jp);\n"
 _JAC_NEW = _JAC + ("          if (c_dentk[i] >= 0) s.con_J[c][0][k] = -dent_phi(s.gx, s.gq, c_dentg[i], c_dentk[i], pos, fr, -sg);"
                    "  // (forest_engine.dent)\n")
@@ -364,12 +381,13 @@ _ROWS_NEW = _ROWS + ("        if (DENT_LAW(s.con_pair[c])) {  // (forest_engine.
                      "            zaxis_rn(gq, ax);\n          }\n"
                      "          const bool end = dent_ap(pr, s.con_frame[c], ax, &la, &lp);\n"
                      "          float br;\n"
-                     "          D = dent_D(la, lp, pos, k * imp, tri ? (HAS_CONDIM4 && s.con_dim[c] == 4 ? 6 : 4) : 1)\n"
+                     "          D = dent_D(la, lp, pos, k * imp, " + _NROW + ")\n"
                      "              / dent_g(pr, end, lp, pos, &br);\n"
                      "        }\n")
 
-_REPLAY_RE = re.compile(r"\n  const int br = adj_pair_geom\(pair, slot, s\.gx, s\.gq, &d, p, fr, &nu, nullptr, nullptr"
-                        r"[^\n]*\);\n")
+# (contact.passes.adj_geom_pool, on models with box contacts: both calls stand in braces, beside the pool's values)
+_REPLAY_RE = re.compile(r"\n  (?:const int br = |\{ br = )adj_pair_geom\(pair, slot, s\.gx, s\.gq, &d, p, fr, &nu, nullptr, "
+                        r"nullptr[^\n]*\);(?: \})?\n")
 _REPLAY_MARGIN = "\n  d = RSUB(d, PMARGIN(pair));  // (forest_engine.margin: the forward's d - includemargin)\n"
 _REPLAY_DENT = "  if (DENT_PAIR(pair)) d = RSUB(d, dent_offset(s.gx, s.gq, s.q, pair, p, fr));  // (forest_engine.dent)\n"
 _REPLAY_BOTH = ("\n  d = DENT_PAIR(pair) ? RSUB(d, dent_offset(s.gx, s.gq, s.q, pair, p, fr)) : RSUB(d, PMARGIN(pair));"
@@ -384,7 +402,7 @@ _IMP_NEW = ("\n  const float k = ri[0], b = ri[1], imp = ri[2], dimp = ri[3];\n 
             "    const bool end = dent_ap(pair, fr, ax, &la, &lp);\n"
             "    float br;\n"
             "    const float g = dent_g(pair, end, lp, d, &br), qx = c_pbend[2 * pair + 1];\n"
-            "    D = dent_D(la, lp, d, k * imp, dim >= 3 ? (dim == 4 ? 6 : 4) : 1) / g;\n"
+            "    D = dent_D(la, lp, d, k * imp, " + _NROW_ADJ + ") / g;\n"
             "    // with the bend: d ln D / dx = (p - 1) / x - (p - qx) r / (x g)\n"
             "    dD = D * ((-d > DENT_XMIN ? (RSUB(lp, 1.f) - (lp - qx) * br / g) / d : 0.f) - dimp / imp);\n  }\n")
 
@@ -432,7 +450,7 @@ _PBAR_NEW = _PBAR + r"""  // (forest_engine.dent) the modes' terms: their column
   }
 """
 
-_GB_RE = re.compile(r"\n    adj_pair_geom\(pair, slot, s\.gx, s\.gq, &d2, p2, fr2, &nu2, cot, gb[^\n]*\);\n")
+_GB_RE = re.compile(r"\n    (?:  )?adj_pair_geom\(pair, slot, s\.gx, s\.gq, &d2, p2, fr2, &nu2, cot, gb[^\n]*\);\n(?:    \}\n)?")
 _GB_ADD = ("    if (dent_side >= 0)  // (forest_engine.dent) the modes' pose terms on the dent geom\n"
                  "      for (int t = 0; t < 3; t++) { gb[6 * dent_side + t] += dent_xb[t]; "
                  "gb[6 * dent_side + 3 + t] += dent_tb[t]; }\n")
@@ -509,6 +527,34 @@ def _sub_all(src, old, new, what, at_least=1):
     return src.replace(old, new)
 
 
+# capsule_box and its replays (contact_hooks.capbox_source): the edge test's result, and the two contacts' parameters
+_TIE = "      if (take) {\n"
+_TIE_NEW = "      if (cltype < 0 && !(dsq < 0.9999f * bestdist)) take = false;  // (dent.firm_ties)\n" + _TIE
+_ENDS = ("  for (int e = 0; e < 2; e++) {\n    if (e == 1 && !(second > -3.f)) break;\n", "  segs[0] = bestseg;\n")
+_ENDS_NEW = "  if (second > -3.f && second < 0.f) { bestseg += second; second = -second; }  // (dent.firm_ties)\n"
+
+
+def capsule_box_laws(m):
+    """True with a contact law on a capsule-box pair."""
+    a = pair_laws(m)[:, 0]
+    return any(a[p] > 0 and {int(m.geom_type[m.pair_geom1[p]]), int(m.geom_type[m.pair_geom2[p]])} == {CAPSULE, BOX}
+               for p in range(m.npair))
+
+
+def firm_ties(src):
+    """capsule_box, in the forward and in the adjoint's replay, for a capsule that lies along a box's face across its
+    edge. The face under one end and the edge are then equally near, and where float32 rounding picked the edge, the
+    sign of a tilt that is itself rounding decided whether the second contact was found: a contact, and its anchor, lost
+    for a step at a time (float64 finds both). Now the face wins within 5e-5 of the distance. The contacts' slots go by
+    their place along the capsule, not by which end is nearer, so that an anchor stays with its end."""
+    src = _sub_all(src, _TIE, _TIE_NEW, "capsule_box's edge test")
+    for at in _ENDS:
+        src = src.replace(at, _ENDS_NEW + at)
+    if src.count(_ENDS_NEW) != src.count(_TIE_NEW):
+        raise RuntimeError("forest_engine.dent: capsule_box's contacts: not found once per edge test")
+    return src
+
+
 def engine(src, m):
     """The final engine text (adjoint.cuda_source, after forest_engine.margin) with the dent edits; unchanged when
     off."""
@@ -523,15 +569,17 @@ def engine(src, m):
     src = src[:t] + FUNCS + src[t:i + len(_ADD_HEAD)] + _ADD_IN + src[i + len(_ADD_HEAD):]
     if _margin.active(m):
         src = _patch.sub(src, _MARGIN_ADD, _MARGIN_ADD_NEW, what="add_contact's margin")
+    if capsule_box_laws(m):
+        src = firm_ties(src)
     src = _sub_all(src, _JAC, _JAC_NEW, "the contact Jacobian")
     src = _patch.sub(src, _PHASE2, _PHASE2_NEW, what="the split forward's second pre kernel's geom poses")
-    src = _patch.sub(src, _ROWS, _ROWS_NEW, what="the contact rows")
+    src = _patch.sub(src, _ROWS, _nrow(_ROWS_NEW, _NROW, m), what="the contact rows")
     if "adj_contact_one(" in src:
         if _margin.active(m):
             src = _patch.sub(src, _REPLAY_MARGIN, _REPLAY_BOTH, what="adj_contact_one's margin replay")
         else:
             src = _re_once(src, _REPLAY_RE, _REPLAY_DENT, "adj_contact_one's replay")
-        src = _patch.sub(src, _IMP, _IMP_NEW, what="adj_contact_one's impedance")
+        src = _patch.sub(src, _IMP, _nrow(_IMP_NEW, _NROW_ADJ, m), what="adj_contact_one's impedance")
         src = _patch.sub(src, _SLIDE, _SLIDE_NEW, what="adj_contact_one's slide columns")
         src = _patch.sub(src, _PBAR, _PBAR_NEW, what="adj_contact_one's p bar")
         src = _re_once(src, _GB_RE, _GB_ADD, "adj_contact_one's geom cotangents")

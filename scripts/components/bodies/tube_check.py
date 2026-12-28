@@ -201,7 +201,7 @@ def numpy_eq(F, cens, modes):
     return fing, q, rows
 
 
-def tube_xml(condim, h, mu, modes=False, damping=50.0, armature=0.65):
+def tube_xml(condim, h, mu, modes=False, damping=50.0, armature=0.65, cone="pyramidal", impratio=1.0):
     Rm = qmat(ROLL_QUAT)
     body, acts = [], []
     for i, (kind, c, ax, a) in enumerate(fingers()):
@@ -237,7 +237,7 @@ def tube_xml(condim, h, mu, modes=False, damping=50.0, armature=0.65):
         body_q = ""
     num = f'<numeric name="dent_modes:roll" data="2 {BORE}"/>' if modes else ""
     return f"""<mujoco>{'<size nuser_jnt="2"/>' if modes else ""}
-<option timestep="{h}" integrator="implicitfast" gravity="0 0 0" cone="pyramidal"/>
+<option timestep="{h}" integrator="implicitfast" gravity="0 0 0" cone="{cone}" impratio="{impratio}"/>
 <custom><numeric name="dent_tube:roll" data="{RIN}"/><numeric name="dent_law:roll" data="{side}"/>
 <numeric name="dent_law_end:roll" data="{end}"/>{num}</custom>
 <worldbody><body name="obj"{body_q}>{geom}</body>{''.join(body)}</worldbody>
@@ -261,6 +261,8 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--out", required=True)
     ap.add_argument("--condim", type=int, default=1)
+    ap.add_argument("--cone", choices=("pyramidal", "elliptic"), default="pyramidal")
+    ap.add_argument("--impratio", type=float, default=1.0)
     ap.add_argument("--h", type=float, default=0.002)
     ap.add_argument("--steps", type=int, default=1500)
     ap.add_argument("--mu", type=float, default=0.5)
@@ -277,7 +279,7 @@ def main():
     import jax
     if os.environ.get("DK_FP64") == "1":
         jax.config.update("jax_enable_x64", True)
-    m, jf, RD, jnp = setup(tube_xml(a.condim, a.h, a.mu, a.modes), contact_forces=bool(a.dump))
+    m, jf, RD, jnp = setup(tube_xml(a.condim, a.h, a.mu, a.modes, cone=a.cone, impratio=a.impratio), contact_forces=bool(a.dump))
     F = fingers()
     nf, B = len(F), len(DEPTH_MM)
     fq = np.array([m.jnt_qposadr[m.joint(f"f{i}").id] for i in range(nf)])
@@ -342,7 +344,7 @@ def main():
         row.update(contacts=cons, max_v=float(np.abs(vn[b]).max()), status="pass" if good else "FAIL")
         rows.append(row)
         print(rows[-1], flush=True)
-    res = dict(rows=rows, condim=a.condim, h=a.h, modes=a.modes, gates=dict(f=GATE_F, grad=GATE_GRAD, q=GATE_Q))
+    res = dict(rows=rows, condim=a.condim, cone=a.cone, h=a.h, modes=a.modes, gates=dict(f=GATE_F, grad=GATE_GRAD, q=GATE_Q))
     if a.grad:
         rng = np.random.default_rng(0)
         c0 = jnp.asarray(U, RD)

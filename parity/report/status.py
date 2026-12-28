@@ -269,6 +269,16 @@ CHANGES = [
          grad="All 336 parity scenes it reaches were run again in float64. The forward step is the same bit for bit in every one, "
               "the gradients in 333; the other three, with exact hand shapes, differ by at most 2e-14. The verdicts are those of "
               "m42's full run: 325 match forward and 325 gradients are right. Other scenes run the same code as before"),
+    dict(tag="m45", name="Soft objects that can be held", applies="opt-in (geom numeric dent_law with DK_ANCHOR)",
+         before="A soft force law per contact needed the pyramidal cone and friction anchors need the elliptic one, so a "
+                "soft object crept out of any grip. Since m44, soft objects touching boxes did not build at all",
+         now="Both work together. A rubber cable in a tight slot: the pull is within 1% of friction times the walls' force, "
+             "80% of it is held without creep (0.16 mm/s without anchors), and it buckles within 9% of Euler's load. On a "
+             "hand holding a tool with a law, 1,024 worlds: 1.64× the pyramidal cone's time forward and 1.46× with "
+             "gradients, nearly all of it the elliptic cone; on a squeezed ball 1.20× and 1.14×",
+         grad="One-step gradients right to 2e-5 in float64, and the float32 ones agree with them. The anchors' memory carries "
+              "no gradient. Models without a law run the same code as before (14,460 builds compared), so no parity scene was "
+              "rerun: the last full run is m42's, with 336 scenes rerun for m44"),
 ]
 
 # Open upgrade directions: (direction, metric key, metric label, status, next step). Metrics come from tracker.json.
@@ -293,6 +303,13 @@ OPEN = [
      "rerun the two-hand scenes with the exact servo gradients"),
     ("Gradient memory, converged collision", "oom", "scenes whose gradient check runs out of GPU memory", "open",
      "rerun them now that m11 moved the workspace"),
+    ("Capsules across a box's edge in float32", "4.6%", "of nearly flat placements, in the worst case, lose one of their two "
+     "contacts for a step (the collision code run on a CPU; none in float64)", "open",
+     "m45 fixes it where the capsule or box has a soft force law; turn the fix on for every model and rerun the parity "
+     "scenes with capsules on boxes"),
+    ("Gradients while an anchor holds", "0.72", "cosine between the gradient and finite differences over 20 steps of a held "
+     "cable with friction anchors, at half the right size (0.9999 without anchors)", "open",
+     "carry the anchors' stretch through the backward pass"),
     ("Curved shapes on bumps, gradients", "curved", "terrain scenes with curved shapes failing the gradient check", "parked",
      "a dedicated gradient for curved-shape contacts"),
     ("Float64 differences", "bad64", "scenes that still differ from MuJoCo C in float64", "open",

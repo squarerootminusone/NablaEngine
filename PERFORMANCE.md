@@ -290,6 +290,18 @@ one GH200, median of 30:
 The gradients have the same bits. The backward alone is 13% faster at 65 dofs and 3% at 101: on these scenes most of its time is not in
 the contacts' geometry, unlike with exact hand shapes.
 
+Soft contact laws with friction anchors (m45), ms for 16 steps at 1,024 worlds, float32, one GH200, median of 500 calls:
+
+| scene | | pyramidal | pyramidal, law | elliptic | elliptic, law | elliptic, law, anchors |
+|---|---|---|---|---|---|---|
+| hand on an arm, holding a tool (57 pairs with a law) | forward | 6.12 | 5.26 | 8.56 | 8.30 | 8.64 |
+| | forward + backward | 8.76 | 7.91 | 11.13 | 11.21 | 11.51 |
+| soft ball between six fingers | forward | | 1.61 | | 1.73 | 1.93 |
+| | forward + backward | | 2.65 | | 2.79 | 3.03 |
+
+The anchors take 3 to 4% on the hand and 8 to 12% on the ball. The rest of the difference is the elliptic cone, which costs 1.3 to
+1.4 times the pyramidal one on the hand without laws too.
+
 Exact gradients of the smooth surfaces (m42), G1 with two hands and the training tools, ms per control step, forward and
 backward, without the learner:
 

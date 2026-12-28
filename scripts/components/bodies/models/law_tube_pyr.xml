@@ -1,0 +1,21 @@
+<!-- A hollow cylinder (dent_tube) with a side and an end-face law (components/bodies/deformable.py) on a box table, touched by
+     a capsule and a sphere finger: condim 3 and 4, pyramidal cone. For source_matrix.py. -->
+<mujoco model="law_tube">
+  <option timestep="0.002" integrator="implicitfast" cone="pyramidal"/>
+  <default><geom contype="0" conaffinity="0"/></default>
+  <custom><numeric name="dent_tube:roll" data="0.021"/>
+    <numeric name="dent_law:roll" data="0.0075 4831 1.356 0.0095 8464 1.421 0 45890 1.4"/>
+    <numeric name="dent_law_end:roll" data="0.0075 17442 1.335 0.0095 29999 1.395 0 3.47e8 1.897"/></custom>
+  <worldbody>
+    <geom name="table" type="box" size="0.3 0.3 0.02" pos="0 0 -0.02"/>
+    <body name="obj" pos="0 0 0.0499"><freejoint/><geom name="roll" type="cylinder" size="0.055 0.05" mass="0.13"/></body>
+    <body name="f0" pos="0.063 0 0.05"><joint name="f0" type="slide" axis="-1 0 0" damping="20"/><geom name="f0" type="capsule" size="0.0081 0.008" mass="0.1"/></body>
+    <body name="f1" pos="-0.063 0 0.05"><joint name="f1" type="slide" axis="1 0 0" damping="20"/><geom name="f1" type="sphere" size="0.0081" mass="0.1"/></body>
+  </worldbody>
+  <actuator><position joint="f0" kp="500"/><position joint="f1" kp="500"/></actuator>
+  <contact>
+    <pair geom1="table" geom2="roll" condim="3" friction="0.6 0.6 0.004 0.0001 0.0001" solref="0.01 1"/>
+    <pair geom1="f0" geom2="roll" condim="4" friction="0.6 0.6 0.004 0.0001 0.0001" solref="0.01 1"/>
+    <pair geom1="f1" geom2="roll" condim="3" friction="0.6 0.6 0.004 0.0001 0.0001" solref="0.01 1"/>
+  </contact>
+</mujoco>

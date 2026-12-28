@@ -1,0 +1,30 @@
+<!-- A ball with a soft law per contact (dent_law, components/bodies/deformable.py), its 6 whole-body modes (DK_SOFT_JOINT=1) on a plane, held by a
+     sphere, a capsule and a box finger: condim 1, 3 and 4, elliptic cone. For source_matrix.py. -->
+<mujoco model="law_ball">
+  <size nuser_jnt="2"/>
+  <option timestep="0.002" integrator="implicitfast" cone="elliptic" impratio="5"/>
+  <default><geom contype="0" conaffinity="0"/></default>
+  <custom><numeric name="dent_law:ball" data="0.0075 38410 1.291 0.0095 50290 1.318 0 787800 1.623"/><numeric name="dent_modes:ball" data="1"/></custom>
+  <worldbody>
+    <geom name="floor" type="plane" size="1 1 0.1"/>
+    <body name="obj" pos="0 0 0.0199"><freejoint/><inertial pos="0 0 0" mass="1e-6" diaginertia="1e-12 1e-12 1e-12"/>
+      <body name="m0"><inertial pos="0 0 0" mass="1e-6" diaginertia="1e-12 1e-12 1e-12"/><joint name="m0" type="slide" axis="0 0 1" stiffness="85131.0" damping="50" armature="0.12" user="1e-6 0"/>
+      <body name="m1"><inertial pos="0 0 0" mass="1e-6" diaginertia="1e-12 1e-12 1e-12"/><joint name="m1" type="slide" axis="0 0 1" stiffness="14263.6" damping="50" armature="0.12" user="1e-6 0"/>
+      <body name="m2"><inertial pos="0 0 0" mass="1e-6" diaginertia="1e-12 1e-12 1e-12"/><joint name="m2" type="slide" axis="0 0 1" stiffness="14263.6" damping="50" armature="0.12" user="1e-6 0"/>
+      <body name="m3"><inertial pos="0 0 0" mass="1e-6" diaginertia="1e-12 1e-12 1e-12"/><joint name="m3" type="slide" axis="0 0 1" stiffness="14263.6" damping="50" armature="0.12" user="1e-6 0"/>
+      <body name="m4"><inertial pos="0 0 0" mass="1e-6" diaginertia="1e-12 1e-12 1e-12"/><joint name="m4" type="slide" axis="0 0 1" stiffness="14263.6" damping="50" armature="0.12" user="1e-6 0"/>
+      <body name="m5"><joint name="m5" type="slide" axis="0 0 1" stiffness="14263.6" damping="50" armature="0.12" user="1e-6 0"/>
+      <geom name="ball" type="sphere" size="0.02" mass="0.024" margin="0.002"/></body></body></body></body></body></body>
+    </body>
+    <body name="f0" pos="0.0274 0 0.02"><joint name="f0" type="slide" axis="-1 0 0" damping="20"/><geom name="f0" type="sphere" size="0.0075" mass="0.1"/></body>
+    <body name="f1" pos="-0.0294 0 0.02"><joint name="f1" type="slide" axis="1 0 0" damping="20"/><geom name="f1" type="capsule" size="0.0095 0.01" mass="0.1"/></body>
+    <body name="f2" pos="0 0.0299 0.02"><joint name="f2" type="slide" axis="0 -1 0" damping="20"/><geom name="f2" type="box" size="0.01 0.01 0.01" mass="0.1"/></body>
+  </worldbody>
+  <actuator><position joint="f0" kp="500"/><position joint="f1" kp="500"/><position joint="f2" kp="500"/></actuator>
+  <contact>
+    <pair geom1="floor" geom2="ball" condim="3" friction="0.8 0.8 0.004 0.0001 0.0001" margin="0.002" solref="0.01 1"/>
+    <pair geom1="f0" geom2="ball" condim="4" friction="0.8 0.8 0.004 0.0001 0.0001" margin="0.002" solref="0.01 1"/>
+    <pair geom1="f1" geom2="ball" condim="3" friction="0.8 0.8 0.004 0.0001 0.0001" margin="0.002" solref="0.01 1"/>
+    <pair geom1="f2" geom2="ball" condim="1" friction="0.8 0.8 0.004 0.0001 0.0001" margin="0.002" solref="0.01 1"/>
+  </contact>
+</mujoco>

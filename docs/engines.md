@@ -34,7 +34,7 @@ overridden (or cleared with `nablaengine.model.topology.no_com_body(m)`).
 | Friction cone, condim | pyramidal, elliptic; condim 1, 3, 4, 6 (below); friction anchors (`DK_ANCHOR`) |
 | Equalities, tendons | joint, connect and tendon equalities; fixed tendons; spatial tendons (experimental). See [equality.md](equality.md) |
 | Noslip | yes (below) |
-| Deformable objects | smooth sphere / hollow cylinder shape modes (`dent_modes`, `dent_law`) |
+| Deformable objects | a soft force law per contact (`dent_law`), smooth sphere / hollow cylinder shape modes (`dent_modes`); below |
 | `solref` | standard and direct forms (a mixed `solref` is refused, `T13`) |
 | Contacts / rows per world | default 32 / 64 / 255 (by pair count), up to 511 contacts and 4,095 rows |
 | Contact table | 12 words per contact (includes world forces) |
@@ -47,6 +47,18 @@ forward + backward takes 1 to 3% longer on a hand scene, where giving condim 6 o
 and 11 to 27% on small scenes that are mostly contacts (GH200, float32, 1,024 worlds). Not with it: noslip, friction
 anchors, `contact_surrogate`, `foot_wrench` queries, deformable objects, terrain object slots.
 `envs.convert.to_engine(condim6_to=4)` (or `3`) converts the pairs to a smaller condim, with a warning.
+
+Soft contact laws: a custom numeric `dent_law:<geom>` gives a geom's contacts the force `F = a depth^p` (triples of
+partner radius, a, p; radius 0 is a flat partner), with both cones. A soft object that has to be held also needs friction
+anchors (elliptic cone, `DK_ANCHOR=3`): without them it creeps at any load. What to expect, measured on a 5 mm rubber
+cable in a tight slot:
+- A capsule that is only partly on a box still has the full force of its two contacts, so a chain of capsules acts up to
+  a link longer than it is: 5 mm with 8 mm links, 2 mm with 4 mm links.
+- MuJoCo's soft cone presses a sliding contact harder the faster it slides, by `1 + mu b v / (k imp depth)`: at 5%
+  squeeze 1.3 times at 10 mm/s and 2 times at 30 mm/s.
+- The anchors' memory carries no gradient. Over one step the gradients are right; over 20 steps of holding they come out
+  at half their size (cosine 0.72 with finite differences, 0.9999 without anchors).
+- Hinges between light links under a tension T need an armature of about `4 T l h^2` (l the link's length, h the step).
 
 Smooth surfaces: one shape for a whole link, such as a fingertip or a palm, as a signed-distance grid that follows the
 link's mesh, hollows included (it need not be convex). In the MJCF it is a box around the link and a custom text

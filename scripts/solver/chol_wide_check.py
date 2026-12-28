@@ -4,7 +4,7 @@
           warp per matrix, for each NV of --nv against chol_solve_compact and chol_solve_reg (same source text):
           the factor bitwise both of theirs, the solution bitwise chol_solve_reg's, errors against float64, cycles and
           time per call (requires every bitwise statement)
-  engine  the forest engine's forward (scripts/engine_step_check.py's forest binary) on an nv 43 model with contacts
+  engine  the forest engine's forward (scripts/engine/engine_step_check.py's forest binary) on an nv 43 model with contacts
           (scripts/forest/models/s3.xml, a G1 with hands and a free box, with the finger joints of both hands other
           than the thumb yaws removed: wide_scene) from MuJoCo C states (scripts/eq/connect_check.corpus), built three
           ways: default (chol_solve_bcast_wide with NEWTON_REUSE_WIDE), -DCHOL_BCAST_WIDE=0 -DCHOL_COMPACT=0

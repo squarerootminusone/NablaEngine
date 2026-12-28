@@ -89,7 +89,7 @@ LOAD_CONSTS
 #define ADJ_CTRL(on) ((on) ? d_ctrl : nullptr)
 #endif
   float *oq, *ov, *ow, *oc, *tp; int* oi;
-  cudaMalloc(&oc, (size_t)nw * MAXCON * 8 * 4);
+  cudaMalloc(&oc, (size_t)nw * MAXCON * CON_WORDS * 4);
   cudaMalloc(&oq, (size_t)nw * NQ * 4); cudaMalloc(&ov, (size_t)nw * NV * 4); cudaMalloc(&ow, (size_t)nw * NV * 4);
   cudaMalloc(&oi, (size_t)nw * 16);
   size_t ntape = (size_t)nw * nsub * REC_WORDS;
@@ -121,7 +121,7 @@ LOAD_CONSTS
   }
   down(dir, "out_qpos.bin", oq, (size_t)nw * NQ); down(dir, "out_qvel.bin", ov, (size_t)nw * NV);
   down(dir, "out_warm.bin", ow, (size_t)nw * NV); down(dir, "out_info.bin", oi, (size_t)nw * 4);
-  down(dir, "out_con.bin", oc, (size_t)nw * MAXCON * 8);
+  down(dir, "out_con.bin", oc, (size_t)nw * MAXCON * CON_WORDS);
   down(dir, "tape.bin", tp, ntape);
   float *gq, *gv, *gu, *dbg = nullptr; int* ai;
   cudaMalloc(&gq, (size_t)nw * NQ * 4); cudaMalloc(&gv, (size_t)nw * NV * 4); cudaMalloc(&gu, (size_t)nw * (NV - 6) * 4);
@@ -306,7 +306,7 @@ def run(binary, work, m, nw, iterations, nsub, ncot, reps, debug, timeout, block
     f = lambda name, dt=np.float32: np.fromfile(work / name, dt)
     out = dict(tape=f("tape.bin").reshape(nw, nsub, tape.rec_words(m)), info=f("out_info.bin", np.int32).reshape(nw, 4),
                qpos=f("out_qpos.bin").reshape(nw, m.nq), qvel=f("out_qvel.bin").reshape(nw, m.nv),
-               con=f("out_con.bin").reshape(nw, _topology.maxcon(m), 8))
+               con=f("out_con.bin").reshape(nw, _topology.maxcon(m), -1))
     for c in range(ncot):
         out[f"grad{c}_qpos"] = f(f"grad{c}_qpos.bin").reshape(nw, m.nq)
         out[f"grad{c}_qvel"] = f(f"grad{c}_qvel.bin").reshape(nw, m.nv)

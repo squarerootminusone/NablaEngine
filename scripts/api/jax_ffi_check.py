@@ -65,7 +65,7 @@ def forward_reference(args, corpus, nw, work):
             return None, f"skipped ({provenance.rel(path)} missing)"
         return np.load(path), dict(reference=provenance.rel(path))
     out, ref = work / f"forward_ref_{corpus}.json", work / f"forward_ref_{corpus}_outputs.npz"
-    p = subprocess.run([sys.executable, str(ROOT / "scripts" / "engine_step_check.py"), "--corpus", corpus,
+    p = subprocess.run([sys.executable, str(ROOT / "scripts/engine/engine_step_check.py"), "--corpus", corpus,
                         "--substeps", "4", "--iterations", "50", "--nworld", str(nw), "--check", "8", "--reps", "0",
                         "--tape", "--save-outputs", str(ref), "--out", str(out)], timeout=args.timeout,
                        stdout=subprocess.DEVNULL)
@@ -73,7 +73,7 @@ def forward_reference(args, corpus, nw, work):
         return None, dict(reference="self", error=f"engine_step_check.py exit code {p.returncode}")
     r = json.loads(out.read_text())
     dg = r.get("digests", {})
-    return np.load(ref), dict(reference="self: scripts/engine_step_check.py --tape --save-outputs (this tree)",
+    return np.load(ref), dict(reference="self: scripts/engine/engine_step_check.py --tape --save-outputs (this tree)",
                               engine_step_check_failures=r.get("failures"),
                               digests=dict(status=dg.get("status"), manifest=dg.get("manifest"),
                                            arrays=dg.get("arrays"), note=dg.get("note")))
@@ -848,8 +848,10 @@ def sec_api(args):
     f32, i32 = jnp.float32, jnp.int32
     nq, nv, nu, rw, mc8 = info["nq"], info["nv"], info["nu"], info["rec_words"], info["maxcon"] * 8
     S = jax.ShapeDtypeStruct
-    fwd_outs = lambda info_shape=(B, 4), tape_cols=4 * rw, con=(B, mc8): [
-        S((B, nq), f32), S((B, nv), f32), S((B, nv), f32), S(info_shape, i32), S(con, f32), S((B, tape_cols), f32)]
+    work = [S((int(F._STATE["lib"].dk_cmdbuf_work_bytes(B)),), jnp.uint8)] if info.get("ffi_cmdbuf") else []
+    step_outs = lambda info_shape=(B, 4), con=(B, mc8): [
+        S((B, nq), f32), S((B, nv), f32), S((B, nv), f32), S(info_shape, i32), S(con, f32)]
+    fwd_outs = lambda tape_cols=4 * rw, **kw: step_outs(**kw) + [S((B, tape_cols), f32)] + work
     bwd_outs = lambda info_shape=(B,), gq=(B, nq): [S(gq, f32), S((B, nv), f32), S((B, nu), f32),
                                                     S(info_shape, i32)]
     attrs = dict(iterations=np.int32(10), substeps=np.int32(4))
@@ -864,9 +866,9 @@ def sec_api(args):
     before = valid()
     F.read_diagnostics(reset=True)
     neg = {}
-    neg["step_info_B3"] = _raises(lambda: jax.jit(lambda *x: jax.ffi.ffi_call(T["step"], fwd_outs((B, 3))[:5])(
+    neg["step_info_B3"] = _raises(lambda: jax.jit(lambda *x: jax.ffi.ffi_call(T["step"], step_outs((B, 3)) + work)(
         *x, **attrs))(*a))
-    neg["step_info_rank1"] = _raises(lambda: jax.jit(lambda *x: jax.ffi.ffi_call(T["step"], fwd_outs((B,))[:5])(
+    neg["step_info_rank1"] = _raises(lambda: jax.jit(lambda *x: jax.ffi.ffi_call(T["step"], step_outs((B,)) + work)(
         *x, **attrs))(*a))
     neg["fwd_tape_short"] = _raises(lambda: jax.jit(lambda *x: jax.ffi.ffi_call(T["fwd"], fwd_outs(tape_cols=4 * rw - 1))(
         *x, **attrs))(*a))
@@ -958,7 +960,7 @@ def sec_timing(args):
             bare_all["fused_forward_tape_ms"].append(r["ms_forward_tape"])
             bare_all["adjoint_ms"].append(r["ms_adjoint"])
             out = work / f"esc_it{iters}_{rep}.json"
-            subprocess.run([sys.executable, str(ROOT / "scripts" / "engine_step_check.py"), "--corpus", CORPORA[0],
+            subprocess.run([sys.executable, str(ROOT / "scripts/engine/engine_step_check.py"), "--corpus", CORPORA[0],
                             "--substeps", "4", "--iterations", str(iters), "--check", "8", "--reps", str(args.reps),
                             "--tape", "--digests", "off", "--out", str(out)], check=True, timeout=args.timeout,
                            stdout=subprocess.DEVNULL)

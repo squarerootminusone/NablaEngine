@@ -12,7 +12,7 @@ from pathlib import Path
 import mujoco
 import numpy as np
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import _check_util as _cu
 
 from nablaengine.testing import checks, provenance, workdir

@@ -20,7 +20,7 @@ load_contacts reads):
   meta                                         0-d JSON string: versions, device, options, corpus digests
 
 MuJoCo Warp's atomics make a rerun differ in the last bits, so a regenerated file is not byte-identical; the forward
-checks compare with tolerances (scripts/engine_step_check.py --gate).
+checks compare with tolerances (scripts/engine/engine_step_check.py --gate).
 
   PYTHONPATH=. <mjw-native python> scripts/make_mjw_reference.py --corpora mf_s0,mf_s1
 

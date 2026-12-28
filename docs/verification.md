@@ -38,7 +38,7 @@ Versions, GPU, nvcc and target architecture, the fixture model, a test kernel co
 Warp / MuJoCo Warp when installed (optional). Fails on: no nvcc or one older than release 12, a model that does not
 load, a wrong kernel result, JAX missing or without a GPU.
 
-### `step_<corpus>`, `step_truth_<corpus>`, `contacts_<corpus>` (`scripts/engine_step_check.py --gate`)
+### `step_<corpus>`, `step_truth_<corpus>`, `contacts_<corpus>` (`scripts/engine/engine_step_check.py --gate`)
 
 One control step of the standalone forward binary against the MuJoCo Warp reference, MuJoCo C and the float64 truth,
 relative error per world |d| / |ref|:

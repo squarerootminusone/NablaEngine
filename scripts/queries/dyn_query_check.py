@@ -20,7 +20,7 @@ CASES = ("g1", "g1_params", "g1_hands", "multitree", "slide_tendon", "g1_gravity
 SEEDS = {"g1": 0, "g1_params": 1, "g1_hands": 2, "multitree": 3, "slide_tendon": 4, "g1_gravity": 5,
          "multitree_gravity": 6, "slide_tendon_gravity": 7, "multitree_inertial": 8}
 XFRC_BODIES = ("torso_link", "left_ankle_roll_link")
-G1BOX_XML = REPO / "scripts" / "forest" / "models" / "g1box.xml"
+G1BOX_XML = REPO / "scripts" / "engine" / "models" / "g1box.xml"
 try:
     sys.path.insert(0, str(REPO / "scripts" / "internal"))
     import dyn_query_scenes as INTERNAL
@@ -84,10 +84,10 @@ def load_case(name):
             params = PhysicsParams(("gravity", "xfrc", "torso_mass"), xfrc_bodies=XFRC_BODIES)
         return m, meta["foot_pairs"], "torso_link", params
     if name == "multitree_gravity":
-        m = mujoco.MjModel.from_xml_path(str(REPO / "scripts" / "contact_forces" / "multitree.xml"))
+        m = mujoco.MjModel.from_xml_path(str(REPO / "scripts" / "queries" / "models" / "multitree.xml"))
         return m, [], None, PhysicsParams(("gravity",))
     if name == "multitree_inertial":
-        path = REPO / "scripts" / "contact_forces" / "multitree.xml"
+        path = REPO / "scripts" / "queries" / "models" / "multitree.xml"
         m0 = mujoco.MjModel.from_xml_path(str(path))
         spec = mujoco.MjSpec.from_file(str(path))
         for b in range(1, m0.nbody):
@@ -104,7 +104,7 @@ def load_case(name):
         m = mujoco.MjModel.from_xml_path(str(REPO / "fixtures" / "robots" / "g1_with_hands" / "g1_with_hands_flat.xml"))
         return m, [], None, None
     if name == "multitree":
-        m = mujoco.MjModel.from_xml_path(str(REPO / "scripts" / "contact_forces" / "multitree.xml"))
+        m = mujoco.MjModel.from_xml_path(str(REPO / "scripts" / "queries" / "models" / "multitree.xml"))
         return m, [], None, None
     if name == "slide_tendon":
         return mujoco.MjModel.from_xml_string(SLIDE_TENDON_XML), [], None, None
@@ -417,7 +417,7 @@ def kin_model(name):
         from nablaengine.envs import convert
         return convert.to_engine(G1BOX_XML.read_text()).model, [], None
     if name == "kin_multitree":
-        return mujoco.MjModel.from_xml_path(str(REPO / "scripts" / "contact_forces" / "multitree.xml")), [], None
+        return mujoco.MjModel.from_xml_path(str(REPO / "scripts" / "queries" / "models" / "multitree.xml")), [], None
     if name == "kin_slide_tendon":
         return mujoco.MjModel.from_xml_string(SLIDE_TENDON_XML), [], None
     raise ValueError(name)
@@ -698,7 +698,7 @@ def main():
     import mujoco
     from nablaengine.testing import provenance
     commit, dirty = provenance.source_commit()
-    doc = dict(check="scripts/forest/dyn_query_check.py", date=time.strftime("%Y-%m-%d"), mujoco=mujoco.__version__,
+    doc = dict(check="scripts/queries/dyn_query_check.py", date=time.strftime("%Y-%m-%d"), mujoco=mujoco.__version__,
                provenance=dict(commit=commit, dirty=dirty), tolerance=dict(rel=TOL, vjp_rel=TOL_VJP),
                normalisation="per world: abs = max |engine - MuJoCo|, rel = abs / max |MuJoCo| of that quantity "
                              "(float32 engine vs MuJoCo float64 at the same float32-rounded inputs); vjp rel = "

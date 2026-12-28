@@ -30,7 +30,7 @@ overridden (or cleared via `engines.prefer_forest(m)`).
 | Integrator | `implicitfast`, `euler` (with or without `eulerdamp`) |
 | Passive forces | damping, armature, frictionloss (per-dof `solreffriction`/`solimpfriction`), joint springs, soft cubic springs (`DK_SOFT_JOINT`), gravity compensation, tendon stiffness/damping/armature |
 | Joint limits | hinge and slide limits, each joint's own `solref` / `solimp` |
-| Contact geoms | plane, sphere, capsule, box, cylinder, ellipsoid, convex mesh; every pair of these types |
+| Contact geoms | plane, sphere, capsule, box, cylinder, ellipsoid, convex mesh; every pair of these types; smooth surfaces (below) |
 | Contact margins | MuJoCo's `margin` and `gap` (convex pairs: experimental) |
 | Friction cone, condim | pyramidal, elliptic; condim 1, 3, 4, 6 (below); friction anchors (`DK_ANCHOR`) |
 | Equalities, tendons | joint, connect and tendon equalities; fixed tendons; spatial tendons (experimental). See [equality.md](equality.md) |
@@ -48,6 +48,17 @@ forward + backward takes 1 to 3% longer on a hand scene, where giving condim 6 o
 and 11 to 27% on small scenes that are mostly contacts (GH200, float32, 1,024 worlds). Not with it: noslip, friction
 anchors, `contact_surrogate`, `foot_wrench` queries, deformable objects, terrain object slots.
 `envs.convert.to_engine(condim6_to=4)` (or `3`) converts the pairs to a smaller condim, with a warning.
+
+Smooth surfaces: one shape for a whole link, such as a fingertip or a palm, as a signed-distance grid that follows the
+link's mesh, hollows included (it need not be convex). In the MJCF it is a box around the link and a custom text
+`nablaengine_surface_<geom>` with `FILE.npz LINK 1` (or `-1`: mirrored in y); the file's format is in
+`contact/shapes/surface.py`. A surface collides with capsules and boxes, with up to 4 contacts a pair, and equal links can
+share a grid. MuJoCo has no such shape, so it is checked against dense samples of the grid and, for gradients, against
+finite differences of whole steps in float64. Where a part is so thin that a contact reaches its middle (the distance's
+slope is under one half) there is no clear way out: the gradient then keeps the contact's direction fixed. On four robot
+hands 81 to 96% of the worlds agree within 1%, over 99% with capsules and boxes. A G1 with two such hands takes 12 to
+14% longer per step (forward + backward) than with capsules and boxes (GH200, float32, 1,024 worlds). Not with it:
+terrain, and pairs of two surfaces. Models without surfaces keep their results bit for bit.
 
 The engine does not take ball joints, more than 128 bodies or dofs, or height fields as contact-pair geoms. Height
 fields go through a terrain build ([terrain.md](terrain.md)), or

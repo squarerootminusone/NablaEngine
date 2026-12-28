@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased: this fork (squarerootminusone/NablaEngine), m0 to m36
+## Unreleased: this fork (squarerootminusone/NablaEngine), m0 to m37
 
 Changes on top of 1.0.5. Each merge on `main` has a tag (`m0`, `m1`, ...) and was checked against MuJoCo C in float64
 (`parity/`) before it was merged; the [status board](https://paulm.ist/NablaEngine/) lists each one's results.
@@ -33,6 +33,9 @@ New:
 - m36: rolling friction (condim 6), pyramidal and elliptic cones, gradients included (states, controls, per-world
   friction and masses). `envs.convert.to_engine(condim6_to=4)` drops only the rolling friction. Refused with noslip,
   friction anchors, `contact_surrogate`, `foot_wrench`, deformable objects and terrain object slots.
+- m37: smooth surfaces (`contact/shapes/surface.py`): one contact shape for a whole link as a signed-distance grid, against
+  capsules and boxes, gradients included. A G1 with two robot hands takes 12 to 14%
+  longer per step (forward + backward) than with capsules and boxes. Contacts are searched by 4 lanes a pair; the split kernels get more cache on models with surfaces. Models without surfaces keep their results bit for bit.
 - `DK_ENVS_CUDA_FK=1` (opt-in, default `0`): runs `jax_ffi.kinematics` CUDA forward kinematics inside `Task.frames`
   instead of pure-JAX body-tree walks (faster compile and step on B200; default off since GH200 backward scatter is
   slightly slower).

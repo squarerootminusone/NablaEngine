@@ -209,6 +209,15 @@ CHANGES = [
              "object takes 10% longer per update than with torsional friction. Models without it run the same code as "
              "before",
          grad="22 new scenes, all matching MuJoCo C, with gradients that pass the finite-difference check"),
+    dict(tag="m37", name="Smooth surfaces", applies="models that ask for them (hands)",
+         before="A robot hand's links were built from capsules and rounded boxes, which miss the skin by a few tenths of a "
+                "millimetre and tilt the contact direction",
+         now="New: one contact shape per link that follows its mesh, for contacts with capsules and boxes. On "
+             "a G1 with two hands a step with its gradient takes 12 to 14% longer than with capsules and boxes. "
+             "Models without them give the same bits as before",
+         grad="MuJoCo has no such shape. Against finite differences of whole steps in float64, 81 to 96% of the worlds agree "
+              "within 1% on four robot hands (over 99% with capsules and boxes); where a part is too thin for a clear way "
+              "out, the contact's direction is held fixed. The 147 scenes of the fp64 q4 set: every verdict as with m36"),
 ]
 
 # Open upgrade directions: (direction, metric key, metric label, status, next step). Metrics come from tracker.json.

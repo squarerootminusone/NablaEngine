@@ -173,27 +173,30 @@ gain of 2% or less needs several runs, several scenes, or a trace that shows the
 ## Where the time goes now
 
 One GH200, 1,024 worlds, G1 with two Dex5-S hands, exact hand surfaces, scanned tools. Exposed ms per update from a node
-trace (28 December 2026). The idle column is mostly the tracing. The numbers of this section were measured on:
+trace of one update (28 December 2026). The idle column is mostly the tracing. The table was measured on:
 
-- engine: branch `feat/surface-pairs` at 9e1eba7 (on m37, for exact finger-on-finger contacts) with the two changes of
-  m39 added;
-- learner: an older copy of NablaPO with one critic head per object (`learner.critic.multi_head`); without the faster fits,
-  TF32 Muon and fewer waits of NablaPO `main`; `learner.window.remat=true`;
+- engine: branch `feat/surface-pairs` at 9e1eba7 (on m37, for exact finger-on-finger contacts) with the changes of m39
+  and m41 added;
+- learner: NablaPO `main` with `learner.critic.multi_head=true`, `learner.window.remat=true`, Muon in TF32;
 - switches: `DK_FFI_CMDBUF=1 DK_ADJ_GEOM_POOL=1 DK_DEFER_BOX=1 DK_CCD_NT=2 DK_RF_DIV_OOL=1 DK_MAXCON=64 DK_BALL_HL=2e-4`;
 - `XLA_FLAGS`: `--xla_gpu_enable_command_buffer=+WHILE,+CONDITIONAL,+DYNAMIC_SLICE_FUSION,+CUSTOM_CALL,+CUBLAS,+CUBLASLT
   --xla_gpu_graph_min_graph_size=1 --xla_gpu_command_buffer_scheduling_mode=CONCURRENT`.
 
 | stage | wall | engine | matrix products | other XLA | copies | idle |
 |---|---|---|---|---|---|---|
-| collector (4,096 worlds) | 22.4 | 21.5 | 0.1 | 0.6 | 0.0 | 0.2 |
-| draw of the window's starts | 1.9 | 0.0 | 0.1 | 1.7 | 0.0 | 0.1 |
-| window, forward | 170.8 | 145.1 | 7.6 | 13.5 | 0.8 | 3.9 |
-| window, backward | 91.7 | 29.8 | 13.3 | 39.9 | 2.5 | 6.1 |
-| fits of policy and critic | 110.4 | 0.0 | 44.9 | 35.2 | 0.2 | 30.1 |
-| sum | 397.3 | 196.4 | 66.0 | 91.0 | 3.5 | 40.4 |
+| collector (4,096 worlds) | 26.5 | 25.6 | 0.1 | 0.6 | 0.0 | 0.2 |
+| draw of the window's starts | 2.1 | 0.0 | 0.1 | 1.9 | 0.0 | 0.2 |
+| window, forward | 168.3 | 143.1 | 5.5 | 13.8 | 0.9 | 5.0 |
+| window, backward | 76.1 | 29.8 | 8.3 | 30.8 | 2.4 | 4.9 |
+| fits of policy and critic | 92.2 | 0.0 | 31.4 | 34.8 | 0.1 | 25.9 |
+| sum | 365.2 | 198.5 | 45.4 | 81.9 | 3.4 | 36.0 |
 
-Engine kernels in the window's forward: `k_post` 67.4 ms, `k_ccd` 42.4, `k_pre` 20.8, `k_pre_a` 13.6. In the backward:
-`k_adjoint` 25.3, `k_agp_*` 3.6.
+Sharpa (W01) gives the same picture (365.0 ms, no stage more than 1.5 ms apart). Engine kernels in the window's forward:
+`k_post` 68.6 ms, `k_ccd` 39.8, `k_pre` 20.3 (35.8 with the part that runs beside `k_ccd`), `k_pre_a` 13.5. In the
+backward: `k_adjoint` 25.5, `k_agp_bb` 2.9. The fusions of the fits are the networks' own layers (norms, activations,
+residual sums) over 16,384 to 32,768 rows, and Muon.
+
+The shares below are from the engine without m41 and the older learner, on the same scene.
 
 `k_post` by function (share of stall samples): Cholesky factor and solve 47%, Hessian 10%, `rows_jtf` 9%, line search and
 the rest of `substep_post` 7%, `matvec` 5% (62% of it waiting for instructions), `con_jv` 4%.
@@ -208,7 +211,7 @@ The other kernels, by the same measure (6 to 8 warps per SM in all of them, so n
 - `k_adjoint`: the sweeps over the body tree and their small functions 40%, on 3 to 4 lanes: each lane has one body, and a
   tree of two arms has few bodies per level. Triangular solves 11%.
 
-ms per training update by the wall time, without a profiler:
+ms per training update by the wall time, without a profiler (older learner, before m41):
 
 | hands | before | contact table saved | and one split in the kinematics | samples per second |
 |---|---|---|---|---|
@@ -226,6 +229,8 @@ engine's kinematics in the CUDA graph. The same trained policies go on; mean ms 
 | Sharpa (W01) | 387 | 348 | 345 |
 | Sharpa (W02) | 333 | 303 | 302 |
 | Dex5-1 | 330 | 300 | 300 |
+
+m41 on top of the second column: 343.4 instead of 345.7 ms (Dex5-S) and 338.0 instead of 341.6 (W01), over 50 other updates.
 
 About 20 of the 30 ms are Muon in TF32 instead of FP32 (Dex5-S from scratch: 389, 379 with FP32, 359). That changes
 digits, as does the engine's kinematics.
@@ -258,6 +263,7 @@ G1 with two hands, 1,024 worlds, GH200, 28 December 2026:
 | the triangles `L = M` and the tape's `L` copied with 8 loads to a wait | same bits, between 1% faster and 0.6% slower |
 | `learner.window.remat=false` for the G1 | 1,009 against 391 ms per update (Dex5-S), 894 against 332 (W02), at 26 GB; reason not looked into |
 | two einsums of the reward (`contacts.py`) as sums of products, which XLA can fuse | 385.7 against 387.7 ms per update: noise |
+| Muon in bf16 instead of TF32 | 343.0 against 343.4 ms per update: noise |
 | the JAX kinematics by tree level (`_fk_batched`) instead of body by body | 408 against 389 ms per update |
 | `--xla_gpu_enable_address_computation_fusion` for the copy of the tape | unknown flag in our jaxlib |
 | XLA flags `xla_gpu_exhaustive_tiling_search`, `xla_gpu_triton_gemm_any`, `xla_gpu_enable_cublaslt`, `xla_gpu_experimental_enable_fusion_autotuner` | same choices, same time |
@@ -279,7 +285,7 @@ Older lists, on Play2Perfect with one hand (36 dofs, 1,024–4,096 worlds, GH200
 
 ## Leads
 
-Not tried yet, with the most each could save in the update above (389 ms on G1) or larger scenes:
+Not tried yet, with the most each could save in the update above (343 ms without a profiler) or in larger scenes:
 
 | lead | at most | same bits? |
 |---|---|---|
@@ -288,5 +294,5 @@ Not tried yet, with the most each could save in the update above (389 ms on G1) 
 | blocked triangular solves in `k_adjoint` for 49 to 64 dofs (`DK_ADJ_TRI_BLOCKED_WIDE` ends at 48) | part of 11% of `k_adjoint`, 3 ms | yes |
 | >64-DOF scenes (S3 65 dofs, S1 113 dofs): `adj_geom_pool.active()` refuses `NV > 64`, leaving native box-box duals inlined in `k_adjoint` (~2 MB SASS; S3 `k_adjoint` = 4.2 ms, 12/32 active lanes, 67% `no_instructions`) | scene-dependent (large on S1/S3) | yes |
 | the backward reads each step's tape (66 MB) through a copy; XLA writes it in place in the forward | 2.4 ms | yes |
-| the last kernel of the kinematics' gradient, 63 us per step on 96 blocks | 3.9 ms | yes |
+| the gradient of the tasks' JAX kinematics (`envs/kin.py`) in the window's backward, about 20 kernels per step | part of 13 ms; `DK_ENVS_CUDA_FK=1` saves 0 to 3 ms of the update and changes digits | depends |
 | `matvec` over each dof's own tree instead of all 64 dofs | 1 to 2 ms | yes |

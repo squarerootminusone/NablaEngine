@@ -1,7 +1,14 @@
 # Finding out where the time goes
 
 How to profile this engine and the JAX training around it, what to look for, what was found so far, and what was tried
-without success. Every number names its scene, world count and GPU. Add yours at the end, also when an idea fails.
+without success. Every number names its scene, world count, GPU, and provenance (`NablaEngine` / `NablaPO` / `SuperPlay`
+commits, `XLA_FLAGS`, `DK_*`, `remat`). Add yours at the end, also when an idea fails. Keep durable perf findings here
+in git rather than in harness-private memory.
+
+Related layer docs:
+- Engine CUDA / FFI / `DK_*` (this file): `NablaEngine/PERFORMANCE.md`
+- JAX / XLA / Optax / multi-GPU learner: `NablaPO/PERFORMANCE.md`
+- Task E2E baselines & physics presets: `SuperPlay/PERFORMANCE.md`
 
 The target is a training update on one GH200 (sm_90, nvcc 12.9): 1,024 worlds, windows of 64 control steps, the G1 upper
 body with two robot hands (64 dofs, 425 contact pairs).
@@ -79,6 +86,23 @@ claim something one after the other.
 At 1,024 worlds a GH200 has about 8 worlds per SM. The kernels then wait for single warps, not for throughput: a kernel
 ends with its slowest world. An edit that saves work in most worlds, but not in the slowest, saves nothing.
 
+CUDA traps learned on sm_90 (m31–m34):
+
+- **Warp-uniform atomics:** `nvcc` turns `atomicAdd(p, 1)` into one atomic per warp only when `p` is uniform across the
+  warp. `atomicAdd(base + q, 1)` with a per-lane `q` costs one atomic per lane (`+26 us` in `k_pre_a` at 4,096 worlds).
+  Use constant offsets in separate branches to preserve warp merging.
+- **Sequential slot/lock claims masquerade as code-size stalls:** when 32 lanes claim slots or free-list bits one by one
+  (as in `CyWsSlot` before m34), they diverge and run 1–2 lanes wide afterward, appearing as `no_instructions`. Check
+  active lanes per instruction before splitting kernels.
+- **`ptxas` 12.9 uniform-register call bug:** calling a helper inside one side of a branch can clobber a warp-uniform
+  register holding a struct pointer needed by the other branch (hit `k_post` on G1 in m32). Check `cuobjdump -sass` /
+  `scripts/codegen/sass_check.py` after changing register caps or branch/call structure.
+- **Shared-memory carveout (`cudaLaunchAttributePreferredSharedMemoryCarveout`):** `k_pre` only overlaps `k_ccd` when
+  `k_pre_a`, `k_ccd`, and `k_pre` request the *same* carveout (and only while worlds use at most half of SM block slots;
+  setting it on `k_ccd` alone does nothing). Backward carveouts do not help (8 worlds/SM is 43% slower).
+- **`g_agp` is a single device global:** two independent backward calls must never run concurrently inside one CUDA
+  graph under `--xla_gpu_command_buffer_scheduling_mode=CONCURRENT`.
+
 ### JAX and XLA
 
 ```bash
@@ -128,6 +152,11 @@ gain of 2% or less needs several runs, several scenes, or a trace that shows the
 One GH200, 1,024 worlds, G1 with two Dex5-S hands, exact hand surfaces, scanned tools, with the changes of m39. Exposed
 ms per update from a node trace (28 December 2026). The idle column is mostly the tracing.
 
+> **Provenance note:** the 28 Dec G1 runs below compared an early `feat/surface-pairs` snapshot (`9e1eba7`,
+> column header originally labeled `m37`) against m39, using an older NablaPO fork (needed for `learner.actor.experts`,
+> predating `NablaPO main`'s `cc5bc9b` batched D2H and TF32 Muon fixes) with `remat=true`. The `fits` matmul (`44.9 ms`)
+> and idle (`30.1 ms`) numbers therefore reflect that older fork, not `NablaPO main`.
+
 | stage | wall | engine | matrix products | other XLA | copies | idle |
 |---|---|---|---|---|---|---|
 | collector (4,096 worlds) | 22.4 | 21.5 | 0.1 | 0.6 | 0.0 | 0.2 |
@@ -169,17 +198,33 @@ G1 with two hands, 1,024 worlds, GH200, 28 December 2026:
 | the JAX kinematics by tree level (`_fk_batched`) instead of body by body | 408 against 389 ms per update |
 | XLA flags `xla_gpu_exhaustive_tiling_search`, `xla_gpu_triton_gemm_any`, `xla_gpu_enable_cublaslt`, `xla_gpu_experimental_enable_fusion_autotuner` | same choices, same time |
 
-Older lists, on Play2Perfect with one hand (36 dofs), are in the changelog entries of m31 to m34.
+Older lists, on Play2Perfect with one hand (36 dofs, 1,024–4,096 worlds, GH200, m31–m34; see also changelog m31–m34):
+
+| idea | result |
+|---|---|
+| loading contacts 2 at a time in `rows_jtf` (both dof words in one pass) | 0% at 1,024 worlds, 0.6% slower at 4,096 |
+| 64-bit loads in `con_jv` | 1.8% slower |
+| `vec4` 16-byte tape loads for `L_Q` and `L_H` in `adj_solves` | 0.2 to 0.7% slower |
+| `M`'s Cholesky as two independent blocks (dofs 0–29 and tool 6) | 0.7% slower alone, 2.0% slower in the stack |
+| Newton Cholesky back-substitution in blocks of 8 | 3.6% slower |
+| queue of finished worlds (`k_post` → next `k_pre_a` world by world) | 8% slower than plain PDL |
+| 2 / 4 / 8 independent world slices on their own streams | 0.6 / 3.0 / 7.6% slower |
+| pooled pairs spread over more warps / smaller `Adj` for `k_agp_prep` | 0.6 to 1.4% slower / no gain |
+| global 71% / 100% shared-memory carveout; backward 8 worlds/SM | 3.4% / 16% slower; backward 43% slower |
+| `rf_div` shared reciprocals; gradients for winning contact feature only | -0.2% (breaks bits); -0.1% (same bits) |
 
 ## Leads
 
-Not tried yet, with the most each could save in the update above (389 ms):
+Not tried yet, with the most each could save in the update above (389 ms on G1) or larger scenes:
 
 | lead | at most | same bits? |
 |---|---|---|
 | long walks along the skin in `k_ccd`: steps 5 to 24 cost 0.33 ms per control step | 21 ms | depends |
-| Muon's orthogonalization in the policy fit, float32 products | 20 ms | no |
+| Muon's orthogonalization in the policy fit (older NablaPO fork ran FP32; `NablaPO main` already defaults to TF32 and supports `bf16` — merge `learner.actor.experts` onto `NablaPO main`, see `NablaPO/PERFORMANCE.md`) | 20 ms (vs FP32) | no |
 | Newton matrix ordered from the fingertips to the arm, so that fingers are eliminated side by side (18 instead of 64 steps in a row) | part of 47% of `k_post` | no |
+| >64-DOF scenes (S3 65 dofs, S1 113 dofs): `adj_geom_pool.active()` refuses `NV > 64`, leaving native box-box duals inlined in `k_adjoint` (~2 MB SASS; S3 `k_adjoint` = 4.2 ms, 12/32 active lanes, 67% `no_instructions`) | scene-dependent (large on S1/S3) | yes |
+| `DqKin` / `DqKinVjp` FFI command-buffer compatibility (`ffi::Traits::kCmdBufferCompatible`) so CUDA-FK paths don't split XLA graphs | removes graph splits on CUDA-FK | yes |
+| `DK_ADJ_TRI_BLOCKED_WIDE` is gated to `36 <= NV <= 48`, leaving 64-DOF G1 on scalar `tri_solve_packed` | small (`k_adjoint`) | check |
 | the backward reads each step's tape (66 MB) through a copy; XLA writes it in place in the forward | 2.4 ms | yes |
 | the last kernel of the kinematics' gradient, 63 us per step on 96 blocks | 3.9 ms | yes |
 | `matvec` over each dof's own tree instead of all 64 dofs | 1 to 2 ms | yes |

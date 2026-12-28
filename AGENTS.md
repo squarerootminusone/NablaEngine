@@ -22,7 +22,14 @@ PYTHONHASHSEED=0 .venv/bin/python scripts/codegen/source_matrix.py run --src src
 
 Once local verification passes (plus GPU parity on Clariden/Lyra whenever generated CUDA semantics change), update `CHANGELOG.md` (under `## Unreleased`) for any notable feature, bug fix, perf change, or tooling refactor, then merge directly to `main` and let GitHub CI confirm asynchronously rather than blocking between iterations.
 
-Before work on speed, read `PERFORMANCE.md`; add what you measured, also when an idea failed.
+Before work on speed, read `PERFORMANCE.md` (engine CUDA/FFI), plus sibling `NablaPO/PERFORMANCE.md` (JAX/XLA/learner) and `SuperPlay/PERFORMANCE.md` (E2E/physics presets). Add what you measured, also when an idea failed, and keep durable perf knowledge in git (`PERFORMANCE.md`) rather than harness-private memory (e.g. `~/.claude/.../memory/`).
+
+## Worktrees & Branch Lifecycle
+
+- Keep the primary checkout (`NablaEngine`) clean on `main` (synced with `origin/main`). Run parallel agent threads in isolated worktrees under `../_wt/NablaEngine/<task>` rather than flat beside primary repos, and never create long-lived out-of-tree forks.
+- Close the loop at the end of a thread:
+  - Merged to `main` → `git worktree remove` + delete the local branch immediately.
+  - Paused / abandoned → `git push origin <branch>` (so nothing is lost), then `git worktree remove` so disk holds only live threads.
 
 ## Code Layout Conventions
 

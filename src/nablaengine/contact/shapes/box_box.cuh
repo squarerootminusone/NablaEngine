@@ -323,6 +323,17 @@ template <class T>
 __device__ DK_BB_SLOT_ATTR int bb_slot_t(const T* p1, const T* R1, const float* s1, const T* p2, const T* R2,
                                          const float* s2, int slot, T* dist, T* pos, T* nrm) {
 #if FEAT_SURFACES
+#if SURF_TWO
+  {  // (a fixed box takes the first surface's part)
+    const int f1 = surf_flat(s1), f2 = surf_flat(s2), c1 = f1 >= 0 ? f1 : surf_of(s1), c2 = surf_of(s2);
+    if (c2 >= 0 && c1 >= 0) return surf_slot<T, RF, true>(c1, 3, slot, p2, R2, s2, p1, R1, dist, pos, nrm, c2);
+    if (c1 >= 0 && f2 >= 0) {
+      const int ok = surf_slot<T, RF, true>(f2, 3, slot, p1, R1, s1, p2, R2, dist, pos, nrm, c1);
+      for (int k = 0; k < 3; k++) nrm[k] = -nrm[k];
+      return ok;
+    }
+  }
+#endif
   if (const int sc = surf_of(s2); sc >= 0) {
     const int ok = surf_slot<T, RF>(sc, 3, slot, p1, R1, s1, p2, R2, dist, pos, nrm);
     for (int k = 0; k < 3; k++) nrm[k] = -nrm[k];

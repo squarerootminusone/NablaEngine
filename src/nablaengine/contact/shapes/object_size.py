@@ -5,7 +5,8 @@ every place the engine reads that geom's size. A build without the field is unch
 With several object geoms (PhysicsParams size_geom a tuple: boxes, cylinders or capsules of one moving body) each world has, per
 geom, its size, its centre in the body frame (in place of geom_pos) and an on flag (OSZ_STRIDE words): a geom that is
 off in a world takes part in no pair there (the broad phase's pair_bound and collide_pair skip it, so it makes no
-contact and nothing on the tape). The build model's bounds come from object_size_max and object_pos_max."""
+contact and nothing on the tape). A box geom that stands for smooth surfaces (contact.shapes.surface) has the on flag k
+for the k-th of its list, with that surface's half sizes and centre. The build model's bounds come from object_size_max and object_pos_max."""
 import copy
 import re
 
@@ -149,11 +150,13 @@ def defines(m, params):
         ps = " : ".join(f"(g) == {r} ? osz + {stride * k + 3}" for k, r in enumerate(rows))
         on = " : ".join(f"(g) == {r} ? osz[{stride * k + 6}] > 0.5f" for k, r in enumerate(rows))
         ix = " : ".join(f"(p) == osz + {stride * k} ? {r}" for k, r in enumerate(rows))
+        sv = " : ".join(f"(g) == {r} ? (int)osz[{stride * k + 6}] - 1" for k, r in enumerate(rows))
         return (f"// forest_engine.object_size: object geoms (engine rows) {rows}, each world's size, centre and on flag\n"
                 f"#define GSZ(g) ({sz} : c_gsize + 3 * (g))  // a geom's size (object_size)\n"
                 f"#define GPS(g) ({ps} : c_gpos + 3 * (g))  // a geom's centre in its body (object_size)\n"
                 f"#define GON(g) ({on} : true)  // the geom takes part in this world (object_size)\n"
-                f"#define GIX(p) ({ix} : (int)((p) - c_gsize) / 3)  // the geom of a size pointer (object_size)\n")
+                f"#define GIX(p) ({ix} : (int)((p) - c_gsize) / 3)  // the geom of a size pointer (object_size)\n"
+                f"#define GSV(g) ({sv} : 0)  // which of its smooth surfaces the geom has (contact.shapes.surface)\n")
     g = topology.collision_geoms(m).index(size_geom(m, params))
     return (f"#define OSZ_G {g}  // the object geom (forest_engine.object_size: its size per world, osz)\n"
             "#define GSZ(g) ((g) == OSZ_G ? osz : c_gsize + 3 * (g))  // a geom's size (object_size)\n"
@@ -166,6 +169,7 @@ _GINDEX = re.compile(r"\(int\)\((\w+) - c_gsize\) / 3")
 _GPOS = re.compile(r"c_gpos \+ 3 \* (\w+(?:\(\w+\))?)")
 _GATES = {"pair_bound": "false", "collide_pair": ""}
 _OSZ_ARG = "const float* osz, "
+_TARGS = r"(?:<[\w, ]*>)?"  # a call's template arguments
 
 
 def _close(src, i, o, c):
@@ -228,7 +232,7 @@ def functions(src):
 
 
 def _calls(body, names):
-    return any(re.search(r"\b" + re.escape(n) + r"\s*\(", body) for n in names)
+    return any(re.search(r"\b" + re.escape(n) + _TARGS + r"\s*\(", body) for n in names)
 
 
 def _has_state(params):
@@ -313,7 +317,7 @@ def engine(src, m, params):
             edits.append((pa, 0, _OSZ_ARG))
         if body is not None and name in local:
             edits.append((body[0], 0, "\n  const float* osz = s.pw + PW_OSIZE;  // (object_size)"))
-    call = re.compile(r"\b(" + "|".join(sorted(map(re.escape, names), key=len, reverse=True)) + r")(\s*\()")
+    call = re.compile(r"\b(" + "|".join(sorted(map(re.escape, names), key=len, reverse=True)) + r")(" + _TARGS + r"\s*\()")
     heads = {pa for name, _, (pa, _b), _ in fns if name in takes}
     for mt in call.finditer(src):
         if mt.end() in heads:

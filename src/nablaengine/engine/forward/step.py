@@ -340,6 +340,7 @@ def defer_queues(m):
            (defer_cyl.active(m), defer_cyl.COND),
            (defer_boxes() and (3, 3) in types, "(t1) == 3 && (t2) == 3"),
            (defer_boxes() and (2, 3) in types, "(t1) == 2 && (t2) == 3"),
+           (surface.two(m), "0"),  # (SURF_PAIR2)
            (surface.surfaces(m), "0"))  # (the last one: SURF_PAIR)
     return [cond for on, cond in has if on]
 

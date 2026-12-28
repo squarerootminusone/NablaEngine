@@ -298,9 +298,7 @@ __device__ __forceinline__ void box_pair(int g1, int t1, const float* p1, const 
                                          const float* q2, CSink& o) {
   o.n = 0; o.unsupported = 0;
 #if FEAT_SURFACES
-  if (const int sc = surf_of(c_gsize + 3 * g2); sc >= 0) { surf_pair(sc, false, t1, p1, q1, c_gsize + 3 * g1, p2, q2, o); return; }
-  if (t1 == 3)
-    if (const int sc = surf_of(c_gsize + 3 * g1); sc >= 0) { surf_pair(sc, true, 3, p2, q2, c_gsize + 3 * g2, p1, q1, o); return; }
+  if (c_gsurf[g1] >= 0 || c_gsurf[g2] >= 0) { surf_pair(g1, p1, q1, g2, p2, q2, o); return; }
 #endif
   float R2[9];
   quat2mat(q2, R2);
@@ -535,7 +533,7 @@ __device__ DK_INL_COLLIDE void collide_pair(S& s, int pair) {
 #if HAS_BOX
   if ((t1 == 2 || t1 == 3) && t2 == 3) {  // capsule-box, box-box: past the OBB test, in k_ccd (the split forward)
 #if FEAT_SURFACES  // (always in k_ccd, past a test with the skin's reach)
-    if (SURF_PAIR(pair) && (obb_separated(g1, p1, q1, g2, p2, q2) || surf_apart(g1, t1, p1, q1, g2, p2, q2) || cv_defer(s, pair))) return;
+    if (SURF_PAIR(pair) && (obb_separated(g1, p1, q1, g2, p2, q2) || surf_apart(g1, p1, q1, g2, p2, q2) || cv_defer(s, pair))) return;
 #endif
     if (obb_separated(g1, p1, q1, g2, p2, q2) || (DEFER_BOX && cv_defer(s, pair))) return;
     CSink o;

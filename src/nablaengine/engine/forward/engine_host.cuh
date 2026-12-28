@@ -129,6 +129,11 @@ __global__ void k_substep(int nw, const float* qpos, const float* qvel, const fl
 #ifndef CV_DEFER
 #define CV_DEFER 1
 #endif
+#if FEAT_SURFACES
+#define CVQ_LANES (CVQ_N - 1 - SURF_TWO)  // the queues of one lane a pair
+#else
+#define CVQ_LANES CVQ_N
+#endif
 #ifndef CVQ_PER_WORLD
 #define CVQ_PER_WORLD 64  // a queue's capacity per world (beyond: the pairs dropped, unsupported bit 4)
 #endif
@@ -146,7 +151,7 @@ __device__ __forceinline__ bool cv_defer(SimP& s, int pair) {
   if (!s.cvq) return false;
 #endif
 #if FEAT_SURFACES
-  const int q = SURF_PAIR(pair) ? CVQ_N - 1 : CVQ_OF(c_gtype[PG1(pair)], c_gtype[PG2(pair)]), i = cvq_next(s.cvn, q);
+  const int q = SURF_PAIR2(pair) ? CVQ_LANES : SURF_PAIR(pair) ? CVQ_N - 1 : CVQ_OF(c_gtype[PG1(pair)], c_gtype[PG2(pair)]), i = cvq_next(s.cvn, q);
 #else
   const int q = CVQ_OF(c_gtype[PG1(pair)], c_gtype[PG2(pair)]), i = cvq_next(s.cvn, q);
 #endif
@@ -371,7 +376,7 @@ __global__ void SPLIT_PRE_BOUNDS k_pre_a(int nw, const float* qpos, const float*
 // k_ccd: one thread per queued pair: its contacts appended to the world's. A warp takes as long as its slowest pair, so
 // it gets L pairs instead of 32 while that makes at most CCD_WARPS warps per SM (GH200, 1,024 worlds: boxstack 143 ->
 // 121 us, S3 200 -> 187; with 8 warps per SM 146 and 174).
-// With smooth surfaces (contact.shapes.surface) their pairs have the last queue, in the warps after the others', SURF_LANES lanes
+// With smooth surfaces (contact.shapes.surface) their pairs have the last queue (two surfaces the one before), in the warps after the others', SURF_LANES lanes
 // each: always as many, because with more a pair could find other contacts, which must not depend on the other worlds. The launch has
 // at most CCD_FIT warps per SM, which fit there at once, so that none waits for a place and k_pre can start; a longer queue goes
 // round (W01 hands, 1,024 worlds: the control step -2%). Not one per possible pair: the empty ones take places too
@@ -385,12 +390,10 @@ static inline int dk_ccd_blocks(int cap) {
   cudaDeviceGetAttribute(&sms, cudaDevAttrMultiProcessorCount, dev);
   return min((cap + 63) / 64 * (2 * CVQ_N + 2), CCD_FIT / 2 * sms);
 }
-#define CVQ_LANES (CVQ_N - 1)  // the queues of one lane a pair
 #define CCD_NEXT continue
 #define CCD_GRID(cap) dk_ccd_blocks(cap)
 #define CCD_BLOCK 64
 #else
-#define CVQ_LANES CVQ_N
 #define CCD_NEXT return
 #define CCD_GRID(cap) (cap + 63) / 64
 #define CCD_BLOCK 64 * CVQ_N
@@ -405,13 +408,19 @@ __global__ void k_ccd(const int2* cvq, const int* cvn, int cap, Hand* work, cons
 #if FEAT_SURFACES
   int first = 0;
   for (int j = 0; j < CVQ_LANES; j++) first += (min(cvn[j], cap) + L - 1) / L;
-  const int need = first + (min(cvn[CVQ_N - 1], cap) * SURF_LANES + 31) / 32;  // (warps with work)
+  int need = first;  // (warps with work)
+  for (int j = CVQ_LANES; j < CVQ_N; j++) need += (min(cvn[j], cap) * SURF_LANES + 31) / 32;
   for (int i0 = i; (i0 >> 5) < need; i0 += gridDim.x * blockDim.x) {
   i = i0; q = 0;
   const bool surf = (i >> 5) >= first;
   if (surf) {
-    q = CVQ_N - 1;
-    i = (i - 32 * first) / SURF_LANES;
+    q = CVQ_LANES;
+    i -= 32 * first;
+#if SURF_TWO  // (pairs of two surfaces have a queue and warps of their own, before the other surfaces')
+    const int two = (min(cvn[q], cap) * SURF_LANES + 31) & -32;
+    if (i >= two) { i -= two; q++; }
+#endif
+    i /= SURF_LANES;
   } else {
 #endif
   if ((i & 31) >= L) CCD_NEXT;
@@ -433,7 +442,7 @@ __global__ void k_ccd(const int2* cvq, const int* cvn, int cap, Hand* work, cons
   o.n = 0; o.unsupported = 0;
 #if FEAT_SURFACES
   float sp[4];
-  if (surf) surf_ccd(g1, t1, g.gx[g1], g.gq[g1], g2, g.gx[g2], g.gq[g2], o, sp);
+  if (surf) surf_ccd(g1, g.gx[g1], g.gq[g1], g2, g.gx[g2], g.gq[g2], o, sp);
   else {
 #endif
 #if HAS_MESH

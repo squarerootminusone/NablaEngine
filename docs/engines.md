@@ -51,13 +51,16 @@ anchors, `contact_surrogate`, `foot_wrench` queries, deformable objects, terrain
 Smooth surfaces: one shape for a whole link, such as a fingertip or a palm, as a signed-distance grid that follows the
 link's mesh, hollows included (it need not be convex). In the MJCF it is a box around the link and a custom text
 `nablaengine_surface_<geom>` with `FILE.npz LINK 1` (or `-1`: mirrored in y); the file's format is in
-`contact/shapes/surface.py`. A surface collides with capsules and boxes, with up to 4 contacts a pair, and equal links can
-share a grid. MuJoCo has no such shape, so it is checked against dense samples of the grid and, for gradients, against
-finite differences of whole steps in float64. Where a part is so thin that a contact reaches its middle (the distance's
-slope is under one half) there is no clear way out: the gradient then keeps the contact's direction fixed. On four robot
-hands 81 to 96% of the worlds agree within 1%, over 99% with capsules and boxes. A G1 with two such hands takes 12 to
-14% longer per step (forward + backward) than with capsules and boxes (GH200, float32, 1,024 worlds). Not with it:
-terrain, and pairs of two surfaces. Models without surfaces keep their results bit for bit.
+`contact/shapes/surface.py`. A surface collides with capsules, boxes and other surfaces, with up to 4 contacts a pair,
+and equal links can share a grid. Of two surfaces the first geom gives the distance and the second the point, so the
+thinner or sharper shape goes second. A box fixed to the world, such as a table, gives the distance itself. With
+`object_size` an object's geom can have a list of surfaces (`FILE LINK 1; FILE LINK 1; ...`), and its on flag picks one
+per world (1 the first). MuJoCo has no such shape, so it is checked against dense samples of the grid and, for
+gradients, against finite differences of whole steps in float64. Where a part is so thin that a contact reaches its
+middle (the distance's slope is under one half) there is no clear way out: the gradient then keeps the contact's
+direction fixed. On four robot hands 81 to 96% of the worlds agree within 1%, over 99% with capsules and boxes. A G1
+with two such hands takes 12 to 14% longer per step (forward + backward) than with capsules and boxes (GH200, float32,
+1,024 worlds). Not with it: terrain, planes and spheres. Models without surfaces keep their results bit for bit.
 
 The engine does not take ball joints, more than 128 bodies or dofs, or height fields as contact-pair geoms. Height
 fields go through a terrain build ([terrain.md](terrain.md)), or

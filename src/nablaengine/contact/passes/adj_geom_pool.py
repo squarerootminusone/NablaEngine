@@ -180,6 +180,12 @@ def apply(src, m, terrain=None, surrogate=False, noslip=False):
 
     # 7. Emit pool kernels right before k_adjoint
     pool_code = POOL_DEVICE.replace("@ROW_ZONE@\n", row_zone)
+    if "s.q" in row_zone:  # (tendon limits: whether a row is there depends on the pose)
+        for old, new in ((" int hdr; };\n", " int hdr; float q[NQ]; };\n"),
+                         ("  if (lane == 0) s.hdr = ", "  for (int i = lane; i < NQ; i += 32) s.q[i] = __ldcs(rec + OFF_QPOS + i);\n  if (lane == 0) s.hdr = ")):
+            if pool_code.count(old) != 1:
+                raise RuntimeError("adj_geom_pool: k_agp_prep's state not found once")
+            pool_code = pool_code.replace(old, new)
     k_decl = "__global__ void k_adjoint("
     if src.count(k_decl) != 1:
         raise RuntimeError("adj_geom_pool: k_adjoint declaration not found once")

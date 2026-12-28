@@ -403,7 +403,11 @@ __device__ int surf_slot(surf_c c, int t1, int slot, const T* p1, const T* X1, c
     const float* q = g_surfy + (size_t)((slot >> 8) - 1) * SURF_RW;
     if (o.r > 0.f) { y[0] = y[1] = 0.f; for (int k = 0; k < 4; k++) y[2 + k] = q[k]; }
     else for (int k = 0; k < 6; k++) y[k] = k < 3 ? q[k] : 0.f;
-  } else surf_walk_from(c, o, slot, 1e9f, y);
+  } else {
+    volatile float z[6];  // (nvcc 12.9 takes y[0] and y[1] for undefined after the call, and their products for NaN)
+    surf_walk_from(c, o, slot, 1e9f, (float*)z);
+    for (int k = 0; k < 6; k++) y[k] = z[k];
+  }
   surf_contact(c, o, y, P, M, ps, Rs, dist, pos, nrm);
   return 1;
 }

@@ -218,6 +218,11 @@ CHANGES = [
          grad="MuJoCo has no such shape. Against finite differences of whole steps in float64, 81 to 96% of the worlds agree "
               "within 1% on four robot hands (over 99% with capsules and boxes); where a part is too thin for a clear way "
               "out, the contact's direction is held fixed. The 147 scenes of the fp64 q4 set: every verdict as with m36"),
+    dict(tag="m38", name="Two faults of m37", applies="smooth surfaces; tendon limits",
+         before="In the default setting, contacts with a smooth surface gave NaN gradients (about 98% of "
+                "worlds in trained play with four robot hands). With DK_ADJ_GEOM_POOL=1, as Play2Perfect trains, models with tendon limits did not compile",
+         now="Fix: both. The compiler took two numbers of the contact's point for undefined; they are read back explicitly now",
+         grad="Four robot hands, 1,024 trained play states each at three moments: every gradient finite, DK_ADJ_GEOM_POOL off and on within 5e-5 of each other"),
 ]
 
 # Open upgrade directions: (direction, metric key, metric label, status, next step). Metrics come from tracker.json.

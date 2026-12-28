@@ -82,7 +82,7 @@ __device__ int cb_slot_t(int t1, int slot, const T* p1, const T* a1, const float
                          const float* sz2, T* dist, T* pos, T* nrm) {
 #if FEAT_SURFACES
   if (const int sc = surf_of(sz2); sc >= 0) {
-    const int ok = surf_slot<T, RF>(sc, t1, slot, p1, a1, sz1, p2, R2, dist, pos, nrm);
+    const int ok = surf_slot<T, RF>(sc, t1 == 1 ? 1 : 2, slot, p1, a1, sz1, p2, R2, dist, pos, nrm);  // (never a box: a1 has 3 numbers)
     for (int k = 0; k < 3; k++) nrm[k] = -nrm[k];
     return ok;
   }

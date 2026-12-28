@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased: this fork (squarerootminusone/NablaEngine), m0 to m37
+## Unreleased: this fork (squarerootminusone/NablaEngine), m0 to m38
 
 Changes on top of 1.0.5. Each merge on `main` has a tag (`m0`, `m1`, ...) and was checked against MuJoCo C in float64
 (`parity/`) before it was merged; the [status board](https://paulm.ist/NablaEngine/) lists each one's results.
@@ -54,6 +54,9 @@ Code layout (the compiled code is unchanged):
 - The equality rows are in the engine's text under `#if FEAT_EQUALITY` / `FEAT_CONNECT` instead of string edits in `equality.py`.
 
 Fixes:
+- m38: two faults of m37. With `DK_ADJ_GEOM_POOL` off (the default), contacts with a smooth surface gave NaN gradients (about 98%
+  of worlds in trained play of a hand): nvcc took two numbers of the contact's point for undefined. With `DK_ADJ_GEOM_POOL=1`,
+  models with tendon limits did not compile.
 - 28 Dec 2026, no new version: a terrain build in the default heightfield mode (`TerrainConfig(mode="analytic")`) did not
   compile (`MESH_GTYPE` undefined in the adjoint, since 22 Dec). `mode="native"` builds are unchanged.
 - 26 Dec 2026, no new version: gradients are exact by default for servos at their force limit (`clamp_kv=1`; the default was 0, MuJoCo Warp's

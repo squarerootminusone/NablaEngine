@@ -93,10 +93,9 @@ def speed(theme):
     def run(sim, n, **kw):
         hit = [r["steps_per_s"] for r in BENCH if r["sim"] == sim and r["mode"] == "grad" and r["worlds"] == n
                and "steps_per_s" in r and all(r.get(k) == v for k, v in kw.items())]
-        return hit[-1 if sim == "NablaEngine" else 0] if hit else None     # NablaEngine: the newest run, m33
+        return hit[-1 if sim == "NablaEngine" else 0] if hit else None     # NablaEngine: the newest run, m38
     mjw = dict(cone="pyramidal", scene=None)
-    rows = [("Our NablaEngine", "m33, exact gradients", "NablaEngine", dict(clamp_kv=1), None),
-            ("NablaEngine 1.0.5", "the original", "NablaEngine 1.0.5 (upstream)", dict(clamp_kv=1), "not measured"),
+    rows = [("NablaEngine (fork)", "m38, exact gradients", "NablaEngine", dict(clamp_kv=1), None),
             ("MuJoCo Warp", "pull request 1535", "MuJoCo Warp #1535", mjw, None),
             ("MuJoCo C", "finite differences, 288 CPU cores", "MuJoCo C (CPU, FD)", {}, None),
             ("Genesis", "1.7", "Genesis", {}, None),

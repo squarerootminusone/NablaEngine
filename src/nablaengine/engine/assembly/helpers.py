@@ -27,8 +27,3 @@ def with_adj_bounds(src):
 
 from nablaengine.contact.terrain.capbox_dual import capbox_segs_source  # noqa: F401
 from nablaengine.model.topology import collision_geoms  # noqa: F401
-
-
-def has_damping(m):
-    """True where a dof has joint damping."""
-    return bool((m.dof_damping != 0).any())

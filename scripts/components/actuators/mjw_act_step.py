@@ -1,4 +1,4 @@
-"""MuJoCo Warp's step with the activation state (run with a Python that has mujoco_warp; scripts/forest/muscle_check.py
+"""MuJoCo Warp's step with the activation state (run with a Python that has mujoco_warp; scripts/components/actuators/muscle_check.py
 calls it):"""
 import argparse
 import json

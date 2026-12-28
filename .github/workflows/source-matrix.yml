@@ -1,4 +1,4 @@
-# The generated CUDA of every build case (scripts/source_matrix.py), on the CPU, no GPU or nvcc:
+# The generated CUDA of every build case (scripts/codegen/source_matrix.py), on the CPU, no GPU or nvcc:
 #   - every text patch applies in every case that is not refused;
 #   - on a branch, every case the branch and its merge base with main both build is byte-identical, unless the
 #     commit message or branch says the source is meant to change ("[source-change]"), in which case the diff is

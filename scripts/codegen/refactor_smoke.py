@@ -1,11 +1,11 @@
 """Runtime smoke of a refactor: the G1's control step and its gradient through the JAX interface, written as digests.
 
 Run it once on the base tree and once on the changed tree (PYTHONPATH=<tree>/src), then compare the two JSON files:
-a refactor that leaves the generated source unchanged (scripts/source_matrix.py) must also leave these bits unchanged,
+a refactor that leaves the generated source unchanged (scripts/codegen/source_matrix.py) must also leave these bits unchanged,
 and this exercises the Python paths the source matrix does not (init, the FFI calls, the custom VJP).
 
-  PYTHONPATH=src python scripts/refactor_smoke.py --out runs/smoke_head.json
-  python scripts/refactor_smoke.py --compare runs/smoke_base.json runs/smoke_head.json
+  PYTHONPATH=src python scripts/codegen/refactor_smoke.py --out runs/smoke_head.json
+  python scripts/codegen/refactor_smoke.py --compare runs/smoke_base.json runs/smoke_head.json
 """
 
 import argparse

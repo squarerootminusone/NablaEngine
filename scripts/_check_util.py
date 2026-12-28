@@ -91,7 +91,7 @@ def run_forest_cli(script_file, doc, scenes, default_scene, cmds, run_one, *,
                    states_default=64, states_help=None, states_resolve=None,
                    mjw_help="a Python with mujoco_warp (3.17) for the fwd reference",
                    scene_choices=None, preview_len=900):
-    """Shared CLI driver for scripts/forest/*_check.py."""
+    """Shared CLI driver for the scripts' *_check.py."""
     ap = argparse.ArgumentParser(description=doc, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("cmd", choices=cmds)
     ap.add_argument("--scene", default=default_scene, choices=scene_choices if scene_choices is not None else scenes)

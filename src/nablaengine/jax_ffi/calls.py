@@ -46,14 +46,11 @@ def _check_kin(lib, B, arrays, what):
 def _act_check(lib, act, B):
     aw = int(lib.get("act_words", 0))
     if aw and act is None:
-        if lib.get("act_layout") == "mujoco_act":
-            raise ValueError("nablaengine.jax_ffi: this build has actuators with activation: pass their state act= (B, "
-                             f"{aw}) float32 (MuJoCo's act; docs/api.md)")
-        raise ValueError("nablaengine.jax_ffi: this build has the BAM servo model: pass its state act= (B, "
-                         f"{aw}) float32 (nablaengine.actuators.bam.initial_state; docs/actuators.md)")
+        raise ValueError("nablaengine.jax_ffi: this build has actuators with activation: pass their state act= (B, "
+                         f"{aw}) float32 (MuJoCo's act; docs/api.md)")
     if not aw and act is not None:
-        raise ValueError("nablaengine.jax_ffi: act= is the state of a stateful actuator model (init(actuator='bam'), "
-                         "or a model with activation dynamics); this build has none")
+        raise ValueError("nablaengine.jax_ffi: act= is the state of actuators with activation dynamics; this build has "
+                         "none")
     if act is not None:
         _check("act", act, (B, aw))
 
@@ -64,7 +61,7 @@ def forward(qpos, qvel, warm, ctrl, friction, com, *, iterations=ITERATIONS, sub
     REC_WORDS) float32][, qpos_n, xpos, xquat, cvel, subtree_com]); dk_step, or dk_step_fwd with tape=True;
     kinematics=True: the output state's kinematics (kinematics_forward(qpos', qvel', com), bitwise) from the same call
     (dk_step_kin / dk_fwd_kin); contacts=True: the last substep's contact table (B, maxcon * con_words) float32
-    (contact_table() decodes it). act: the actuator state (B, info["act_words"]) of a BAM build (required there,
+    (contact_table() decodes it). act: the actuator state (B, info["act_words"]) of a model with activation (required there,
     refused elsewhere): the result then has act' after warm', (qpos', qvel', warm', act', info, ...); not with
     kinematics=True yet."""
     import jax
@@ -84,7 +81,7 @@ def forward(qpos, qvel, warm, ctrl, friction, com, *, iterations=ITERATIONS, sub
     f32 = jnp.dtype(real_dtype())
     if act is not None:
         if kinematics:
-            raise ValueError("nablaengine.jax_ffi: kinematics=True is not available with the BAM servo model yet")
+            raise ValueError("nablaengine.jax_ffi: kinematics=True is not available with actuators that have activation yet")
         outs = [jax.ShapeDtypeStruct((B, nq), f32), jax.ShapeDtypeStruct((B, nv), f32),
                 jax.ShapeDtypeStruct((B, nwm), f32), jax.ShapeDtypeStruct((B, _info_words()), jnp.int32),
                 jax.ShapeDtypeStruct((B, con_width(lib, substeps)), f32)]
@@ -191,11 +188,10 @@ def backward(tape, friction, com, g_qpos, g_qvel, *, substeps=SUBSTEPS, clamp_kv
     before the adjoint (dk_bwd_kin / dk_bwd_soft_kin); the non-finite cotangent bit then refers to those sums. A build
     with per-world parameters (init(params=)) also returns g_params (B, param_words) and g_friction (B,): the
     parameters' cotangents and the foot friction input's. A terrain build with TerrainConfig.object_velocity returns
-    g_object_velocity (B, 18 K) last: the cotangents of the slots' motion words (com's object_velocity words). A BAM
-    build (init(actuator="bam")) takes the step's input
+    g_object_velocity (B, 18 K) last: the cotangents of the slots' motion words (com's object_velocity words). A build
+    with activation dynamics takes the step's input
     state act (B, act_words) and the cotangent g_act of its output state act' (None: zeros) and returns (g_qpos,
-    g_qvel, g_ctrl, g_act, info), g_act the gradient of the input state (the torques' and the supply's); clamp_kv 0
-    and 1 are the same there (the servo force has no kv), 2 and kinematics are refused. cone_mu, impulse_clip: the
+    g_qvel, g_ctrl, g_act, info), g_act the gradient of the input state. cone_mu, impulse_clip: the
     backward-only contact-gradient surrogates of a contact_surrogate build (init; forest_engine.surrogate): the
     central-path relaxation of the pyramidal cone rows' slope with barrier cone_mu ((m/s^2)^2; 0: off) and the clip of
     each contact's partials to the impulse impulse_clip (N s per substep; None: off); both off: the exact adjoint.
@@ -217,7 +213,7 @@ def backward(tape, friction, com, g_qpos, g_qvel, *, substeps=SUBSTEPS, clamp_kv
         return _backward_act(lib, tape, friction, com, g_qpos, g_qvel, substeps, clamp_kv, normal, kinematics, act,
                              g_act)
     if act is not None or g_act is not None:
-        raise ValueError("nablaengine.jax_ffi: act= / g_act= belong to a build with the BAM servo model")
+        raise ValueError("nablaengine.jax_ffi: act= / g_act= belong to a model whose actuators have activation")
     B = tape.shape[0]
     nq, nv, nu = lib["nq"], lib["nv"], lib["nu"]
     for name, x, shape in (("tape", tape, (B, substeps * lib["rec_words"])), ("friction", friction, (B,)),
@@ -282,12 +278,12 @@ def _backward_act(lib, tape, friction, com, g_qpos, g_qvel, substeps, clamp_kv, 
     import jax
     import jax.numpy as jnp
     if kinematics is not None:
-        raise ValueError("nablaengine.jax_ffi: kinematics outputs are not available with the BAM servo model yet")
+        raise ValueError("nablaengine.jax_ffi: kinematics outputs are not available with actuators that have activation yet")
     if int(clamp_kv) == 2:
-        raise ValueError("nablaengine.jax_ffi: the BAM servo model's adjoint takes clamp_kv 0 or 1 (the same there: "
-                         "its servo force has no kv), not the soft clamp 2")
+        raise ValueError("nablaengine.jax_ffi: with actuators that have activation the adjoint takes clamp_kv 0 or 1, "
+                         "not the soft clamp 2")
     if act is None:
-        raise ValueError("nablaengine.jax_ffi: this build has the BAM servo model: backward needs the step's input "
+        raise ValueError("nablaengine.jax_ffi: this build has actuators with activation: backward needs the step's input "
                          "state act= (B, act_words)")
     B = tape.shape[0]
     nq, nv, nu, aw = lib["nq"], lib["nv"], lib["nu"], int(lib["act_words"])

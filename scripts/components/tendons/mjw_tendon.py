@@ -1,5 +1,5 @@
 """MuJoCo Warp's tendon lengths and Jacobians on a state corpus (run with a Python that has mujoco_warp 3.17; called by
-scripts/forest/spatial_check.py):"""
+scripts/components/tendons/spatial_check.py):"""
 import json
 import sys
 

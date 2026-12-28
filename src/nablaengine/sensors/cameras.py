@@ -67,11 +67,6 @@ class DepthCamera:
         return replace(self, width=int(width), height=int(height), fx=sc(self.fx, sx), fy=sc(self.fy, sy),
                        cx=sc(self.cx, sx), cy=sc(self.cy, sy))
 
-    def with_intrinsics(self, fx=None, fy=None, cx=None, cy=None):
-        """The camera with these intrinsics in pixels (None: keep the current value or default)."""
-        return replace(self, fx=self.fx if fx is None else float(fx), fy=self.fy if fy is None else float(fy),
-                       cx=self.cx if cx is None else float(cx), cy=self.cy if cy is None else float(cy))
-
     def intrinsics(self):
         """(fx, fy, cx, cy) in pixels (Python floats)."""
         fx = self.width / 2 / np.tan(np.radians(self.hfov) / 2) if self.fx is None else self.fx

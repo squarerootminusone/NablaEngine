@@ -19,9 +19,8 @@ scripts/verify.sh [OUTDIR]           # about 25 minutes on a V100: every check o
 | the model | `fixtures/mjlab/g1_train.mjb`, `g1_meta.json` | the mjlab Unitree G1 (29 actuated hinges, a free root, 14 sole capsules, explicit contact pairs; `fixtures/mjlab/README.md`) in MuJoCo 3.17.0's binary format, and its metadata (foot-floor pairs, torso body, sizes and options) |
 | corpora | `benchmarks/data/mf_s0.npz` .. `mf_s3.npz` | 4096 states each from MuJoCo C rollouts of the G1 under random joint set points and pushes (`benchmarks/bench/corpus/gen_mf.py`), with per-state friction and torso COM offset, three stored output cotangents per state and labels; `menagerie_s0.npz`: states of MuJoCo Menagerie's own G1 (the benchmark's track B) |
 | float64 truth | `benchmarks/data/truth/<corpus>.npz` | MuJoCo C float64 at tight solver options (2000 Newton iterations, tolerance 1e-13): the forward truth of sampled states, a model check per state, the state groups, and the gradient truth (the VJPs of the stored cotangents by centered finite differences at h = 1e-6, with their floor) of the sampled states of each group (`benchmarks/data/truth/README.md`) |
-| MuJoCo Warp references | `fixtures/mjlab/mjw317_mf_s0.npz`, `mjw317_mf_s1.npz` | native mujoco-warp 3.17.0, one control step at 50 iterations of every state, per-substep counts and the contacts at the input states (`scripts/make_mjw_reference.py`) |
+| MuJoCo Warp references | `fixtures/mjlab/mjw317_mf_s0.npz`, `mjw317_mf_s1.npz` | native mujoco-warp 3.17.0, one control step at 50 iterations of every state, per-substep counts and the contacts at the input states (`scripts/api/make_mjw_reference.py`) |
 | forward digests | `fixtures/mjlab/engine_digests.json` | sha256 of the forward's outputs and tape per corpus, run configuration and build (GPU architecture, nvcc release, forward flags and `-D` options); V100 (sm_70, nvcc 12.4) entries |
-| identity manifest | `docs/results/identity_g1_mjlab.json` | the hashes of every production build unit per target and toolchain (`scripts/identity_gate.py`) |
 
 `model_ok` states are those where MuJoCo C and native MuJoCo Warp agree on the state's contacts, constraint zones and
 contact frames; elsewhere the two reference simulators differ in the contact model itself, so the gates use the
@@ -32,7 +31,7 @@ contact frames; elsewhere the two reference simulators differ in the contact mod
 Pass criteria are the scripts' own (`GATES` / `THRESHOLDS`, documented in each script); the measured values are from
 a V100 (sm_70, nvcc 12.4) at 50 Newton iterations, 4 substeps, 4096 worlds.
 
-### `env` (`scripts/env_check.py`)
+### `env` (`scripts/api/env_check.py`)
 
 Versions, GPU, nvcc and target architecture, the fixture model, a test kernel compiled and run, JAX's devices, and
 Warp / MuJoCo Warp when installed (optional). Fails on: no nvcc or one older than release 12, a model that does not
@@ -57,7 +56,7 @@ For scale: MuJoCo Warp against a rerun of itself differs by qvel median 3e-7, p9
 (`match`; `mismatch` fails; `unanchored` where no entry exists for the GPU architecture and nvcc release at hand:
 `engine_step_check.py --digests write --digests-file fixtures/mjlab/engine_digests.json` adds one).
 
-### `gradient` (`scripts/gradient_check.py`)
+### `gradient` (`scripts/contact/gradients/gradient_check.py`)
 
 The VJPs of one control step through `nablaengine.jax_ffi` in the exact gradient mode (`clamp_kv=1, normal=0`, the
 truth's semantics) against the finite-difference truth, per state group G0, G4, G5, G6 (G1 reported), per input block
@@ -74,7 +73,7 @@ Every gradient must be finite and every gated group must have usable states. A s
 relative 3e-3 in a random direction and requires the G0 gate to fail. The `all` subset is reported, not gated
 (states where MuJoCo C and MuJoCo Warp disagree on the contacts reach p99 9e-2).
 
-### `ffi` (`scripts/jax_ffi_check.py`)
+### `ffi` (`scripts/api/jax_ffi_check.py`)
 
 The JAX interface, sections `bitwise`, `jit`, `window`, `zeros`, `nonfinite`, `options`, `api`, `timing`:
 
@@ -92,14 +91,14 @@ The JAX interface, sections `bitwise`, `jit`, `window`, `zeros`, `nonfinite`, `o
 - `api`: `EnginePhysics`, the model check, negative shape tests (`InvalidArgument`), the adjoint's launch.
 - `timing`: the FFI calls against the bare kernels (reported).
 
-### `kinematics` (`scripts/kinematics_check.py`)
+### `kinematics` (`scripts/components/bodies/kinematics_check.py`)
 
 `jax_ffi.kinematics` and `step(..., kinematics=True)` against MJX's `kinematics` + `com_pos` + `com_vel`. Gates: xpos,
 subtree_com <= 1e-5 m, xquat <= 1e-6, cvel median <= 1e-6 and p99 <= 1e-5, VJP median <= 1e-5 and p99 <= 1e-4; the
 step's kinematics outputs and their VJP bitwise those of the separate call. Measured: xpos 4.7e-7, xquat 4.8e-7, cvel
 p99 4.3e-7, VJP p99 8.2e-7.
 
-### `capability` (`scripts/capability_check.py`)
+### `capability` (`scripts/api/capability_check.py`)
 
 The capability checker (`nablaengine.model.capability`): every `MjModel` field of the installed MuJoCo is classified,
 the G1 has no error or warning, and each of about 20 deliberately modified G1 variants (contype contacts, joint
@@ -108,15 +107,9 @@ own codes by `capability.require` and by `jax_ffi.init(model=...)`, before anyth
 
 ### Not in `verify.sh`
 
-- `scripts/identity_gate.py`: regenerates every production build unit (the FFI library's 13 translation units and the
-  check binaries, per target sm_70, sm_86, sm_90, sm_120) and compares hashes at three levels with the manifest: L0
-  the generated source, `-D` options, packed constants and nvcc command; L1 the preprocessed source; L2 normalized
-  PTX, SASS, resource usage and host code. No GPU needed; L1 / L2 need a manifest entry for the local toolchain (nvcc,
-  host compiler, ptxas, cuobjdump; `$CUOBJDUMP` must name a cuobjdump that knows sm_120). The default mode passes a
-  unit at the first identical level that can clear its L0 difference; `--full` requires every level identical.
-- `scripts/engine_check.py`: the smooth dynamics (mass matrix, bias forces) against MuJoCo C.
-- `scripts/make_mjw_reference.py`: regenerates a MuJoCo Warp reference (needs mujoco-warp 3.17.0).
-- `scripts/terrain_check.py`: in `verify.sh` (full), `terrain_analytic` / `terrain_native`: a terrain build of each
+- `scripts/engine/engine_check.py`: the smooth dynamics (mass matrix, bias forces) against MuJoCo C.
+- `scripts/api/make_mjw_reference.py`: regenerates a MuJoCo Warp reference (needs mujoco-warp 3.17.0).
+- `scripts/contact/terrain/terrain_check.py`: in `verify.sh` (full), `terrain_analytic` / `terrain_native`: a terrain build of each
   heightfield mode through the JAX interface against the committed MuJoCo Warp reference
   `fixtures/mjlab/mjw317_terrain_feet.npz` (`check --gate`: on the stairs and the box obstacle, qvel relative error
   median below 1e-5, contact counts equal in 99 % of the worlds, no overflow; heightfield worlds are reported, not

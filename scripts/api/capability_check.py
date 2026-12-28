@@ -39,7 +39,7 @@ Sections (--sections, default all):
              and its body-count error at 129 bodies; the forest engine admits a contact support of 20 and 32 dofs (two
              branches of a free root touching at their tips) and raises T11 at 33
 
-  PYTHONPATH=src JAX_PLATFORMS=cpu python scripts/capability_check.py --out runs/capability_check.json
+  PYTHONPATH=src JAX_PLATFORMS=cpu python scripts/api/capability_check.py --out runs/capability_check.json
 
 CPU only (no GPU, no nvcc). Exit status 0 when every section passes, 1 otherwise.
 """

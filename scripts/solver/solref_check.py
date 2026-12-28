@@ -25,8 +25,8 @@ controls). One engine library per process: one scene per run (--scene), or --all
         standard) and the solref sets the engine reads
   fd    chain_check.cmd_fd: the VJP (exact mode) against the active-set-consistent float64 MuJoCo C differences
 
-  PYTHONPATH=src python scripts/forest/solref_check.py fwd --all --mjw-python <venv>/bin/python --out runs/x/fwd.json
-  PYTHONPATH=src python scripts/forest/solref_check.py fd --all --out runs/x/fd.json
+  PYTHONPATH=src python scripts/solver/solref_check.py fwd --all --mjw-python <venv>/bin/python --out runs/x/fwd.json
+  PYTHONPATH=src python scripts/solver/solref_check.py fd --all --out runs/x/fd.json
 
 Exit status 1 when a median exceeds its bound (fwd: engine vs MuJoCo C 1e-4; fd: sided 1e-3) or a scene has no
 direct-form row active at its states.
@@ -40,7 +40,7 @@ import numpy as np
 
 REPO = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO / "scripts"))
-sys.path.insert(0, str(REPO / "scripts" / "forest"))
+sys.path.insert(0, str(REPO / "scripts" / "engine"))
 import _check_util as _cu
 import chain_check as K
 

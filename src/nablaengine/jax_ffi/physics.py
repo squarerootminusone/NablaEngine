@@ -85,8 +85,7 @@ class EnginePhysics:
     without engine extras (info["com_layout"]). max_contacts, max_rows:
     the engine's contact and constraint-row capacity per world (init(); MuJoCo Warp's nconmax / njmax options are
     still ignored: their meaning differs between versions). actuator: an actuator model (init(); nablaengine.actuators,
-    e.g. "unitree_g1", or "bam": then .step(qpos, qvel, warm, ctrl, friction, com, act) -> (qpos', qvel', warm',
-    act'), .initial_act(); None: off); motor_limits: its permanent alias. contact_forces, foot_wrench, contact_frame: the
+    e.g. "unitree_g1"; None: off); motor_limits: its permanent alias. contact_forces, foot_wrench, contact_frame: the
     contact output's options (init()); contacts=True: .step also returns the contact output after warm' (make_step;
     contact_table() decodes it).
     cone_mu, impulse_clip: the backward's contact-gradient surrogates (backward(); either set builds the library with

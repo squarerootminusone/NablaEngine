@@ -12,7 +12,7 @@ exits non-zero on a difference.
                     default corpus, mf_s0); a binary model cannot take a custom field, so the child replaces
                     invweight.geom_values (the carrier's reader)
 
-  python scripts/invweight_check.py --engine forest [--cone pyramidal] [--nworld 256] [--keep DIR]
+  python scripts/contact/shapes/invweight_check.py --engine forest [--cone pyramidal] [--nworld 256] [--keep DIR]
 """
 import argparse
 import json

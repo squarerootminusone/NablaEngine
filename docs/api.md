@@ -309,7 +309,7 @@ Notes per field:
   `opt.gravity` (an accelerating support is equivalent to gravity g - a). Each `xfrc` body takes f and t in the world
   frame and the force point p in the body frame, applied each substep as `mj_applyFT`; `defaults` puts p at the COM.
   Exact gradients for all values. Measured VJP median relative error (an internal G1 + box scene): wrenches 4.2e-6,
-  gravity 4.6e-5. `scripts/forest/xfrc_gravity_check.py` runs on `scripts/forest/models/g1box.xml`.
+  gravity 4.6e-5. `scripts/components/bodies/xfrc_gravity_check.py` runs on `scripts/engine/models/g1box.xml`.
 - **`body_inertial`**: `PhysicsParams(..., inertial_bodies=(...))`, per body mass, moments and COM offset added to
   `body_ipos`. A body cannot be both an inertial body and the torso fields' body.
 - **`sole_thickness`**: `PhysicsParams(..., sole_geoms=(...), sole_normal=(0, 0, -1))` (default geoms: the moving geoms
@@ -331,7 +331,7 @@ Notes per field:
   torque-speed limits, noslip and the elliptic cone raise `ValueError`. Gradients are exact with
   `clamp_kv=1`; a clamped actuator's kp gets no gradient. With every world at the model's values `actuator_kv` alone
   is bitwise the build without `params`; with `actuator_kp` some models differ by rounding (G1: qvel 1.2e-7 relative
-  median after one substep). Measured against float64 MuJoCo C (`scripts/forest/actuator_gains_check.py`, most worlds
+  median after one substep). Measured against float64 MuJoCo C (`scripts/components/actuators/actuator_gains_check.py`, most worlds
   with a saturated actuator), median relative error: forward 5.4e-7 (G1) and 4.2e-7 (a hand with 21 servos at their
   forcerange and a free cube); kp / kv gradients 1.8e-6 / 2.7e-6 (G1) and 5.8e-7 / 7.2e-7 (hand).
 - **`invweight0="per_world"`** (on `PhysicsParams`, default `"model"`): recomputes each world's constraint inverse
@@ -449,7 +449,6 @@ info = dyn_query.init(model=m, foot_pairs=[], com_body=None, params=None)
 M, bias = dyn_query.dynamics(qpos, qvel, com=None)     # (B, nv, nv), (B, nv)
 jacp, jacr = dyn_query.jacobian(qpos, bodies, points)  # (B, P, 3, nv) each; bodies (P,) / (B, P), points (P, 3) / (B, P, 3)
 qpos_n, xpos, xquat, cvel, subtree_com = dyn_query.kinematics(qpos, qvel, com)
-# PyTorch: dyn_query.torch_init(device, model=m, ...); torch_dynamics; torch_jacobian; torch_kinematics
 ```
 
 | output | MuJoCo equivalent |
@@ -479,8 +478,6 @@ pairs = [("geom", "floor", "box_g"), ("body", "finger", "box"), (12, 17)]   # by
 info = dist_query.init(model, pairs, max_distance=0.3)                     # also initialises jax_ffi
 dist, points, normal, far = dist_query.query(qpos, com)                    # jax.custom_vjp
 ```
-
-PyTorch: `dist_query.torch_init(model, pairs, max_distance=0.3, device=0)`, `dist_query.torch_query(qpos, com)`.
 
 Outputs (`S` pairs): `dist (B, S)` (negative when overlapping, `max_distance` beyond it), `points (B, S, 2, 3)` (the
 closest point on each geom, world frame), `normal (B, S, 3)` (geom 1 to geom 2), `far (B, S)`; `faces=True` adds the

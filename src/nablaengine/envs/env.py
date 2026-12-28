@@ -1,5 +1,5 @@
 """Batched, differentiable task environments on the engine (nablaengine.envs): Task wraps a task definition (envs.dmc,
-envs.brax) around the engine's step (jax_ffi or torch_ffi) and the original model's kinematics (envs.kin)."""
+envs.brax) around the engine's step (jax_ffi) and the original model's kinematics (envs.kin)."""
 import math
 from typing import NamedTuple
 
@@ -111,7 +111,7 @@ class Task:
         return self.nv + int(getattr(self, "info", {}).get("anchor_words", 0))
 
     def reset(self, key, B):
-        """B initial states with the original's randomization (key: a jax PRNGKey / a torch.Generator)."""
+        """B initial states with the original's randomization (key: a jax PRNGKey)."""
         out = self.spec.reset(self, self.rand(key), B)
         qpos, qvel, aux = out[:3]
         warm = out[3] if len(out) > 3 else self.o.zeros((B, self.warm_words))
@@ -128,15 +128,13 @@ class Task:
         while left:
             k = min(left, MAX_SUBSTEPS)
             last = k == left
-            if contacts and last and self.backend == "jax":
+            if contacts and last:
                 qpos, qvel, warm, ctab = self._ffi.step(qpos, qvel, warm, ctrl, fr, com, iterations=self.iterations,
                                                         substeps=k, contacts=True)
                 con = {key: self.o.jax.lax.stop_gradient(v) for key, v in self._ffi.contact_table(ctab).items()}
             else:
                 qpos, qvel, warm = self._ffi.step(qpos, qvel, warm, ctrl, fr, com, iterations=self.iterations,
                                                   substeps=k)
-                if contacts and last:
-                    con = {key: v.detach().clone() for key, v in self._ffi.last_contacts(self.o.device).items()}
             left -= k
         return (qpos, qvel, warm, con) if contacts else (qpos, qvel, warm)
 
@@ -160,19 +158,14 @@ class Task:
         return self._attach(s2._replace(aux=sp.after_step(self, s2, q_prev, out[3] if sp.contacts else None)), s2)
 
     def _key(self, state):
-        if self.backend == "jax":
-            return ()
-        q, v = state.qpos, state.qvel
-        if q.is_inference() or v.is_inference():
-            return None
-        return q._version, v._version, q.requires_grad, v.requires_grad
+        return ()
 
     def _cuda_fk_plan(self):
         """Precomputed rigid body map (converted engine bodies -> original bodies) for $DK_ENVS_CUDA_FK=1, or False."""
         p = getattr(self, "_cuda_fk_cache", None)
         if p is not None:
             return p
-        if (self.backend != "jax" or config.env.get("DK_ENVS_CUDA_FK", "0") != "1"
+        if (config.env.get("DK_ENVS_CUDA_FK", "0") != "1"
                 or "fixtures" in (self.info.get("com_layout") or {})):
             self._cuda_fk_cache = False
             return False
@@ -252,16 +245,12 @@ class Task:
 
     def frames(self, state):
         """envs.kin.Frames of state (qpos, qvel): the ones step / reset attached to this state object if they still
-        match it, else computed (the same arrays either way). The attached frames are one autograd graph shared by every
-        reader of the state (torch): two separate backward passes that both stop at the state need retain_graph=True
-        for the first; $DK_ENVS_REUSE_FRAMES=0 recomputes per call (the earlier behaviour)."""
+        match it, else computed (the same arrays either way). $DK_ENVS_REUSE_FRAMES=0 recomputes per call (the earlier
+        behaviour)."""
         d = getattr(state, "__dict__", None) if _REUSE_FRAMES else None
         c = d.get("_frames") if d else None
         if c is not None and c[0] is self and c[1] is not None and c[1] == self._key(state):
-            F = c[2]
-            if self.backend == "torch" and F.xpos.requires_grad and not self.o.torch.is_grad_enabled():
-                F = kin.Frames(F.kin, F.o, F.xpos.detach(), F.xmat.detach(), F.w.detach(), F.v0.detach())
-            return F
+            return c[2]
         return self._compute_fk(state.qpos, state.qvel)
 
     def obs_dict(self, state):

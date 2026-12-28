@@ -6,12 +6,11 @@ third-party software that the checks compare with but that the repository does n
 
 | Material | Licence | Copyright | Used in |
 |---|---|---|---|
-| MuJoCo Warp | Apache-2.0 | 2025 The Newton Developers | `src/nablaengine/g1_engine/step.py` (translated code); `src/nablaengine/g1_engine/adjoint_contact.py`, `src/nablaengine/reference/jax64.py` (built on those translations); conventions in `src/nablaengine/g1_engine/adjoint.py` and `benchmarks/bench/adapters/mjw_pr.py`; the collision code ported in `src/nablaengine/ccd.py` and `src/nablaengine/g1_engine/cylinder.py`, `cylccd.py`, `mesh.py`, `sphbox.py`, `elliptic.py` (each file header states the source and the changes) |
+| MuJoCo Warp | Apache-2.0 | 2025 The Newton Developers | `src/nablaengine/engine/forward/step.py` with `src/nablaengine/contact/shapes/prim_collide.cuh`, `box_box.cuh` (translated code); `src/nablaengine/contact/gradients/adjoint_contact.py`, `src/nablaengine/testing/reference/jax64.py` (built on those translations); conventions in `src/nablaengine/engine/backward/adjoint.py` and `benchmarks/bench/adapters/mjw_pr.py`; the code ported in `src/nablaengine/contact/ccd/`, `src/nablaengine/contact/shapes/{cylinder,mesh,ellipsoid}.py`, `src/nablaengine/contact/margin/margin_convex.py`, `src/nablaengine/contact/friction/elliptic.py`, `src/nablaengine/components/tendons/spatial.py` and `src/nablaengine/components/actuators/muscle.py` (each file header states the source and the changes) |
 | MuJoCo | Apache-2.0 | 2021 DeepMind Technologies Limited | through the MuJoCo Warp primitives in `step.py`; the model semantics the engine implements |
-| MuJoCo MJX | Apache-2.0 | 2023 DeepMind Technologies Limited | `src/nablaengine/g1_engine/kinematics.py` (reproduced semantics, no code) |
+| MuJoCo MJX | Apache-2.0 | 2023 DeepMind Technologies Limited | `src/nablaengine/components/bodies/kinematics.py` (reproduced semantics, no code) |
 | MuJoCo Menagerie, Unitree G1 | BSD-3-Clause | 2016-2023 HangZhou YuShu TECHNOLOGY CO.,LTD. ("Unitree Robotics") | `fixtures/mjlab/g1_train.mjb` |
 | mjlab | Apache-2.0 | 2025, The mjlab Developers | `fixtures/mjlab/g1_train.mjb` (parameter values) |
-| BAM (Better Actuator Models, <https://github.com/Rhoban/bam>) | Apache-2.0 | Marc Duclusaud, Grégoire Passault (Rhoban) | `src/nablaengine/actuators/bam_params/xl330/m6.json` (copied unchanged from `bam/params/xl330/m6.json` of Rhoban/bam@ea216102c0624f313d0ca6c0ec8f384008ff56c6), licence text in `src/nablaengine/actuators/bam_params/LICENSE`; `src/nablaengine/actuators/bam.py`, `src/nablaengine/g1_engine/bam_hooks.py`, `src/nablaengine/forest_engine/bam_hooks.py` (the M6 model reimplemented, no code copied) |
 | Livox MID-360 scan pattern (Livox-SDK livox_laser_simulation) | MIT | 2021 livox | `src/nablaengine/sensors/data/livox_mid360.npz` (`scan_mode/mid360.csv`: its 800000 firing directions, converted to npz), licence in `src/nablaengine/sensors/data/LIVOX_MID360_LICENSE` |
 | Pollen Robotics Microduck (microduck_rl), MJCF | Apache-2.0 | 2026 Pollen Robotics | `fixtures/robots/microduck/` (the robot's model, derived), `scripts/robots/microduck/fit_results.json` (the feet's sphere fit). Its 3D model files are CC BY-NC-SA 4.0 and are not included |
 
@@ -26,7 +25,8 @@ third-party software that the checks compare with but that the repository does n
 
 Files:
 
-- `src/nablaengine/g1_engine/step.py`, CUDA source `STEP_DEVICE`. It contains CUDA C++ translations of these
+- `src/nablaengine/engine/forward/step.py`, CUDA source `STEP_DEVICE`, assembled from the `.cuh` files of
+  `src/nablaengine/engine/forward/` and `src/nablaengine/contact/shapes/`. It contains CUDA C++ translations of these
   functions:
   - from `mujoco_warp/_src/collision_primitive_core.py`: `plane_sphere`, `plane_capsule`, `plane_box`,
     `sphere_sphere`, `sphere_capsule`, `capsule_capsule`, `sphere_box`, `capsule_box` (with `capsule_box_witness`)
@@ -43,15 +43,15 @@ Files:
 
   The box primitives are compiled only for models with box geoms; the G1 model in `fixtures/mjlab` has none. The
   file header states the source, the copyright, the licence and the changes.
-- `src/nablaengine/g1_engine/adjoint_contact.py`: new code, the vector-Jacobian products of the translated
+- `src/nablaengine/contact/gradients/adjoint_contact.py`: new code, the vector-Jacobian products of the translated
   primitives of the G1 model (plane-sphere, plane-capsule, sphere-sphere, sphere-capsule, capsule-capsule) and of
   `make_frame`. So that its results can be compared with the pull request's adjoint, it follows that adjoint's
   conventions (`collision_adjoint.py`, `adjoint_util.py`, `constraint_adjoint.py`): the signs of the residual terms
   and the names of the cotangents. The file header states this.
-- `src/nablaengine/reference/jax64.py`: float64 JAX ports of the five primitives above and of `make_frame`, written
+- `src/nablaengine/testing/reference/jax64.py`: float64 JAX ports of the five primitives above and of `make_frame`, written
   after the translations in `step.py`, so they derive from the same MuJoCo Warp functions. They are the reference of
   the unit checks of the adjoint.
-- `src/nablaengine/g1_engine/adjoint.py`: an independent implementation of the step's adjoint; no code is copied.
+- `src/nablaengine/engine/backward/adjoint.py`: an independent implementation of the step's adjoint; no code is copied.
   So that the two can be compared, it uses the conventions of the pull request's adjoint: the quaternion-integration
   VJP (`_adj_quat_integrate`), `actuator_lam`, `_dof_to_qpos` and `_contact_any_active`.
 - `benchmarks/bench/adapters/mjw_pr.py`: the backward of this benchmark adapter follows the adjoint-graph pattern of
@@ -68,9 +68,9 @@ Parts of the MuJoCo Warp collision primitives of section 1 follow MuJoCo's C imp
 `step.py` carry those parts over. The rest of the engine is its own code. It implements MuJoCo's documented model
 semantics:
 
-- in `src/nablaengine/g1_engine/source.py`: the composite-rigid-body mass matrix and the recursive Newton-Euler
+- in `src/nablaengine/engine/assembly/source.py`: the composite-rigid-body mass matrix and the recursive Newton-Euler
   algorithm;
-- in `src/nablaengine/g1_engine/step.py`: the constraint impedance from `solref` / `solimp`, pyramidal friction
+- in `src/nablaengine/engine/forward/step.py`: the constraint impedance from `solref` / `solimp`, pyramidal friction
   cones, the primal Newton solver and the `implicitfast` integrator.
 
 No other MuJoCo source code is included. The package and the checks use the MuJoCo Python bindings (`mujoco` 3.17.0)
@@ -82,9 +82,9 @@ at run time.
 - Licence: Apache License 2.0.
 - Copyright 2023 DeepMind Technologies Limited.
 
-`src/nablaengine/g1_engine/kinematics.py` is an independent CUDA implementation that reproduces the outputs of
+`src/nablaengine/components/bodies/kinematics.py` is an independent CUDA implementation that reproduces the outputs of
 `mjx.kinematics`, `com_pos` and `com_vel`. Its docstring cites MJX source line numbers and quotes one statement; no
-MJX code is included. `scripts/kinematics_check.py` compares with MJX at run time.
+MJX code is included. `scripts/components/bodies/kinematics_check.py` compares with MJX at run time.
 
 ## 4. The G1 model: MuJoCo Menagerie (Unitree G1) and mjlab
 
@@ -152,8 +152,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 - **NVIDIA Warp 1.18.0** (`warp-lang`, Apache-2.0): the runtime of MuJoCo Warp.
 - **MuJoCo 3.17.0** (the C engine, through its Python bindings, in float64): the finite-difference reference.
 - **NVIDIA PhysX** (BSD-3-Clause), run through NVIDIA Isaac Sim / Isaac Lab (their own NVIDIA licenses): the
-  comparison reference for contact softness (`parity/hoi/physx_ref.py`, `parity/hoi/physx_export.py`) and the speed
-  comparisons in `docs/results/physx_*`. No PhysX code or binary is included.
+  speed comparisons in `docs/results/physx_*`. No PhysX code or binary is included.
 - **Genesis** (Apache-2.0): a speed and accuracy comparison (`docs/results/paper_genesis_*`). None of its code is
   included.
 - **Datasets and models loaded by `parity/` from local copies** (GRAB, OMOMO, ParaHome, MuJoCo Menagerie hands): not
@@ -163,7 +162,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ## 6. Cited algorithms
 
-- `src/nablaengine/fixtures.py`: the closest distance between two segments, reimplemented in numpy after C. Ericson,
+- `src/nablaengine/data/fixtures.py`: the closest distance between two segments, reimplemented in numpy after C. Ericson,
   *Real-Time Collision Detection* (2005), section 5.1.9.
 
 ## 7. Microduck (`fixtures/robots/microduck/`, `scripts/robots/microduck/`)

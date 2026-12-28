@@ -2,7 +2,7 @@
 against MuJoCo Warp 3.17 and float64 MuJoCo C, exact gradients (state, ctrl and activation) against float64 MuJoCo C
 central differences.
 
-Scenes (SCENES; the arm of scripts/forest/models/muscle_arm.xml with a tendon / actuator block, through
+Scenes (SCENES; the arm of scripts/components/actuators/models/muscle_arm.xml with a tendon / actuator block, through
 nablaengine.envs.convert.to_engine): joint (muscles on hinge / slide joints, gear 1 / 0.5 / 2, one with force -1:
 scale / acc0), fixed (muscles on fixed tendons), spatial (muscles on spatial tendons with sphere / cylinder wraps, side
 sites, a pulley, tausmooth > 0 on one), actlim (actlimited: a muscle, a filter, an integrator; ctrllimited on some),
@@ -20,8 +20,8 @@ a uniform draw in [-0.1, 1.1] (outside the clamp ranges too). One engine library
         against central differences of MuJoCo C (tight solver, eps 1e-6): relative error per world, overall and by
         block (q, v, ctrl, act)
 
-  PYTHONPATH=src python scripts/forest/muscle_check.py fwd --scene spatial --mjw-python <venv>/bin/python
-  PYTHONPATH=src python scripts/forest/muscle_check.py fd --all --out runs/muscle/unit_fd.json
+  PYTHONPATH=src python scripts/components/actuators/muscle_check.py fwd --scene spatial --mjw-python <venv>/bin/python
+  PYTHONPATH=src python scripts/components/actuators/muscle_check.py fd --all --out runs/muscle/unit_fd.json
 
 Exit status 1 when a median exceeds its bound (fwd: qvel vs MuJoCo C 1e-4, act' 1e-5; fd: 1e-3).
 """
@@ -37,12 +37,12 @@ import numpy as np
 
 REPO = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(REPO / "scripts"))
-sys.path.insert(0, str(REPO / "scripts" / "eq"))
+sys.path.insert(0, str(REPO / "scripts" / "components" / "equality"))
 import _check_util as _cu
 import connect_check as cc
 import connect_grad as cg
 
-ARM = REPO / "scripts" / "forest" / "models" / "muscle_arm.xml"
+ARM = REPO / "scripts" / "components" / "actuators" / "models" / "muscle_arm.xml"
 
 SPATIAL_TENDONS = """<tendon>
   <spatial name="t1"><site site="w0"/><site site="a1"/><site site="b1"/><site site="c1"/><site site="d1"/></spatial>
@@ -171,7 +171,7 @@ def mjw_steps(m, q, v, u, a, n, py):
     with tempfile.TemporaryDirectory() as tmp:
         mujoco.mj_saveModel(m, os.path.join(tmp, "m.mjb"), None)
         np.savez(os.path.join(tmp, "s.npz"), qpos=q, qvel=v, ctrl=u, act=a)
-        r = subprocess.run([py, "-I", str(REPO / "scripts" / "forest" / "mjw_act_step.py"), os.path.join(tmp, "m.mjb"),
+        r = subprocess.run([py, "-I", str(REPO / "scripts" / "components" / "actuators" / "mjw_act_step.py"), os.path.join(tmp, "m.mjb"),
                             os.path.join(tmp, "s.npz"), os.path.join(tmp, "o.npz"), "--substeps", str(n),
                             "--iterations", str(int(m.opt.iterations))], capture_output=True, text=True,
                            env={k: x for k, x in os.environ.items() if k != "PYTHONPATH"})

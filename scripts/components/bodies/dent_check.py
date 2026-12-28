@@ -9,7 +9,7 @@ numpy's. Then one step's VJP against central differences at a loaded state (rand
 the free joint's quaternion left out). condim 1 (frictionless rows) by default, --condim 3 the pyramid's 4 rows (the
 law's normalisation by the row count).
 
-  DK_SOFT_JOINT=1 PYTHONPATH=src python scripts/dent_check.py --out runs/dent.json
+  DK_SOFT_JOINT=1 PYTHONPATH=src python scripts/components/bodies/dent_check.py --out runs/dent.json
 Exit 0 when every gate passes (GATE_F share of the largest finger force, GATE_Q of the largest mode, GATE_GRAD the
 median relative VJP error).
 """

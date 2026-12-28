@@ -1,4 +1,4 @@
-"""envs.kin's batched forward kinematics against the per-body form it replaced (the reference) and
+"""envs.kin's forward kinematics (JAX) against a plain per-body form (the reference) and
 against MuJoCo C (float64 mj_kinematics / mj_comPos / mj_comVel), per model of the envs tasks, on random states:"""
 import argparse
 import json
@@ -114,9 +114,6 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--tasks", default=None)
     ap.add_argument("--batch", type=int, default=256)
-    ap.add_argument("--device", default="cpu")
-    ap.add_argument("--no-jax", action="store_true")
-    ap.add_argument("--no-torch", action="store_true")
     ap.add_argument("--tol", type=float, default=2e-5)
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--out", default=None)
@@ -125,28 +122,15 @@ def main():
     from nablaengine import envs
     names = a.tasks.split(",") if a.tasks else envs.tasks()
     backends = {}
-    if not a.no_torch:
-        import torch
-        from nablaengine.envs.ops import TorchOps
-        ot = TorchOps(a.device)
+    import jax
+    import jax.numpy as jnp
+    from nablaengine.envs.ops import JaxOps
 
-        def fr_torch(loss, q, v):
-            q, v = q.clone().requires_grad_(True), v.clone().requires_grad_(True)
-            L, d = loss(q, v)
-            gq, gv = torch.autograd.grad(L, (q, v))
-            return ({n: x.detach().double().cpu().numpy() for n, x in d.items()}, gq.double().cpu().numpy(),
-                    gv.double().cpu().numpy())
-        backends["torch"] = (ot, lambda x: torch.as_tensor(x, dtype=torch.float32, device=ot.device), fr_torch)
-    if not a.no_jax:
-        import jax
-        import jax.numpy as jnp
-        from nablaengine.envs.ops import JaxOps
-
-        def fr_jax(loss, q, v):
-            (L, d), (gq, gv) = jax.jit(jax.value_and_grad(loss, argnums=(0, 1), has_aux=True))(q, v)
-            return ({n: np.asarray(x, np.float64) for n, x in d.items()}, np.asarray(gq, np.float64),
-                    np.asarray(gv, np.float64))
-        backends["jax"] = (JaxOps(), lambda x: jnp.asarray(x, jnp.float32), fr_jax)
+    def fr_jax(loss, q, v):
+        (L, d), (gq, gv) = jax.jit(jax.value_and_grad(loss, argnums=(0, 1), has_aux=True))(q, v)
+        return ({n: np.asarray(x, np.float64) for n, x in d.items()}, np.asarray(gq, np.float64),
+                np.asarray(gv, np.float64))
+    backends["jax"] = (JaxOps(), lambda x: jnp.asarray(x, jnp.float32), fr_jax)
 
     report, worst, seen = {}, 0.0, {}
     for name in names:
@@ -167,8 +151,6 @@ def main():
             wts = {n: to(rng.normal(0, 1, (1,) + tuple(x.shape[1:]))) for n, x in d0.items()}
             res = {}
             forms = (("new", lambda q, v: k.fk(o, q, v)), ("ref", lambda q, v: fk_reference(k, o, q, v)))
-            if bname == "jax":
-                forms += (("batched", lambda q, v: k._fk_batched(o, q, v)),)
             for tag, fk in forms:
                 def loss(q, v, fk=fk):
                     d = outputs(fk(q, v), k)
@@ -176,13 +158,6 @@ def main():
                 res[tag] = fr(loss, to(qpos), to(qvel))
             (vn, gqn, gvn), (vr, gqr, gvr) = res["new"], res["ref"]
             rb = {}
-            if "batched" in res:
-                vb, gqb, gvb = res["batched"]
-                e = max([float(np.abs(vb[n] - vr[n]).max() / max(1.0, np.abs(vr[n]).max())) for n in vb] +
-                        [float(np.abs(gb - gr).max() / max(1.0, np.abs(gr).max()))
-                         for gb, gr in ((gqb, gqr), (gvb, gvr))])
-                rb["batched_form_relative"] = {"new_vs_ref": e, "scale": 1.0}
-                worst = max(worst, e)
             for n in vn:
                 scale = max(1.0, float(np.abs(vr[n]).max()))
                 e = float(np.abs(vn[n] - vr[n]).max())
@@ -205,7 +180,7 @@ def main():
         report[name] = r
         summary = {b: max(v["new_vs_ref"] / v["scale"] for v in r[b].values()) for b in backends}
         print(name, json.dumps(summary), file=sys.stderr, flush=True)
-    out = {"worst_relative": worst, "tol": a.tol, "batch": a.batch, "device": a.device, "tasks": report}
+    out = {"worst_relative": worst, "tol": a.tol, "batch": a.batch, "tasks": report}
     s = json.dumps(out, indent=1)
     if a.out:
         open(a.out, "w").write(s)

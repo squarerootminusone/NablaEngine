@@ -1,11 +1,11 @@
 """flip_check.py run MATRIX_PY SRC OUT [KNOB=V ...] | compare A B: the phase-1 cases (model x option x target, no knob
-sweep) of scripts/source_matrix.py on tree SRC with the given DK_* environment; compare: status, unit texts, library key
+sweep) of scripts/codegen/source_matrix.py on tree SRC with the given DK_* environment; compare: status, unit texts, library key
 and plan per case, A against B. For a change of defaults: the old tree with the switches set must equal the new tree
 with none (21 Dec 2026, P2P's switches: 8037 cases, 0 differing).
 
-  python scripts/flip_check.py run scripts/source_matrix.py <old>/src old.json DK_FFI_CMDBUF=1 DK_IW_HOIST=1 ...
-  python scripts/flip_check.py run scripts/source_matrix.py src new.json
-  python scripts/flip_check.py compare old.json new.json"""
+  python scripts/contact/gradients/flip_check.py run scripts/codegen/source_matrix.py <old>/src old.json DK_FFI_CMDBUF=1 DK_IW_HOIST=1 ...
+  python scripts/contact/gradients/flip_check.py run scripts/codegen/source_matrix.py src new.json
+  python scripts/contact/gradients/flip_check.py compare old.json new.json"""
 import json, os, sys, importlib.util, time
 from concurrent.futures import ProcessPoolExecutor
 

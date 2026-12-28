@@ -32,10 +32,10 @@ Gains per world: the model's kp x logU(0.75, 1.5) and kv x logU(0.5, 2.0) per ac
   refusals the unsupported actuators and builds raise ValueError (CPU; exit 1 otherwise)
   time     (JAX) forward and forward + backward per control step at --nworld worlds, params vs plain (interleaved)
 
-  python scripts/forest/actuator_gains_check.py ref --scene arm --out runs/ag/arm_ref.npz
-  python scripts/forest/actuator_gains_check.py run --scene arm --ref runs/ag/arm_ref.npz --dump runs/ag/arm_p.npz
-  python scripts/forest/actuator_gains_check.py fwd --ref runs/ag/arm_ref.npz --dump runs/ag/arm_p.npz
-  python scripts/forest/actuator_gains_check.py grad --scene arm --ref runs/ag/arm_ref.npz --dump runs/ag/arm_p.npz
+  python scripts/components/actuators/actuator_gains_check.py ref --scene arm --out runs/ag/arm_ref.npz
+  python scripts/components/actuators/actuator_gains_check.py run --scene arm --ref runs/ag/arm_ref.npz --dump runs/ag/arm_p.npz
+  python scripts/components/actuators/actuator_gains_check.py fwd --ref runs/ag/arm_ref.npz --dump runs/ag/arm_p.npz
+  python scripts/components/actuators/actuator_gains_check.py grad --scene arm --ref runs/ag/arm_ref.npz --dump runs/ag/arm_p.npz
 """
 import argparse
 import json

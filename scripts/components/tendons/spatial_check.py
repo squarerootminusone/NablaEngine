@@ -1,7 +1,7 @@
 """Spatial tendons in the forest engine (forest_engine.spatial): unit scenes against MuJoCo Warp 3.17 and float64 MuJoCo
 C, exact gradients against float64 MuJoCo C central differences.
 
-Scenes (SCENES; the arm of scripts/forest/models/spatial_arm.xml with a tendon / actuator block, through
+Scenes (SCENES; the arm of scripts/components/tendons/models/spatial_arm.xml with a tendon / actuator block, through
 nablaengine.envs.convert.to_engine): site (site-only paths, stiffness with a deadband, damping), pulley (two pulleys,
 Euler), sphere (wrap without and with a side site), cylinder (without, with an outside and with an inside side site),
 limit (limited spatial tendons, ranges from the corpus' length percentiles, a margin), actuator (motor with gear 2,
@@ -10,19 +10,19 @@ from world sites onto the floating arm), bodies (the elbow with two hinges, one 
 splits; a jointless plate on the upper arm with a site and a wrap sphere that frame / subtree sensors name: the converter
 moves the frame sensors to sites and drops the subtree one, so the plate fuses; tendons over both and a motor), packed (1250 short spring tendons and one over all four dofs, a motor and a
 position actuator: over forest_engine.spatial.MAX_TS_WORDS in the KTEN-strided storage, so the build takes the packed
-layout). States: scripts/eq/connect_check.py's corpus (MuJoCo C rollouts with random
+layout). States: scripts/components/equality/connect_check.py's corpus (MuJoCo C rollouts with random
 velocities and controls). One engine library per process: one scene per run (--scene), or --all (subprocesses).
 
   kin   the engine's L and J (substep_pre's storage, a small CUDA program) against MuJoCo Warp (mjw_tendon.py run by
         --mjw-python) and MuJoCo C: absolute errors (m; J in m per unit dof)
   fwd   one control step of 1 and 4 substeps from a zero warm start: qvel relative error per world (|dv| / max(|v|, 1))
-        of the engine against MuJoCo Warp (scripts/eq/mjw_step.py) and MuJoCo C, and the tape's forward bitwise the
+        of the engine against MuJoCo Warp (scripts/components/equality/mjw_step.py) and MuJoCo C, and the tape's forward bitwise the
         plain step's
   fd    the VJP of one control step (--substeps) in the exact mode (clamp_kv 1, normal 0) against central differences
-        of MuJoCo C (scripts/eq/connect_grad.py's fd_grad: tight solver, eps 1e-6), relative error per world
+        of MuJoCo C (scripts/components/equality/connect_grad.py's fd_grad: tight solver, eps 1e-6), relative error per world
 
-  PYTHONPATH=src python scripts/forest/spatial_check.py kin --scene sphere --mjw-python <venv>/bin/python
-  PYTHONPATH=src python scripts/forest/spatial_check.py fd --all --out runs/spatial/fd.json
+  PYTHONPATH=src python scripts/components/tendons/spatial_check.py kin --scene sphere --mjw-python <venv>/bin/python
+  PYTHONPATH=src python scripts/components/tendons/spatial_check.py fd --all --out runs/spatial/fd.json
 
 Exit status 1 when a median exceeds its bound (kin: J vs MuJoCo C 1e-5 m; fwd: engine vs MuJoCo C 1e-4; fd: 1e-3).
 """
@@ -38,12 +38,12 @@ import numpy as np
 
 REPO = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(REPO / "scripts"))
-sys.path.insert(0, str(REPO / "scripts" / "eq"))
+sys.path.insert(0, str(REPO / "scripts" / "components" / "equality"))
 import _check_util as _cu
 import connect_check as cc
 import connect_grad as cg
 
-ARM = REPO / "scripts" / "forest" / "models" / "spatial_arm.xml"
+ARM = REPO / "scripts" / "components" / "tendons" / "models" / "spatial_arm.xml"
 
 SCENES = {
     "site": """<tendon>
@@ -240,7 +240,7 @@ def mjw_kin(m, q, v, py, work):
     work = Path(work)
     mujoco.mj_saveModel(m, str(work / "mt.mjb"), None)
     np.savez(work / "st.npz", qpos=q, qvel=v)
-    r = subprocess.run([py, "-I", str(REPO / "scripts" / "forest" / "mjw_tendon.py"), str(work / "mt.mjb"),
+    r = subprocess.run([py, "-I", str(REPO / "scripts" / "components" / "tendons" / "mjw_tendon.py"), str(work / "mt.mjb"),
                         str(work / "st.npz"), str(work / "mt.npz")], capture_output=True, text=True,
                        env={k: x for k, x in os.environ.items() if k != "PYTHONPATH"})
     if r.returncode:
@@ -291,7 +291,7 @@ def mjw_steps(m, q, v, u, n, py):
     with tempfile.TemporaryDirectory() as tmp:
         mujoco.mj_saveModel(m, os.path.join(tmp, "m.mjb"), None)
         np.savez(os.path.join(tmp, "s.npz"), qpos=q, qvel=v, ctrl=u)
-        r = subprocess.run([py, "-I", str(REPO / "scripts" / "eq" / "mjw_step.py"), os.path.join(tmp, "m.mjb"),
+        r = subprocess.run([py, "-I", str(REPO / "scripts" / "components" / "equality" / "mjw_step.py"), os.path.join(tmp, "m.mjb"),
                             os.path.join(tmp, "s.npz"), os.path.join(tmp, "o.npz"), "--substeps", str(n), "--iterations",
                             str(int(m.opt.iterations))], capture_output=True, text=True,
                            env={k: x for k, x in os.environ.items() if k != "PYTHONPATH"})

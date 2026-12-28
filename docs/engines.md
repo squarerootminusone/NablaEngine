@@ -184,7 +184,7 @@ See [configuration.md](configuration.md) for all `DK_*` build and runtime switch
 
 Check scripts under `scripts/` mirror `src/nablaengine/`:
 
-- `scripts/verify.sh`, `scripts/engine/engine_step_check.py`, `scripts/engine/gradient_check.py`: core forward and
+- `scripts/verify.sh`, `scripts/engine/engine_step_check.py`, `scripts/contact/gradients/gradient_check.py`: core forward and
   gradient checks.
 - `scripts/components/`: actuators, bodies, joints, tendons, and equality checks.
 - `scripts/contact/`: shapes, friction, margin, terrain, and contact-gradient checks.

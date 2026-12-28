@@ -1,16 +1,16 @@
 """Hinge-chain unit scenes of the forest engine against MuJoCo Warp 3.17 and float64 MuJoCo C, exact gradients against
-float64 MuJoCo C differences (also the harness scripts/forest/solref_check.py uses: corpus, c_steps, cmd_fwd, cmd_fd).
+float64 MuJoCo C differences (also the harness scripts/solver/solref_check.py uses: corpus, c_steps, cmd_fwd, cmd_fd).
 
 Scenes (SCENES, generated MJCF: hinge chains of capsules lying on a floor plane, ball "feet" at some joints carry them;
 explicit pairs only; implicitfast, joint springs and damping, motors on a few hinges, a few joint limits):
   floor40s   one chain, free root + 34 hinges (nv 40, 36 bodies), feet up to link 24 against the floor (support <= 30)
   cross32    two chains of free root + 10 hinges, B's tip lying across A's tip: the tip pairs' support is every dof of
              both chains (32, the capacity: capability T11)
-States: scripts/eq/connect_check.py's corpus (MuJoCo C rollouts with random velocities and controls). One engine
+States: scripts/components/equality/connect_check.py's corpus (MuJoCo C rollouts with random velocities and controls). One engine
 library per process: one scene per run (--scene), or --all (subprocesses).
 
   fwd   one control step of 1 and 4 substeps from a zero warm start: qvel relative error per world (|dv| / max(|v|, 1))
-        of the engine against MuJoCo Warp (scripts/eq/mjw_step.py) and MuJoCo C; the tape's forward bitwise the plain
+        of the engine against MuJoCo Warp (scripts/components/equality/mjw_step.py) and MuJoCo C; the tape's forward bitwise the plain
         step's; the support sizes of the contacts MuJoCo C has at the states
   fd    the VJP of one control step (--substeps) in the exact mode (clamp_kv 1, normal 0) against float64 MuJoCo C:
         central differences (connect_grad.fd_grad, tight solver, eps 1e-6) and the active-set-consistent reference
@@ -18,8 +18,8 @@ library per process: one scene per run (--scene), or --all (subprocesses).
         differences that agree with the 1e-8 ones, the nearer side), relative error per world (max over columns /
         max |reference|)
 
-  PYTHONPATH=src python scripts/forest/chain_check.py fwd --all --mjw-python <venv>/bin/python --out runs/x/fwd.json
-  PYTHONPATH=src python scripts/forest/chain_check.py fd --all --out runs/x/fd.json
+  PYTHONPATH=src python scripts/engine/chain_check.py fwd --all --mjw-python <venv>/bin/python --out runs/x/fwd.json
+  PYTHONPATH=src python scripts/engine/chain_check.py fd --all --out runs/x/fd.json
 
 Exit status 1 when a median exceeds its bound (fwd: engine vs MuJoCo C 1e-4; fd: sided 1e-3).
 """
@@ -32,8 +32,7 @@ import numpy as np
 
 REPO = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO / "scripts"))
-sys.path.insert(0, str(REPO / "scripts" / "eq"))
-sys.path.insert(0, str(REPO / "scripts" / "forest"))
+sys.path.insert(0, str(REPO / "scripts" / "components" / "equality"))
 import _check_util as _cu
 import connect_check as cc
 import connect_grad as cg

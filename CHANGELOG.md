@@ -238,6 +238,11 @@ Tooling:
     modules (`spatial`, `muscle`, `equality`, `foot_offset`, `queries/distance`, extended `sensors/`).
   - Mirrored `scripts/` 1-to-1 with `src/`, grouped `parity/hoi/scenes/` into `{primitives,hands,terrain,clutter,datasets}/`,
     and moved `parity/bench_{diffsim,mimic}` → `benchmarks/{diffsim,mimic}`.
+- Cleanup, no change to the generated GPU code: removed what the PyTorch and tree-engine removals left behind
+  (`examples/train_bptt.py`, the PyTorch half of `nablaengine.envs`, `scripts/envs/kin_bench.py`,
+  `forest_terrain_check.py`, `contact_forces_check.py`, the identity manifest), the Jetson Orin files, unused functions
+  and unreferenced result files. 17 check scripts that no longer started after the folders were renamed run again, and
+  the paths in the docs, `scripts/verify.sh` and `THIRD_PARTY_NOTICES.md` are right again.
 - The repo's top level is smaller: `CONTRIBUTING.md` is in `.github/`, `requirements-lock.txt` in `scripts/`,
   `codebase_timeline.html` in `docs/`. `requirements.txt` is gone (`pyproject.toml` and the lock hold the same versions), and so
   is the `torch` extra, whose interface was removed before.

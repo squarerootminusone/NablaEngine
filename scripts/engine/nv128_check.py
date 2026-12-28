@@ -1,5 +1,5 @@
 """The forest engine beyond 64 dofs (forest_engine.nv128, design the dense factor: the dense baseline) on the nv128 test scenes
-(scripts/forest/models/s1.xml nv 113 / 64 bodies, s3.xml nv 65 / 56 bodies, s3nobox nv 59 the control below 64 dofs; their
+(scripts/engine/models/s1.xml nv 113 / 64 bodies, s3.xml nv 65 / 56 bodies, s3nobox nv 59 the control below 64 dofs; their
 inactive weld `base_hold` removed,
 which the forest engine does not model; MuJoCo C and MuJoCo Warp run the same model):"""
 import argparse
@@ -15,7 +15,7 @@ import mujoco
 import numpy as np
 
 ROOT = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(ROOT / "scripts" / "eq"))
+sys.path.insert(0, str(ROOT / "scripts" / "components" / "equality"))
 import connect_check as cc
 import connect_grad as cg
 
@@ -41,7 +41,7 @@ def load(scene):
         scene, drop = "s3", [0]
     elif re.fullmatch(r"s1_b\d", scene):
         scene, drop = "s1", list(range(int(scene[-1]), 9))
-    p = Path(scene) if scene.endswith(".xml") else ROOT / "scripts" / "forest" / "models" / f"{scene}.xml"
+    p = Path(scene) if scene.endswith(".xml") else ROOT / "scripts" / "engine" / "models" / f"{scene}.xml"
     x = re.sub(r'\s*<weld name="base_hold"[^>]*/>', "", p.read_text())
     for k in drop:
         x = re.sub(rf'\s*<body name="box{k}".*?</body>', "", x, flags=re.S)
@@ -276,7 +276,7 @@ def cmd_forward(a, m, rep):
             work = Path(work)
             mujoco.mj_saveModel(m, str(work / "model.mjb"), None)
             np.savez(work / "states.npz", qpos=q, qvel=v, ctrl=u)
-            r = subprocess.run([a.mjw_python, str(ROOT / "scripts" / "eq" / "mjw_step.py"), str(work / "model.mjb"),
+            r = subprocess.run([a.mjw_python, str(ROOT / "scripts" / "components" / "equality" / "mjw_step.py"), str(work / "model.mjb"),
                                 str(work / "states.npz"), str(work / "mjw.npz"), "--substeps", "1", "--iterations",
                                 str(it), "--nconmax", "128", "--njmax", "1024"] + (["--dense"] if m.nv <= 60 else []),
                                capture_output=True, text=True, env={**os.environ, "PYTHONPATH": ""})

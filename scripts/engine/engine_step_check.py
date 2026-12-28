@@ -526,8 +526,7 @@ def forest_binary_source(m, foot_pairs, com_body):
     """(CUDA source, packed constants) of the engine binary on the forest engine (--engine forest): the forest engine's
     forward and adjoint text as its libraries build it (adjoint.cuda_source, constants adjoint.engine_constants with
     com_body), forest_engine.host's KERNEL and HOST's main (ctrl NU wide, com COM_WORDS, the contact table CON_WORDS;
-    a deferred-CCD build also opts k_pre_a into its shared memory). scripts/identity_gate.py --engine forest hashes
-    it."""
+    a deferred-CCD build also opts k_pre_a into its shared memory)."""
     fhost, _, _, fadj = forest_modules()
     consts, lays, sizes = fadj.engine_constants(m, foot_pairs, com_body)
     hst = (HOST.replace("IN(ctrl, NV - 6)", "IN(ctrl, NU)").replace("IN(com, 3)", "IN(com, COM_WORDS)")
@@ -544,7 +543,7 @@ def forest_binary_source(m, foot_pairs, com_body):
 
 def binary_source(m, foot_pairs, engine="tree", com_body=None):
     """(CUDA source, packed constants) of this script's engine binary for model m (the forward kernels k_pre / k_post /
-    k_substep, KERNEL and HOST's main; scripts/identity_gate.py hashes it). engine "forest": forest_binary_source with
+    k_substep, KERNEL and HOST's main). engine "forest": forest_binary_source with
     com_body."""
     if engine == "forest":
         return forest_binary_source(m, foot_pairs, com_body)

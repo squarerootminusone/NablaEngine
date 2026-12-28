@@ -1,4 +1,4 @@
-<!-- General actuator unit scenes (forest_engine.muscle; scripts/forest/muscle_check.py): the 4-dof arm of
+<!-- General actuator unit scenes (forest_engine.muscle; scripts/components/actuators/muscle_check.py): the 4-dof arm of
      spatial_arm.xml (hinge, hinge, slide, hinge, fixed base, contacts off, Euler) with its sites and wrap geoms. The
      tendon / actuator blocks are the scenes' (muscle_check.SCENES). -->
 <mujoco model="muscle_arm">

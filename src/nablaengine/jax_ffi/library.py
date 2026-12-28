@@ -107,7 +107,7 @@ def _init(model_dir=None, model=None, foot_pairs=None, terrain=None, com_body=No
         com_body: Body taking the per-world COM offset (default ``torso_link`` for G1-class models; ``None`` otherwise).
         params: Per-world physics parameters (``PhysicsParams`` or field names) packed into ``com`` after the COM offset.
         max_contacts, max_rows: Per-world contact and constraint-row capacities (up to 64/1023 on G1, 511/4095 on forest).
-        actuator, motor_limits: Optional actuator model (``"unitree_g1"``, ``MotorLimits``, ``Actuators``, or ``"bam"``).
+        actuator, motor_limits: Optional actuator model (``"unitree_g1"``, ``MotorLimits``, or ``Actuators``).
         contact_forces: Contact table output mode (``False``, ``True``/``"last"``, or ``"substeps"``; see ``docs/api.md``).
         contact_surrogate: Enable backward contact-gradient surrogates (``cone_mu``, ``impulse_clip``; forest only).
         foot_wrench: Per-substep summed foot contact wrench (``True`` for G1 ankle-roll links, or body names/ids).

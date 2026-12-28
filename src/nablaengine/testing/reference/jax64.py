@@ -216,46 +216,6 @@ def kinematics(mdl, qpos, qvel=None, qacc=None):
     return {k: jnp.stack([o[i] for o in out]) for i, k in enumerate(("Q", "X", "W", "V", "AL", "A"))}
 
 
-def body_force(mdl, b, Q, W, AL, A, ipos):
-    """Force F and moment N about the body origin that body b alone needs (Newton-Euler at its COM)."""
-    c = qrot(Q, ipos)
-    m = mdl.mass[b]
-    F = m * (A + cross(AL, c) + cross(W, cross(W, c)))
-    qi = qmul(Q, mdl.iquat[b])
-    Iw = qrot(qi, mdl.inert[b] * qrot_inv(qi, W))
-    Ia = qrot(qi, mdl.inert[b] * qrot_inv(qi, AL))
-    return F, Ia + cross(W, Iw) + cross(c, F)
-
-
-def accumulate(Xb, Xc, Fc, Nc, F, N):
-    return F + Fc, N + Nc + cross(Xc - Xb, Fc)
-
-
-def torques(mdl, b, Q, F, N):
-    """{dof: generalized force} of body b's joint from its subtree force and moment about its origin."""
-    if b == 1:
-        l = qrot_inv(Q, N)
-        return {k: (F[k] if k < 3 else l[k - 3]) for k in range(6)}
-    return {int(mdl.dadr[b]): jnp.dot(qrot(Q, mdl.axis[b]), N)}
-
-
-def inverse_dynamics(mdl, qpos, qvel, qacc, com=None):
-    """ID(q, v, a) = M_CRB(q) a + c(q, v) (gravity included, armature excluded): RNE as the engine's smooth phase (which
-    evaluates it at a = 0 for the bias force). The adjoint's channel 1 (adjoint.py A4) differentiates lambda' ID."""
-    com = jnp.zeros(3) if com is None else com
-    K = kinematics(mdl, qpos, qvel, qacc)
-    F, N = [jnp.zeros(3)] * mdl.nb, [jnp.zeros(3)] * mdl.nb
-    for b in range(1, mdl.nb):
-        F[b], N[b] = body_force(mdl, b, K["Q"][b], K["W"][b], K["AL"][b], K["A"][b], body_ipos(mdl, b, com))
-    for b in range(mdl.nb - 1, 1, -1):
-        p = mdl.parent[b]
-        F[p], N[p] = accumulate(K["X"][p], K["X"][b], F[b], N[b], F[p], N[p])
-    out = {}
-    for b in range(1, mdl.nb):
-        out.update(torques(mdl, b, K["Q"][b], F[b], N[b]))
-    return jnp.stack([out[i] for i in range(mdl.nv)])
-
-
 
 def body_inertia(mdl, b, Q, X, O, ipos):
     """Spatial inertia of body b about the point O, packed as J (xx yy zz xy xz yz), h = m c (3), m; c = com - O."""
@@ -579,37 +539,6 @@ def contact_rows(mdl, Q, X, qvel, dist, pos, frame, dim, solref, solimp, mu, inv
     D = efc_D(invweight, imp)
     aref = -k * imp * dist - b * (J @ qvel)
     return J, jnp.broadcast_to(D, (J.shape[0],)), aref, (k, b, imp)
-
-
-
-def limit_rows(mdl, qpos, qvel, active=None):
-    """Joint-limit rows of all hinge dofs (the active ones by the forward's test, or `active`): dict with dof, sign
-    (+1 lower, -1 upper), pos = min(q - lo, hi - q), D, aref, imp; inactive dofs carry the same formulas."""
-    i = np.arange(6, mdl.nv)
-    q = qpos[i + 1]
-    dmin, dmax = q - mdl.jrange[i, 0], mdl.jrange[i, 1] - q
-    sign = jnp.where(dmin < dmax, 1.0, -1.0)
-    pos = jnp.minimum(dmin, dmax)
-    act = (jnp.asarray(mdl.jlim[i]) & (pos < 0.0)) if active is None else jnp.asarray(active, bool)
-    k, b, imp = kbimp(mdl.jsolref, mdl.jsolimp, pos, mdl.timestep)
-    D = efc_D(mdl.dinvw[i], imp)
-    return dict(dof=i, sign=sign, pos=pos, active=act, D=D, aref=-k * imp * pos - b * (sign * qvel[i]), imp=imp)
-
-
-
-def _sinc(x):
-    small = x * x < 1e-4
-    xs = jnp.where(small, 1.0, x)
-    return jnp.where(small, 1.0 - x * x / 6.0 + x ** 4 / 120.0, jnp.sin(xs) / xs)
-
-
-def quat_integrate(q, w, h):
-    """normalize(normalize(q) (cos x, (h/2) sinc(x) w)), x = (h/2)|w| (MuJoCo Warp's smooth form; the same rotation as
-    the engine's axis-angle update, differentiable at w = 0)."""
-    x = 0.5 * h * _safe_norm(w)
-    rho = jnp.concatenate([jnp.cos(x)[None], 0.5 * h * _sinc(x) * w])
-    u = qmul(q / jnp.sqrt(jnp.dot(q, q)), rho)
-    return u / jnp.sqrt(jnp.dot(u, u))
 
 
 

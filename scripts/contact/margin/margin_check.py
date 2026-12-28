@@ -1,7 +1,7 @@
 """Contact margins on the forest engine (forest_engine.margin): forward against MuJoCo Warp and float64 MuJoCo C, exact
 gradients against float64 MuJoCo C central differences.
 
-Model: scripts/forest/models/margin_prims.xml (free bodies on a floor, one explicit pair per margin-capable primitive:
+Model: scripts/contact/margin/models/margin_prims.xml (free bodies on a floor, one explicit pair per margin-capable primitive:
 plane against sphere, capsule, box, ellipsoid, cylinder; sphere-sphere with a gap, sphere-capsule, capsule-capsule
 parallel and crossed, sphere-cylinder; margins 4-12 mm), or --model (an engine-ready MJCF / .mjb with margins): the
 convex pairs' unit scenes (forest_engine.margin_convex) margin_convex.xml (box-box, sphere-, capsule-box,
@@ -9,17 +9,17 @@ capsule-cylinder, cylinder-cylinder, cylinder-box, box-, capsule-, ellipsoid-, c
 (plane-mesh, a mesh with a capsule, mesh, box, sphere, cylinder, ellipsoid; box-mesh) and margin_boxprim.xml (box-box
 by the separating-axis primitive, NATIVECCD disabled): stacks of two free bodies on the floor, pair margins 6-9 mm,
 resting in their margin bands; run them with --max-contacts 64 (some 40 contacts at rest).
-States: scripts/eq/connect_check.py's corpus (MuJoCo C rollouts with random velocities; many contacts in the margin
+States: scripts/components/equality/connect_check.py's corpus (MuJoCo C rollouts with random velocities; many contacts in the margin
 band). One engine library per process.
 
   fwd   one control step of 1 and 4 substeps from a zero warm start: qvel relative error per world (|dv| / max(|v|, 1),
-        max over coordinates) of the engine against MuJoCo Warp (scripts/eq/mjw_step.py run by --mjw-python, a Python
+        max over coordinates) of the engine against MuJoCo Warp (scripts/components/equality/mjw_step.py run by --mjw-python, a Python
         with mujoco_warp; skipped without it) and against MuJoCo C; contact counts of MuJoCo C and MuJoCo Warp
   fd    the VJP of one control step (--substeps) in the exact mode (clamp_kv 1, normal 0) against central differences
-        of MuJoCo C (scripts/eq/connect_grad.py's fd_grad: tight solver, eps 1e-6), relative error per world
+        of MuJoCo C (scripts/components/equality/connect_grad.py's fd_grad: tight solver, eps 1e-6), relative error per world
 
-  PYTHONPATH=src python scripts/forest/margin_check.py fwd --mjw-python <venv>/bin/python --out runs/margin/fwd.json
-  PYTHONPATH=src python scripts/forest/margin_check.py fd --out runs/margin/fd.json
+  PYTHONPATH=src python scripts/contact/margin/margin_check.py fwd --mjw-python <venv>/bin/python --out runs/margin/fwd.json
+  PYTHONPATH=src python scripts/contact/margin/margin_check.py fd --out runs/margin/fd.json
 
 Exit status 1 when a median exceeds its bound (fwd: engine vs MuJoCo Warp 1e-4 with --mjw-python, the acceptance
 reference; without it engine vs MuJoCo C 1e-4, which the convex / mesh scenes cannot meet: MuJoCo C uses another
@@ -37,11 +37,11 @@ import mujoco
 import numpy as np
 
 REPO = Path(__file__).resolve().parents[3]
-sys.path.insert(0, str(REPO / "scripts" / "eq"))
+sys.path.insert(0, str(REPO / "scripts" / "components" / "equality"))
 import connect_check as cc
 import connect_grad as cg
 
-MODEL = REPO / "scripts" / "forest" / "models" / "margin_prims.xml"
+MODEL = REPO / "scripts" / "contact" / "margin" / "models" / "margin_prims.xml"
 
 
 def load(path):
@@ -66,7 +66,7 @@ def mjw(m, q, v, u, n, py):
     with tempfile.TemporaryDirectory() as tmp:
         mujoco.mj_saveModel(m, os.path.join(tmp, "m.mjb"), None)
         np.savez(os.path.join(tmp, "s.npz"), qpos=q, qvel=v, ctrl=u)
-        r = subprocess.run([py, "-I", str(REPO / "scripts" / "eq" / "mjw_step.py"), os.path.join(tmp, "m.mjb"),
+        r = subprocess.run([py, "-I", str(REPO / "scripts" / "components" / "equality" / "mjw_step.py"), os.path.join(tmp, "m.mjb"),
                             os.path.join(tmp, "s.npz"), os.path.join(tmp, "o.npz"), "--substeps", str(n), "--iterations",
                             str(int(m.opt.iterations)), "--nconmax", "128"], capture_output=True, text=True,
                            env={k: x for k, x in os.environ.items() if k != "PYTHONPATH"})

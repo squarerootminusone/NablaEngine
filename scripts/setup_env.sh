@@ -8,7 +8,7 @@
 #   deps      scripts/requirements-lock.txt (the tested freeze: numpy, mujoco 3.17.0, JAX 0.12 with its CUDA 12 plugins, scipy,
 #             ...) and Warp 1.18.0+cu12 (the CUDA 12 build: CUDA 13 dropped Volta), the wheel checked by its sha256
 #   mjw       MuJoCo Warp 3.17.0 from PyPI (mujoco-warp==3.17.0, --no-deps: its dependencies are in the lock), only
-#             for the comparison tools (scripts/make_mjw_reference.py, nablaengine.reference.warp_physics); the engine,
+#             for the comparison tools (scripts/api/make_mjw_reference.py, nablaengine.reference.warp_physics); the engine,
 #             the JAX interface and the checks against the committed references do not need it. Skip it with
 #             --steps venv,deps,nvcc,activate. The benchmark harness has its own MuJoCo Warp environments
 #             (benchmarks/envs/setup.sh).
@@ -26,7 +26,7 @@
 #             together keeps it), with a note on stderr. If neither exists (e.g. that checkout was moved and the
 #             current directory is not in one), sourcing fails: a message, return status 1, nothing changed.
 # --dry-run prints the commands instead of running them (nothing is created). Afterwards:
-#   cd <checkout> && source DIR/activate.sh && python scripts/env_check.py
+#   cd <checkout> && source DIR/activate.sh && python scripts/api/env_check.py
 set -euo pipefail
 
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -176,4 +176,4 @@ export PYTHONNOUSERSITE=1
 EOF
   fi
 fi
-say "done$([ "$DRY" = 1 ] && echo ' (dry run: nothing was changed)'). Next: cd $REPO && source $ENV_DIR/activate.sh && python scripts/env_check.py"
+say "done$([ "$DRY" = 1 ] && echo ' (dry run: nothing was changed)'). Next: cd $REPO && source $ENV_DIR/activate.sh && python scripts/api/env_check.py"

@@ -14,9 +14,9 @@ Uses:
 The environment knobs are found, not listed: each case records the DK_* variables the source generation read, and
 phase 2 reruns the case with each of them set (to 1 and to the values docs/configuration.md names for it).
 
-  python scripts/source_matrix.py run --src src --out runs/matrix_head.json [--shard 0/4] [--quick]
-  python scripts/source_matrix.py compare runs/matrix_base.json runs/matrix_head.json
-  python scripts/source_matrix.py merge --out runs/all.json runs/shard*.json
+  python scripts/codegen/source_matrix.py run --src src --out runs/matrix_head.json [--shard 0/4] [--quick]
+  python scripts/codegen/source_matrix.py compare runs/matrix_base.json runs/matrix_head.json
+  python scripts/codegen/source_matrix.py merge --out runs/all.json runs/shard*.json
 
 --src: the tree's src directory (its scripts/ next to it supplies the scene loaders), so one copy of this script checks
 two trees. Run with PYTHONHASHSEED=0 on both sides. Exit status of compare: 0 identical and no new patch errors, 1 a
@@ -39,7 +39,7 @@ TARGETS_ALL = ("sm_70", "sm_86", "sm_90", "sm_120")
 TARGETS_CASE = ("sm_86", "sm_90")  # option and environment cases (base cases: every target)
 # knobs that never change generated source (paths, caches, run time, test fixtures)
 NOT_SOURCE = {"DK_CACHE_DIR", "DK_BUILD_JOBS", "DK_KEEP_WORK", "DK_FIXTURES", "DK_BENCH_DATA", "DK_DIGESTS",
-              "DK_TORCH_ARTIFACT", "DK_OVERFLOW_WARN", "DK_ENVS_FK",
+              "DK_OVERFLOW_WARN",
               "DK_ENVS_REUSE_FRAMES", "DK_TAPE_IN", "DK_ALLOW_UNSUPPORTED", "DK_ARCH"}
 PATCH_ERROR = re.compile(r"found \d+ times|\d+ anchors, expected|PatchError")
 HEX = re.compile(r"0x[0-9a-fA-F]+")
@@ -292,7 +292,7 @@ def capture_key(jax_ffi, units, defines, arch, consts, unit_arch, prefix):
 
 def run_case(loader, opt_builder, env, target, pp_units=None, keep=None):
     """One case -> record dict (status ok / refused / patch / error, unit hashes, key hash), plus the DK_* read. keep: a
-    dict that receives the build's units, defines, common flags and unit_arch (scripts/sass_check.py)."""
+    dict that receives the build's units, defines, common flags and unit_arch (scripts/codegen/sass_check.py)."""
     from nablaengine import jax_ffi
     saved = os.environ
     rec = RecEnv({k: v for k, v in saved.items() if not k.startswith("DK_")})
@@ -402,7 +402,7 @@ def preprocess(text, defines, target):
             else:
                 toks = "\x00".join(TOKEN.findall(r.stdout))
                 out[pas] = sha(toks)
-                keep = os.environ.get("SRCMATRIX_TOKENS")  # (scripts/pp_hunks.py: the token streams by hash)
+                keep = os.environ.get("SRCMATRIX_TOKENS")  # (scripts/codegen/pp_hunks.py: the token streams by hash)
                 if keep and not (Path(keep) / out[pas]).exists():
                     import zlib
                     Path(keep).mkdir(parents=True, exist_ok=True)

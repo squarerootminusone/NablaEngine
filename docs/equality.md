@@ -150,11 +150,11 @@ float64 MuJoCo C, median relative error 3e-7 to 4e-5.
 
 ## Checks
 
-- `scripts/eq/eq_check.py`: joint equalities, forward and gradients.
-- `scripts/eq/connect_check.py`, `scripts/eq/connect_grad.py`: connect equalities and tendon models, forward, rows and
+- `scripts/components/equality/eq_check.py`: joint equalities, forward and gradients.
+- `scripts/components/equality/connect_check.py`, `scripts/components/equality/connect_grad.py`: connect equalities and tendon models, forward, rows and
   gradients.
-- `scripts/eq/tendon_check.py`: fixed tendons, forward and rows.
-- `scripts/forest/spatial_check.py`: spatial tendons.
-- `scripts/forest/muscle_check.py`: muscles and activation dynamics.
+- `scripts/components/tendons/tendon_check.py`: fixed tendons, forward and rows.
+- `scripts/components/tendons/spatial_check.py`: spatial tendons.
+- `scripts/components/actuators/muscle_check.py`: muscles and activation dynamics.
 
-Test models are in `scripts/eq/models` and `scripts/forest/models`.
+Test models are in `scripts/components/equality/models` and the `models` folders beside the other checks.

@@ -1,4 +1,4 @@
-<!-- A multi-tree scene for scripts/contact_forces_check.py (the forest engine's foot_wrench on bodies of several trees):
+<!-- A multi-tree scene for scripts/queries/dyn_query_check.py (the forest engine's foot_wrench on bodies of several trees):
      a free box on the floor, a free sphere on the box, a free capsule leaning on the box, and a hinged arm from the
      world whose capsule finger rests on the box. Explicit contact pairs (the engine collides pairs only). -->
 <mujoco model="cf_multitree">

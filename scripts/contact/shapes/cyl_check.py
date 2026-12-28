@@ -11,7 +11,7 @@ from pathlib import Path
 import mujoco
 import numpy as np
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "eq"))
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "components" / "equality"))
 import connect_check as cc
 
 
@@ -44,7 +44,7 @@ def run_mjw(m, q, v, u, py, work):
     work = Path(work)
     mujoco.mj_saveModel(m, str(work / "model.mjb"))
     np.savez(work / "states.npz", qpos=q, qvel=v, ctrl=u)
-    script = Path(__file__).resolve().parents[2] / "eq" / "mjw_step.py"
+    script = Path(__file__).resolve().parents[2] / "components" / "equality" / "mjw_step.py"
     r = subprocess.run([py, str(script), str(work / "model.mjb"), str(work / "states.npz"), str(work / "mjw.npz"),
                         "--substeps", "1", "--iterations", str(int(m.opt.iterations)), "--nconmax", "256"],
                        capture_output=True, text=True, env={**os.environ, "PYTHONPATH": ""})

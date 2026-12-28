@@ -1,4 +1,4 @@
-"""MuJoCo Warp's step on a state corpus (run with a Python that has mujoco_warp; scripts/eq/eq_check.py calls it):"""
+"""MuJoCo Warp's step on a state corpus (run with a Python that has mujoco_warp; scripts/components/equality/eq_check.py calls it):"""
 import argparse
 import json
 

@@ -1,7 +1,7 @@
 """The engine's environment knobs, read in one place.
 
 Every DK_* environment variable the engine reads is in KNOBS and documented in docs/configuration.md (CI checks both:
-scripts/check_knobs.py). The engine reads the environment only through `env`, a read-only view of os.environ that
+scripts/codegen/check_knobs.py). The engine reads the environment only through `env`, a read-only view of os.environ that
 returns exactly what os.environ would, so call sites keep their own parsing and defaults. A build fixes one snapshot of
 the DK_* variables for its whole duration (`frozen`), and jax_ffi.init / torch_ffi.build record that snapshot in their
 info (`config`), so a run's directory can log the knobs it was built with.
@@ -30,7 +30,6 @@ KNOBS = frozenset((
     "DK_DEFER_BOX",
     "DK_DIGESTS",
     "DK_ENVS_CUDA_FK",
-    "DK_ENVS_FK",
     "DK_ENVS_REUSE_FRAMES",
     "DK_FFI_CMDBUF",
     "DK_FIXTURES",

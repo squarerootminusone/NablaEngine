@@ -17,16 +17,16 @@
 #                    (scripts/contact/gradients/gradient_check.py --groups G0)
 #   ffi_bitwise      the JAX interface bitwise against the check binaries for the interface default (clamp_kv 1,
 #                    normal 3) at 50 iterations, and its forward bitwise against this tree's engine_step_check.py
-#                    (scripts/jax_ffi_check.py --sections bitwise)
+#                    (scripts/api/jax_ffi_check.py --sections bitwise)
 #   robots_apollo    the Apptronik Apollo of fixtures/robots (34 bodies, box-box feet): its forward against the
 #                    MuJoCo Warp reference and its gradients on 64 states against float64 MuJoCo C
 #                    (scripts/robots/regress.py --robots apollo --grad 64)
 #   capability       the model checks (scripts/api/capability_check.py, CPU)
 # Without --quick (about 25 minutes on one V100, 15 with the libraries of the other robots built): env; per corpus
 # mf_s0 and mf_s1 the control step on all 4096 states with the forward-tape checks, on the truth's states, and the
-# contact sets of one substep; every gradient group of both corpora; every section of scripts/jax_ffi_check.py and
-# scripts/kinematics_check.py; a terrain build per heightfield mode on the test terrain against its MuJoCo Warp
-# reference (scripts/terrain_check.py check --gate: the box regions; fixtures/mjlab/mjw317_terrain_feet.npz) and the native
+# contact sets of one substep; every gradient group of both corpora; every section of scripts/api/jax_ffi_check.py and
+# scripts/components/bodies/kinematics_check.py; a terrain build per heightfield mode on the test terrain against its MuJoCo Warp
+# reference (scripts/contact/terrain/terrain_check.py check --gate: the box regions; fixtures/mjlab/mjw317_terrain_feet.npz) and the native
 # heightfield contacts' replay bitwise against the forward (terrain_check.py replay, also from a -fmad=false build); the nineteen
 # robots of fixtures/robots against their MuJoCo Warp references and, on 64 states each, float64 MuJoCo C
 # (scripts/robots/regress.py --grad 64; one library build per robot); capability.

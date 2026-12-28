@@ -1,5 +1,5 @@
 """Actuator torque-speed limits (nablaengine.motor) on the forest engine against an exact emulation in MuJoCo Warp /
-MuJoCo C (scripts/motor_check.py's method for the G1 engine, generalized to affine actuators with gear, ctrlrange and
+MuJoCo C (scripts/components/actuators/motor_check.py's method for the G1 engine, generalized to affine actuators with gear, ctrlrange and
 joint springs).
 
 The emulation: before each substep, ctrl' per actuator such that MuJoCo's actuator force on ctrl' is the limited force
@@ -14,7 +14,7 @@ clears actuator_forcelimited).
 Models (--model): xml:PATH (any MJCF the forest engine takes after nablaengine.envs.convert, e.g. a MuJoCo Menagerie
 arm's scene.xml with a tendon actuator: actuators on fixed tendons are not torque-speed limited, their ctrl passes
 through), cheetah (dm_control cheetah-run converted by nablaengine.envs: 6 torque motors, Euler, joint springs, floor
-contacts; needs dm_control), arm (scripts/collision/models/midphase_arm_box.xml: a 7-joint arm with a slide gripper and
+contacts; needs dm_control), arm (scripts/contact/shapes/models/midphase_arm_box.xml: a 7-joint arm with a slide gripper and
 a free box, 9 position servos, implicitfast, no forcerange). The torque-speed curves are set per actuated joint from the states (MotorCurve.unitree
 with the peak at --peak times the 90th percentile of the unlimited force, the no-load speed at --speed times the 90th
 percentile of |qdot|, the knee at 30 % of it), so a share of the dofs sits on the flat and sloped pieces.
@@ -26,9 +26,9 @@ percentile of |qdot|, the knee at 30 % of it), so a share of the dofs sits on th
   grad64 (JAX and MuJoCo): the VJP against float64 central differences of the emulation in MuJoCo C (tolerance 1e-12)
          over the worlds whose forward agrees with MuJoCo C
 
-  python scripts/forest/motor_check.py ref --model cheetah --out motor/cheetah.npz
-  python scripts/forest/motor_check.py check --ref motor/cheetah.npz [--motor none]
-  python scripts/forest/motor_check.py grad64 --ref motor/cheetah.npz [--clamp-kv 1]
+  python scripts/components/actuators/motor_check.py ref --model cheetah --out motor/cheetah.npz
+  python scripts/components/actuators/motor_check.py check --ref motor/cheetah.npz [--motor none]
+  python scripts/components/actuators/motor_check.py grad64 --ref motor/cheetah.npz [--clamp-kv 1]
 """
 import argparse
 import json
@@ -52,11 +52,11 @@ def load_model(name):
         sp.adjust_model(m)
         return m
     if name == "arm":
-        m = mujoco.MjModel.from_xml_path(str(REPO / "scripts" / "collision" / "models" / "midphase_arm_box.xml"))
+        m = mujoco.MjModel.from_xml_path(str(REPO / "scripts" / "contact" / "shapes" / "models" / "midphase_arm_box.xml"))
         m.actuator_forcelimited[:] = 0
         return m
     if name.startswith("xml:"):
-        sys.path.insert(0, str(REPO / "scripts" / "eq"))
+        sys.path.insert(0, str(REPO / "scripts" / "components" / "equality"))
         import connect_check
         m = connect_check.load(name[4:], uniform_limits=True).model
         m.actuator_forcelimited[:] = 0

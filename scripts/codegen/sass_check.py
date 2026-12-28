@@ -1,7 +1,7 @@
 """sass_check.py: the machine code of two trees' builds compared unit by unit, for a change whose preprocessed source
-differs only where the compiler folds it (dead branches removed, a constant inlined: scripts/pp_hunks.py lists them).
+differs only where the compiler folds it (dead branches removed, a constant inlined: scripts/codegen/pp_hunks.py lists them).
 
-  python scripts/sass_check.py BASE_REF HEAD_REF --cases 'g1_forest|base|-|sm_90' ... [--repo .] [--work DIR]
+  python scripts/codegen/sass_check.py BASE_REF HEAD_REF --cases 'g1_forest|base|-|sm_90' ... [--repo .] [--work DIR]
 
 Each case is a source_matrix.py case id (model|option|env|target). For each side (a worktree of the ref) the case's
 library units and their nvcc arguments are generated (source_matrix.run_case, the same stubs as the matrix); every unit

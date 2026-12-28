@@ -2,7 +2,7 @@
 CUDA kernel compiled and run (with the device's shared-memory limits), JAX's devices, and, when installed, Warp and
 MuJoCo Warp. Those two are optional: the engine, the JAX interface and the checks do not need them (the checks read the
 committed MuJoCo Warp references, fixtures/mjlab/mjw317_<corpus>.npz); only regenerating a reference does
-(scripts/make_mjw_reference.py, in an environment with mujoco-warp 3.17.0)."""
+(scripts/api/make_mjw_reference.py, in an environment with mujoco-warp 3.17.0)."""
 
 import re
 import subprocess
@@ -98,7 +98,7 @@ def main():
                 failures.append("jax: no GPU device (the CUDA plugin, jax-cuda12-plugin, is needed)")
     if mjw is None:
         print("Warp / MuJoCo Warp not installed (" + ref_error + "): not needed by the engine, the JAX interface and "
-              "the checks; scripts/make_mjw_reference.py needs them to regenerate a MuJoCo Warp reference")
+              "the checks; scripts/api/make_mjw_reference.py needs them to regenerate a MuJoCo Warp reference")
     elif mm is not None:
         print("warp device:", wp.get_device("cuda:0").name, "| mujoco_warp put_model:", mjw.put_model(mm[0]) is not None)
     print("env check: " + ("PASS" if not failures else "FAIL: " + "; ".join(failures)), flush=True)

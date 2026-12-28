@@ -39,7 +39,7 @@ pairs).
            (--sand-k half: every other element sand, or one k for all; offsets U(0, --smax)) / foff (no sand fields) /
            plain
 
-  python scripts/forest/sand_elem_check.py dump --build sand --scene k1 --out runs/sand_elem/sand_k1.npz
+  python scripts/contact/terrain/sand_elem_check.py dump --build sand --scene k1 --out runs/sand_elem/sand_k1.npz
 """
 import argparse
 import json
@@ -51,7 +51,7 @@ import numpy as np
 REPO = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(REPO / "src"))
 sys.path.insert(0, str(REPO / "scripts"))
-sys.path.insert(0, str(REPO / "scripts" / "forest"))
+sys.path.insert(0, str(REPO / "scripts" / "contact" / "terrain"))
 import _check_util as _cu
 import foot_offset_check as F
 

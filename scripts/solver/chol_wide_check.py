@@ -5,8 +5,8 @@
           the factor bitwise both of theirs, the solution bitwise chol_solve_reg's, errors against float64, cycles and
           time per call (requires every bitwise statement)
   engine  the forest engine's forward (scripts/engine/engine_step_check.py's forest binary) on an nv 43 model with contacts
-          (scripts/forest/models/s3.xml, a G1 with hands and a free box, with the finger joints of both hands other
-          than the thumb yaws removed: wide_scene) from MuJoCo C states (scripts/eq/connect_check.corpus), built three
+          (scripts/engine/models/s3.xml, a G1 with hands and a free box, with the finger joints of both hands other
+          than the thumb yaws removed: wide_scene) from MuJoCo C states (scripts/components/equality/connect_check.corpus), built three
           ways: default (chol_solve_bcast_wide with NEWTON_REUSE_WIDE), -DCHOL_BCAST_WIDE=0 -DCHOL_COMPACT=0
           (chol_solve_reg, without the reuse) and -DCHOL_BCAST_WIDE=0 (the previous default); outputs compared,
           -DNEWTON_REUSE_WIDE=0 required bitwise equal to the chol_solve_reg build, ms per control step of each
@@ -17,9 +17,9 @@
           (CUDA_ERROR_ILLEGAL_ADDRESS at call 3, sm_70): the re-use in k_post's Hand::big path (a world beyond
           k_post's shared-memory capacity) with chol_resolve as a call
 
-  python scripts/forest/chol_wide_check.py unit [--nv 36,40,41,48] [--out unit.json]
-  python scripts/forest/chol_wide_check.py engine [--nworld 4096] [--out engine.json]
-  python scripts/forest/chol_wide_check.py reuse [--calls 10] [--out reuse.json]
+  python scripts/solver/chol_wide_check.py unit [--nv 36,40,41,48] [--out unit.json]
+  python scripts/solver/chol_wide_check.py engine [--nworld 4096] [--out engine.json]
+  python scripts/solver/chol_wide_check.py reuse [--calls 10] [--out reuse.json]
 Exit status 0 when every requirement holds, 1 otherwise.
 """
 import argparse
@@ -35,7 +35,7 @@ import numpy as np
 REPO = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO / "src"))
 sys.path.insert(0, str(REPO / "scripts"))
-sys.path.insert(0, str(REPO / "scripts" / "eq"))
+sys.path.insert(0, str(REPO / "scripts" / "components" / "equality"))
 
 KER = r"""
 #include <cstdio>
@@ -210,12 +210,12 @@ def cmd_engine(a, work):
 
 
 def wide_scene(sides=("left",), keep_box=False):
-    """MJCF text of S3 (scripts/forest/models/s3.xml, without its inactive weld) with the finger joints of the hands
+    """MJCF text of S3 (scripts/engine/models/s3.xml, without its inactive weld) with the finger joints of the hands
     `sides` other than <side>_thumb_yaw_joint removed (the fingers rigid, fused into their parents; 11 per hand) and
     its box unless keep_box: nv 48 for the left hand without the box (reuse), 43 for both hands with it (engine)"""
     import re
     import mujoco
-    src = REPO / "scripts" / "forest" / "models" / "s3.xml"
+    src = REPO / "scripts" / "engine" / "models" / "s3.xml"
     x = re.sub(r'\s*<weld name="base_hold"[^>]*/>', "", src.read_text())
     x = x.replace('meshdir="assets"', f'meshdir="{(src.parent / "assets").resolve()}"')
     if not keep_box:
@@ -249,7 +249,7 @@ def wide_scene(sides=("left",), keep_box=False):
 def reuse_run(scene, defines, out, calls):
     """(a process of its own) the rollout of cmd_reuse with -D defines in every unit; writes out (.npz: qvel, calls
     done, the error)"""
-    sys.path.insert(0, str(REPO / "scripts" / "forest"))
+    sys.path.insert(0, str(REPO / "scripts" / "engine"))
     from nablaengine import jax_ffi
     jax_ffi.VARIANTS = (jax_ffi.FWD_VARIANT,)
     defs = [f"-D{d}" for d in defines.split(",") if d]

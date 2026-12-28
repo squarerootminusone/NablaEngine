@@ -219,7 +219,7 @@ FORWARD_OF = {}
 
 def binary_source(m, mt):
     """(CUDA source, packed constants) of build()'s binary for model m (the forward and adjoint device code,
-    nablaengine.g1_engine.host's KERNEL and HOST's main; scripts/identity_gate.py hashes it)."""
+    KERNEL and HOST's main)."""
     consts, lays, sizes = adjoint.engine_constants(m, mt["foot_pairs"])
     src = (adjoint.cuda_source(m) + KERNEL
            + HOST.replace("LOAD_CONSTS", loader(lays, sizes)).replace("NCONST", str(len(consts))))
@@ -348,7 +348,7 @@ def inputs_digest(arrays, names=("qpos", "qvel", "warm", "ctrl", "fric", "com"))
 
 
 def forward_key(corpus, inputs, model_file, run, extra=()):
-    """The manifest key of a forward run of scripts/engine_step_check.py: corpus (name, input digest), the model
+    """The manifest key of a forward run of scripts/engine/engine_step_check.py: corpus (name, input digest), the model
     file's sha256, run (dict: substeps, iterations, nworld, select, tape, fused) and the build of this machine
     (cuda.arch(), the nvcc release, cuda.arch_flags('forward'), the extra nvcc options and cuda.unit_defines)."""
     extra = list(extra)
@@ -403,7 +403,7 @@ def digest_write(path, arrays, key, source_sha256=None, replace=False, about=Non
     with this key and other digests is replaced only with replace=True (ValueError otherwise). Returns the status."""
     path = Path(path)
     d = _load(path)
-    d.setdefault("about", about or "sha256 digests of scripts/engine_step_check.py's forward outputs per corpus, run "
+    d.setdefault("about", about or "sha256 digests of scripts/engine/engine_step_check.py's forward outputs per corpus, run "
                  "and build (nablaengine.checks)")
     outputs = {k: array_digest(v) for k, v in sorted(arrays.items())}
     made = dict(date=datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%d"), gpu=provenance.gpu(),

@@ -78,6 +78,6 @@ world-step at 16-64 worlds (MuJoCo C: 18 us per step), fine for checks only.
 
 ## Not covered
 
-- The servo model: `docs/actuators.md` (`init(actuator="bam")`), `scripts/bam_check.py --model microduck`.
+- The servo model (BAM): not in this engine (`docs/actuators.md`).
 - Walking: no policy is part of these checks. With the description's servo gain (0.55 N m/rad) the robot does not
   stand from the STAND keyframe (`fixtures/robots/README.md`); `compare.py` holds the pose with kp 2.0.

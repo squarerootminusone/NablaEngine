@@ -8,7 +8,7 @@ Reported per world (one load amplitude each) and joint: the largest gap of q ove
 state (on the frictionloss rows' linear pieces, where the bound's position term acts), along random directions of
 (qpos, qvel, ctrl). Exit status 0 when every gate passes (GATE_Q, GATE_LOOP, GATE_GRAD), 1 otherwise.
 
-  DK_SOFT_JOINT=1 PYTHONPATH=src python scripts/soft_joint_check.py --out runs/soft_joint.json
+  DK_SOFT_JOINT=1 PYTHONPATH=src python scripts/components/bodies/soft_joint_check.py --out runs/soft_joint.json
 """
 
 import argparse

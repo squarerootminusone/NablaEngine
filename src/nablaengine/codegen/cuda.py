@@ -416,7 +416,7 @@ def adjoint_defines(target=None, options=(), nvcc_path=None, light=True):
 
 def compile_command(src, out, extra=(), unit=None, defines=True, target=None, nvcc_path=None):
     """compile_cuda's command line for build target target (default arch()): [nvcc, -O3, <arch_flags(unit)>,
-    -std=c++17, [extra], [unit_defines(unit)], -o, out, src] (also scripts/identity_gate.py's)."""
+    -std=c++17, [extra], [unit_defines(unit)], -o, out, src]."""
     extra = list(extra)
     return [nvcc_path or nvcc(), "-O3", *arch_flags(unit, target, nvcc_path), "-std=c++17", *extra,
             *(unit_defines(unit, target, extra, nvcc_path) if defines else []), "-o", str(out), str(src)]

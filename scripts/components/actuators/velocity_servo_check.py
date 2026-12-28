@@ -26,7 +26,7 @@ on every world; clamp_kv=0 every gradient's max <= 1e-3 over the worlds without 
 surrogate's -kv lambda differs from the exact derivative by design, and with several substeps that reaches every input
 through the later substeps: reported, not gated). Each case needs clamped and unclamped worlds among the --fd-worlds.
 
-  PYTHONPATH=src python scripts/velocity_servo_check.py [--case all] [--out runs/velocity_servo_check.json]
+  PYTHONPATH=src python scripts/components/actuators/velocity_servo_check.py [--case all] [--out runs/velocity_servo_check.json]
 """
 import argparse
 import json

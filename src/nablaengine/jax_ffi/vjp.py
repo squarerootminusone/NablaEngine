@@ -61,10 +61,10 @@ def make_step(iterations=ITERATIONS, substeps=SUBSTEPS, clamp_kv=CLAMP_KV, norma
         raise ValueError(f"nablaengine.jax_ffi: grad_decay must be finite, got {grad_decay}")
     if int(init().get("act_words", 0)):
         if kinematics:
-            raise ValueError("nablaengine.jax_ffi: kinematics=True is not available with the BAM servo model yet")
+            raise ValueError("nablaengine.jax_ffi: kinematics=True is not available with actuators that have activation yet")
         if int(clamp_kv) == 2:
-            raise ValueError("nablaengine.jax_ffi: the BAM servo model's adjoint takes clamp_kv 0 or 1 (the same "
-                             "there: its servo force has no kv), not the soft clamp 2")
+            raise ValueError("nablaengine.jax_ffi: with actuators that have activation the adjoint takes clamp_kv 0 or 1, "
+                         "not the soft clamp 2")
         return _make_step_act(int(iterations), int(substeps), int(clamp_kv), int(normal), gd, bool(contacts))
     sur = _sur(cone_mu, impulse_clip)
     _sur_lib(init(), sur)
@@ -181,9 +181,9 @@ def step(qpos, qvel, warm, ctrl, friction, com, *, iterations=ITERATIONS, subste
     """One differentiable control step (analytic VJP; see docs/api.md): (qpos', qvel', warm'); kinematics=True:
     (qpos', qvel', warm', qpos_n, xpos, xquat, cvel, subtree_com), the kinematics of the output state (qpos', qvel')
     computed in the same FFI call after the last substep, their cotangents in the same VJP; contacts=True: the last
-    substep's contact table after warm' (forward's; not differentiated: its cotangent is ignored). act: the BAM
-    servo model's state (B, info["act_words"]) in a BAM build (required there, refused elsewhere): (qpos', qvel',
-    warm', act'[, contacts]), differentiable in act too (docs/actuators.md). cone_mu, impulse_clip: the backward's
+    substep's contact table after warm' (forward's; not differentiated: its cotangent is ignored). act: the
+    actuators' activation state (B, info["act_words"]) in a model that has one (required there, refused elsewhere): (qpos', qvel',
+    warm', act'[, contacts]), differentiable in act too (docs/api.md). cone_mu, impulse_clip: the backward's
     contact-gradient surrogates (backward(); a contact_surrogate build)."""
     fn = make_step(iterations, substeps, clamp_kv, normal, clamp_soft, grad_decay, kinematics, contacts, cone_mu,
                    impulse_clip)
@@ -203,7 +203,7 @@ def scale_grad(tree, gamma):
     form of the module docstring: at the top of the scan body, every derivative across n step boundaries gets
     gamma^n). On the state arguments of a physics call
     alone (qpos, qvel: the physics-only form) it gives the gradients of make_step(grad_decay=gamma) bitwise
-    (scripts/jax_ffi_check.py, section options). gamma = 1.0 returns tree itself."""
+    (scripts/api/jax_ffi_check.py, section options). gamma = 1.0 returns tree itself."""
     g = float(gamma)
     if not np.isfinite(g):
         raise ValueError(f"nablaengine.jax_ffi: scale_grad's gamma must be finite, got {gamma}")

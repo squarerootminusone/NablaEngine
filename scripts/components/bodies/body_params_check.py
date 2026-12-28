@@ -1,6 +1,6 @@
 """Per-world body inertials, sole thickness and per-world invweight0 (PhysicsParams fields body_inertial,
 sole_thickness, PhysicsParams(invweight0="per_world"); forest_engine.body_params) on a G1 + box scene:
-scripts/forest/models/g1box.xml (the G1 of fixtures/mjlab: capsule feet, 7 per foot; a free box with every robot geom
+scripts/engine/models/g1box.xml (the G1 of fixtures/mjlab: capsule feet, 7 per foot; a free box with every robot geom
 and the floor paired with it; com_body the box); with --box2 before the command, a second free box "box2" (5 cm
 half-extents, 0.3 kg) paired with the box and the floor (box-box contacts; 33 bodies: the forest engine's >32-body
 code, which does not take these parameters yet).
@@ -30,10 +30,10 @@ separate processes and leave dumps.
   parity   (torch) a torch step's outputs and gradients vs a JAX dump of the same build (bitwise)
   time     (JAX) forward + backward per call at --nworld worlds, --mode params / plain
 
-  python scripts/forest/body_params_check.py corpus --out W/corpus.npz --nworld 64
-  python scripts/forest/body_params_check.py run --corpus W/corpus.npz --dump W/params.npz
-  python scripts/forest/body_params_check.py run --corpus W/corpus.npz --mode plain --variant 0 --dump W/plain0.npz
-  python scripts/forest/body_params_check.py compare --corpus W/corpus.npz --dump W/params.npz --plain 0=W/plain0.npz
+  python scripts/components/bodies/body_params_check.py corpus --out W/corpus.npz --nworld 64
+  python scripts/components/bodies/body_params_check.py run --corpus W/corpus.npz --dump W/params.npz
+  python scripts/components/bodies/body_params_check.py run --corpus W/corpus.npz --mode plain --variant 0 --dump W/plain0.npz
+  python scripts/components/bodies/body_params_check.py compare --corpus W/corpus.npz --dump W/params.npz --plain 0=W/plain0.npz
 """
 import argparse
 import copy
@@ -46,7 +46,7 @@ import numpy as np
 
 REPO = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(REPO / "src"))
-SCENE = REPO / "scripts" / "forest" / "models" / "g1box.xml"
+SCENE = REPO / "scripts" / "engine" / "models" / "g1box.xml"
 BOX = "box_collision"
 ITER, SUB = 50, 4
 BOX2 = False

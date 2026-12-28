@@ -1,7 +1,7 @@
 # Task environments (`nablaengine.envs`)
 
-Batched, differentiable versions of the DeepMind Control Suite tasks and Brax's locomotion tasks, for JAX and
-PyTorch. Each task uses the original's model, observation, reward, initial-state randomization and control step, so a
+Batched, differentiable versions of the DeepMind Control Suite tasks and Brax's locomotion tasks, for JAX.
+Each task uses the original's model, observation, reward, initial-state randomization and control step, so a
 controller made here runs unchanged in the original environment (dm_control's `suite.load`, Brax's
 `envs.get_environment(name, backend="mjx")`).
 
@@ -10,8 +10,8 @@ controller made here runs unchanged in the original environment (dm_control's `s
 ```python
 from nablaengine import envs
 
-task = envs.make("cheetah-run", backend="jax")      # or backend="torch", device="cuda:0"
-state = task.reset(key, 4096)                       # jax.random.PRNGKey / torch.Generator on the device
+task = envs.make("cheetah-run", backend="jax")
+state = task.reset(key, 4096)                       # jax.random.PRNGKey
 state2 = task.step(state, action)                   # (B, nu); differentiable in state.qpos, state.qvel and action
 obs = task.obs(state2)                              # (B, obs_dim), the original's layout
 r, terms = task.reward(state2, action, state)       # (B,), per-term dict
@@ -49,11 +49,8 @@ CUDA, a few seconds on Apple GPUs); later processes load it from the cache.
 
 `step` and `reset` attach the state's kinematics to the returned `TaskState`, and `obs`, `reward`, `terminated` and
 `frames` reuse them. A state built another way (`_replace`, `where`, a `jit` / `scan` boundary) recomputes them on
-use; results are the same. With PyTorch, two separate backward passes that both stop at the same state need
-`retain_graph=True` on the first. `DK_ENVS_REUSE_FRAMES=0` (set before import) recomputes the kinematics on every call.
-
-`DK_ENVS_FK` picks the PyTorch kinematics form: `auto` (default: batched on CUDA, body by body on CPU), `batched` or
-`bodies`.
+use; results are the same.
+`DK_ENVS_REUSE_FRAMES=0` (set before import) recomputes the kinematics on every call.
 
 ## Tasks
 
@@ -106,5 +103,4 @@ float64).
 
 - `scripts/envs/dmc_check.py --task NAME`, `scripts/envs/brax_check.py --task NAME`: observations, rewards,
   open-loop rollouts and reset distributions against the originals.
-- `scripts/envs/kin_check.py`: the kinematics against MuJoCo C (values and gradients); `scripts/envs/kin_bench.py`
-  times them.
+- `scripts/envs/kin_check.py`: the kinematics against MuJoCo C (values and gradients).

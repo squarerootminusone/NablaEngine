@@ -178,7 +178,7 @@ def auto_stage(m):
 
 def engine_constants(m, foot_pairs, com_body=None, terrain=None):
     """(constants as one float32 array, [(symbol, kind, count, width)] in packing order, sizes) for the host loader
-    (scripts/engine_step_check.py loader()), as engine_step_check packs them; com_body: source.constants'; terrain:
+    (scripts/engine/engine_step_check.py loader()), as engine_step_check packs them; com_body: source.constants'; terrain:
     (TerrainConfig, robot geoms) as cuda_source's (forest_engine.terrain: the virtual pairs, the pseudo geom)."""
     c1, _ = source.constants(m, com_body)
     if terrain is not None:

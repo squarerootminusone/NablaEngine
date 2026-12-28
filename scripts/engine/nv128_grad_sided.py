@@ -9,7 +9,7 @@ from pathlib import Path
 import numpy as np
 
 ROOT = Path(__file__).resolve().parents[2]
-for p in ("src", "scripts/eq", "scripts/forest"):
+for p in ("src", "scripts/components/equality", "scripts/engine"):
     sys.path.insert(0, str(ROOT / p))
 
 HS = (1e-4, 1e-5, 1e-6, 1e-7, 1e-8)

@@ -1,5 +1,5 @@
 """Joint equality constraints in the forest engine (forest_engine.equality): forward against MuJoCo Warp, gradients
-against float64 MuJoCo C central differences, on a model with joint equalities (scripts/eq/models, or a Menagerie scene)."""
+against float64 MuJoCo C central differences, on a model with joint equalities (scripts/components/equality/models, or a Menagerie scene)."""
 import argparse
 import json
 import os

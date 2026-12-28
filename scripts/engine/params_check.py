@@ -20,12 +20,12 @@ damping against MuJoCo Warp with the same values as batched model fields, and it
 
 The model: the fixture's G1 (default) or --model, an exported robot (scripts/robots/export_robot.py MODEL.xml / .json).
 
-  python scripts/params_check.py ref --out runs/params/ref.npz
-  python scripts/params_check.py check --ref runs/params/ref.npz
-  python scripts/params_check.py check --ref runs/params/ref.npz --defaults --dump runs/params/def.npz
-  python scripts/params_check.py check --ref runs/params/ref.npz --plain --dump runs/params/plain.npz
-  python scripts/params_check.py compare runs/params/def.npz runs/params/plain.npz
-  python scripts/params_check.py grad64 --ref runs/params/ref.npz
+  python scripts/engine/params_check.py ref --out runs/params/ref.npz
+  python scripts/engine/params_check.py check --ref runs/params/ref.npz
+  python scripts/engine/params_check.py check --ref runs/params/ref.npz --defaults --dump runs/params/def.npz
+  python scripts/engine/params_check.py check --ref runs/params/ref.npz --plain --dump runs/params/plain.npz
+  python scripts/engine/params_check.py compare runs/params/def.npz runs/params/plain.npz
+  python scripts/engine/params_check.py grad64 --ref runs/params/ref.npz
 """
 import argparse
 import json

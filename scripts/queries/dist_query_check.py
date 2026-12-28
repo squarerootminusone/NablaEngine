@@ -21,7 +21,7 @@ Checks:
 The gates are loose sanity gates (float32 GJK / EPA against MuJoCo's double-precision distance); exit status 1 if one
 fails.
 
-  python scripts/forest/dist_query_check.py --model scene [--torch] [--worlds 32] [--out result.json]
+  python scripts/queries/dist_query_check.py --model scene [--torch] [--worlds 32] [--out result.json]
 """
 import argparse
 import json

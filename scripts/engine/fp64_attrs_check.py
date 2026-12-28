@@ -9,9 +9,9 @@ and a cube on a plane (pyramidal cone, servos at a force limit), from the same s
              impulse_clip 1e12 (a misread attribute breaks them).
   part con   a contact_grad build: a cotangent of the step's contact output (g_contacts), clamp_kv 1 and 2.
 
-  DK_FP64=0 python scripts/forest/fp64_attrs_check.py --part sur --out o/fp32_sur.npz     (also --part con)
-  DK_FP64=1 python scripts/forest/fp64_attrs_check.py --part sur --out o/fp64_sur.npz
-  python scripts/forest/fp64_attrs_check.py --compare o            (fp64 against fp32, and the limits; JSON)
+  DK_FP64=0 python scripts/engine/fp64_attrs_check.py --part sur --out o/fp32_sur.npz     (also --part con)
+  DK_FP64=1 python scripts/engine/fp64_attrs_check.py --part sur --out o/fp64_sur.npz
+  python scripts/engine/fp64_attrs_check.py --compare o            (fp64 against fp32, and the limits; JSON)
 """
 import argparse
 import json

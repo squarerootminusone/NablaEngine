@@ -25,8 +25,8 @@ same thresholds.
 --engine forest: the same on the forest engine's build of the fixtures' G1 ($DK_ENGINE=forest for jax_ffi.init:
 the default COM-offset body), against the same truth and THRESHOLDS (the default). The result records the engine the library went to (info["engine"]).
 
-  PYTHONPATH=src python scripts/gradient_check.py --out runs/gradient_check.json
-  PYTHONPATH=src python scripts/gradient_check.py --corpora mf_s0 --groups G0 --out runs/gradient_quick.json
+  PYTHONPATH=src python scripts/contact/gradients/gradient_check.py --out runs/gradient_check.json
+  PYTHONPATH=src python scripts/contact/gradients/gradient_check.py --corpora mf_s0 --groups G0 --out runs/gradient_quick.json
 """
 
 import argparse

@@ -23,13 +23,13 @@ git clone https://github.com/sailab-ai/NablaEngine.git NablaEngine && cd NablaEn
 scripts/setup_env.sh --dry-run     # print the plan first
 scripts/setup_env.sh               # environment in .dk_env/ (or --env DIR)
 source .dk_env/activate.sh
-python scripts/env_check.py
+python scripts/api/env_check.py
 ```
 
 `setup_env.sh` creates a Python 3.12 venv; installs `scripts/requirements-lock.txt` (the tested versions: numpy, mujoco
 3.17.0, JAX 0.12 with its CUDA 12 plugins, MJX, SciPy) and NVIDIA's CUDA 12 build of Warp 1.18.0 (checked by its
 sha256); installs MuJoCo Warp 3.17.0 from PyPI (step `mjw`: only the comparison tools need it, such as
-`scripts/make_mjw_reference.py`; the engine, the JAX interface and the checks against the committed references do
+`scripts/api/make_mjw_reference.py`; the engine, the JAX interface and the checks against the committed references do
 not; skip it with `--steps venv,deps,nvcc,activate`); finds a CUDA 12.x nvcc (`$NVCC`, `PATH`, `$CUDA_HOME`,
 `/usr/local/cuda`) or installs conda's `cuda-nvcc` into the environment; and writes `activate.sh` (`PATH`, `NVCC`,
 `PYTHONPATH`). `scripts/setup_env.sh --help` lists the options (`--cuda 12.9.1` picks the toolkit).

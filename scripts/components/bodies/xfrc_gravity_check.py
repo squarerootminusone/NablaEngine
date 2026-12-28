@@ -1,7 +1,7 @@
 """Per-world gravity and external wrenches (PhysicsParams fields gravity and xfrc, forest_engine.world_forces) on the
 forest engine.
 
-Scene of the one-step checks: scripts/forest/models/g1box.xml (the G1 of fixtures/mjlab and a free box paired with
+Scene of the one-step checks: scripts/engine/models/g1box.xml (the G1 of fixtures/mjlab and a free box paired with
 every robot geom and the floor; the forest engine), wrenches on the bodies WRENCH_BODIES (torso_link,
 left_wrist_yaw_link, box). Per world of the corpus: the G1's state from a G1 corpus (--g1-corpus, default
 nablaengine.fixtures' default corpus, mf_s0: MuJoCo C rollouts) with the box at rest on the floor (1 mm penetration)
@@ -32,11 +32,11 @@ Commands (one engine library per process):
            MuJoCo C's and MuJoCo Warp's (the forward reference)
   time     (JAX) the step (forward; forward + backward) per call at --nworld worlds: --mode plain or random
 
-  python scripts/forest/xfrc_gravity_check.py corpus --out W/corpus.npz
-  python scripts/forest/xfrc_gravity_check.py ref --corpus W/corpus.npz --out W/ref.npz      (MuJoCo Warp's Python)
-  python scripts/forest/xfrc_gravity_check.py run --mode random --corpus W/corpus.npz --dump W/D.npz
-  python scripts/forest/xfrc_gravity_check.py fwd --corpus W/corpus.npz --ref W/ref.npz --dump W/D.npz
-  python scripts/forest/xfrc_gravity_check.py grad64 --corpus W/corpus.npz --dump W/D.npz --nworld 8
+  python scripts/components/bodies/xfrc_gravity_check.py corpus --out W/corpus.npz
+  python scripts/components/bodies/xfrc_gravity_check.py ref --corpus W/corpus.npz --out W/ref.npz      (MuJoCo Warp's Python)
+  python scripts/components/bodies/xfrc_gravity_check.py run --mode random --corpus W/corpus.npz --dump W/D.npz
+  python scripts/components/bodies/xfrc_gravity_check.py fwd --corpus W/corpus.npz --ref W/ref.npz --dump W/D.npz
+  python scripts/components/bodies/xfrc_gravity_check.py grad64 --corpus W/corpus.npz --dump W/D.npz --nworld 8
 """
 import argparse
 import json
@@ -48,7 +48,7 @@ import numpy as np
 
 REPO = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(REPO / "src"))
-SCENE = REPO / "scripts" / "forest" / "models" / "g1box.xml"
+SCENE = REPO / "scripts" / "engine" / "models" / "g1box.xml"
 WRENCH_BODIES = ("torso_link", "left_wrist_yaw_link", "box")
 ITER, SUB = 50, 4
 G0 = np.array([0.0, 0.0, -9.81])

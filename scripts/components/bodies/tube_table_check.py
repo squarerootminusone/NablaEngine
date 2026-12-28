@@ -4,7 +4,7 @@ weight equally), then one step's VJP (and an 8-step rollout's) against central d
 its two ring modes (tube_check's KMODE, BORE), free with it: the VJP then covers the modes' terms through the roll's pose
 and the contact normal (DK_SOFT_JOINT=1).
 
-  PYTHONPATH=src python scripts/tube_table_check.py --out runs/tube_table.json [--laws 0] [--modes 1]
+  PYTHONPATH=src python scripts/components/bodies/tube_table_check.py --out runs/tube_table.json [--laws 0] [--modes 1]
 """
 import argparse
 import json

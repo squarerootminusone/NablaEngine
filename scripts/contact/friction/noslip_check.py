@@ -10,7 +10,7 @@ import numpy as np
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 GRIP_XML = HERE / "models" / "noslip_grip.xml"
-ARM_XML = HERE.parent / "collision" / "models" / "midphase_arm_box.xml"
+ARM_XML = HERE.parent / "shapes" / "models" / "midphase_arm_box.xml"
 ARM_LIFT = (0.6304, 1.7424, 0.7688)
 try:
     sys.path.insert(0, str(HERE.parent / "internal"))
@@ -23,7 +23,7 @@ def provenance():
     import subprocess
     import mujoco
     from nablaengine.testing import provenance as P
-    out = dict(script="scripts/noslip/noslip_check.py", mujoco=mujoco.__version__,
+    out = dict(script="scripts/contact/friction/noslip_check.py", mujoco=mujoco.__version__,
                reference="MuJoCo C float64 (the noslip exception: MuJoCo Warp has no noslip solver)")
     try:
         out["commit"], out["dirty"] = P.source_commit()
@@ -656,7 +656,7 @@ def cmd_combine(a):
             r.pop("rows", None)
             r["part"] = Path(f).name
             parts.append(r)
-    res = dict(script="scripts/noslip/noslip_check.py", date=time.strftime("%Y-%m-%d"),
+    res = dict(script="scripts/contact/friction/noslip_check.py", date=time.strftime("%Y-%m-%d"),
                reference="MuJoCo C float64 (the noslip mode's exception: MuJoCo Warp has no noslip solver)",
                parts=parts)
     Path(a.out).write_text(json.dumps(res, indent=1))

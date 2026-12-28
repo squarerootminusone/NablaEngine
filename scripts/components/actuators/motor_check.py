@@ -17,9 +17,9 @@ default. So the emulated step is the motor-limited step.
          iterations, tolerance 1e-12) over the worlds whose forward agrees with MuJoCo C
   dump / compare: the forward outputs and VJPs (clamp_kv 0 / 1 / 2) through JAX or PyTorch, compared bitwise
 
-  python scripts/motor_check.py ref --out runs/motor/g1_stress.npz --stress     (MuJoCo Warp env)
-  python scripts/motor_check.py check --ref runs/motor/g1_stress.npz [--motor none]
-  python scripts/motor_check.py grad64 --ref runs/motor/g1_stress.npz
+  python scripts/components/actuators/motor_check.py ref --out runs/motor/g1_stress.npz --stress     (MuJoCo Warp env)
+  python scripts/components/actuators/motor_check.py check --ref runs/motor/g1_stress.npz [--motor none]
+  python scripts/components/actuators/motor_check.py grad64 --ref runs/motor/g1_stress.npz
 """
 import argparse
 import json

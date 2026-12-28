@@ -28,8 +28,8 @@ contact with includemargin -s(x) (pair margin -s for a uniform offset). The refe
   time     (JAX) forward and forward + backward per call at --nworld worlds (the corpus tiled; --terrain: the
            terrain fixture's course and states): --mode field (offsets U(0, --smax)) / plain (the build without it)
 
-  python scripts/forest/foot_offset_check.py ref --out runs/foot_offset/ref_patch.npz
-  python scripts/forest/foot_offset_check.py run --ref runs/foot_offset/ref_patch.npz
+  python scripts/contact/terrain/foot_offset_check.py ref --out runs/foot_offset/ref_patch.npz
+  python scripts/contact/terrain/foot_offset_check.py run --ref runs/foot_offset/ref_patch.npz
 """
 import argparse
 import json

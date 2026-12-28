@@ -37,8 +37,8 @@ Commands (one engine library per process):
   time     (JAX) forward and forward + backward per control step at --nworld worlds, interleaved rounds: --fric
            (0: the plain G1 build; >0 the frictionloss build), --terrain (the G1 terrain fixture)
 
-  PYTHONPATH=src python scripts/forest/floss_check.py fwd --out runs/floss/fwd.json
-  PYTHONPATH=src python scripts/forest/floss_check.py fd --substeps 4 --out runs/floss/fd4.json
+  PYTHONPATH=src python scripts/components/joints/floss_check.py fwd --out runs/floss/fwd.json
+  PYTHONPATH=src python scripts/components/joints/floss_check.py fd --substeps 4 --out runs/floss/fd4.json
 """
 import argparse
 import json

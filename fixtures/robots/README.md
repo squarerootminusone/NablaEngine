@@ -64,7 +64,7 @@ weight changes (`geom_invweight` false), so `spot_arm` takes `--invweight conver
 
 ## Microduck
 
-Pollen Robotics' Microduck, the robot the BAM servo model (`init(actuator="bam")`, `docs/actuators.md`) is for: 20 dofs,
+Pollen Robotics' Microduck: 20 dofs,
 14 Dynamixel XL330 servos. One model, `microduck/microduck_spheres4.{xml,json}`, instead of a `<r>_flat` with
 `ref.npz` (not in `results.json` / `regress.py` yet):
 

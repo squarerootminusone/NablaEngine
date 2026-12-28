@@ -14,7 +14,7 @@ force along the slide at the engine's own finger position. Then one step's VJP a
 the contact's outward normal, b on the bore; stiffness KMODE), the fingers share them: numpy solves the modes' equilibrium
 with every contact (also those only the bulge closes, within the roll's margin) and the modes are gated as well.
 
-  [DK_SOFT_JOINT=1] PYTHONPATH=src python scripts/tube_check.py --out runs/tube.json [--modes 1]
+  [DK_SOFT_JOINT=1] PYTHONPATH=src python scripts/components/bodies/tube_check.py --out runs/tube.json [--modes 1]
 Exit 0 when every gate passes (GATE_F share of the largest finger force, GATE_GRAD the median relative VJP error).
 """
 import argparse

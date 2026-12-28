@@ -295,23 +295,3 @@ def default_rows():
         kind = k.split("_", 1)[0]
         out[k] = np.array(getattr(m, k)[PROBE_ROW[kind]], copy=True)
     return out
-
-
-def option_default(name):
-    """MuJoCo's default of the option opt.<name> (the probe model's, compiled by the installed MuJoCo)."""
-    v = getattr(_probe().opt, name)
-    return v.item() if isinstance(v, np.generic) else v
-
-
-def non_default(m, name, defaults=None):
-    """Row indices of m's field `name` (kind default) that differ from the compile default (world body row 0 not
-    counted: it has no inertial or joint attributes)."""
-    d = (defaults or default_rows())[name]
-    a = np.asarray(getattr(m, name))
-    if a.size == 0:
-        return []
-    rows = a.reshape(len(a), -1) != d.reshape(1, -1)
-    bad = np.flatnonzero(rows.any(axis=1))
-    if name.startswith("body_"):
-        bad = bad[bad > 0]
-    return [int(i) for i in bad]

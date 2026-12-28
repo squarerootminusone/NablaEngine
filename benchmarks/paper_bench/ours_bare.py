@@ -39,7 +39,7 @@ def main():
     try:
         sj = raw / f"ours_bare_step_{a.corpus}.json"
         sweep = ",".join(["0"] * (C.ROUNDS))
-        cmd = [sys.executable, str(C.REPO / "scripts" / "engine_step_check.py"), "--corpus", a.corpus, "--nworld",
+        cmd = [sys.executable, str(C.REPO / "scripts" / "engine" / "engine_step_check.py"), "--corpus", a.corpus, "--nworld",
                str(a.nworld), "--iterations", str(a.iterations), "--substeps", "4", "--check", "64", "--reps",
                str(reps), "--tape", "--sweep-blocks-per-sm", sweep, "--timeout", str(a.timeout), "--out", str(sj)]
         env = dict(os.environ, DK_FIXTURES=str(C.FIXTURES))

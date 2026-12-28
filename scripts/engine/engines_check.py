@@ -6,7 +6,7 @@
               joint limit and noslip none; a mixed solref, refsafe off below 2 h and the contact override T13, the
               elliptic cone with solreffriction T14); a condim-6 pair made by envs.convert from contype contacts
               raises H17, and convert.to_engine(condim6_to=3) clears it (RuntimeWarning, a note); the joint-equality
-              gripper scripts/eq/models/u1_gripper.xml has no errors, nor its copy with a connect equality, with a fixed
+              gripper scripts/components/equality/models/u1_gripper.xml has no errors, nor its copy with a connect equality, with a fixed
               tendon (limit, stiffness, damping, armature) or a tendon equality; its copies with a connect inactive at
               build or a weld equality raise H25e, a mixed solref T13 (direct solrefs on the equality, a tendon limit
               and a tendon equality none), with noslip T9, with tendon frictionloss H25t, a
@@ -21,7 +21,7 @@
               naming the code, and $DK_ALLOW_UNSUPPORTED=<code> turns it into a RuntimeWarning; the size limits:
               hinge-chain models with nv 65 / 66 bodies and nv 127 / 128 bodies have no errors and no warnings, nv
               128 / 129 bodies raises T1, nv 129 H4, nv 130 / 131 bodies both, and the nb128 unit scene
-              (scripts/collision/models/nb128_snake.xml, nv 126, 112 bodies) has no errors and no warnings; a hinge
+              (scripts/contact/shapes/models/nb128_snake.xml, nv 126, 112 bodies) has no errors and no warnings; a hinge
               chain of 41 links (40 hinge ancestors) has none, of 42 links T4; two free-root chains touching at
               their tips with a contact support of 32 dofs none, of 33 T11; contact margins (forest_engine.margin,
               margin_convex): a margin (and gap) on the arm scene's plane-box, plane-capsule or box-box pair (a
@@ -52,7 +52,7 @@
   sass        (opt-in: --sections ...,sass) an audit of the generated SASS that needs a module outside this release;
               without it the section reports itself unavailable (not passed)
 
-  PYTHONPATH=src JAX_PLATFORMS=cpu python scripts/engines_check.py [--out engines_check.json]
+  PYTHONPATH=src JAX_PLATFORMS=cpu python scripts/engine/engines_check.py [--out engines_check.json]
 """
 import argparse
 import gc

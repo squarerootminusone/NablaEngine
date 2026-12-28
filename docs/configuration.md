@@ -22,7 +22,6 @@ knobs. There are two kinds of `DK_*` knobs:
 | `DK_BUILD_JOBS` | CPU count, at most one per 3 GB of available host memory | parallel nvcc / ptxas units of a library build; lower it if a build is killed for lack of host memory | no |
 | `DK_CACHE_DIR` | `$XDG_CACHE_HOME/nablaengine`, else `~/.cache/nablaengine` | where built libraries are kept (never pruned) | no |
 | `XDG_CACHE_HOME` | `~/.cache` | see `DK_CACHE_DIR` | no |
-| `DK_TORCH_ARTIFACT` | the cache's `torch_<arch>_current.json` | PyTorch artifact to load | no |
 | `CUDA_VISIBLE_DEVICES` | all GPUs | GPUs a process uses; `DK_ARCH` follows the first | no (one GPU type) |
 | `DK_FIXTURES` | `<checkout>/fixtures/mjlab`, else the packaged copy (model only) | fixtures directory (default model and references) | selects data |
 | `DK_BENCH_DATA` | `<checkout>/benchmarks/data`, else the packaged copy (`mf_s0` only) | where benchmark state sets are read from | selects data |
@@ -45,9 +44,7 @@ knobs. There are two kinds of `DK_*` knobs:
 | `DK_ALLOW_UNSUPPORTED` | unset | comma-separated capability codes (or `all`) turned into warnings; the result is no longer MuJoCo's physics | yes, for the models it lets through |
 | `DK_DEFER_BOX` | `0` | forest: `1` computes box-box and capsule-box pairs in the deferred collision kernel | yes (contact order) |
 | `DK_ENVS_CUDA_FK` | `0` | `nablaengine.envs` (JAX): `1` runs forward & backward kinematics via `jax_ffi.kinematics` (`dq_kinematics` / `dk_kin`) instead of the pure-JAX body loop | rounding |
-| `DK_ENVS_FK` | `auto` | PyTorch envs kinematics form: `batched`, `bodies`, `auto` | rounding |
 | `DK_CCD_NT` | `4` | tangents per pass in the native-CCD contact VJP: 1, 2, 3, 4, 6 or 12; larger is faster and uses more local memory | n > 1: rounding |
-| `DK_TREE_CHOL_EMIT` (experimental) | `straight` | form of the tree engine's `DK_TREE_CHOL` code: `straight`, or `recip` (reciprocal pivots) | `straight`: no; `recip`: rounding |
 | `DK_FOREST_CHOL_BLK` | `auto` | register-blocked Cholesky for forest models: `auto` with 49-64 dofs, `1` with 44-64, `0` off (faster from 44 dofs on V100, at 64 on GH200) | 49-64 dofs: no; 44-48: rounding |
 | `DK_FP64` | `0` | `1`: the whole engine in float64 (`forest_engine.fp64`; the JAX side needs `jax_enable_x64`). Set it explicitly: older engines (`legacy/p2p*`) default to float64 | yes |
 | `DK_ANCHOR` | unset | stiffness k > 0: friction anchors (a position term on tangential and torsional rows, `forest_engine.anchor`); needs an elliptic-cone float32 build | yes |
@@ -56,7 +53,6 @@ knobs. There are two kinds of `DK_*` knobs:
 | `DK_HSCALE` | unset | `1`: a step length per world (`forest_engine.hscale`; the friction input's last word scales the step) | yes (per world) |
 | `DK_FOREST_CONTACT_COOP` | `1` | cooperative VJP passes for box-box and cylinder contacts in the forest adjoint; `0`: the text unchanged | no |
 | `DK_ADJ_GEOM_POOL` | `0` | `1`: box-box and sphere/capsule-box dual passes pooled into standalone kernels (`k_agp_prep`, `k_agp_bb`, `k_agp_cb`) before `k_adjoint`, stripping them from `k_adjoint`'s call graph | no |
-| `DK_TREE_CHOL` | `0` | the tree-sparse Cholesky mode a PyTorch artifact was made with; a different value at load time is refused | rounding |
 | `DK_FFI_CMDBUF` | `1` (`0` with `DK_ANCHOR` or BAM actuators) | `1`: FFI handlers XLA may record into command buffers (CUDA graphs); constants upload eagerly per device | no |
 | `DK_ENVS_REUSE_FRAMES` | `1` | `nablaengine.envs`: reuse frame buffers between steps; `0` allocates each step | no |
 
@@ -118,7 +114,7 @@ Setting one to anything but the value of the code that was kept makes `init()` r
 | `DK_FOREST_HESS_UNROLL`, `DK_FOREST_CHOL_REG` | per-run overrides of the sm_90 defaults (the defaults stay) |
 | `DK_MIDPHASE` | the collision mid-phase (bounding spheres per body and group in front of the broad phase; experimental, nothing enabled it) |
 | `DK_NV128_REUSE` | Newton factor re-use beyond 64 dofs (never measured faster) |
-| `DK_CONTACT_ROLL=2`, `DK_TREE_CHOL_EMIT=tables` | the rounding-changing roll of every copy; the table form of the tree factor |
+| `DK_CONTACT_ROLL=2` | the rounding-changing roll of every copy |
 | `DK_FOREST_CHOL_WIDE=0`, `DK_FOREST_CCD_COOP=0`, `DK_FOREST_FREE_GYRO=0` | sm_90 hold-backs of the wide Cholesky, the cooperative box-box CCD VJP and the free-body gyroscopic block (on everywhere since P2P's defaults) |
 | `DK_CCD_DOUBLE=0` | the convex collision routine (GJK / EPA) in float32 in a float32 build (now always float64, as MuJoCo C) |
 | `DK_SORT_CONTACTS=0` | the fused forward's contacts in the order its lanes found them (now always sorted by pair and slot) |

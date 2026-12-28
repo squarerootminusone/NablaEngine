@@ -1,6 +1,6 @@
 <!-- Two slide fingers (position servos, gravity compensated) holding a free box (0.1 m cube, 1 kg) above the floor:
      sticking friction under gravity. Explicit contact pairs, pyramidal cone, implicitfast; the noslip pass is set by
-     scripts/noslip/noslip_check.py (opt.noslip_iterations). -->
+     scripts/contact/friction/noslip_check.py (opt.noslip_iterations). -->
 <mujoco model="noslip_grip">
   <option timestep="0.002" integrator="implicitfast" cone="pyramidal" iterations="50"/>
   <default><geom contype="0" conaffinity="0"/></default>

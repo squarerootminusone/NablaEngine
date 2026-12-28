@@ -1,4 +1,4 @@
-<!-- Spatial tendon unit scenes (forest_engine.spatial; scripts/forest/spatial_check.py): a 4-dof arm (hinge, hinge,
+<!-- Spatial tendon unit scenes (forest_engine.spatial; scripts/components/tendons/spatial_check.py): a 4-dof arm (hinge, hinge,
      slide, hinge with different axes) on a fixed base, contacts off. The tendon / actuator blocks are the scenes'
      (spatial_check.SCENES); this file is the arm with the sites and wrap geoms they use: world sites, sites on every
      link, a sphere and a cylinder at the elbow (the cylinder's axis along the elbow's hinge), side sites outside and

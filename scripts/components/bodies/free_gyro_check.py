@@ -13,8 +13,8 @@ One engine library per process: one scene per run (--scene), or --all (subproces
   fd    the VJP of gq . qpos' + gv . qvel' (exact mode: clamp_kv 1, normal 0) in (qpos tangent, qvel) against MuJoCo C
         central differences (eps 1e-6; tolerance 1e-12, 200 iterations)
 
-  PYTHONPATH=src python scripts/forest/free_gyro_check.py fwd --all --mjw-python <venv>/bin/python --out runs/free_gyro/fwd.json
-  PYTHONPATH=src python scripts/forest/free_gyro_check.py fd --all --out runs/free_gyro/fd.json
+  PYTHONPATH=src python scripts/components/bodies/free_gyro_check.py fwd --all --mjw-python <venv>/bin/python --out runs/free_gyro/fwd.json
+  PYTHONPATH=src python scripts/components/bodies/free_gyro_check.py fd --all --out runs/free_gyro/fd.json
 
 Exit status 1 when a median exceeds its bound (fwd: engine vs MuJoCo C 1e-5; fd: 1e-4).
 """
@@ -26,7 +26,7 @@ import numpy as np
 
 REPO = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(REPO / "scripts"))
-sys.path.insert(0, str(REPO / "scripts" / "eq"))
+sys.path.insert(0, str(REPO / "scripts" / "components" / "equality"))
 import _check_util as _cu
 import connect_check as cc
 import connect_grad as cg

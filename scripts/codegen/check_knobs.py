@@ -1,7 +1,7 @@
 """Every DK_* environment variable the engine reads is a knob (nablaengine.config.KNOBS) and has a row in
 docs/configuration.md; every knob is still read somewhere. Static (AST), CPU only; run by CI.
 
-  python scripts/check_knobs.py        # exit 1 on a problem
+  python scripts/codegen/check_knobs.py        # exit 1 on a problem
 """
 
 import ast

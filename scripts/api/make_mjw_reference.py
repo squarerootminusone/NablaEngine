@@ -22,13 +22,13 @@ load_contacts reads):
 MuJoCo Warp's atomics make a rerun differ in the last bits, so a regenerated file is not byte-identical; the forward
 checks compare with tolerances (scripts/engine/engine_step_check.py --gate).
 
-  PYTHONPATH=. <mjw-native python> scripts/make_mjw_reference.py --corpora mf_s0,mf_s1
+  PYTHONPATH=. <mjw-native python> scripts/api/make_mjw_reference.py --corpora mf_s0,mf_s1
 
 --model MODEL.mjb with --name: the same reference on another binary of the corpus's model, e.g. MuJoCo 4.0's, which
 cannot load the 3.17 binary;
 the file then records that model's path and sha256, and the corpus's model sha256 is not checked.
 
-  PYTHONPATH=. <mujoco 4.0 python> scripts/make_mjw_reference.py --model g1_train_mj4.mjb \
+  PYTHONPATH=. <mujoco 4.0 python> scripts/api/make_mjw_reference.py --model g1_train_mj4.mjb \
       --name "mjw400_{corpus}.npz"
 """
 

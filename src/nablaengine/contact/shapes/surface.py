@@ -179,7 +179,7 @@ _HOST = (
      "  if (nt) surf_ccd(nt, g1, t1, g.gx[g1], g.gq[g1], g2, g.gx[g2], g.gq[g2], o);\n"
      "  else if (t2 == 3) box_pair(g1, t1, g.gx[g1], g.gq[g1], g2, g.gx[g2], g.gq[g2], o);\n"),
     ("k_ccd, (cvcap + 63) / 64, 64 * CVQ_N,", "k_ccd, (cvcap + 63) / 64 * ((4 * CVQ_N + 5) / (2 * CVQ_N)), 64 * CVQ_N,"),  # (8 warps a world for the last queue)
-    ("#ifndef CCD_WARPS\n", "#ifndef SURF_WARPS\n#define SURF_WARPS 12  // warps per SM that the smooth surfaces' pairs are spread over\n#endif\n#ifndef CCD_WARPS\n"),
+    ("#ifndef CCD_WARPS\n", "#ifndef SURF_WARPS\n#define SURF_WARPS 6  // warps per SM that the smooth surfaces' pairs are spread over\n#endif\n#ifndef CCD_WARPS\n"),
 )
 
 

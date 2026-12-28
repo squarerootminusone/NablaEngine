@@ -47,6 +47,15 @@ __device__ __forceinline__ bool surf_beyond(surf_c c, const float* x, float r) {
   const int u = min((int)SM(SA(a, 1.f), 0.5f * SURF_DIRS), SURF_DIRS - 1), v = min((int)SM(SA(b, 1.f), 0.5f * SURF_DIRS), SURF_DIRS - 1);
   return SF(-r, __fsqrt_rn(l), l) > SM(SM(c_surfr[c_surf[c].reach + u * SURF_DIRS + v], 1e-5f), n);
 }
+// the 27 grid values around node i, all loaded before the first is used: one wait for memory instead of nine
+__device__ __forceinline__ void surf_read(const SurfLink& G, const int* i, float (*q)[3]) {
+  const int m = G.at + ((i[0] - 1) * G.ny + i[1] - 1) * G.nz + i[2] - 1;
+#pragma unroll
+  for (int a = 0; a < 9; a++) {
+    const short* p = c_surfg + (m + (a / 3 * G.ny + a % 3) * G.nz);
+    q[a][0] = p[0]; q[a][1] = p[1]; q[a][2] = p[2];
+  }
+}
 
 // (no array below is indexed by a number known only at run time, and no address leaves a function that is not inlined: such
 // arrays would live in memory)
@@ -66,7 +75,8 @@ __device__ __forceinline__ float surf_at(const SurfLink& G, const float* x, floa
     w[k][0] = SM(0.5f, SM(a, a)); w[k][1] = SF(-t, t, 0.75f); w[k][2] = SM(0.5f, SM(b, b));
     d[k][0] = -a; d[k][1] = SM(-2.f, t); d[k][2] = b;
   }
-  const short* p = c_surfg + G.at + ((i[0] - 1) * n[1] + i[1] - 1) * n[2] + i[2] - 1;
+  float q[9][3];
+  surf_read(G, i, q);
   float v = 0.f, s[9] = {0.f, 0.f, 0.f, 0.f, 0.f, 0.f, 0.f, 0.f, 0.f};
   const float dd[3] = {1.f, -2.f, 1.f};
 #pragma unroll
@@ -74,8 +84,7 @@ __device__ __forceinline__ float surf_at(const SurfLink& G, const float* x, floa
     float y0 = 0.f, y1 = 0.f, y2 = 0.f, z0 = 0.f, z1 = 0.f, u0 = 0.f;  // over y and z: value; d/dy; d2/dy2; d/dz; d2/dydz; d2/dz2
 #pragma unroll
     for (int b = 0; b < 3; b++) {
-      const short* q = p + (a * n[1] + b) * n[2];
-      const float q0 = q[0], q1 = q[1], q2 = q[2];
+      const float q0 = q[3 * a + b][0], q1 = q[3 * a + b][1], q2 = q[3 * a + b][2];
       const float r0 = SF(q0, w[2][0], SF(q1, w[2][1], SM(q2, w[2][2]))), r1 = SF(q0, d[2][0], SF(q1, d[2][1], SM(q2, d[2][2]))),
                   r2 = SF(-2.f, q1, SA(q0, q2));
       y0 = SF(r0, w[1][b], y0); y1 = SF(r0, d[1][b], y1); y2 = SF(r0, dd[b], y2);
@@ -110,12 +119,15 @@ __device__ __forceinline__ float surf_val(const SurfLink& G, const float* x) {
     const float t = SA(f, -(float)i[k]), a = SA(0.5f, -t), b = SA(0.5f, t);
     w[k][0] = SM(0.5f, SM(a, a)); w[k][1] = SF(-t, t, 0.75f); w[k][2] = SM(0.5f, SM(b, b));
   }
-  const short* p = c_surfg + G.at + ((i[0] - 1) * n[1] + i[1] - 1) * n[2] + i[2] - 1;
+  float q[9][3];
+  surf_read(G, i, q);
+#pragma unroll
   for (int a = 0; a < 3; a++) {
     float y = 0.f;
+#pragma unroll
     for (int b = 0; b < 3; b++) {
-      const short* q = p + (a * n[1] + b) * n[2];
-      y = SF(SF(q[0], w[2][0], SF(q[1], w[2][1], SM(q[2], w[2][2]))), w[1][b], y);
+      const float* r = q[3 * a + b];
+      y = SF(SF(r[0], w[2][0], SF(r[1], w[2][1], SM(r[2], w[2][2]))), w[1][b], y);
     }
     v = SF(y, w[0][a], v);
   }

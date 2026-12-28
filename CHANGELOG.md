@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased: this fork (squarerootminusone/NablaEngine), m0 to m40
+## Unreleased: this fork (squarerootminusone/NablaEngine), m0 to m41
 
 Changes on top of 1.0.5. Each merge on `main` has a tag (`m0`, `m1`, ...) and was checked against MuJoCo C in float64
 (`parity/`) before it was merged; the [status board](https://paulm.ist/NablaEngine/) lists each one's results.
@@ -105,6 +105,9 @@ Fixes:
   and removed dangling `del equality, tendon` in `components/bodies/inertials.py`.
 
 Faster, with bitwise the same results:
+- m41: smooth surfaces read the 27 values around a point of their distance grid with one wait for memory instead of nine
+  (`surf_read`). Same bits, in float32 and float64. G1 with two exact hands, 1,024 worlds: 2 to 2.5% less time per forward
+  control step on four hand models, 0.7 to 1.1% per training update; Play2Perfect with one hand: 0.1 to 0.8%.
 - m40: the dynamics queries (`queries.dynamics`: mass matrix, Jacobians, kinematics) can be recorded into XLA's CUDA
   graphs. A training loop that called them left the graph at every step. Same results (706 of 706 logged values of 60
   updates). With `DK_ENVS_CUDA_FK=1` (the tasks' kinematics from the engine) a G1 with two hands trains at 366 instead of

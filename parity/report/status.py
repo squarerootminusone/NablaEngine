@@ -238,6 +238,12 @@ CHANGES = [
          now="These calls are recorded into the graph too. A G1 with two hands that takes its body positions from the engine "
              "(DK_ENVS_CUDA_FK=1) trains at 366 instead of 385 ms per update on a GH200, with the same results bit for bit",
          grad="Neither the simulation nor its gradient changed, so the check against MuJoCo C stands"),
+    dict(tag="m41", name="One wait per grid read", applies="smooth surfaces",
+         before="To find the distance to a hand's surface the engine reads 27 neighbouring values of a grid. It waited for memory "
+                "after every three",
+         now="It asks for all 27 first and waits once. G1 with two exact hands: 2 to 2.5% less time per forward control step on "
+             "four hand models, about 1% per training update; Play2Perfect with one hand 0.1 to 0.8%",
+         grad="Same results and gradients bit for bit, in float32 and float64. The code of models without smooth surfaces is unchanged"),
 ]
 
 # Open upgrade directions: (direction, metric key, metric label, status, next step). Metrics come from tracker.json.

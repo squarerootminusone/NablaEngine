@@ -142,6 +142,7 @@ grep -n 'custom_call_target="dk' /tmp/hlo/*gpu_after_optimizations.txt     # the
 | `pad` fusions that write one array per joint | slices `x[:, i]` in a Python loop; each one's gradient is a padded array | `envs/kin.py`, m39: split once |
 | a small `input_reduce` kernel that takes long | XLA computes the rows inside the sum over them, on one block | NablaPO: `optimization_barrier` before the sum |
 | idle GPU while the host waits in `cuMemcpyDtoHAsync` | values copied one by one, or a traced condition read by the host | NablaPO `to_host`, static arguments |
+| `long_scoreboard` on one line that loads and at once uses, in a short loop | the loop is not unrolled: one wait per iteration | m41: 27 grid values with one wait instead of nine |
 | few active lanes and `no_instructions` | lanes claim slots one by one | m34, workspace slots |
 | two kernels that could overlap | a stream or dependency too strict | m33, `k_pre` beside `k_ccd` |
 
@@ -151,7 +152,9 @@ A speed change must not change results; one that does is a change of the method 
 
 - Engine: hash the outputs and gradients on recorded states, before and after, at 1,024 and 4,096 worlds.
 - Training: XLA picks matrix product kernels by timing them, so two compiles of the same program can differ in the last
-  bits. Compare with `--xla_gpu_autotune_level=0`: then every logged value must be equal. (Slower, so not for timing.
+  bits. Compare with `--xla_gpu_autotune_level=0`: then every logged value must be equal. (Slower, but both
+  runs then follow the same trajectory: the fairest timing of a small engine change. With autotuning, two runs of the
+  same program drifted up to 4% apart in time.
   JAX 0.12.2 can also save and reload the choices, `--xla_dump_autotune_cache_to` and `--xla_load_autotune_cache_from`;
   not tried here.)
 - Moving code can change which multiply and add nvcc fuses. Compare even when only the order of functions changed.
@@ -197,7 +200,7 @@ the rest of `substep_post` 7%, `matvec` 5% (62% of it waiting for instructions),
 
 The other kernels, by the same measure (6 to 8 warps per SM in all of them, so none is short of throughput):
 
-- `k_ccd`: reading the surface grids 49% (`surf_at`, `surf_val`), with 6 to 9 of 32 lanes active: 4 lanes search a pair
+- `k_ccd` (before m41): reading the surface grids 49% (`surf_at`, `surf_val`), with 6 to 9 of 32 lanes active: 4 lanes search a pair
   together, and lanes whose walk has ended wait for the longest one.
 - `k_pre`: Cholesky factor of the mass matrix 34%, waiting for global memory 33%.
 - `k_pre_a`: which pairs are near (`collide_pair`, `surf_reach`, `surf_apart`, `obb_separated`) 44%, on 5 to 13 lanes;
@@ -248,6 +251,11 @@ G1 with two hands, 1,024 worlds, GH200, 28 December 2026:
 | arms side by side for the mass matrix of `k_pre` only | same bits, 0.2 to 0.4% faster: `k_pre` runs beside `k_ccd` |
 | the block Cholesky alone with such a loop | same bits, between 0.5% faster and 1.2% slower |
 | fingers eliminated side by side, fingertips first | not built: a contact ties two fingers together in 36 to 90% of the worlds and in 74 to 97% of the slowest 1%, and those need the full factor |
+| fewer pairs of two hand surfaces per warp in `k_ccd` (4 lanes search a pair; 4, 2 or 1 instead of 8 pairs a warp), so that a warp waits for fewer slow ones | same bits, slower on all four hands: 13 to 18% per forward control step with 4 pairs, 40 to 58% with 2. The number of warps counts, not the slowest pair |
+| surface grids in bricks of 4 x 4 x 4 values, one cache line each | same bits, 5 to 12% slower per forward control step, though a point then touches 3 lines instead of 9: the 27 values no longer lie in rows |
+| three neighbouring grid values from two aligned words instead of three shorts | same bits, 0 to 1% faster, against 2 to 2.5% for the plain loads of m41 |
+| a surface's seed points read 2 or 4 at a time, one wait for all | same bits, 3 to 5% and 8 to 11% slower than one at a time |
+| the triangles `L = M` and the tape's `L` copied with 8 loads to a wait | same bits, between 1% faster and 0.6% slower |
 | `learner.window.remat=false` for the G1 | 1,009 against 391 ms per update (Dex5-S), 894 against 332 (W02), at 26 GB; reason not looked into |
 | two einsums of the reward (`contacts.py`) as sums of products, which XLA can fuse | 385.7 against 387.7 ms per update: noise |
 | the JAX kinematics by tree level (`_fk_batched`) instead of body by body | 408 against 389 ms per update |

@@ -68,7 +68,7 @@ Six rows per active weld between two bodies or two sites: the three of a connect
 relative rotation, scaled by `torquescale`. As in MuJoCo C 3.17, all six share the impedance at the norm of the six
 positions, and the two halves have their own inverse weights. The limits are those of a connect.
 
-Measured (two trees, two sites; Clariden, GH200): one substep's qvel against float64 MuJoCo C, median relative error
+Measured (two trees, two sites; GH200): one substep's qvel against float64 MuJoCo C, median relative error
 4e-7 to 8e-7; gradients over 1, 4 and 16 substeps, median 4e-7 to 5e-6. Check: `scripts/components/equality/connect_check.py`.
 
 A weld to a mocap body: `envs.convert.mocap_to_free(xml)` makes the mocap body a free body of 1e10 kg whose pose sits at

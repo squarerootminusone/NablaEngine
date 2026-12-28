@@ -11,7 +11,6 @@ mode) appended to OUT.
 import argparse
 import json
 import os
-import socket
 import time
 
 import numpy as np
@@ -83,7 +82,7 @@ def main():
                        s_per_window=per, reps=len(ts), first_call_s=first, build_s=build_s,
                        finite=bool(np.all(np.isfinite(np.asarray(res)))), engine=info,
                        peak_gb=(jax.devices()[0].memory_stats() or {}).get("peak_bytes_in_use", 0) / 1e9,
-                       gpu=jax.devices()[0].device_kind, host=socket.gethostname(), cluster="Clariden (CSCS)",
+                       gpu=jax.devices()[0].device_kind,
                        jax=jax.__version__, engine_sha=os.environ.get("ENGINE_SHA"))
             print("RESULT", json.dumps(rec), flush=True)
             with open(a.out, "a") as fh:

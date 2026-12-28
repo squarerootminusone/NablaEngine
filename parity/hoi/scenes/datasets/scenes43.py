@@ -1,7 +1,7 @@
 """Stage 43 scenes: the G1 picks objects up with both hands. Step 4's OMOMO windows of the G1 with Inspire hands that
 start with the object on the floor (pelvis on the servo base, open loop), with step 39's stiff contact and the arm
 servos (shoulder, elbow, wrist) 10 times stiffer at the G1's own torque limits: as written the palms squeeze too little
-to lift most objects (hoi.holdprobe, clariden liftprobe). Only the windows in which MuJoCo C lifts the object at least
+to lift most objects (hoi.holdprobe). Only the windows in which MuJoCo C lifts the object at least
 half as high as the clip are kept (WINDOWS: indices into the object's windows.npz, found with these settings)."""
 import dataclasses
 

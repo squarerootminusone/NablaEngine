@@ -1,7 +1,7 @@
 """Step 39: stiffer contact.  Scenes from every earlier group with every contact pair and geom set to one stiff
 setting of hoi.contactvar (VAR), for MuJoCo C and the engine alike: s39_<base without its step tag>.
 
-The setting comes from the contact-stiffness study of 15 Dec (clariden/cv.sbatch, hoi/cvreport.py): a quarter of the
+The setting comes from the contact-stiffness study of 15 Dec (hoi/cvreport.py): a quarter of the
 scene's timestep (4x the substeps per control step) and a contact time constant of the scene's own timestep."""
 import dataclasses
 

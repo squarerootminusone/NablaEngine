@@ -1,6 +1,5 @@
 {
- "cluster": "Clariden (CSCS), GH200, one GPU per arm",
- "job": "full-4253521",
+ "gpu": "GH200, one per arm",
  "arms": {
   "fork_bones": {
    "engine": {
@@ -380,8 +379,6 @@
    },
    "peak_gb": 0.161480448,
    "gpu": "NVIDIA GH200 120GB",
-   "host": "nid006110",
-   "cluster": "Clariden (CSCS)",
    "jax": "0.12.0.1",
    "engine_sha": "e9aafa14165b"
   },
@@ -408,8 +405,6 @@
    },
    "peak_gb": 1.728859392,
    "gpu": "NVIDIA GH200 120GB",
-   "host": "nid006110",
-   "cluster": "Clariden (CSCS)",
    "jax": "0.12.0.1",
    "engine_sha": "e9aafa14165b"
   },
@@ -436,8 +431,6 @@
    },
    "peak_gb": 1.728859392,
    "gpu": "NVIDIA GH200 120GB",
-   "host": "nid006110",
-   "cluster": "Clariden (CSCS)",
    "jax": "0.12.0.1",
    "engine_sha": "e9aafa14165b"
   },
@@ -464,8 +457,6 @@
    },
    "peak_gb": 6.64622976,
    "gpu": "NVIDIA GH200 120GB",
-   "host": "nid006110",
-   "cluster": "Clariden (CSCS)",
    "jax": "0.12.0.1",
    "engine_sha": "e9aafa14165b"
   },
@@ -492,8 +483,6 @@
    },
    "peak_gb": 0.161480448,
    "gpu": "NVIDIA GH200 120GB",
-   "host": "nid006110",
-   "cluster": "Clariden (CSCS)",
    "jax": "0.12.0.1",
    "engine_sha": "906577d9da71"
   },
@@ -520,8 +509,6 @@
    },
    "peak_gb": 1.728859392,
    "gpu": "NVIDIA GH200 120GB",
-   "host": "nid006110",
-   "cluster": "Clariden (CSCS)",
    "jax": "0.12.0.1",
    "engine_sha": "906577d9da71"
   },
@@ -548,8 +535,6 @@
    },
    "peak_gb": 1.728859392,
    "gpu": "NVIDIA GH200 120GB",
-   "host": "nid006110",
-   "cluster": "Clariden (CSCS)",
    "jax": "0.12.0.1",
    "engine_sha": "906577d9da71"
   },
@@ -576,8 +561,6 @@
    },
    "peak_gb": 6.64622976,
    "gpu": "NVIDIA GH200 120GB",
-   "host": "nid006110",
-   "cluster": "Clariden (CSCS)",
    "jax": "0.12.0.1",
    "engine_sha": "906577d9da71"
   }

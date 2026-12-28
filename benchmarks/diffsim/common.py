@@ -6,7 +6,6 @@ squared velocities at the end) with respect to all H x nu controls of every worl
 """
 import json
 import os
-import socket
 import subprocess
 import time
 from pathlib import Path
@@ -91,7 +90,7 @@ def timeit(call, sync, min_reps=10, min_s=5.0, max_reps=500):
 def record(out, sim, mode, B, first, per_call, ts, **extra):
     r = dict(sim=sim, mode=mode, worlds=B, horizon=H, steps_per_s=B * H / per_call, s_per_call=per_call,
              s_per_call_min=float(np.min(ts)), s_per_call_max=float(np.max(ts)), reps=len(ts), first_call_s=first,
-             gpu_mem_mb=gpu_mem_mb(), host=socket.gethostname(), cluster=os.environ.get("BENCH_CLUSTER", socket.gethostname()), **extra)
+             gpu_mem_mb=gpu_mem_mb(), machine=os.environ.get("BENCH_MACHINE", ""), **extra)
     print("RESULT " + json.dumps(r), flush=True)
     if out:
         with open(out, "a") as f:
@@ -101,7 +100,7 @@ def record(out, sim, mode, B, first, per_call, ts, **extra):
 
 def fail(out, sim, mode, B, err, **extra):
     r = dict(sim=sim, mode=mode, worlds=B, horizon=H, error=f"{type(err).__name__}: {err}"[:2000],
-             host=socket.gethostname(), cluster=os.environ.get("BENCH_CLUSTER", socket.gethostname()), **extra)
+             machine=os.environ.get("BENCH_MACHINE", ""), **extra)
     print("RESULT " + json.dumps(r), flush=True)
     if out:
         with open(out, "a") as f:

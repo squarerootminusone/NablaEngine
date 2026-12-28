@@ -1,5 +1,4 @@
 {
- "cluster": "Clariden (CSCS)",
  "gpu": "NVIDIA GH200 (96 GB), one per simulator",
  "scene": "p2p_sharpa_iiwa.xml: Play2Perfect's Sharpa hand on a KUKA iiwa 14, one tool, 6.67 ms step, 10 solver iterations, pyramidal cone, 37 qpos / 36 dofs / 30 servos",
  "step": "one physics step of one world",
@@ -1966,63 +1965,63 @@
    "mode": "fwd",
    "worlds": 64,
    "first_result_s": 17.8,
-   "source": "smoke_4248588.jsonl"
+   "source": "smoke_1.jsonl"
   },
   {
    "sim": "MuJoCo Warp",
    "mode": "fwd",
    "worlds": 64,
    "first_result_s": 24.0,
-   "source": "smoke_4248588.jsonl"
+   "source": "smoke_1.jsonl"
   },
   {
    "sim": "Genesis",
    "mode": "fwd",
    "worlds": 64,
    "first_result_s": 68.6,
-   "source": "smoke_4248588.jsonl"
+   "source": "smoke_1.jsonl"
   },
   {
    "sim": "MJX",
    "mode": "grad",
    "worlds": 64,
    "first_result_s": 56.2,
-   "source": "smoke_4248588.jsonl"
+   "source": "smoke_1.jsonl"
   },
   {
    "sim": "Newton",
    "mode": "fwd",
    "worlds": 64,
    "first_result_s": 23.3,
-   "source": "smoke_4248588.jsonl"
+   "source": "smoke_1.jsonl"
   },
   {
    "sim": "Newton",
    "mode": "grad",
    "worlds": 64,
    "first_result_s": 12.4,
-   "source": "smoke_4248588.jsonl"
+   "source": "smoke_1.jsonl"
   },
   {
    "sim": "NablaEngine",
    "mode": "fwd",
    "worlds": 64,
    "first_result_s": 16.2,
-   "source": "smoke_4248610.jsonl"
+   "source": "smoke_2.jsonl"
   },
   {
    "sim": "NablaEngine",
    "mode": "grad",
    "worlds": 64,
    "first_result_s": 1.6,
-   "source": "smoke_4248610.jsonl"
+   "source": "smoke_2.jsonl"
   },
   {
    "sim": "Genesis",
    "mode": "grad",
    "worlds": 64,
    "first_result_s": 108.9,
-   "source": "smoke_4248610.jsonl"
+   "source": "smoke_2.jsonl"
   }
  ]
 }

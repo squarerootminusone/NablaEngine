@@ -26,7 +26,7 @@ dt is the model's timestep; "2dt" time constants sit at MuJoCo's stability limit
   F7i30, F7i100, F7i300   F7 with impratio 30, 100, 300 (the hand and G1 scenes use 10): stiffer friction rows against
        grasp slip
   F7z05, F7z075, F7z125   F7 with damping ratio 0.5, 0.75, 1.25 (with F7 = 1, F8 = 1.5): the bounce against damping
-       curve (clariden/bounce.sbatch), to pick a material's restitution
+       curve, to pick a material's restitution
   F8   F7 with damping ratio 1.5, F9 with 2.5 (direct form): at tc = 4 small steps, B dt = ratio / 2, so both stay
        below or near the B dt ~ 1 limit that broke F4/F5; meant to cut F7's bounce of 0.2-0.36
 """

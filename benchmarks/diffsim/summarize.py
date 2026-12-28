@@ -1,7 +1,7 @@
-"""Summary of the runs (results/*.jsonl, one line per process) as results/clariden_gh200.json.
+"""Summary of the runs (results/*.jsonl, one line per process) as results/gh200.json.
 
-  python summarize.py results/full_4248630.jsonl results/extra_4249010.jsonl results/upstream_4253108.jsonl \
-      results/mjwpr_4253328.jsonl results/kv_4253635.jsonl results/mjwpo_4254686.jsonl --cold results/smoke_*.jsonl
+  python summarize.py results/full.jsonl results/extra.jsonl results/upstream.jsonl \
+      results/mjwpr.jsonl results/kv.jsonl results/mjwpo.jsonl --cold results/smoke_*.jsonl
 
 Per simulator, world count and mode: steps/s, the time to the first result (setup: kernel build or model upload, plus
 the first call with its compilation), GPU memory, and the plausibility check. --cold: earlier runs whose first
@@ -22,10 +22,10 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("full", nargs="+", help="the runs to report (later files add simulators)")
     ap.add_argument("--cold", nargs="*", default=[])
-    ap.add_argument("--out", default=str(Path(__file__).parent / "results" / "clariden_gh200.json"))
+    ap.add_argument("--out", default=str(Path(__file__).parent / "results" / "gh200.json"))
     a = ap.parse_args()
     rows = [json.loads(l) for f in a.full for l in open(f)]
-    out = {"cluster": "Clariden (CSCS)", "gpu": "NVIDIA GH200 (96 GB), one per simulator",
+    out = {"gpu": "NVIDIA GH200 (96 GB), one per simulator",
            "scene": "p2p_sharpa_iiwa.xml: Play2Perfect's Sharpa hand on a KUKA iiwa 14, one tool, 6.67 ms step, "
                     "10 solver iterations, pyramidal cone, 37 qpos / 36 dofs / 30 servos",
            "step": "one physics step of one world", "horizon": 16, "precision": "float32", "runs": []}

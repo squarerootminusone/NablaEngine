@@ -1,7 +1,7 @@
-"""Summarize one job's output directory (OUT/<engine>_<data>/ from clariden/mimic.sbatch) into results JSON and a
+"""Summarize one job's output directory (OUT/<engine>_<data>/ from one node's run) into results JSON and a
 markdown table.
 
-  python summarize.py OUT results/clariden_gh200.json "LAFAN1 9 min, BONES-SEED 15 min"
+  python summarize.py OUT results/gh200.json "LAFAN1 9 min, BONES-SEED 15 min"
 
 Per arm: the engine identity and the motion library's hash (run.jsonl), seconds per update and environment steps per
 second after the first 20 updates (log.jsonl: wall clock of the training updates, evaluation excluded), the
@@ -70,7 +70,7 @@ def arm(d, data):
 
 def main():
     root, dst = Path(sys.argv[1]), Path(sys.argv[2])
-    R = {"cluster": "Clariden (CSCS), GH200, one GPU per arm", "job": root.name, "arms": {},
+    R = {"gpu": "GH200, one per arm", "arms": {},
          "budget": sys.argv[3] if len(sys.argv) > 3 else "", "clips": {}, "bench": jl(root / "bench_g1.jsonl")}
     for d in sorted(p for p in root.iterdir() if p.is_dir()):
         data = d.name.split("_", 1)[1]

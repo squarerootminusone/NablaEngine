@@ -5,7 +5,7 @@
  "fp64": true,
  "worlds": 16,
  "mode": "validate",
- "cluster": "clariden",
+ "machine": "GH200 node",
  "steps": {
   "38": {
    "scenes": 5,

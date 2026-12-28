@@ -249,7 +249,7 @@ CHANGES = [
 # Open upgrade directions: (direction, metric key, metric label, status, next step). Metrics come from tracker.json.
 OPEN = [
     ("G1 gradient against upstream 1.0.5", "0.92×", "this fork's forward + backward on ∇Mimic's G1 against upstream "
-     "1.0.5 (1.35 vs 1.47 M steps/s at 8,192 worlds, 1.19 vs 1.31 at 2,048; Clariden GH200, benchmarks/mimic); the "
+     "1.0.5 (1.35 vs 1.47 M steps/s at 8,192 worlds, 1.19 vs 1.31 at 2,048; GH200, benchmarks/mimic); the "
      "forward is equal (2.55 vs 2.54 M), training updates 2-3% slower, tracking the same", "open",
      "find which merge since 1.0.5 slows the G1's backward (time each tag m0..m29 on bench_g1.py)"),
     ("Per-world armature on big models", "4", "models over 32 bodies whose per-world armature build fails", "open",
@@ -386,7 +386,7 @@ AUDIT = Path(__file__).with_name("p2p_audit.html")
 
 
 
-DIFFSIM = ROOT / "benchmarks" / "diffsim" / "results" / "clariden_gh200.json"
+DIFFSIM = ROOT / "benchmarks" / "diffsim" / "results" / "gh200.json"
 
 
 def diffsim(w):
@@ -401,7 +401,7 @@ def diffsim(w):
                      and "steps_per_s" in r and all(r.get(k) == v for k, v in kw.items())), None)
     rows = [("NablaEngine", "m28 · P2P speed switches · gradient: exact servo adjoint (clamp_kv=1)", {"clamp_kv": 1},
              None),
-            ("NablaEngine 1.0.5 (upstream)", "upstream (sailab-ai), job 4253108 · gradient: clamp_kv=1", {"clamp_kv": 1},
+            ("NablaEngine 1.0.5 (upstream)", "upstream (sailab-ai) · gradient: clamp_kv=1", {"clamp_kv": 1},
              None),
             ("MuJoCo Warp #1535", "open pull request · analytic backward, checkpointed per step",
              {"cone": "pyramidal", "scene": None},
@@ -414,7 +414,7 @@ def diffsim(w):
     mx = max(r["steps_per_s"] for r in runs if r.get("worlds") == 1024 and "steps_per_s" in r)
     w('<section class="stack" aria-labelledby="h-diffsim"><h2 id="h-diffsim">Against other differentiable simulators</h2>')
     w('<p class="meta">steps per second · 1,024 worlds · float32 on one GH200 per simulator, MuJoCo C in float64 on '
-      'the node\'s CPUs (Clariden) · '
+      'the node\'s CPUs · '
       "Play2Perfect's Sharpa hand and KUKA arm on a tool, 6.67 ms steps, 16-step rollouts · "
       '<code>benchmarks/diffsim</code></p>')
     w('<div class="tkey"><span><i style="background:var(--accent)"></i>forward</span>'
@@ -444,7 +444,7 @@ def diffsim(w):
       "step goes non-finite once contacts are on. "
       "DiffMJX's adaptive integrator and its gradient at 4,096 worlds gave no result within 7 minutes a run. Brax's "
       "generalized pipeline refuses the scene's integrator.</p>")
-    gc = DIFFSIM.parent / "gradcheck_4253635.json"
+    gc = DIFFSIM.parent / "gradcheck_kv.json"
     if gc.exists():
         G = json.loads(gc.read_text())["sims"]
         part = lambda k, n: (f"{n} median cosine {G[k]['fd_cos_median']:.3f}, relative error "
@@ -455,9 +455,9 @@ def diffsim(w):
           'clamp_kv=0 (the default until 26 Dec 2026) is MuJoCo Warp\'s surrogate: it keeps the −kv term of a servo whose force '
           'sits at its limit, '
           f'which the Sharpa\'s servos often do, so it departs by about 10% here ({part("nablaengine", "")[1:]}) at the '
-          'same speed (1.38 M against 1.39 M steps/s with gradients at 1,024 worlds, one node, job 4253635) '
+          'same speed (1.38 M against 1.39 M steps/s with gradients at 1,024 worlds, one node) '
           '(<code>benchmarks/diffsim/gradcheck.py</code>).</p>')
-    gp = DIFFSIM.parent / "gradcheck_4254686.json"
+    gp = DIFFSIM.parent / "gradcheck_mjwpo.json"
     if gp.exists():
         P = json.loads(gp.read_text())["sims"]
         fw = get("MuJoCo Warp, NablaPO patch", "fwd", 1024, scene=None)
@@ -469,7 +469,7 @@ def diffsim(w):
               f'(MuJoCo C\'s derivative is unchanged) its gradient runs at {fmt(gr["steps_per_s"])} steps/s and is '
               f'{100 * P["mjwnablapo"]["fd_rel_err_median"]:.0f}% off MuJoCo C (median cosine '
               f'{P["mjwnablapo"]["fd_cos_median"]:.3f}, mostly at the wrist servo), where the head of #1535 is '
-              f'{100 * P["mjw1535head"]["fd_rel_err_median"]:.1f}% off; so it is not in the chart (job 4254686).</p>')
+              f'{100 * P["mjw1535head"]["fd_rel_err_median"]:.1f}% off; so it is not in the chart.</p>')
     w('<details class="older"><summary>Every run: both world counts, time to the first result, GPU memory</summary>'
       '<div class="scroll"><table><thead><tr><th>Simulator</th><th>Mode</th><th>Worlds</th><th>Steps/s</th>'
       "<th>First result</th><th>GPU memory</th><th>Note</th></tr></thead><tbody>")
@@ -499,7 +499,7 @@ def diffsim(w):
     w("</tbody></table></div></details></section>")
 
 
-MIMIC = ROOT / "benchmarks" / "mimic" / "results" / "clariden_gh200.json"
+MIMIC = ROOT / "benchmarks" / "mimic" / "results" / "gh200.json"
 
 
 def mimic(w):
@@ -511,7 +511,7 @@ def mimic(w):
     target = {"lafan1": "0.866", "bones": "0.95"}
     w('<section class="stack" aria-labelledby="h-mimic"><h2 id="h-mimic">∇Mimic training on upstream 1.0.5 and on this '
       'fork</h2>')
-    w(f'<p class="meta">∇PO 0.1.1 with its own LAFAN1 and BONES-SEED configs, seed 0 · one GH200 per run (Clariden) · '
+    w(f'<p class="meta">∇PO 0.1.1 with its own LAFAN1 and BONES-SEED configs, seed 0 · one GH200 per run · '
       f'{esc(R["budget"])} of training · evaluation in MuJoCo Warp, the same for both · '
       '<code>benchmarks/mimic</code></p>')
     w('<div class="scroll"><table><thead><tr><th>Motions</th><th>Engine</th><th>Seconds per update</th><th>Updates</th>'
@@ -1125,7 +1125,7 @@ def card(r):
             + "".join(f"<dt>{esc(a)}</dt><dd>{esc(b)}</dd>" for a, b in dl) + f"</dl>{note}</div></article>")
 
 
-P2P_CHECKS = {   # parity/clariden/p2p.sbatch's checks (play2perfect tools/p2pcheck.py, float64), newest engine first
+P2P_CHECKS = {   # play2perfect tools/p2pcheck.py's checks (float64), newest engine first
     "s_float": "Play2Perfect's pool objects under the floating Shadow hand",
     "s_arm2": "Play2Perfect's pool objects, the Shadow hand on the KUKA arm",
     "s_lpeg05": "stage 2: an L-peg of two boxes into a socket of five boxes, 0.5 mm clearance per side, the Sharpa hand "
@@ -1152,7 +1152,7 @@ def p2p_checks(w):
         return
     w('<section class="stack" aria-labelledby="h-p2pc"><h2 id="h-p2pc">Play2Perfect scenes against MuJoCo C</h2>')
     w('<p class="meta">float64 · one control step from MuJoCo\'s own trajectory · passes when the engine\'s p99 is within '
-      "3x MuJoCo's own floor (its change from a state nudged by 1e-12) · parity/clariden/p2p.sbatch</p>")
+      "3x MuJoCo's own floor (its change from a state nudged by 1e-12) · play2perfect tools/p2pcheck.py</p>")
     w('<div class="scroll"><table><thead><tr><th>Check</th><th class="l">Scene</th><th>Engine</th>'
       "<th>Object position p99, hand on it (engine / floor)</th><th>Object on the table only</th><th>Gradient</th>"
       "<th>Verdict</th></tr></thead><tbody>")

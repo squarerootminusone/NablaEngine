@@ -1,6 +1,6 @@
 """DiffMJX (Paulus et al., ICLR 2026: github.com/martius-lab/diffmjx) behind the backend interface of hoi.backends.
 
-It runs in its own environment (clariden/env_dmjx.sh): MuJoCo 3.3.1, the MJX fork martius-lab/mujoco@diffmjx,
+It runs in its own environment: MuJoCo 3.3.1, the MJX fork martius-lab/mujoco@diffmjx,
 mjx_diffrax and softjax. The reference "MuJoCo C" of every check in that environment is therefore MuJoCo 3.3.1.
 
   HOI_BACKEND=dmjx            the fork with all its options off (stock MJX 3.3.1)

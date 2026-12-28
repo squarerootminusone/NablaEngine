@@ -7,7 +7,7 @@ and SHA256 in ``assets.sha256``.
 Lookup order for ``find(rel_path)`` / ``resolve(rel_path)``:
   1. Source checkout: ``<checkout>/<rel_path>`` (covers ``--in-place`` checkouts and pre-externalization SHAs).
   2. ``$DK_ASSETS_DIR/<rel_path>`` (explicit offline/cluster cache directory).
-  3. ``$SCRATCH/nablaengine-assets/<rel_path>`` (when ``$SCRATCH`` is set, e.g. CSCS Clariden / EPFL Lyra).
+  3. ``$SCRATCH/nablaengine-assets/<rel_path>`` (when ``$SCRATCH`` is set, as on many clusters).
   4. User cache: ``$XDG_CACHE_HOME/nablaengine/assets/<rel_path>`` (default ``~/.cache/nablaengine/assets``).
   5. Lazy download from HuggingFace (unless ``$DK_ASSETS_OFFLINE=1``), verified against ``assets.sha256`` and
      atomically extracted into the active cache root.

@@ -156,7 +156,7 @@ li{margin:.3rem 0}
 <tr><td>Curriculum</td><td>none</td><td>none (a clearance curriculum from 8 to 0.5 mm was tried and gained nothing)</td><td class="diff"><span class="mute">none</span></td></tr>
 <tr><td>Gradient through contacts</td><td>not used (PPO)</td><td>exact through the part&#x27;s contacts with the fixture (float64 check against finite differences, median error 6e-8); a hand servo at its force limit takes the engine&#x27;s surrogate by default (the exact mode trained the same)</td><td class="diff">PPO needs no gradient</td></tr>
 <tr><td>Results, tight insertion</td><td>after a day: 95% at 4 mm, 92% at 1 mm, 80% at 0.2 mm (success = all goals)</td><td>after 1 h, four runs at update 10,000: inserted 73 to 98% at 0.2 mm, 78 to 99% at 0.5 mm, 83 to 98% at 1 mm, 78 to 98% at 4 mm; with the 0.3 x step sizes 97 to 100% at 0.5 mm over the last 30 min</td><td class="diff">an hour instead of a day; at 4 mm our parts often lean after the release, so the retract counts less often</td></tr>
-<tr><td>Results, the other four tasks</td><td>solved within about 2 to 5 h each (curves only, no numbers in the text)</td><td>scenes built 19 December; 1 h runs from the noisy play policies on Clariden: seed 0 (job 4230291, screwing there with a first thread that a push could slide through), then the box thread and seed 1 (job 4230542)</td><td class="diff">not yet trained</td></tr>
+<tr><td>Results, the other four tasks</td><td>solved within about 2 to 5 h each (curves only, no numbers in the text)</td><td>scenes built 19 December; 1 h runs from the noisy play policies on a GH200: seed 0 (screwing there with a first thread that a push could slide through), then the box thread and seed 1</td><td class="diff">not yet trained</td></tr>
 </tbody>
 </table>
 </div>

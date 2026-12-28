@@ -22,7 +22,7 @@ Both engines read the same files; the summary checks the library hash each run r
 
 ## What is measured
 
-One Clariden node, one GH200 per arm: upstream × LAFAN1, fork × LAFAN1, upstream × BONES-SEED, fork × BONES-SEED, the
+One GH200 node, one GPU per arm: upstream × LAFAN1, fork × LAFAN1, upstream × BONES-SEED, fork × BONES-SEED, the
 same seed (0) and configs, float32, each engine at its defaults (no engine switches).
 
 - **Training**: a fixed training-time budget (LAFAN1 9 minutes, BONES-SEED 15 minutes; ∇PO's trainer stops the clock
@@ -42,10 +42,10 @@ Files: `bench_g1.py`, `bones_seed_subset4096.toml` (copied into ∇PO's `configs
 
 ## Results
 
-Job 4253521, 21 Dec 2026, Clariden (CSCS), one GH200 120GB per run, all four runs on one node at once. Engines:
-upstream 906577d (reports 1.0.5), this fork e9aafa1 (reports 1.0.5+m28). Raw numbers: `results/clariden_gh200.json`.
+21 Dec 2026, one GH200 120GB per run, all four runs on one node at once. Engines:
+upstream 906577d (reports 1.0.5), this fork e9aafa1 (reports 1.0.5+m28). Raw numbers: `results/gh200.json`.
 
-Training, seed 0 (Clariden GH200):
+Training, seed 0 (GH200):
 
 | Motions, budget | Engine | Seconds per update | Env steps/s | Updates | Return at end | Failed clips at end | Target return reached at |
 |---|---|---|---|---|---|---|---|
@@ -54,7 +54,7 @@ Training, seed 0 (Clariden GH200):
 | BONES-SEED, 15 min | upstream | 0.211 | 0.31 M | 3,591 | 0.954 | 0 of 4,096 | 0.95: update 3,000 (12.7 min) |
 | BONES-SEED, 15 min | fork | 0.215 | 0.31 M | 4,119 | 0.957 | 0 of 4,096 | 0.95: update 3,000 (10.8 min) |
 
-Return at the same update (Clariden GH200):
+Return at the same update (GH200):
 
 | Motions | Engine | 500 | 1,000 | 1,500 | 2,000 | 3,000 |
 |---|---|---|---|---|---|---|
@@ -63,7 +63,7 @@ Return at the same update (Clariden GH200):
 | BONES-SEED (4,096 motions) | upstream | | 0.931 | 0.945 | | 0.952 |
 | BONES-SEED (4,096 motions) | fork | | 0.930 | 0.946 | | 0.952 |
 
-Engine alone, million steps per second (Clariden GH200):
+Engine alone, million steps per second (GH200):
 
 | Worlds | Forward, upstream | Forward, fork | With gradient, upstream | With gradient, fork |
 |---|---|---|---|---|

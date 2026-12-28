@@ -1,7 +1,7 @@
 """Stage 44 scenes: drops that bounce like real objects. Step 39's stiff contact (hoi.contactvar F7) with the contact
 damping ratio set per material so that a dropped ball bounces back with the material's measured coefficient of
 restitution (rubber 0.83, hard plastic 0.69, glass 0.66, wood 0.60: ball drops onto a hard floor, hypertextbook.com
-"Coefficient of restitution" and its sources). The ratios come from a sweep of MuJoCo C (clariden, 16 Dec, bounce44.py:
+"Coefficient of restitution" and its sources). The ratios come from a sweep of MuJoCo C (16 Dec, bounce44.py:
 6 drop shapes x 12 ratios); the same ratio on a cube, a capsule or a slab gives that shape's own bounce."""
 import dataclasses
 

@@ -20,8 +20,6 @@ scripts/robots/microduck/drops_results.json
 ENGINE_COMMIT
 parity/report/site/
 parity/results/-*.json
-parity/clariden/
-parity/*/clariden/
 docs/codebase_timeline.html
 
 # Externalized binary assets (fetched lazily from HF or via tools/fetch_assets.py)

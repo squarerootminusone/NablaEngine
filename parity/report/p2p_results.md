@@ -86,7 +86,7 @@ Step size| learning rate 1e-4 with the KL-adaptive schedule (KL 0.016), as in pl
 Curriculum| none| none (a clearance curriculum from 8 to 0.5 mm was tried and gained nothing)| none  
 Gradient through contacts| not used (PPO)| exact through the part's contacts with the fixture (float64 check against finite differences, median error 6e-8); a hand servo at its force limit takes the engine's surrogate by default (the exact mode trained the same)| PPO needs no gradient  
 Results, tight insertion| after a day: 95% at 4 mm, 92% at 1 mm, 80% at 0.2 mm (success = all goals)| after 1 h, four runs at update 10,000: inserted 73 to 98% at 0.2 mm, 78 to 99% at 0.5 mm, 83 to 98% at 1 mm, 78 to 98% at 4 mm; with the 0.3 x step sizes 97 to 100% at 0.5 mm over the last 30 min| an hour instead of a day; at 4 mm our parts often lean after the release, so the retract counts less often  
-Results, the other four tasks| solved within about 2 to 5 h each (curves only, no numbers in the text)| scenes built 19 December; 1 h runs from the noisy play policies on Clariden: seed 0 (job 4230291, screwing there with a first thread that a push could slide through), then the box thread and seed 1 (job 4230542)| not yet trained  
+Results, the other four tasks| solved within about 2 to 5 h each (curves only, no numbers in the text)| scenes built 19 December; 1 h runs from the noisy play policies on a GH200: seed 0 (screwing there with a first thread that a push could slide through), then the box thread and seed 1| not yet trained  
   
 ## Why this audit
 
@@ -98,7 +98,7 @@ Matching Play2Perfect is not the same as matching reality. Some of its settings 
 
 ## Result of the first test round
 
-I switched the fixes on in eight training runs of 2 h each on Clariden, on the 1,200 tools with goals 0 to 180° away. With everything on, 76 to 77% of evaluation episodes succeed after 2 h, against 15% for the old setup. The old setup's two 10 h runs ended at 31% and 15%.
+I switched the fixes on in eight training runs of 2 h each on a GH200, on the 1,200 tools with goals 0 to 180° away. With everything on, 76 to 77% of evaluation episodes succeed after 2 h, against 15% for the old setup. The old setup's two 10 h runs ended at 31% and 15%.
 
   * Absolute finger targets remove the lock. Finger targets sit at a range end in 4% of steps after 1.5 s, against 91%. Alone this does not raise success.
   * The slow arm with Play2Perfect's arm servo is the largest step: 76% against 29% for the same run without them. The two were only tested together.
@@ -113,7 +113,7 @@ Every setup except the full one has a single seed. Tables are in the test sectio
 
 Since 16 December the default has a damping ratio of 0.8 on arm joints 1 to 4 and a weight of 0.2 on the critic's slope. In round 2 a run with each change scored about half a goal more per episode, with one seed each. Rounds 5 to 7 train with both, and with Play2Perfect's damping on joints 5 to 7.
 
-Since 17 December each arm joint has its own speed limit, from 0.21 to 0.70 rad/s, and the servo gets 80% velocity feed-forward. In [the damping study](https://claude.ai/artifact/DpbWgtXk6KHvZVKS2H9Jxt) (Lyra) this reached 14.2 goals per episode against 5.0 for the old limit of 0.15 rad/s, and it kept 11.1 when commands arrived 40 ms late. A goal now also counts only if the tool is within 15° of it. In round 8 this default reaches about 20 goals per episode after 4 h, and training it with lower friction makes it more robust. So since the same day friction is 1.0 at the fingertips and 0.5 everywhere else, instead of 1.0 everywhere. Since the evening of 17 December the round handles also collide as capsules, as in Play2Perfect, instead of flat-ended cylinders. Every run in rounds 2 to 7 on this page has the old limit and no angle limit, so later scores do not compare with them. The new default has not been trained as a whole yet.
+Since 17 December each arm joint has its own speed limit, from 0.21 to 0.70 rad/s, and the servo gets 80% velocity feed-forward. In [the damping study](https://claude.ai/artifact/DpbWgtXk6KHvZVKS2H9Jxt) (RTX PRO 6000) this reached 14.2 goals per episode against 5.0 for the old limit of 0.15 rad/s, and it kept 11.1 when commands arrived 40 ms late. A goal now also counts only if the tool is within 15° of it. In round 8 this default reaches about 20 goals per episode after 4 h, and training it with lower friction makes it more robust. So since the same day friction is 1.0 at the fingertips and 0.5 everywhere else, instead of 1.0 everywhere. Since the evening of 17 December the round handles also collide as capsules, as in Play2Perfect, instead of flat-ended cylinders. Every run in rounds 2 to 7 on this page has the old limit and no angle limit, so later scores do not compare with them. The new default has not been trained as a whole yet.
 
 The rest is the winning setup of round 1, the default since 15 December: absolute finger targets, Play2Perfect's arm stiffness, joint-speed penalty and continuous quaternions, with an actor that sees one frame and has no LSTM. The goals are Play2Perfect's too. The first goal lies anywhere in its volume, and each next one within 10 cm per axis and 90° of the last, with 10 s for each and up to 50 in a row. Since 16 December I leave out goals that the arm cannot reach or that put the tool into the table. [The bench page](https://claude.ai/artifact/8MUNy8piJzNv4cUHpt2ZMa) shows examples. So rounds 5 to 7 have slightly easier goals than rounds 2 to 4, and their scores do not compare directly.
 
@@ -125,9 +125,9 @@ The new goals needed two changes to our reward, because earlier runs with them r
 
 ## Round 2: four changes on the new goals
 
-Finished on 16 December (Clariden, job 4200871). Scores are means over the last 10 minutes of training, 8 or 9 evaluations of 256 episodes each. Updates/s is the mean of the whole run. Each run trains for 2 h with one seed. In rounds 2 to 4 "the default" is the one of 15 December, with Play2Perfect's arm damping and torque limits, critic weight 0.1 and the endless plane.
+Finished on 16 December (GH200). Scores are means over the last 10 minutes of training, 8 or 9 evaluations of 256 episodes each. Updates/s is the mean of the whole run. Each run trains for 2 h with one seed. In rounds 2 to 4 "the default" is the one of 15 December, with Play2Perfect's arm damping and torque limits, critic weight 0.1 and the endless plane.
 
-Run (Clariden)| Setup| Goals per episode| At least one goal| Tool lifted| Updates/s  
+Run (GH200)| Setup| Goals per episode| At least one goal| Tool lifted| Updates/s  
 ---|---|---|---|---|---  
 damp08| the default, with the damping of every arm joint set to a ratio of 0.8 at the start pose. That raises it on the first four joints (the first two from 0.25) and lowers it on the three wrist joints (the last one from 6.2)| 4.8| 75%| 100%| 1.25  
 mass2| the default, with every tool at twice its weight and inertia| 3.6| 69%| 98%| 1.31  
@@ -140,9 +140,9 @@ Round 1's absarm has the old quaternion sign and critic weight 1. The reference 
 
 ## Round 3: step size, memory and critic size
 
-Finished on 16 December (Clariden, job 4200952). Each run trains for 2 h with one seed, from the same default.
+Finished on 16 December (GH200). Each run trains for 2 h with one seed, from the same default.
 
-Run (Clariden)| Setup| Goals per episode| At least one goal| Tool lifted| Updates/s  
+Run (GH200)| Setup| Goals per episode| At least one goal| Tool lifted| Updates/s  
 ---|---|---|---|---|---  
 adapt| the learning rate of the policy follows the measured policy change, with no schedule| 2.7| 45%| 66%| 1.33  
 lstm| the actor gets an LSTM of 1,024 units in front of its MLP, and sees the tool's velocity. The critic sees the velocity too| 1.9| 52%| 97%| 1.21  
@@ -157,9 +157,9 @@ Inputs stay exact and undelayed in all four. Round 7 adds noise and delay.
 
 ## Round 4: the plain default, and the changes combined
 
-Finished on 16 December (Clariden, job 4201211). Each run trains for 2 h.
+Finished on 16 December (GH200). Each run trains for 2 h.
 
-Run (Clariden)| Setup| Goals per episode| At least one goal| Tool lifted| Updates/s  
+Run (GH200)| Setup| Goals per episode| At least one goal| Tool lifted| Updates/s  
 ---|---|---|---|---|---  
 default, seed 0| the default with no change, as the reference for rounds 2 and 3| 4.1| 71%| 99%| 1.29  
 default, seed 1| the same with another seed| 4.3| 72%| 99%| 1.26  
@@ -172,9 +172,9 @@ Runs with doubled weights are also evaluated on the doubled tools.
 
 ## Round 5: Play2Perfect's scene against ours
 
-Finished on 16 December (job 4209339). The two setups differ only in the scene. Both have the real torque limits and the reachable goals. Rounds 5 to 7 run on the newer engine version M13, which makes about 2.6 times as many updates in the same time as rounds 2 to 4.
+Finished on 16 December. The two setups differ only in the scene. Both have the real torque limits and the reachable goals. Rounds 5 to 7 run on the newer engine version M13, which makes about 2.6 times as many updates in the same time as rounds 2 to 4.
 
-Run (Clariden)| Setup| Goals per episode| At least one goal| Tool lifted| Updates/s  
+Run (GH200)| Setup| Goals per episode| At least one goal| Tool lifted| Updates/s  
 ---|---|---|---|---|---  
 before, seed 0| the default in our old scene: endless plane, arm base level with it, old start pose| 11.0| 92%| 100%| 3.50  
 before, seed 1| the same with another seed| 10.7| 91%| 100%| 3.37  
@@ -183,7 +183,7 @@ after, seed 1| the same with another seed| 11.0| 91%| 100%| 3.33
   
 I also recorded each policy on 256 starts and counted only the first 20 s, which is how I scored Play2Perfect's released policy in its own simulator. Counting stops 10 s after the last goal or when the tool falls. The last column is the share of the tool's turning between two goals that happens inside the hand.
 
-First 20 s of 256 starts (Clariden)| Goals, seed 0 and 1| At least one goal| Stalled 10 s| Tool fell| Turning done by the fingers  
+First 20 s of 256 starts (GH200)| Goals, seed 0 and 1| At least one goal| Stalled 10 s| Tool fell| Turning done by the fingers  
 ---|---|---|---|---|---  
 before| 6.8 and 6.6| 87% and 87%| 33% and 37%| cannot happen| 78% and 78%  
 after| 7.0 and 6.6| 86% and 88%| 27% and 29%| 26% and 24%| 82% and 82%  
@@ -195,9 +195,9 @@ The runs of rounds 5 and 6 and the two runs without memory in round 7 trained fo
 
 ## Round 6: a simpler reward, and finger speed commands
 
-Finished on 16 December (job 4209463). The reference is "after" in round 5.
+Finished on 16 December. The reference is "after" in round 5.
 
-Run (Clariden)| Setup| Goals per episode| At least one goal| Tool lifted| Updates/s  
+Run (GH200)| Setup| Goals per episode| At least one goal| Tool lifted| Updates/s  
 ---|---|---|---|---|---  
 simple, seed 0| the reward pays only when the fingertips get closer to the tool, the tool rises or it gets closer to the goal, plus 30 per step at the goal and the speed penalty| 5.5| 72%| 99%| 3.38  
 simple, seed 1| the same with another seed| 5.2| 66%| 99%| 3.38  
@@ -208,9 +208,9 @@ Neither helps. The simpler reward reaches about half the goals of the default, a
 
 ## Round 7: Play2Perfect's delays and noisy tool pose
 
-Finished on 16 December (job 4210044). Actions and observations are 0 to 2 steps late. The policy sees a tool pose that is up to 9 steps old, with 1 cm and 5° of noise. The scores in this table are with the delays and noise on.
+Finished on 16 December. Actions and observations are 0 to 2 steps late. The policy sees a tool pose that is up to 9 steps old, with 1 cm and 5° of noise. The scores in this table are with the delays and noise on.
 
-Run (Clariden)| Setup| Goals per episode| At least one goal| Tool lifted| Updates/s  
+Run (GH200)| Setup| Goals per episode| At least one goal| Tool lifted| Updates/s  
 ---|---|---|---|---|---  
 late, seed 0| the default, trained with delays and noise| 7.7| 86%| 99%| 3.10  
 late, seed 1| the same with another seed| 7.5| 84%| 99%| 3.12  
@@ -219,7 +219,7 @@ late_lstm, seed 1| the same with another seed| 3.1| 70%| 99%| 2.70
   
 Recorded on 256 starts each, first 20 s, goals per episode for seed 0 and seed 1:
 
-Policy (Clariden)| Delays and noise on| Delays and noise off  
+Policy (GH200)| Delays and noise on| Delays and noise off  
 ---|---|---  
 the default, trained without them ("after" in round 5)| 1.9 and 1.9| 7.0 and 6.6  
 trained with them| 5.6 and 4.5| 4.8 and 4.2  
@@ -229,9 +229,9 @@ Training with the delays and noise makes the policy two to three times better wh
 
 ## Round 8: 4 h with the new default, two rewards and lower friction
 
-Finished on 17 December on Lyra (jobs 297290 to 297297), one RTX PRO 6000 per run. The reference is the default of 17 December, which had not been trained as a whole before. The other three setups each change one thing. A goal counts only within 15° here, and the arm is faster, so these scores do not compare with rounds 2 to 7. The table shows the mean of the last ten evaluations, about the last 30 minutes.
+Finished on 17 December, one RTX PRO 6000 per run. The reference is the default of 17 December, which had not been trained as a whole before. The other three setups each change one thing. A goal counts only within 15° here, and the arm is faster, so these scores do not compare with rounds 2 to 7. The table shows the mean of the last ten evaluations, about the last 30 minutes.
 
-Setup (Lyra)| What changes| Goals per episode, seed 0 and 1| At least one goal| Updates/s  
+Setup (RTX PRO 6000)| What changes| Goals per episode, seed 0 and 1| At least one goal| Updates/s  
 ---|---|---|---|---  
 default| nothing| 19.7 and 20.5| 96% and 97%| 2.5 and 2.5  
 friction| 1.0 at the fingertips and 0.5 everywhere else, in place of 1.0 everywhere| 22.8 and 24.0| 96% and 96%| 2.6 and 2.6  
@@ -242,7 +242,7 @@ Play2Perfect averages the friction of two touching surfaces and our simulator ta
 
 Each setup above is scored with its own friction. To separate an easier scene from a better policy, I recorded the final policies of both with either friction, on the same 256 starts, and counted the first 20 s:
 
-First 20 s of 256 starts (Lyra)| Goals with friction 1.0 everywhere| Goals with 1.0 tips, 0.5 rest| Tool fell, 1.0 everywhere| Tool fell, 1.0 tips, 0.5 rest  
+First 20 s of 256 starts (RTX PRO 6000)| Goals with friction 1.0 everywhere| Goals with 1.0 tips, 0.5 rest| Tool fell, 1.0 everywhere| Tool fell, 1.0 tips, 0.5 rest  
 ---|---|---|---|---  
 default| 16.9 and 16.8| 13.3 and 13.5| 18% and 12%| 35% and 33%  
 trained with lower friction| 16.4 and 18.6| 17.1 and 17.5| 18% and 12%| 23% and 25%  
@@ -251,7 +251,7 @@ Training with lower friction costs nothing when friction is high and gives about
 
 The recordings also show where the two rewards lose their goals:
 
-First 20 s of 256 starts (Lyra)| Goals| Tool fell| Stalled 10 s| Median time per goal after the first| Farthest keypoint when a goal is paid  
+First 20 s of 256 starts (RTX PRO 6000)| Goals| Tool fell| Stalled 10 s| Median time per goal after the first| Farthest keypoint when a goal is paid  
 ---|---|---|---|---|---  
 default| 16.9 and 16.8| 18% and 12%| 18% and 23%| 0.52 and 0.51 s| 1.2 and 1.1 cm  
 near curve| 11.0 and 10.3| 65% and 60%| 15% and 19%| 0.48 and 0.52 s| 0.6 and 0.6 cm  
@@ -291,7 +291,7 @@ With increments, a command that pushes against the range end does nothing, so it
 
 **Realism:** Play2Perfect: Realistic; ours: Realistic
 
-**How it was checked:** I read the upstream action code. Check job 4196799 (Clariden): after a command of 0.9 held for 60 steps, 100% of finger commands have zero slope with increments and 0% with absolute targets.
+**How it was checked:** I read the upstream action code. A check run: after a command of 0.9 held for 60 steps, 100% of finger commands have zero slope with increments and 0% with absolute targets.
 
 **Against the real robot:** The predecessor project's robot nodes apply the same filter at 60 Hz and hand the result to the vendor's position mode at 100 Hz. The paper says the filter was added for hardware. Two caveats. Nobody ablated absolute against incremental targets. The real hand also runs with a speed coefficient of 0.3 and a current coefficient of 0.6 whose meaning is undocumented, so it may be slower and weaker than the simulated hand.
 
@@ -309,7 +309,7 @@ This bears on the slow drift at the end of our episodes. The policies end with a
 
 **Against the real robot:** The real joints are rated at 1.3 to 2.4 rad/s, so 0.15 rad/s is 6 to 12% of what the arm can do. It is a deliberately slow setting, well inside what the hardware allows. Our old speed is 42 to 76% of the rated speeds, and a jump from rest to full command asks for about 50 rad/s², against acceleration limits of 9 to 16 rad/s² in the public model of this arm. In the recordings the policies stay inside the speed limits: the fastest joint reaches 32 to 73% of its rated speed. Accelerations stay below 9 rad/s² in 99% of steps and peak at 9 to 36 rad/s², so the peaks are beyond what the arm can follow. The slow cap is what makes the unmeasured arm properties below harmless. One cost for us: our episodes last 4 s against their 10 s per goal, so a slow arm leaves less time for the turn.
 
-**Status:** `task.arm_d` since 17 December, one limit per joint, computed from the joint moves between goals in the old scene. In [the damping study](https://claude.ai/artifact/DpbWgtXk6KHvZVKS2H9Jxt) (Lyra) these limits with feed-forward reached 14.2 goals per episode against 5.0 for 0.15 rad/s, and 11.1 with commands 40 ms late. One limit of 1.0 rad/s, the default for a few hours before, reached 17.3 but only 0.4 with late commands. In round 1 the slow arm was tested only together with the arm servo: 76% success at 2 h, against 29% without the two. The limits are 14 to 31% of the rated joint speeds. I have not checked the accelerations they ask for, so I rate ours as partly realistic.
+**Status:** `task.arm_d` since 17 December, one limit per joint, computed from the joint moves between goals in the old scene. In [the damping study](https://claude.ai/artifact/DpbWgtXk6KHvZVKS2H9Jxt) (RTX PRO 6000) these limits with feed-forward reached 14.2 goals per episode against 5.0 for 0.15 rad/s, and 11.1 with commands 40 ms late. One limit of 1.0 rad/s, the default for a few hours before, reached 17.3 but only 0.4 with late commands. In round 1 the slow arm was tested only together with the arm servo: 76% success at 2 h, against 29% without the two. The limits are 14 to 31% of the rated joint speeds. I have not checked the accelerations they ask for, so I rate ours as partly realistic.
 
 ### Arm servo gains
 
@@ -319,7 +319,7 @@ The bench page lists the robot as "P2P's URDF, converted". That is true for the 
 
 **Realism:** Play2Perfect: Partly realistic; ours: Partly realistic
 
-**How it was checked:** I read the gains in the upstream robot file. The check job prints them from the built model. Check job 4200870 (Clariden) also measured the arm's inertia at the start pose. Joint by joint, Play2Perfect's damping ratios are 0.25, 0.24, 0.58, 0.49, 1.34, 1.05 and 6.2 from base to wrist. Our old servo had 1.0, 1.0, 2.4, 2.0, 8.7, 7.2 and 43.
+**How it was checked:** I read the gains in the upstream robot file. The check job prints them from the built model. A check run also measured the arm's inertia at the start pose. Joint by joint, Play2Perfect's damping ratios are 0.25, 0.24, 0.58, 0.49, 1.34, 1.05 and 6.2 from base to wrist. Our old servo had 1.0, 1.0, 2.4, 2.0, 8.7, 7.2 and 43.
 
 **Against the real robot:** These are most likely the joint impedance settings of the authors' own arm. A comment in the first author's earlier project labels the same list as taken from the robot's driver, with a damping ratio of 0.3. The driver is private, so this is inferred. It means the gains are right only for an arm that runs KUKA's joint impedance mode with these seven values. In plain position mode the real arm is far stiffer, and our old servo resembles that mode more. The damping values come from a formula that assumed a rotor inertia the simulation then leaves out, so the simulated wrist cannot ring where the real one might. KUKA's impedance mode accepts a damping ratio between 0 and 1 for each joint, according to the [message format of a public iiwa driver](https://github.com/IFL-CAMP/iiwa_stack/blob/master/iiwa_msgs/msg/JointImpedanceControlMode.msg). Our 0.8 on joints 1 to 4 is inside that range. The ratios of 1.34, 1.05 and 6.2 on joints 5 to 7 are outside it if only the links' inertia counts. They equal about 0.8 if these joints also carry 0.16 to 0.19 kg·m² of rotor inertia, which is my calculation and not a measurement of this arm.
 
@@ -369,7 +369,7 @@ The engine clamps a servo's torque at its limit. A command that leads its joint 
 
 I measured it on the 256-episode recordings of the four 10 h policies. After 1.5 s, 2 to 7% of finger servo steps are at the torque limit, with a median of 0 to 1 joints per hand. Next to 57 to 95% of commands that are pinned or saturated for either reason, this is minor.
 
-**How it was checked:** Agent read the engine code. I measured the share on recordings (Clariden job 4196674).
+**How it was checked:** Agent read the engine code. I measured the share on recordings (GH200).
 
 **Against the real robot:** The limits themselves are the vendor's, and a real servo saturates too. The zero gradient is specific to our method. Absolute targets may reach the limit more often, so I will measure this again on the new runs.
 
@@ -443,7 +443,7 @@ I do not copy their reward. Its bonuses have zero gradient, and its record-keepi
 
 **Against the real robot:** Their reward is exploration shaping for PPO, inherited from a predecessor that was never run on hardware.
 
-**Status:** With the chained goals I added a constant slope of 2 per metre of keypoint distance, up to 60 cm (`task.w_far`). On 19 December I removed it and the 2 cm bonus (`task.w_far = 0`, `task.w_bonus = 0`): 1 h on Clariden, noisy config, seed 0, training eval 21.7 against 17.9 and 17.1 with both, 33.8 goals over 120 s against 21.9 and 24.1, and half the falls. Removing the bonus alone scored 16.0; removing reach and lift too dropped it to 3.9. The reward is now reach, lift, goal, near and the costs.
+**Status:** With the chained goals I added a constant slope of 2 per metre of keypoint distance, up to 60 cm (`task.w_far`). On 19 December I removed it and the 2 cm bonus (`task.w_far = 0`, `task.w_bonus = 0`): 1 h on a GH200, noisy config, seed 0, training eval 21.7 against 17.9 and 17.1 with both, 33.8 goals over 120 s against 21.9 and 24.1, and half the falls. Removing the bonus alone scored 16.0; removing reach and lift too dropped it to 3.9. The reward is now reach, lift, goal, near and the costs.
 
 ### Keypoints
 
@@ -515,11 +515,11 @@ Neither reward charges for finger effort or contact force; the only finger cost 
 
 A touching finger's servo target sits about 11 mm inside the tool, so the squeeze is each servo's stiffness times that depth. It is not wasted: every change that lowered it on its own raised tool drops per goal by 15 to 65%, because the policy carries fast and the squeeze is its margin against slips.
 
-**How it was checked:** Measured on Clariden: contact force, its force balance and the servo target depth on the 10 h policies, and 32 one-hour training tests of the causes (soft and stiff contacts, friction, noise, effort and force costs, caps).
+**How it was checked:** Measured on a GH200: contact force, its force balance and the servo target depth on the 10 h policies, and 32 one-hour training tests of the causes (soft and stiff contacts, friction, noise, effort and force costs, caps).
 
 **Against the real robot:** No measurement of the real hand's grip force on this task exists.
 
-**Status:** `task.w_grip = 4` in the default since 19 December: a cost on the mean of (servo stiffness × target error / force limit)² over the finger servos. 1 h on Clariden, seed 0, with the reward before 19 December: weight 5 halved the median grip to 19 N at 14.7 goals per 20 s, against 14.8 and 16.3 for the default on seeds 0 and 1, with 0.039 drops per goal against 0.031 and 0.025. Weight 1 kept 33 N and weight 20 cost goals (11.7). On the current default (1 h, 1,024 worlds, seed 0): weight 4 gives 26 N and 10.2 goals against 59 N and 12.4 goals without it; ramped in from 3 to 12 goals per episode (`task.grip_ramp = "3,12"`, in the default since 19 December) it gives 25 and 26 N with 11.0 and 11.3 goals on seeds 0 and 1.
+**Status:** `task.w_grip = 4` in the default since 19 December: a cost on the mean of (servo stiffness × target error / force limit)² over the finger servos. 1 h on a GH200, seed 0, with the reward before 19 December: weight 5 halved the median grip to 19 N at 14.7 goals per 20 s, against 14.8 and 16.3 for the default on seeds 0 and 1, with 0.039 drops per goal against 0.031 and 0.025. Weight 1 kept 33 N and weight 20 cost goals (11.7). On the current default (1 h, 1,024 worlds, seed 0): weight 4 gives 26 N and 10.2 goals against 59 N and 12.4 goals without it; ramped in from 3 to 12 goals per episode (`task.grip_ramp = "3,12"`, in the default since 19 December) it gives 25 and 26 N with 11.0 and 11.3 goals on seeds 0 and 1.
 
 ## Observations and critic
 
@@ -531,7 +531,7 @@ We rebuilt the tool's and the palm's orientation with the rule w ≥ 0, so all f
 
 I tested it on the recordings. 32 to 41% of episodes cross the flip. For goals up to 90° away, episodes that cross succeed less in all four policies, for example 24% against 57% on tools seed 0. For 135 to 180° goals there is no consistent difference. Crossing goes together with a lot of tool rotation, so this is a correlation. The 2 h run with the continuous sign is the test: 44% success against 13% without it, one seed each.
 
-**How it was checked:** I read the sign rule in our code and measured crossings on recordings (Clariden job 4196674).
+**How it was checked:** I read the sign rule in our code and measured crossings on recordings (GH200).
 
 **Against the real robot:** Not a realism question. A tracker on the robot can output either convention.
 
@@ -545,7 +545,7 @@ Play2Perfect's critic sees 18 terms. Beyond the actor's 10 it gets palm and obje
 
 **Against the real robot:** A critic with extra inputs is a training device. It is never run on the robot.
 
-**Status:** I wrote `task.critic_extra = "objvel"`. Check job 4197271 showed it crashes the learner, which copies the critic's input statistics into the actor. It needs a change in the shared learner.
+**Status:** I wrote `task.critic_extra = "objvel"`. A check run showed it crashes the learner, which copies the critic's input statistics into the actor. It needs a change in the shared learner.
 
 ### Memory and object velocity for the actor
 
@@ -707,7 +707,7 @@ Each step, Play2Perfect applies an action drawn from the last three and shows th
 
 **Against the real robot:** The paper says the delays and noise were set to match measured levels. This is the best-justified block of their setup. No latency measurement of the real system is published.
 
-**Status:** `task.delay_act = 2`, `task.delay_obs = 2`, on by default since 19 December (before only in `configs/p2p_tools_noisy.toml`; off in `configs/p2p_tools_clean.toml`). Our steps are 20 ms and theirs 16.7 ms, so the same counts are 20% longer in time. On 18 December, 1 h on Clariden, seed 0, delays up to 60 ms cost a third of the goals (training eval 13.9 against 20.8); every goal took 35% longer and stalls doubled. Giving the actor its last 4 actions (`task.act_hist = 4`, now in the noisy config) helps a little at most: over two seeds, 10.7 and 10.1 goals in the first 20 s against 8.8 and 10.2, stalls 2.2% of attempts against 3.0%. In the training eval seed 1 even reverses (13.4 with the history against 14.3 without). On the default without noise it changes nothing (16.7 and 16.4 against 16.7 and 17.1). It stays in the noisy config since it costs no speed. The delays themselves as inputs (`task.obs_lag`) added nothing on top.
+**Status:** `task.delay_act = 2`, `task.delay_obs = 2`, on by default since 19 December (before only in `configs/p2p_tools_noisy.toml`; off in `configs/p2p_tools_clean.toml`). Our steps are 20 ms and theirs 16.7 ms, so the same counts are 20% longer in time. On 18 December, 1 h on a GH200, seed 0, delays up to 60 ms cost a third of the goals (training eval 13.9 against 20.8); every goal took 35% longer and stalls doubled. Giving the actor its last 4 actions (`task.act_hist = 4`, now in the noisy config) helps a little at most: over two seeds, 10.7 and 10.1 goals in the first 20 s against 8.8 and 10.2, stalls 2.2% of attempts against 3.0%. In the training eval seed 1 even reverses (13.4 with the history against 14.3 without). On the default without noise it changes nothing (16.7 and 16.4 against 16.7 and 17.1). It stays in the noisy config since it costs no speed. The delays themselves as inputs (`task.obs_lag`) added nothing on top.
 
 ### Stale and noisy object state
 
@@ -719,7 +719,7 @@ Play2Perfect shows the policy an object pose drawn from the last 10 steps, up to
 
 **Against the real robot:** The robot tracks the tool with one camera at 30 Hz and reuses the latest pose at 60 Hz. Tracking loss caused 44% of the failures in the predecessor's 120 real rollouts. Of everything our simulation leaves out, the exact and current object state is the most likely to break transfer. Published measurements of this tracker against motion capture put its error at 0.4 to 0.9 cm and 3 to 8° while the tool is in view, so 1 cm and 5° is the right size. With fingers hiding the tool the error grows to about 2 cm and 34°, and the tracker sometimes loses it. Play2Perfect's fresh noise at every step does not cover that, and we won't model occlusion either.
 
-**Status:** `task.delay_obj = 9`, `task.noise_obj_pos = 0.01`, `task.noise_obj_rot = 5`, on by default since 19 December (off in `configs/p2p_tools_clean.toml`). Only the policy sees the late, noisy pose. The critic and the reward see the true one. On 18 December, 1 h on Clariden, seed 0, it cost about 8% of the goals (19.1 against 20.8).
+**Status:** `task.delay_obj = 9`, `task.noise_obj_pos = 0.01`, `task.noise_obj_rot = 5`, on by default since 19 December (off in `configs/p2p_tools_clean.toml`). Only the policy sees the late, noisy pose. The critic and the reward see the true one. On 18 December, 1 h on a GH200, seed 0, it cost about 8% of the goals (19.1 against 20.8).
 
 ### Pushes on a lifted tool
 
@@ -731,7 +731,7 @@ Play2Perfect kicks a lifted tool for one step with a force of about twice its we
 
 **Against the real robot:** Drops caused 35% of the predecessor's real failures, mostly with heavy tools.
 
-**Status:** `task.push_force = 16.7`, `task.push_torque = 1.67` (N and N·m per kg for one 20 ms step: Play2Perfect's impulse at 60 Hz), a chance of 0.12 to 12% per step drawn per world, once the tool has been 15 cm up, as Play2Perfect's latch. On by default since 19 December (before only in the noisy config). Scaling the torque by mass rather than inertia spins a thin tool in free flight at about 70 rad/s after one push. On 18 December, 1 h on Clariden, seed 0, pushes cost about 8% of the goals (18.9 against 20.8).
+**Status:** `task.push_force = 16.7`, `task.push_torque = 1.67` (N and N·m per kg for one 20 ms step: Play2Perfect's impulse at 60 Hz), a chance of 0.12 to 12% per step drawn per world, once the tool has been 15 cm up, as Play2Perfect's latch. On by default since 19 December (before only in the noisy config). Scaling the torque by mass rather than inertia spins a thin tool in free flight at about 70 rad/s after one push. On 18 December, 1 h on a GH200, seed 0, pushes cost about 8% of the goals (18.9 against 20.8).
 
 ### No randomised physics
 
@@ -777,7 +777,7 @@ Each update moves our policy by a fixed, normalised amount whether or not the gr
 
 I measured our policy change on the round 1 logs. The actions move by 0.013 (RMS, of a range of ±1) per update at the start and by 0.0037 from update 4,000 on. Relative to our action noise of 0.1, the second number is what Play2Perfect's rule allows relative to its noise. So copying the rule literally would hold our step at its floor from the first update.
 
-**How it was checked:** Agent read both learners and logs. I measured the change per update on three round 1 runs (Clariden).
+**How it was checked:** Agent read both learners and logs. I measured the change per update on three round 1 runs (GH200).
 
 **Against the real robot:** Not a realism question.
 
@@ -805,13 +805,13 @@ SAPG trains six copies of the policy with different exploration weights and shar
 
 ## Tests run for this audit
 
-All jobs ran on Clariden (CSCS, GH200 nodes). The four policies are the final policies of the 10 h runs on the bench page: 1,200 tools with seeds 0 and 1, and the mix of 300 tools and 25 cuboids with seeds 0 and 1.
+All jobs ran on GH200 nodes. The four policies are the final policies of the 10 h runs on the bench page: 1,200 tools with seeds 0 and 1, and the mix of 300 tools and 25 cuboids with seeds 0 and 1.
 
 ### The lock, on 256 episodes per policy
 
-Job 4196674 recorded every evaluation start of each final policy. A finger command counts as pinned when it pushes on a target that is already at its range end.
+One run recorded every evaluation start of each final policy. A finger command counts as pinned when it pushes on a target that is already at its range end.
 
-Policy (Clariden)| Success| Finger commands pinned, 1.5 to 4 s| Arm joint creep, last second| Success, goal 0 to 45°| Success, goal 135 to 180°  
+Policy (GH200)| Success| Finger commands pinned, 1.5 to 4 s| Arm joint creep, last second| Success, goal 0 to 45°| Success, goal 135 to 180°  
 ---|---|---|---|---|---  
 Tools, seed 0| 31%| 79 to 85%| 3°| 48%| 12%  
 Tools, seed 1| 15%| 95%| 13 to 14°| 35%| 0%  
@@ -822,7 +822,7 @@ Inside one policy, successes and failures are pinned alike. Failures make no pro
 
 ### Torque limit and quaternion flip, on the same recordings
 
-Policy (Clariden)| Finger servo steps at the torque limit, after 1.5 s| Episodes that cross the quaternion flip| Success if crossed, goal 0 to 45°| Success if not crossed, goal 0 to 45°| Crossed, 45 to 90°| Not crossed, 45 to 90°  
+Policy (GH200)| Finger servo steps at the torque limit, after 1.5 s| Episodes that cross the quaternion flip| Success if crossed, goal 0 to 45°| Success if not crossed, goal 0 to 45°| Crossed, 45 to 90°| Not crossed, 45 to 90°  
 ---|---|---|---|---|---|---  
 Tools, seed 0| 2.3%| 38%| 24%| 57%| 25%| 48%  
 Tools, seed 1| 7.5%| 41%| 27%| 37%| 8%| 17%  
@@ -835,7 +835,7 @@ Each cell of the success columns holds 13 to 50 episodes, so single cells are no
 
 The servo torque is computed from the recorded target, joint angle and joint speed at the end of each 20 ms control step, with our old gains of 2,000 and 200. Peaks inside a step are not seen.
 
-Policy (Clariden)| Episodes with torque above a real limit| Steps with torque above a real limit| Largest target lead| Fastest joint, share of rated speed| Episodes with an arm target at a range end| Episodes entering the last 10° of a range  
+Policy (GH200)| Episodes with torque above a real limit| Steps with torque above a real limit| Largest target lead| Fastest joint, share of rated speed| Episodes with an arm target at a range end| Episodes entering the last 10° of a range  
 ---|---|---|---|---|---|---  
 Tools, seed 0| 5%| 0.1%| 11.0°| 73%| 1%| 5%  
 Tools, seed 1| 6%| 0.1%| 8.2°| 69%| 13%| 21%  
@@ -846,17 +846,17 @@ The real limits are 320, 320, 176, 176, 110, 40 and 40 N·m, and 1.3 to 2.4 rad/
 
 ### Check jobs for the new options
 
-  * Job 4196799 (3.3 min). The absolute finger rule matches its closed form to 0.0001 rad. After a command of 0.9 held for 60 steps, no finger target is at a range end and no finger command has zero slope. With increments both shares are 100%.
-  * Job 4197271 (3.5 min). The scene builds with Play2Perfect's arm servos, the speed penalty matches its formula and the continuous quaternions describe the same rotations. Training with the wider critic input crashed in its first update.
-  * Job 4197380 (2.9 min). The same check without the critic input passed, and 2 minutes of training with all remaining options ran 233 updates. Two minutes says nothing about learning.
+  * First check (3.3 min). The absolute finger rule matches its closed form to 0.0001 rad. After a command of 0.9 held for 60 steps, no finger target is at a range end and no finger command has zero slope. With increments both shares are 100%.
+  * Second check (3.5 min). The scene builds with Play2Perfect's arm servos, the speed penalty matches its formula and the continuous quaternions describe the same rotations. Training with the wider critic input crashed in its first update.
+  * Third check (2.9 min). The same check without the critic input passed, and 2 minutes of training with all remaining options ran 233 updates. Two minutes says nothing about learning.
 
 
 
 ### Training runs, 2 h each
 
-Jobs 4197333 and 4197334 ran eight trainings on two nodes, on the 1,200 tools with goals 0 to 180° away. The jobs were started with a 3 h budget and then cut to 2 h. The trainer saves its full state every 1,000 updates, so I ended each run at the saved state nearest 2 h of training and recorded that policy. The step schedules of the learner count updates and not hours, so a run ended this way equals a run planned for that length.
+Two jobs ran eight trainings on two nodes, on the 1,200 tools with goals 0 to 180° away. The jobs were started with a 3 h budget and then cut to 2 h. The trainer saves its full state every 1,000 updates, so I ended each run at the saved state nearest 2 h of training and recorded that policy. The step schedules of the learner count updates and not hours, so a run ended this way equals a run planned for that length.
 
-Run (Clariden)| What is switched on  
+Run (GH200)| What is switched on  
 ---|---  
 base| nothing: the setup of the 10 h runs  
 abs| absolute finger targets  
@@ -870,7 +870,7 @@ all, seeds 0 and 1| all of the above
 
 The trainer evaluates 256 episodes every 25 updates. Each cell is the mean of the 30 to 45 evaluations within 5 minutes of the mark. The last column is the mean over the final 10 minutes before the stop, where single evaluations scatter by 1 to 2 points.
 
-Run (Clariden)| Updates| Training time| Success at 0.5 h| At 1 h| At 1.5 h| At the stop  
+Run (GH200)| Updates| Training time| Success at 0.5 h| At 1 h| At 1.5 h| At the stop  
 ---|---|---|---|---|---|---  
 base| 9,000| 1 h 54| 3%| 7%| 12%| 15%  
 abs| 11,000| 2 h 02| 2%| 11%| 11%| 13%  
@@ -887,7 +887,7 @@ All runs except base use seed 0 unless marked. Runs differ in updates per hour b
 
 256 episodes per policy, recorded in the same jobs. A finger target at a range end is the state in which the old increments had zero gradient. It is counted over 1.5 to 4 s. Motion and creep are medians over the last second. The two failure columns are shares of the failed episodes.
 
-Run (Clariden)| Success| Finger targets at a range end| Finger joint motion| Arm joint creep| Failures with still fingers| Failures with a still tool| Success, goal 0 to 45°| Success, goal 135 to 180°  
+Run (GH200)| Success| Finger targets at a range end| Finger joint motion| Arm joint creep| Failures with still fingers| Failures with a still tool| Success, goal 0 to 45°| Success, goal 135 to 180°  
 ---|---|---|---|---|---|---|---|---  
 base| 17%| 91%| 0.07°| 5.6°| 74%| 25%| 46%| 2%  
 abs| 15%| 4%| 0.48°| 4.6°| 23%| 25%| 36%| 5%  
@@ -912,7 +912,7 @@ Fingers count as still when the median finger joint moves less than 0.2° in the
 
 Same method as the table above for the 10 h policies, with each run's own servo gains.
 
-Run (Clariden)| Episodes with torque above a real limit| Largest target lead| Episodes with a lead over 10°| Episodes above a rated joint speed| Episodes with an arm target at a range end| Episodes entering the last 10° of a range  
+Run (GH200)| Episodes with torque above a real limit| Largest target lead| Episodes with a lead over 10°| Episodes above a rated joint speed| Episodes with an arm target at a range end| Episodes entering the last 10° of a range  
 ---|---|---|---|---|---|---  
 base| 9%| 34.9°| 5%| 2%| 10%| 14%  
 abs| 16%| 43.3°| 3%| 3%| 6%| 16%  
@@ -954,7 +954,7 @@ With the slow arm and Play2Perfect's gains the servo torque peaks at 63 N·m on 
   * Paper statements were read through automatic text extraction. I do not quote them, and the wording should be checked before anyone does.
   * The paper and the released code disagree in places: the push strength, the delay ranges, the start noise and how the goal bonus is paid. This page follows the code.
   * Most numbers on our contact behaviour are arithmetic from formulas, not measurements. That includes the effective contact stiffness and the force needed for the 1.9 cm sinking.
-  * Play2Perfect's own 10 h run on Clariden lifts tools and reaches almost no goals. Its authors train for 7 days. So none of its training ingredients could be judged by their effect at our time budget.
+  * Play2Perfect's own 10 h run on a GH200 lifts tools and reaches almost no goals. Its authors train for 7 days. So none of its training ingredients could be judged by their effect at our time budget.
 
 
 

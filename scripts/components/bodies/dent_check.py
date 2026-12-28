@@ -8,8 +8,7 @@ kp (target - q) against the numpy normal force at the engine's own finger and ba
 numpy's. Then one step's VJP against central differences at a loaded state (random directions of qpos, qvel, ctrl;
 the free joint's quaternion left out). condim 1 (frictionless rows) by default, --condim 3 the pyramid's 4 rows (the
 law's normalisation by the row count). --cone elliptic: one normal row (without DK_ANCHOR here: held friction forces
-would add to the fingers' normal ones). With condim 3 and 4 run it with DK_FP64=1 for the gradient gate: in float32 the
-central differences themselves are off by 2 to 5% there, on both cones.
+would add to the fingers' normal ones). --grad_ref compares the float32 gradient with the float64 one at the same state.
 
 --part hold: the ball without modes, on a slide between two pads (boxes, the law's flat row) on position-controlled
 slides, elliptic cone: a slow steady pull along the slide against mu x the pads' forces (GATE_SLIP), then 80% of it held:
@@ -223,11 +222,13 @@ def main():
     ap.add_argument("--every", type=int, default=1000, help="progress print interval (steps)")
     ap.add_argument("--iterations", type=int, default=50)
     ap.add_argument("--grad", type=int, default=16)
-    ap.add_argument("--grad_eps", type=float, default=1e-3)
+    ap.add_argument("--grad_eps", type=float, default=None, help="default 1e-3 with DK_FP64=1, else 1e-2 (at 1e-3 the "
+                    "differences' own float32 rounding is 2 to 5%% of them)")
     ap.add_argument("--grad_ref", help="with DK_FP64=1: write the state and its gradient here; in float32: take that "
                     "state, and gate this build's gradient against that one")
     a = ap.parse_args()
     a.impratio = a.impratio or (5.0 if a.part == "hold" else 1.0)
+    a.grad_eps = a.grad_eps or (1e-3 if os.environ.get("DK_FP64") == "1" else 1e-2)
     import jax
     if os.environ.get("DK_FP64") == "1":
         jax.config.update("jax_enable_x64", True)

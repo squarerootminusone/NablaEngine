@@ -18,6 +18,7 @@ _cu = _cuh.here(__file__)
 PREFIX = "nablaengine_surface_"
 DEVICE = _cu.section("surface.cuh", "device")
 FEATURES = 20  # surface.cuh: SURF_FEAT
+DIRS = 32  # surface.cuh: SURF_DIRS
 
 
 def surfaces(m):
@@ -34,6 +35,15 @@ def surfaces(m):
                 raise ValueError(f"custom text {name}: no such geom, or not FILE LINK 1 (or -1)")
             out[g] = (w[0], w[1], int(w[2]))
     return out
+
+
+def on(m):
+    """Whether a collision geom of the model is a surface."""
+    su = surfaces(m)
+    if not su:
+        return False
+    from nablaengine.model import topology
+    return any(g in su for g in topology.collision_geoms(m))
 
 
 def check(m, terrain=None):
@@ -79,10 +89,41 @@ def _ball(g):
     return np.concatenate([c, np.linalg.norm(g - c[:, None], axis=2).max(1, keepdims=True) + 1e-6], 1)
 
 
+def _skin(a, lo, h):
+    """Points of the spline's zero surface: where the edges of a lattice at half the grid's spacing cross it."""
+    for k in range(3):  # (the coefficients to values, at the grid's points and half way between them)
+        a = np.moveaxis(a, k, 0)
+        v = np.empty((2 * len(a) - 1, *a.shape[1:]))
+        v[2:-1:2] = 0.125 * (a[:-2] + a[2:]) + 0.75 * a[1:-1]
+        v[0], v[-1], v[1::2] = a[0], a[-1], 0.5 * (a[:-1] + a[1:])
+        a = np.moveaxis(v, 0, k)
+    out = []
+    for k in range(3):
+        v = np.moveaxis(a, k, 0)
+        i = np.argwhere((v[:-1] < 0) != (v[1:] < 0))
+        v0, v1 = v[tuple(i.T)], v[1:][tuple(i.T)]
+        x = i.astype(float)
+        x[:, 0] += v0 / (v0 - v1)
+        out.append(x[:, {0: (0, 1, 2), 1: (1, 0, 2), 2: (1, 2, 0)}[k]])
+    return np.concatenate(out) * 0.5 * h + lo
+
+
+def _reach(p):
+    """How far the points p (m) reach from the geom's centre, by direction, in 0.01 mm: per cell of an octahedral map the largest reach
+    along v, |v|_1 = 1. The reach is convex in v and v linear over a cell (or its half), so the largest is at a corner. 0.05 mm more for
+    the skin's curvature between the points."""
+    a, b = np.meshgrid(*2 * [np.linspace(-1, 1, DIRS + 1)], indexing="ij")
+    z = 1 - abs(a) - abs(b)
+    v = np.stack([np.where(z < 0, np.copysign(1 - abs(b), a), a), np.where(z < 0, np.copysign(1 - abs(a), b), b), z], -1)
+    r = np.max([(v @ q.T).max(-1) for q in np.array_split(p, len(p) // 4096 + 1)], 0)
+    r = np.maximum(np.maximum(r[:-1, :-1], r[1:, :-1]), np.maximum(r[:-1, 1:], r[1:, 1:]))
+    return np.ceil(1e5 * (r + 5e-5)).astype(int).ravel()
+
+
 def tables(m, geoms):
     """The engine text of the constants, and {geom id: its row}; a link and its mirror image share a grid."""
     su, lit = surfaces(m), lambda x: f"{float(np.float32(x)):.9e}f"
-    grids, seeds, balls, rows, at, ids = [], [], [], [], {}, {}
+    grids, seeds, balls, reach, rows, at, ids = [], [], [], [], [], {}, {}
     for g in (g for g in geoms if g in su):
         f, l, flip = su[g]
         if (f, l) not in at:
@@ -91,10 +132,11 @@ def tables(m, geoms):
             s = _groups(s)
             o = (*(1e-3 * (e[:3] - e[6:9])), 1e-3 * e[3], 1e3 / e[3], 1e-3 * e[4])
             at[f, l] = (f"{sum(map(len, grids))}, {a.shape[0]}, {a.shape[1]}, {a.shape[2]}, {', '.join(map(lit, o))}, "
-                        f"{sum(map(len, seeds))}, {len(s)}, {lit(1e-3 * e[5])}, @G{sum(map(len, balls))}@")
+                        f"{sum(map(len, seeds))}, {len(s)}, {lit(1e-3 * e[5])}, @G{sum(map(len, balls))}@, {DIRS ** 2 * len(reach)}")
             grids.append(a.ravel())
             seeds.append(1e-3 * (s - e[6:9]))
             balls.append(_ball(seeds[-1].reshape(-1, 8, 3)))
+            reach.append(_reach(_skin(a.astype(float), np.array(o[:3]), o[3])))
         ids[g] = len(rows)
         rows.append("{%s, %s}" % (at[f, l], lit(flip)))
     n = sum(map(len, seeds))
@@ -104,6 +146,7 @@ def tables(m, geoms):
     G = np.concatenate(grids)
     return (f"DKC short c_surfg[{len(G)}] = {{{','.join(map(str, G.tolist()))}}};\n"
             f"DKC float c_surfs[{len(S)}] = {{{', '.join(lit(x) for x in S)}}};\n"
+            f"DKC short c_surfr[{DIRS ** 2 * len(reach)}] = {{{','.join(map(str, np.concatenate(reach).tolist()))}}};\n"
             f"DKC SurfLink c_surf[{len(rows)}] = {{{', '.join(rows)}}};"), ids
 
 
@@ -140,9 +183,35 @@ __device__ __noinline__ void surf_pair(int sc, bool first, int t1, const float* 
 """
 
 
+# before a pair is queued: whether surf_beyond keeps it apart
+_APART = """__device__ __noinline__ bool surf_apart(@OSZ@int g1, int t1, const float* p1, const float* q1, int g2, const float* p2, const float* q2) {
+  const int s2 = surf_of(@S2@), sc = s2 >= 0 ? s2 : surf_of(@S1@);
+  if (sc < 0) return false;
+  const float *ps = s2 >= 0 ? p2 : p1, *qs = s2 >= 0 ? q2 : q1, *p = s2 >= 0 ? p1 : p2, *q = s2 >= 0 ? q1 : q2, *sz = s2 >= 0 ? @S1@ : @S2@;
+  const bool cap = s2 >= 0 && t1 == 2;
+  const float d[3] = {SA(p[0], -ps[0]), SA(p[1], -ps[1]), SA(p[2], -ps[2])};
+  float X[9], e[3], x[3];
+  if (cap) {
+    zaxis_rn(q, X);
+    const float u = fminf(fmaxf(-surf_dot(d, X), -sz[1]), sz[1]);
+    for (int k = 0; k < 3; k++) e[k] = SF(u, X[k], d[k]);
+  } else {
+    quat2mat(q, X);
+    for (int k = 0; k < 3; k++) e[k] = d[k];
+    for (int j = 0; j < 3; j++) {
+      const float u = fminf(fmaxf(-SF(d[0], X[j], SF(d[1], X[3 + j], SM(d[2], X[6 + j]))), -sz[j]), sz[j]);
+      for (int k = 0; k < 3; k++) e[k] = SF(u, X[3 * k + j], e[k]);
+    }
+  }
+  quat2mat(qs, X);
+  for (int j = 0; j < 3; j++) x[j] = SF(e[0], X[j], SF(e[1], X[3 + j], SM(e[2], X[6 + j])));
+  x[1] = SM(x[1], c_surf[sc].flip);
+  return surf_beyond(sc, x, cap ? sz[0] : 0.f);
+}
+"""
 # a pair for k_ccd that n lanes search together: this lane's contact into o
 _LANES = """__device__ __noinline__ void surf_ccd(@OSZ@int n, int g1, int t1, const float* p1, const float* q1, int g2, const float* p2,
-                                      const float* q2, CSink& o) {
+                                      const float* q2, CSink& o, float* sp) {
   o.n = 0; o.unsupported = 0;
   const int s2 = surf_of(@S2@), sc = s2 >= 0 ? s2 : surf_of(@S1@);
   const float *ps = s2 >= 0 ? p2 : p1, *qs = s2 >= 0 ? q2 : q1, *p = s2 >= 0 ? p1 : p2, *q = s2 >= 0 ? q1 : q2, *sz = s2 >= 0 ? @S1@ : @S2@;
@@ -151,11 +220,38 @@ _LANES = """__device__ __noinline__ void surf_ccd(@OSZ@int n, int g1, int t1, co
   int slot;
   quat2mat(qs, Rs);
   if (t == 2) zaxis_rn(q, X); else quat2mat(q, X);
-  if (!surf_lanes<RF>(sc, n, t, p, X, sz, ps, Rs, 0.f, &slot, &dist, pos, nrm)) return;
+  if (!surf_lanes<RF>(sc, n, t, p, X, sz, ps, Rs, 0.f, &slot, &dist, pos, nrm, sp)) return;
   if (s2 >= 0) for (int k = 0; k < 3; k++) nrm[k] = -nrm[k];
   make_frame(nrm, fr);
   add_contact(o, 0, slot, dist, pos, fr);
 }
+"""
+# the fused forward's tape: its contacts' points by the same walks again (k_ccd hands the split forward's on)
+_AGAIN = """#ifdef OFF_SPOINT
+template <class S>
+__device__ __noinline__ void tape_spoint(S& s, float* rec, int lane) {
+@OSZ@  for (int c = lane; c < MAXCON; c += 32) {
+    const int pair = c < min(s.ncon, MAXCON) ? s.con_pair[c] : 0, g1 = PG1(pair), g2 = PG2(pair);
+    const int s2 = surf_of(@S2@), sc = c < min(s.ncon, MAXCON) ? (s2 >= 0 ? s2 : surf_of(@S1@)) : -1;
+    float sp[4] = {0.f, 0.f, 0.f, 0.f};
+    if (sc >= 0) {
+      const int gs = s2 >= 0 ? g2 : g1, go = s2 >= 0 ? g1 : g2, t = c_gtype[go];
+      float Rs[9], X[9], y[6];
+      quat2mat(s.gq[gs], Rs);
+      if (t == 3) quat2mat(s.gq[go], X); else zaxis_rn(s.gq[go], X);
+      RF p[3], A[9], q[3], Q[9], P[3], M[9];
+      for (int k = 0; k < 3; k++) { p[k] = RF(s.gx[go][k]); q[k] = RF(s.gx[gs][k]); }
+      for (int k = 0; k < 9; k++) Q[k] = RF(Rs[k]);
+      for (int k = 0; k < (t == 3 ? 9 : 3); k++) A[k] = RF(X[k]);
+      SurfPose o;
+      surf_pose(sc, t, p, A, s2 >= 0 ? @S1@ : @S2@, q, Q, P, M, &o);
+      surf_walk(sc, o, s.con_slot[c], 0.f, y);
+      for (int k = 0; k < 4; k++) sp[k] = y[o.r > 0.f ? 2 + k : k];
+    }
+    for (int k = 0; k < 4; k++) __stcs(rec + OFF_SPOINT + 4 * c + k, sp[k]);
+  }
+}
+#endif
 """
 _HOST = (
     ("  const int q = CVQ_OF(c_gtype[PG1(pair)], c_gtype[PG2(pair)]),",
@@ -176,8 +272,9 @@ _HOST = (
   }
   for (; q < CVQ_N - 2; q++) {"""),
     ("  if (t2 == 3) box_pair(g1, t1, g.gx[g1], g.gq[g1], g2, g.gx[g2], g.gq[g2], o);\n",
-     "  if (nt) surf_ccd(nt, g1, t1, g.gx[g1], g.gq[g1], g2, g.gx[g2], g.gq[g2], o);\n"
+     "  float sp[4];\n  if (nt) surf_ccd(nt, g1, t1, g.gx[g1], g.gq[g1], g2, g.gx[g2], g.gq[g2], o, sp);\n"
      "  else if (t2 == 3) box_pair(g1, t1, g.gx[g1], g.gq[g1], g2, g.gx[g2], g.gq[g2], o);\n"),
+    ("    g.con_dist[c] = o.dist[j];\n", "    g.con_dist[c] = o.dist[j];\n#ifdef OFF_SPOINT\n    if (nt) for (int t = 0; t < 4; t++) g.con_sp[c][t] = sp[t];\n#endif\n"),
     ("k_ccd, (cvcap + 63) / 64, 64 * CVQ_N,", "k_ccd, (cvcap + 63) / 64 * ((4 * CVQ_N + 5) / (2 * CVQ_N)), 64 * CVQ_N,"),  # (8 warps a world for the last queue)
     ("#ifndef CCD_WARPS\n", "#ifndef SURF_WARPS\n#define SURF_WARPS 6  // warps per SM that the smooth surfaces' pairs are spread over\n#endif\n#ifndef CCD_WARPS\n"),
 )
@@ -192,72 +289,25 @@ def host(src, m):
     return src
 
 
-# the pooled adjoint (contact.passes.adj_geom_pool): one thread per contact walks to its point, for the contact's 12 threads
-_POOL = """__device__ __noinline__ void agp_surf_run(const float* pw, const int* J) {
-  const int wk = J[0], pair = J[1], g1 = PG1(pair), g2 = PG2(pair);
-@OSZ@  const int s2 = surf_of(@S2@), sc = s2 >= 0 ? s2 : surf_of(@S1@);
-  if (sc < 0) return;
-  const float* W = g_agp.pose + (size_t)wk * NGEOMC * 7;
-  const int gs = s2 >= 0 ? g2 : g1, go = s2 >= 0 ? g1 : g2, t = c_gtype[go];
-  float Rs[9], X[9], y[6];
-  quat2mat(W + 3 * NGEOMC + 4 * gs, Rs);
-  if (t == 3) quat2mat(W + 3 * NGEOMC + 4 * go, X); else zaxis_rn(W + 3 * NGEOMC + 4 * go, X);
-  RF p[3], A[9], q[3], Q[9], P[3], M[9];
-  for (int k = 0; k < 3; k++) { p[k] = RF(W[3 * go + k]); q[k] = RF(W[3 * gs + k]); }
-  for (int k = 0; k < 9; k++) Q[k] = RF(Rs[k]);
-  for (int k = 0; k < (t == 3 ? 9 : 3); k++) A[k] = RF(X[k]);
-  SurfPose o;
-  surf_pose(sc, t, p, A, s2 >= 0 ? @S1@ : @S2@, q, Q, P, M, &o);
-  surf_walk(sc, o, J[2], 1e9f, y);
-  float* out = g_agp.res + (size_t)J[3] * AGP_RW + 100;
-  for (int k = 0; k < 4; k++) out[k] = y[o.r > 0.f ? 2 + k : k];
-}
-__global__ void __launch_bounds__(64) k_agp_surf(int nsub, const float* com) {
-  int n = 0;
-#if AGP_BB_ON
-  n = min(g_agp.cnt[0], g_agp.cap);
-#endif
-  const int nb = n;
-#if AGP_CB_ON
-  n += min(g_agp.cnt[1], g_agp.cap);
-#endif
-  for (int i = blockIdx.x * 64 + threadIdx.x; i < n; i += gridDim.x * 64) {
-    const int* J = i < nb ? g_agp.job_bb + 4 * (size_t)i : g_agp.job_cb + 4 * (size_t)(i - nb);
-#ifdef PW_OFF
-    agp_surf_run(com + (size_t)(J[0] / nsub) * COM_STRIDE + PW_OFF, J);
-#else
-    agp_surf_run(nullptr, J);
-#endif
-  }
-}
-"""
-
-
-def _pool(src, s1, s2):
-    """adj_geom_pool's text with k_agp_surf before its passes; unchanged without the pool."""
-    if "k_agp_prep(int nw" not in src:
+def _pool(src):
+    """adj_geom_pool's text for surfaces: a contact's record also holds its point, from the tape; unchanged without the pool."""
+    if "k_agp_prep(int nrec" not in src:
         return src
     src = _patch.sub(src, "#define AGP_RW 100 ", "#define AGP_RW 104 ", what="the pool's records")
     src = _patch.sub(src, "#define SURF_RW 4\n", "#define SURF_RW 104\n", what="the surfaces' records")
     src = _patch.sub(src, "{ g_agp = p; ", "{ g_agp = p; g_surfy = p.res + 100; ", what="k_agp_set")
     job = "const int wk = J[0], pair = J[1], slot = J[2], rslot = J[3];"
-    src = _patch.sub(src, job, "const int wk = J[0], pair = J[1], rslot = J[3];\n"
-                     "  const int slot = c_gsurf[PG1(pair)] >= 0 || c_gsurf[PG2(pair)] >= 0 ? J[2] | (rslot + 1) << 8 : J[2];",
-                     src.count(job), what="the pool's slots")
-    k = "__global__ void __launch_bounds__(32) k_agp_prep("
-    body = slab._fill(_POOL, OSZ="  const float* osz = pw + PW_OSIZE;\n" if s1[0] == "G" else "  (void)pw;\n", S1=s1, S2=s2)
-    return _patch.sub(src, k, body + k, what="k_agp_prep")
+    return _patch.sub(src, job, "const int wk = J[0], pair = J[1], rslot = J[3];\n"
+                      "  const int slot = c_gsurf[PG1(pair)] >= 0 || c_gsurf[PG2(pair)] >= 0 ? J[2] | (rslot + 1) << 8 : J[2];",
+                      src.count(job), what="the pool's slots")
 
 
 def engine(src, m):
     """The final engine text with the model's surfaces; unchanged without them."""
-    su = surfaces(m)
-    if not su:
+    if not on(m):
         return src
     from nablaengine.model import topology
     geoms = topology.collision_geoms(m)
-    if not any(g in su for g in geoms):
-        return src
     text, ids = tables(m, geoms)
     of = slab._fill(_OF, NG=str(len(geoms)), NG3=str(3 * len(geoms)), ROWS=", ".join(str(ids.get(g, -1)) for g in geoms))
     src = _patch.sub(src, slab._BB_HEAD, DEVICE.replace("@TABLES@", text) + of + slab._BB_HEAD, what="bb_slot_t")
@@ -265,9 +315,12 @@ def engine(src, m):
     src = _patch.sub(src, slab._CB_BODY, slab._CB_BODY + slab._fill(_SLOT, SB="sz2", TY="t1", X1="a1", SA="sz1"), what="cb_slot_t's body")
     s1, s2 = ("GSZ(g1)", "GSZ(g2)") if "#define GSZ(g)" in src else ("c_gsize + 3 * g1", "c_gsize + 3 * g2")
     lanes = slab._fill(_LANES, OSZ="const float* osz, " if s1[0] == "G" else "", S1=s1, S2=s2)
-    src = _patch.sub(src, slab._BOX_PAIR, _PAIR + lanes + slab._BOX_PAIR, what="box_pair")
-    src = _patch.sub(src, "(DEFER_BOX && cv_defer(s, pair))", "((DEFER_BOX || c_gsurf[g1] >= 0 || c_gsurf[g2] >= 0) && cv_defer(s, pair))", what="the pairs for k_ccd")
+    apart = slab._fill(_APART, OSZ="const float* osz, " if s1[0] == "G" else "", S1=s1, S2=s2)
+    again = slab._fill(_AGAIN, OSZ="  const float* osz = s.pw + PW_OSIZE;\n" if s1[0] == "G" else "", S1=s1, S2=s2)
+    src = _patch.sub(src, slab._BOX_PAIR, _PAIR + lanes + again + apart + slab._BOX_PAIR, what="box_pair")
+    src = _patch.sub(src, "(DEFER_BOX && cv_defer(s, pair))", f"surf_apart({'osz, ' if s1[0] == 'G' else ''}g1, t1, p1, q1, g2, p2, q2) || "
+                     "((DEFER_BOX || c_gsurf[g1] >= 0 || c_gsurf[g2] >= 0) && cv_defer(s, pair))", what="the pairs for k_ccd")
     new = slab._fill(slab._BOX_NEW, S1=s1, S2=s2).replace("slab_", "surf_").replace("shapes.slab", "shapes.surface")
-    src = _pool(src, s1, s2)
+    src = _pool(src)
     src = _patch.sub(src, slab._BOX_BODY, new + slab._BOX_BODY.split("\n", 1)[1], what="box_pair's body")
     return _patch.sub(src, "<< 5 | s.con_slot[", "<< 8 | s.con_slot[", 2, what="sort_contacts' keys")  # (slots up to 255)

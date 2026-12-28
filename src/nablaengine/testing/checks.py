@@ -130,10 +130,10 @@ LOAD_CONSTS
   void* d_agp = nullptr;
   cudaMalloc(&d_agp, (size_t)agp_bytes(nw, nsub));
   auto agp_launch = [&]() {
-    AgpPool agp = agp_carve(d_agp, nw, nsub);
+    AgpPool agp = agp_carve(d_agp, nw, nsub, tp);
     cudaMemsetAsync(agp.cnt, 0, 3 * sizeof(int), 0);
     k_agp_set<<<1, 1>>>(agp);
-    k_agp_prep<<<nw * nsub, 32, sizeof(Adj)>>>(nw, nsub, tp, d_com);
+    k_agp_prep<<<nw * nsub, 32>>>(nw * nsub, tp);
     const long long ab = ((long long)agp.cap * 12 + 63) / 64;
     const int ag = (int)(ab < 1 ? 1 : (ab < 4096 ? ab : 4096));
 #if AGP_BB_ON

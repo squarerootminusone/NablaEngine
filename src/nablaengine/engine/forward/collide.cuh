@@ -319,7 +319,7 @@ __device__ __forceinline__ bool cv_defer(S&, int) { return false; }
 // which they were found (k_ccd's atomics); lane l moves its contacts l, l + 32, .. through registers in 3 passes
 // (scalars, pos + frame[0..2], frame[3..8]: <= 6*CPL regs live at once, 3 barriers instead of 152 regs or 34 barriers)
 template <class S>
-__device__ void sort_contacts(S& s, int lane) {
+__device__ void sort_contacts(S& s, int lane, [[maybe_unused]] float* rec = nullptr, [[maybe_unused]] const float (*sp)[4] = nullptr) {
   const int n = min(s.ncon, MAXCON);
   int key[CPL], rank[CPL];
 #pragma unroll
@@ -333,6 +333,13 @@ __device__ void sort_contacts(S& s, int lane) {
 #pragma unroll
     for (int h = 0; h < CPL; h++) rank[h] += (kj < key[h] || (kj == key[h] && j < lane + 32 * h)) ? 1 : 0;
   }
+#ifdef OFF_SPOINT
+  if (rec && sp)  // tape: the points of the contacts on smooth surfaces, in the sorted order (0: another contact)
+    for (int c = lane, h = 0; c < MAXCON; c += 32, h++) {
+      const bool on = c < n && (c_gsurf[PG1(s.con_pair[c])] >= 0 || c_gsurf[PG2(s.con_pair[c])] >= 0);
+      for (int t = 0; t < 4; t++) __stcs(rec + OFF_SPOINT + 4 * (c < n ? rank[h] : c) + t, on ? sp[c][t] : 0.f);
+    }
+#endif
   {
     int pr[CPL], dm[CPL];
     unsigned char sl[CPL];

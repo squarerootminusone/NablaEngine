@@ -14,7 +14,8 @@
 #if AGP_ON
 // (forest_engine.adj_geom_pool) pool buffers carved from dk_agp_buf (reserved at trace time):
 //   cnt[0]: queued BB contacts, cnt[1]: queued CB contacts, cnt[2]: total res slots allocated (<= cap = wk * MAXCON)
-struct AgpPool { int* cnt; int* idx; int* job_bb; int* job_cb; float* pose; float* res; int cap; };
+struct AgpPool { int* cnt; int* idx; int* job_bb; int* job_cb; const float* tape; float* res; int cap; };
+#define AGP_POSE(wk) (g_agp.tape + (size_t)(wk) * REC_WORDS + OFF_GPOSE)  // record wk's geom poses: positions, then quaternions
 __device__ AgpPool g_agp;
 #endif
 // @section dev
@@ -27,11 +28,10 @@ static inline long long agp_bytes(int nw, int nsub) {
   return (256 + al(wk * MAXCON * (long long)sizeof(int))
           + (AGP_BB_ON ? al(cap * 4 * (long long)sizeof(int)) : 0)
           + (AGP_CB_ON ? al(cap * 4 * (long long)sizeof(int)) : 0)
-          + al(wk * NGEOMC * 7 * (long long)sizeof(float))
           + al(cap * AGP_RW * (long long)sizeof(float)) + 256);
 }
 
-static inline AgpPool agp_carve(void* p, int nw, int nsub) {
+static inline AgpPool agp_carve(void* p, int nw, int nsub, const float* tape) {
   auto al = [](size_t x) { return (x + 255) & ~(size_t)255; };
   const size_t wk = (size_t)nw * nsub, cap = wk * MAXCON;
   char* q = (char*)p;
@@ -40,7 +40,7 @@ static inline AgpPool agp_carve(void* p, int nw, int nsub) {
   a.idx = (int*)q; q += al(wk * MAXCON * sizeof(int));
   if (AGP_BB_ON) { a.job_bb = (int*)q; q += al(cap * 4 * sizeof(int)); }
   if (AGP_CB_ON) { a.job_cb = (int*)q; q += al(cap * 4 * sizeof(int)); }
-  a.pose = (float*)q; q += al(wk * NGEOMC * 7 * sizeof(float));
+  a.tape = tape;
   a.res = (float*)q;
   a.cap = (int)cap;
   return a;
@@ -56,7 +56,7 @@ __device__ __forceinline__ void agp_bb_run(AgpS& s, int tid) {
   const int ci = tid / 12, j = tid - 12 * ci;
   const int* J = g_agp.job_bb + 4 * (size_t)ci;
   const int wk = J[0], pair = J[1], slot = J[2], rslot = J[3];
-  const float* P = g_agp.pose + (size_t)wk * NGEOMC * 7;
+  const float* P = AGP_POSE(wk);
   const float (*gx)[3] = reinterpret_cast<const float (*)[3]>(P);
   const float (*gq)[4] = reinterpret_cast<const float (*)[4]>(P + 3 * NGEOMC);
   const int g1 = PG1(pair), g2 = PG2(pair);
@@ -131,7 +131,7 @@ __device__ __forceinline__ void agp_cb_run(AgpS& s, int tid) {
   const int ci = tid / 12, j = tid - 12 * ci;
   const int* J = g_agp.job_cb + 4 * (size_t)ci;
   const int wk = J[0], pair = J[1], slot = J[2], rslot = J[3];
-  const float* P = g_agp.pose + (size_t)wk * NGEOMC * 7;
+  const float* P = AGP_POSE(wk);
   const float (*gx)[3] = reinterpret_cast<const float (*)[3]>(P);
   const float (*gq)[4] = reinterpret_cast<const float (*)[4]>(P + 3 * NGEOMC);
   const int g1 = PG1(pair), g2 = PG2(pair), t1 = c_gtype[g1];
@@ -200,26 +200,14 @@ __global__ void __launch_bounds__(64) k_agp_cb(int nsub, const float* com) {
 }
 #endif
 
-// (forest_engine.adj_geom_pool) standalone prep pass for record wk = w * nsub + k: replays adj_poses + geom_poses,
-// writes geom poses to g_agp.pose[wk], and queues active quadratic-zone BB / CB contacts with warp-aggregated atomics
-__device__ __noinline__ void agp_pre_run(Adj& s, const float* rec, int lane, int wk) {
-  for (int i = lane; i < NQ; i += 32) s.q[i] = __ldcs(rec + OFF_QPOS + i);
-  for (int i = lane; i < NV; i += 32) { s.v[i] = __ldcs(rec + OFF_QVEL + i); s.a[i] = __ldcs(rec + OFF_QACC + i); }
+// (forest_engine.adj_geom_pool) standalone prep pass for record wk = w * nsub + k: queues its active quadratic-zone BB / CB
+// contacts with warp-aggregated atomics
+struct AgpPre { unsigned zone[(NEFC + 31) / 32], con[MAXCON]; int hdr; };
+__device__ __noinline__ void agp_pre_run(AgpPre& s, const float* rec, int lane, int wk) {
   for (int i = lane; i < (NEFC + 31) / 32; i += 32) s.zone[i] = __float_as_uint(__ldcs(rec + OFF_ZONE + i));
   for (int i = lane; i < MAXCON; i += 32) s.con[i] = __float_as_uint(__ldcs(rec + OFF_CON + i));
   if (lane == 0) s.hdr = (int)__float_as_uint(__ldcs(rec + OFF_HDR));
   __syncwarp();
-  adj_poses(s, lane);
-  __syncwarp();
-@GEOM_POSES@
-  __syncwarp();
-  {
-    float* P = g_agp.pose + (size_t)wk * NGEOMC * 7;
-    for (int g = lane; g < NGEOMC; g += 32) {
-      for (int k = 0; k < 3; k++) __stcs(P + 3 * g + k, s.gx[g][k]);
-      for (int k = 0; k < 4; k++) __stcs(P + 3 * NGEOMC + 4 * g + k, s.gq[g][k]);
-    }
-  }
   const int ncon = uniform_int(s.hdr & 255, 8), nlim = ((unsigned)s.hdr >> 18) & 63;
   const unsigned below = (1u << lane) - 1u;
   int ntri = 0, nquad = 0;
@@ -265,28 +253,17 @@ __device__ __noinline__ void agp_pre_run(Adj& s, const float* rec, int lane, int
       J[0] = wk; J[1] = pair; J[2] = slot; J[3] = rslot;
     }
     if (on) idxb[c] = my_idx;
+#ifdef OFF_SPOINT  // (contact.shapes.surface: the forward's point, for the contact's 12 threads)
+    if (my_idx >= 0 && (c_gsurf[PG1(pair)] >= 0 || c_gsurf[PG2(pair)] >= 0))
+      for (int k = 0; k < 4; k++) __stcs(g_agp.res + (size_t)my_idx * AGP_RW + 100 + k, __ldcs(rec + OFF_SPOINT + 4 * c + k));
+#endif
   }
 }
 
-__global__ void __launch_bounds__(32) k_agp_prep(int nw, int nsub, const float* tape, const float* com) {
-  extern __shared__ __align__(16) unsigned char dk_smem[];
-  Adj& s = *reinterpret_cast<Adj*>(dk_smem);
-  const int lane = threadIdx.x & 31, wk = (int)blockIdx.x;
-  const int w = wk / nsub;
-  if (w >= nw) return;
-  adj_init(s, lane);
-#ifdef COM_STRIDE
-  const int agp_cs = COM_STRIDE;
-#else
-  const int agp_cs = COM_WORDS;
-#endif
-  if (lane < 3) s.com[lane] = com[(size_t)w * agp_cs + lane];
-  load_fixtures(s, com, w, lane);
-#ifdef PW_OFF
-  for (int i = lane; i < NPARAM; i += 32) s.pw[i] = com[(size_t)w * COM_STRIDE + PW_OFF + i];
-#endif
-  __syncwarp();
-  agp_pre_run(s, tape + (size_t)wk * REC_WORDS, lane, wk);
+__global__ void __launch_bounds__(32) k_agp_prep(int nrec, const float* tape) {
+  __shared__ AgpPre s;
+  const int wk = (int)blockIdx.x;
+  if (wk < nrec) agp_pre_run(s, tape + (size_t)wk * REC_WORDS, threadIdx.x & 31, wk);
 }
 #endif
 // @section launch_pre
@@ -307,14 +284,11 @@ __global__ void __launch_bounds__(32) k_agp_prep(int nw, int nsub, const float* 
       }
     }
     if (!agp_mem || agp_have < agp_need) return (int)cudaErrorMemoryAllocation;
-    AgpPool agp = agp_carve(agp_mem, nw, agp_ns);
+    AgpPool agp = agp_carve(agp_mem, nw, agp_ns, tape);
     k_agp_set<<<1, 1, 0, st>>>(agp);
-    k_agp_prep<<<nw * agp_ns, 32, sizeof(Adj), st>>>(nw, agp_ns, tape, com);
+    k_agp_prep<<<nw * agp_ns, 32, 0, st>>>(nw * agp_ns, tape);
     const long long agp_blocks = ((long long)agp.cap * 12 + 63) / 64;
     const int agp_grid = (int)(agp_blocks < 1 ? 1 : (agp_blocks < 4096 ? agp_blocks : 4096));
-#ifdef SURF_RW  // (contact.shapes.surface: the contacts' points)
-    k_agp_surf<<<agp_grid, 64, 0, st>>>(agp_ns, com);
-#endif
 #if AGP_BB_ON
     k_agp_bb<<<agp_grid, 64, 0, st>>>(agp_ns, com);
 #endif

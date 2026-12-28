@@ -7,9 +7,9 @@ GH200) and ~360-400 KB SASS (above Hopper's 128 KB L1 I-cache, 70%+ instruction-
 Because contact-geometry replay and its 12 pose-direction tangents depend only on the forward tape's qpos, contact
 table, zone bits and per-world object_size (not on reverse cotangents), this pass lifts them into standalone kernels
 launched before k_adjoint inside the same CUDA graph:
-  1. k_agp_prep (grid nw * nsub, 32 threads/block): replays adj_poses + geom_poses for every world-substep, writes
-     geom poses to the pool, and queues active quadratic-zone box-box and sphere/capsule-box contacts into separate
-     contiguous queues (zero warp divergence across pair classes; capacity nw * nsub * MAXCON, no overflow possible).
+  1. k_agp_prep (grid nw * nsub, 32 threads/block): queues active quadratic-zone box-box and sphere/capsule-box contacts
+     into separate contiguous queues (zero warp divergence across pair classes; capacity nw * nsub * MAXCON, no overflow
+     possible). The geoms' poses are the forward's, on the tape (OFF_GPOSE).
   2. k_agp_bb / k_agp_cb (grid-stride, 64 threads/block, 12 threads per active contact): each kernel compiles only its
      own primitive's D1 pass (fits inside L1 I-cache), writing values (dist, pos, frame, br) and 12 * 7 tangents.
   3. k_adjoint: has all call edges to bb_slot_t<D1>, cb_slot_t<D1>, bb_coop and cb_coop stripped (in production; debug
@@ -34,12 +34,17 @@ def enabled():
     return v == "1"
 
 
-def active(m, terrain=None, surrogate=False, noslip=False):
-    """True when DK_ADJ_GEOM_POOL=1 applies to forest model m."""
-    if not enabled() or terrain is not None or surrogate or noslip or m.nv > 64:
+def pairs(m):
+    """True when DK_ADJ_GEOM_POOL=1 and forest model m has pairs for it (then the tape holds the geoms' poses: tape.py)."""
+    if not enabled() or m.nv > 64:
         return False
     from nablaengine.model import topology
     return bool(topology.box_prim(m) or topology.has_sphere_box(m) or topology.has_capsule_box(m))
+
+
+def active(m, terrain=None, surrogate=False, noslip=False):
+    """True when DK_ADJ_GEOM_POOL=1 applies to forest model m."""
+    return pairs(m) and terrain is None and not surrogate and not noslip
 
 
 HEAD = _cu.section("adj_geom_pool.cuh", "head")
@@ -67,15 +72,11 @@ def apply(src, m, terrain=None, surrogate=False, noslip=False):
     bb = bool(topology.box_prim(m))
     cb = bool(topology.has_sphere_box(m) or topology.has_capsule_box(m))
 
-    # 1. Extract exact geom_poses and contact row/zone calculation from adj_contacts (already edited by elliptic/equality)
+    # 1. Extract the contact row/zone calculation from adj_contacts (already edited by elliptic/equality)
     adj_fn = "template <bool DBG>\n__device__ __noinline__ void adj_contacts(Adj& s, int lane, float* dbg_in) {\n"
     if src.count(adj_fn) != 1:
         raise RuntimeError("adj_geom_pool: adj_contacts not found once")
     ia = src.index(adj_fn)
-    gp_start = src.index("  for (int g = lane; g < NGEOMC; g += 32) {  // geom_poses (step.py)\n", ia)
-    gp_end = src.index("\n  }\n", gp_start) + len("\n  }\n")
-    geom_poses = src[gp_start:gp_end].replace("// geom_poses (step.py)", "// (adj_geom_pool: adj_contacts' geom poses)")
-
     b3_tok = "    const unsigned b3 = __ballot_sync(0xffffffffu, dim >= 3);\n"
     rz_start = src.index(b3_tok, ia) + len(b3_tok)
     rz_end = src.index("    bool bad = false;\n", rz_start)
@@ -177,25 +178,12 @@ def apply(src, m, terrain=None, surrogate=False, noslip=False):
     )
     src = src[:mt_vjp.start() + 1] + vjp_new + src[mt_vjp.end():]
 
-    # 7. Emit pool kernels right before k_adjoint and opt-in k_agp_prep's dynamic shared memory in adj_launch_smem
-    pool_code = POOL_DEVICE.replace("@GEOM_POSES@\n", geom_poses).replace("@ROW_ZONE@\n", row_zone)
+    # 7. Emit pool kernels right before k_adjoint
+    pool_code = POOL_DEVICE.replace("@ROW_ZONE@\n", row_zone)
     k_decl = "__global__ void k_adjoint("
     if src.count(k_decl) != 1:
         raise RuntimeError("adj_geom_pool: k_adjoint declaration not found once")
-    src = src.replace(k_decl, pool_code + k_decl, 1)
-
-    smem_attr = "  if (e == cudaSuccess) e = cudaFuncSetAttribute(k_adjoint, cudaFuncAttributeMaxDynamicSharedMemorySize, (int)smem);\n"
-    if src.count(smem_attr) != 1:
-        raise RuntimeError("adj_geom_pool: adj_launch_smem setAttribute not found once")
-    src = src.replace(
-        smem_attr,
-        smem_attr
-        + "#if AGP_ON\n"
-        + "  if (e == cudaSuccess) e = cudaFuncSetAttribute(k_agp_prep, cudaFuncAttributeMaxDynamicSharedMemorySize, (int)sizeof(Adj));\n"
-        + "#endif\n",
-        1,
-    )
-    return src
+    return src.replace(k_decl, pool_code + k_decl, 1)
 
 
 # ---- FFI unit launch & buffer reservation (exact analogue of contact_coop.pool_unit / FFI_POOL) ------------------

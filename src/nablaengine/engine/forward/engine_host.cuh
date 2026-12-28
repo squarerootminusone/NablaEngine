@@ -350,6 +350,9 @@ __global__ void SPLIT_PRE_BOUNDS k_pre_a(int nw, const float* qpos, const float*
     for (int t = 0; t < 3; t++) g.gx[i][t] = s.gx[i][t];
     for (int t = 0; t < 4; t++) g.gq[i][t] = s.gq[i][t];
   }
+#ifdef OFF_GPOSE
+  if (tape) tape_gpose(s, tape + ((size_t)w * nsub + k) * REC_WORDS, lane);
+#endif
   if (lane == 0) {
     g.ncon = s.ncon; g.min_nu_bits = s.min_nu_bits; g.unsupported = s.unsupported;
 #if FEAT_CAPACITY_DIAG

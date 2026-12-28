@@ -89,6 +89,16 @@ def _table(m, max_contacts=None, max_rows=None, motor=False, terrain=False):
         i = [f[0] for f in fields].index("con") + 1  # writers pad up to the next field
         tw_ = _anchor.tape_words()
         fields = fields[:i] + (("anc", "OFF_ANC", lambda nq, nv, ntri, nc, nef: tw_ * nc),) + fields[i:]
+    from nablaengine.contact.passes import adj_geom_pool
+    from nablaengine.contact.shapes import surface
+    extra = ()  # what the pooled adjoint would compute again: the geoms' poses, a contact's point on a smooth surface
+    if adj_geom_pool.pairs(m) and not terrain:
+        extra += (("gpose", "OFF_GPOSE", 7 * len(_topology.collision_geoms(m))),)
+        if surface.on(m):
+            extra += (("spoint", "OFF_SPOINT", 4 * nc),)
+    if extra:
+        i = [f[0] for f in fields].index("con") + 1
+        fields = fields[:i] + extra + fields[i:]
     st = _storage(m)
     out, off = [], 0
     for name, define, n in fields:

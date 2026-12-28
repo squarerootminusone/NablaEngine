@@ -6,6 +6,7 @@
 // box's corners and edges, by Newton steps. A contact's slot is the start it was reached from: the adjoint repeats the walk, not the
 // search. Every step rounds to nearest, so both passes take the same path.
 #define SURF_MAXC 4       // contacts of a pair, at most
+#define SURF_DIRS 32      // the map of the skin's reach by direction has SURF_DIRS^2 cells
 #define SURF_WALK 10      // Newton steps, at most
 #ifndef SURF_WAYS
 #define SURF_WAYS 8       // walks of a pair that several lanes search (surf_lanes)
@@ -16,7 +17,7 @@
 #define SURF_BEND 20.f    // 1/m: least curvature a Newton step assumes
 #define SURF_FLAT 5.f     // 1/m: on flatter skin a contact point slides with the pose as on this one (the adjoint)
 typedef int surf_c;
-struct SurfLink { int at, nx, ny, nz; float lx, ly, lz, h, ih, unit; int seed, nseed; float gap; int group; float flip; };
+struct SurfLink { int at, nx, ny, nz; float lx, ly, lz, h, ih, unit; int seed, nseed; float gap; int group, reach; float flip; };
 @TABLES@
 #define SM(a, b) __fmul_rn(a, b)
 #define SA(a, b) __fadd_rn(a, b)
@@ -29,6 +30,21 @@ __device__ __forceinline__ void surf_mul(const float* H, const float* x, float* 
   o[0] = SF(H[0], x[0], SF(H[3], x[1], SM(H[4], x[2])));
   o[1] = SF(H[3], x[0], SF(H[1], x[1], SM(H[5], x[2])));
   o[2] = SF(H[4], x[0], SF(H[5], x[1], SM(H[2], x[2])));
+}
+
+// whether a plane keeps a pair apart: the one through the other shape's point nearest to the geom's centre, across the way to it. The
+// skin reaches c_surfr that way (surface.py's _reach: per cell of an octahedral map of directions, in 0.01 mm). x: that point, or a
+// capsule's nearest axis point, r its radius
+__device__ __forceinline__ bool surf_beyond(surf_c c, const float* x, float r) {
+  const float n = SA(SA(fabsf(x[0]), fabsf(x[1])), fabsf(x[2])), l = surf_dot(x, x), i = __fdiv_rn(1.f, fmaxf(n, 1e-9f));
+  float a = SM(x[0], i), b = SM(x[1], i);
+  if (x[2] < 0.f) {
+    const float t = a;
+    a = copysignf(SA(1.f, -fabsf(b)), a);
+    b = copysignf(SA(1.f, -fabsf(t)), b);
+  }
+  const int u = min((int)SM(SA(a, 1.f), 0.5f * SURF_DIRS), SURF_DIRS - 1), v = min((int)SM(SA(b, 1.f), 0.5f * SURF_DIRS), SURF_DIRS - 1);
+  return SF(-r, __fsqrt_rn(l), l) > SM(SM(c_surfr[c_surf[c].reach + u * SURF_DIRS + v], 1e-5f), n);
 }
 
 // distance at x (m, the geom's frame on the left hand), its slope g and second derivatives H: 27 loads
@@ -338,7 +354,7 @@ __device__ __forceinline__ void surf_contact(surf_c c, const SurfPose& o, const 
   for (int k = 0; k < 3; k++) pos[k] = pos[k] + ps[k];
   *dist = d;
 }
-// a contact's point y in 4 words, walked once for its 12 directions (the pooled adjoint: surface.py's k_agp_surf)
+// a contact's point y in 4 words, the forward's from the tape, for its 12 directions (the pooled adjoint)
 __device__ const float* g_surfy;  // word 0 of record 0; records are SURF_RW words apart
 #ifndef SURF_RW
 #define SURF_RW 4
@@ -406,10 +422,10 @@ __device__ __forceinline__ void surf_feats(surf_c c, const SurfPose& o, float li
   }
 }
 // a pair whose contacts are searched by n lanes of a warp (4, 8, 16 or 32, next to each other): this lane's contact below lim, if it
-// has one (returns 1). Each lane looks at its share of the starts and walks from one of the SURF_WAYS best
+// has one (returns 1; sp: its point y). Each lane looks at its share of the starts and walks from one of the SURF_WAYS best
 template <class R>
 __device__ int surf_lanes(surf_c c, int n, int t1, const float* p1, const float* X1, const float* sz1, const float* ps, const float* Rs_,
-                          float lim, int* slot, float* dist, float* pos, float* nrm) {
+                          float lim, int* slot, float* dist, float* pos, float* nrm, float* sp) {
   R p[3], X[9], q[3], Rs[9], P[3], M[9];
   for (int k = 0; k < 3; k++) { p[k] = R(p1[k]); q[k] = R(ps[k]); }
   for (int k = 0; k < 9; k++) Rs[k] = R(Rs_[k]);
@@ -463,6 +479,7 @@ __device__ int surf_lanes(surf_c c, int n, int t1, const float* p1, const float*
   surf_contact(c, o, y, P, M, q, Rs, &e, l, g);
   if (!(surf_v(e) < lim)) return 0;
   *slot = start; *dist = surf_v(e);
+  for (int k = 0; k < 4; k++) sp[k] = y[o.r > 0.f ? 2 + k : k];  // (the point in 4 words: the tape's)
   for (int k = 0; k < 3; k++) { pos[k] = surf_v(l[k]); nrm[k] = surf_v(g[k]); }
   return 1;
 }

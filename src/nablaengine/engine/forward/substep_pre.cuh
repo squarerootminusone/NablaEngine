@@ -49,6 +49,15 @@ __device__ __forceinline__ void load_contacts(S& s, int lane) {
   __syncwarp();
 }
 #endif
+#ifdef OFF_GPOSE
+template <class S>
+__device__ __forceinline__ void tape_gpose(const S& s, float* rec, int lane) {  // tape: the collision geoms' poses
+  for (int i = lane; i < NGEOMC; i += 32) {
+    for (int t = 0; t < 3; t++) __stcs(rec + OFF_GPOSE + 3 * i + t, s.gx[i][t]);
+    for (int t = 0; t < 4; t++) __stcs(rec + OFF_GPOSE + 3 * NGEOMC + 4 * i + t, s.gq[i][t]);
+  }
+}
+#endif
 // @slot body_params_iw
 template <int PHASE = 0, class S>
 __device__ void substep_pre(S& s, const float* ctrl, int lane, float* rec) {
@@ -266,10 +275,17 @@ __device__ void substep_pre(S& s, const float* ctrl, int lane, float* rec) {
   if constexpr (PHASE == 2) {  // the contacts of k_pre_a and k_ccd, in canonical order
     __syncwarp();
     load_contacts(s, lane);
+#ifdef OFF_SPOINT
+    sort_contacts(s, lane, rec, s.hand->con_sp);
+#else
     sort_contacts(s, lane);
+#endif
   } else {
   geom_poses(s, lane);
   __syncwarp();
+#ifdef OFF_GPOSE
+  if (rec) tape_gpose(s, rec, lane);
+#endif
   SUBPROF(26);
   {  // broad phase: the pairs whose bounding test passes (collide_pair's first test, here with a relative slack of 1e-5
      // so that it keeps every pair collide_pair keeps), in pair order into s.cand; then collide_pair on them, one per
@@ -361,6 +377,9 @@ __device__ void substep_pre(S& s, const float* ctrl, int lane, float* rec) {
   // the canonical contact order (pair, slot): the split forward's k_ccd appends in no fixed order, and the fused
   // forward's lanes reach add_contact in an order the compiled code decides (any change of it would permute the rows)
   sort_contacts(s, lane);
+#ifdef OFF_SPOINT
+  if constexpr (PHASE == 0) if (rec) { __syncwarp(); tape_spoint(s, rec, lane); }
+#endif
   }  // PHASE != 2
   PROF(2);
   if (lane == 0 && s.ncon > MAXCON) s.unsupported |= 4;

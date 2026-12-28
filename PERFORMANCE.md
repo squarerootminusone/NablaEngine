@@ -257,6 +257,7 @@ G1 with two hands, 1,024 worlds, GH200, 28 December 2026:
 | the block Cholesky alone with such a loop | same bits, between 0.5% faster and 1.2% slower |
 | fingers eliminated side by side, fingertips first | not built: a contact ties two fingers together in 36 to 90% of the worlds and in 74 to 97% of the slowest 1%, and those need the full factor |
 | fewer pairs of two hand surfaces per warp in `k_ccd` (4 lanes search a pair; 4, 2 or 1 instead of 8 pairs a warp), so that a warp waits for fewer slow ones | same bits, slower on all four hands: 13 to 18% per forward control step with 4 pairs, 40 to 58% with 2. The number of warps counts, not the slowest pair |
+| the walks along two surfaces' skin (`k_ccd`) shared by a block of 8 warps: every lane finds its starts, then 2, 4 or 8 of the warps do all walks, a lane that is done taking the next | same bits, slower per forward control step on all four hands: 33 to 38% with 2 warps, 14 to 22% with 4, 10 to 19% with 8. A warp has 9 to 10 lanes busy during the walks (6 steps on average, the longest of 32 takes 13 to 23; measured on `feat/surface-pairs` before a fix that shortens the longest walks), so a third of the warp-steps would do. Yet the fewer warps walked, the longer it took; why was not profiled |
 | surface grids in bricks of 4 x 4 x 4 values, one cache line each | same bits, 5 to 12% slower per forward control step, though a point then touches 3 lines instead of 9: the 27 values no longer lie in rows |
 | three neighbouring grid values from two aligned words instead of three shorts | same bits, 0 to 1% faster, against 2 to 2.5% for the plain loads of m41 |
 | a surface's seed points read 2 or 4 at a time, one wait for all | same bits, 3 to 5% and 8 to 11% slower than one at a time |
@@ -266,6 +267,10 @@ G1 with two hands, 1,024 worlds, GH200, 28 December 2026:
 | Muon in bf16 instead of TF32 | 343.0 against 343.4 ms per update: noise |
 | the JAX kinematics by tree level (`_fk_batched`) instead of body by body | 408 against 389 ms per update |
 | `--xla_gpu_enable_address_computation_fusion` for the copy of the tape | unknown flag in our jaxlib |
+| `matvec` or `rows_jv` as one copy in `k_post` (`-DDK_INL_MATVEC=__noinline__`, `-DDK_INL_ROWSJV=__noinline__`), because `matvec` waits for instructions 62% of its time | same bits, 0.1 to 1.3% slower per forward control step on four hands |
+| `--xla_gpu_command_buffer_update_mode=SKIP_TEMP` or `SKIP_PROFILED` | 338.0 against 338.3 ms per update; 346.1 against 339.0 |
+| `--xla_gpu_command_buffer_unroll_loops=true` | fails with our engine calls: CUDA can't add their graphs as child nodes |
+| `jax.lax.scan(..., _split_transpose=True)` for the window | 338.1 against 339.4 ms per update: noise |
 | XLA flags `xla_gpu_exhaustive_tiling_search`, `xla_gpu_triton_gemm_any`, `xla_gpu_enable_cublaslt`, `xla_gpu_experimental_enable_fusion_autotuner` | same choices, same time |
 
 Older lists, on Play2Perfect with one hand (36 dofs, 1,024–4,096 worlds, GH200, m31–m34; see also changelog m31–m34):
@@ -289,10 +294,28 @@ Not tried yet, with the most each could save in the update above (343 ms without
 
 | lead | at most | same bits? |
 |---|---|---|
-| long walks along the skin in `k_ccd`: steps 5 to 24 cost 0.33 ms per control step, with 6 to 9 of 32 lanes active. A lane whose walk has ended could take one of the next pair (search the starts of several pairs, then walk them all in one loop, then the contacts); a guess: a quarter of `k_ccd`, 10 ms | 21 ms | yes, if every walk stays as it is |
+| shorter walks along the skin in `k_ccd`, e.g. from the last step's contact: steps 5 to 24 cost 0.33 ms per control step | 21 ms | no, a pair can end in another contact |
 | `k_adjoint`'s sweeps over the body tree on more lanes (a body's three channels, or several bodies, at once) | part of 40% of `k_adjoint`, 10 ms | yes |
 | blocked triangular solves in `k_adjoint` for 49 to 64 dofs (`DK_ADJ_TRI_BLOCKED_WIDE` ends at 48) | part of 11% of `k_adjoint`, 3 ms | yes |
 | >64-DOF scenes (S3 65 dofs, S1 113 dofs): `adj_geom_pool.active()` refuses `NV > 64`, leaving native box-box duals inlined in `k_adjoint` (~2 MB SASS; S3 `k_adjoint` = 4.2 ms, 12/32 active lanes, 67% `no_instructions`) | scene-dependent (large on S1/S3) | yes |
 | the backward reads each step's tape (66 MB) through a copy; XLA writes it in place in the forward | 2.4 ms | yes |
 | the gradient of the tasks' JAX kinematics (`envs/kin.py`) in the window's backward, about 20 kernels per step | part of 13 ms; `DK_ENVS_CUDA_FK=1` saves 0 to 3 ms of the update and changes digits | depends |
 | `matvec` over each dof's own tree instead of all 64 dofs | 1 to 2 ms | yes |
+
+## Sources
+
+What the tools and the ideas above come from (read in December 2026).
+
+| source | used for |
+|---|---|
+| [Nsight Systems user guide](https://docs.nvidia.com/nsight-systems/UserGuide/index.html) | traces, `--cuda-graph-trace`, capture ranges, the sqlite export |
+| [Nsight Compute profiling guide](https://docs.nvidia.com/nsight-compute/ProfilingGuide/index.html) | stall reasons, replay, sampling |
+| [Compute Sanitizer](https://docs.nvidia.com/compute-sanitizer/ComputeSanitizer/index.html), [binary utilities](https://docs.nvidia.com/cuda/cuda-binary-utilities/index.html) | invalid reads; registers and code size |
+| [awesome-cuda-books](https://github.com/alternbits/awesome-cuda-books), [CUDA best practices](https://docs.nvidia.com/cuda/cuda-c-best-practices-guide/index.html), [Hopper tuning guide](https://docs.nvidia.com/cuda/hopper-tuning-guide/index.html), [CUDA graphs](https://docs.nvidia.com/cuda/cuda-programming-guide/04-special-topics/cuda-graphs.html) | workspace slots and early launch (m33, m34); the failed work queues |
+| [How to think in JAX](https://docs.jax.dev/en/latest/notebooks/thinking_in_jax.html) | `block_until_ready` around every timing, static shapes and arguments |
+| [Profiling JAX](https://docs.jax.dev/en/latest/profiling.html), [GPU performance tips](https://docs.jax.dev/en/latest/gpu_performance_tips.html), [JAX-Toolbox](https://github.com/NVIDIA/JAX-Toolbox/blob/main/docs/GPU_performance.md), [XLA's flags](https://github.com/openxla/xla/blob/main/xla/debug_options_flags.cc) | the flags tried; the tips page is behind XLA's source, which gives the real defaults |
+| [`jax.checkpoint` policies](https://docs.jax.dev/en/latest/gradient-checkpointing.html), [FFI](https://docs.jax.dev/en/latest/ffi.html) | names for what the backward needs (m39); the docs don't mention the command buffer trait (m40) |
+| [XLA HLO dumps](https://openxla.org/xla/hlo_dumps), [determinism](https://openxla.org/xla/determinism), [persisted autotuning](https://openxla.org/xla/persisted_autotuning) | from a kernel to its Python line; comparing bits |
+| [jaxopt](https://github.com/google/jaxopt) (no longer maintained), [lineax](https://github.com/patrick-kidger/lineax), [optimistix](https://github.com/patrick-kidger/optimistix), [equinox](https://github.com/patrick-kidger/equinox) | read for implicit gradients and loops with a bounded backward. Nothing taken over: the engine solves its adjoint directly, and iterative solvers need more work than a Cholesky factor of 64 dofs |
+| [MuJoCo Warp](https://github.com/google-deepmind/mujoco_warp), [MJX](https://github.com/google-deepmind/mujoco/tree/main/mjx) | the same solver on other engines; their line search with three points at once changes digits, not tried |
+| [Macklin et al. 2020](https://doi.org/10.1145/3384538), [PhysX distance fields](https://nvidia-omniverse.github.io/PhysX/physx/5.3.1/docs/RigidBodyCollision.html) | contacts by a search on a distance grid |

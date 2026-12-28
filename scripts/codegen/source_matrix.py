@@ -146,7 +146,7 @@ def model_specs(root, quick):
 
     specs += [(f"robot_{p.parent.name}", robot(p)) for p in robots]
     scenes = []
-    for d in ("engine/models", "components/tendons/models", "components/actuators/models", "components/equality/models", "contact/shapes/models", "contact/friction/models", "contact/margin/models", "queries/models"):
+    for d in ("engine/models", "components/tendons/models", "components/actuators/models", "components/equality/models", "components/bodies/models", "contact/shapes/models", "contact/friction/models", "contact/margin/models", "queries/models"):
         scenes += sorted((root / "scripts" / d).glob("*.xml"))
     if quick:
         scenes = scenes[::4]
@@ -155,6 +155,9 @@ def model_specs(root, quick):
         def load():
             m = mujoco.MjModel.from_xml_path(str(path))
             no_com_body(m)
+            if path.parent.parent.name == "bodies":  # deformable objects: their mode joints' axes to 0
+                from nablaengine.components.bodies import deformable
+                deformable.prepare(m)
             return m, [], None
         return load
 

@@ -242,14 +242,18 @@ m41 on top of the second column: 343.4 instead of 345.7 ms (Dex5-S) and 338.0 in
 About 20 of the 30 ms are Muon in TF32 instead of FP32 (Dex5-S from scratch: 389, 379 with FP32, 359). That changes
 digits, as does the engine's kinematics.
 
-The gradient of the tasks' JAX kinematics in closed form (`DK_ENVS_FK_CLOSED=1`, opt-in). The rematerialized backward ran the
-chain of bodies again and then backwards; now the forward saves the frames (5 MB per step for 66 bodies) and the gradient
-is two sums over subtrees. Mean ms per update over the same 80 updates, NablaPO `main`, engine m43's solver:
+The gradient of the tasks' JAX kinematics in closed form (`Task.fk_closed`, `DK_ENVS_FK_CLOSED=1`; SuperPlay sets it for the
+G1). The rematerialized backward ran the chain of bodies again and then backwards; now the forward saves the frames (5 MB
+per step for 66 bodies) and the gradient is two sums over subtrees. Mean ms per update over the same 80 updates, NablaPO
+`main`, engine m43's solver:
 
 | hands | through the chain | closed form | window's backward in a trace |
 |---|---|---|---|
 | Dex5-S | 345.6 | 338.6 | 73.0 to 62.5 |
 | Sharpa (W02) | 297.5 | 288.9 | 71.0 to 58.8 |
+
+With one pass of the mirror loss (NablaPO) on top: 334.3 and 287.3 ms. Play2Perfect with one hand and `remat=true` gains nothing
+(108.4 against 107.0 ms); with `remat=false` it takes 116.5 instead of 140.0.
 
 `DK_ENVS_CUDA_FK=1` was slower than the JAX kinematics until its calls could be recorded into XLA's graphs: on the old
 learner 373 ms with the JAX kinematics, 385 with the engine's outside the graph, 366 inside it.

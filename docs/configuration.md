@@ -44,7 +44,7 @@ knobs. There are two kinds of `DK_*` knobs:
 | `DK_ALLOW_UNSUPPORTED` | unset | comma-separated capability codes (or `all`) turned into warnings; the result is no longer MuJoCo's physics | yes, for the models it lets through |
 | `DK_DEFER_BOX` | `0` | forest: `1` computes box-box and capsule-box pairs in the deferred collision kernel | yes (contact order) |
 | `DK_ENVS_CUDA_FK` | `0` | `nablaengine.envs` (JAX): `1` runs forward & backward kinematics via `jax_ffi.kinematics` (`dq_kinematics` / `dk_kin`) instead of the pure-JAX body loop | rounding |
-| `DK_ENVS_FK_CLOSED` | `0` | `nablaengine.envs` (JAX): `1` computes the gradient of the tasks' kinematics in closed form from the frames of the forward, which `jax_ffi.remat_policy` keeps, instead of through the chain of bodies; models with at most one joint per body, reverse mode | rounding |
+| `DK_ENVS_FK_CLOSED` | the task's `fk_closed` (`0`) | `nablaengine.envs` (JAX): `1` computes the gradient of the tasks' kinematics in closed form from the frames of the forward, which `jax_ffi.remat_policy` keeps, instead of through the chain of bodies; models with at most one joint per body, reverse mode | rounding |
 | `DK_CCD_NT` | `4` | tangents per pass in the native-CCD contact VJP: 1, 2, 3, 4, 6 or 12; larger is faster and uses more local memory | n > 1: rounding |
 | `DK_FOREST_CHOL_BLK` | `auto` | register-blocked Cholesky for forest models: `auto` with 49-64 dofs, `1` with 44-64, `0` off (faster from 44 dofs on V100, at 64 on GH200) | 49-64 dofs: no; 44-48: rounding |
 | `DK_FP64` | `0` | `1`: the whole engine in float64 (`forest_engine.fp64`; the JAX side needs `jax_enable_x64`). Set it explicitly: older engines (`legacy/p2p*`) default to float64 | yes |

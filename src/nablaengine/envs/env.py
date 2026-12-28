@@ -52,6 +52,8 @@ class JaxRand:
 class Task:
     """A task (spec: an envs.dmc / envs.brax definition) on the engine."""
 
+    fk_closed = False  # the gradient of frames() in closed form (kin.Kinematics.fk); $DK_ENVS_FK_CLOSED overrides it
+
     def __init__(self, spec, backend="jax", integrator=None, refine=None, iterations=None, reward=None, device=None):
         if backend != "jax":
             raise ValueError(f"backend={backend!r}: only 'jax' is supported")
@@ -232,7 +234,10 @@ class Task:
             if has_r:
                 xm = o.sum(xm[:, :, :, :, None] * o.const(rel_r)[None, :, None, :, :], -2)
             return kin.Frames(self.kin, o, xp, xm, None, None, _vel_src=(cvel_e, scom_e, idx, root_id))
-        return self.kin.fk(self.o, qpos, qvel, closed=reverse and config.env.get("DK_ENVS_FK_CLOSED", "0") == "1")
+        return self.kin.fk(self.o, qpos, qvel, closed=reverse and self._fk_closed())
+
+    def _fk_closed(self):
+        return config.env.get("DK_ENVS_FK_CLOSED", str(int(self.fk_closed))) == "1"
 
     def _attach(self, state, like=None):
         if not _REUSE_FRAMES:

@@ -209,8 +209,8 @@ _APART = """__device__ __noinline__ bool surf_apart(@OSZ@int g1, int t1, const f
   return surf_beyond(sc, x, cap ? sz[0] : 0.f);
 }
 """
-# a pair for k_ccd that n lanes search together: this lane's contact into o
-_LANES = """__device__ __noinline__ void surf_ccd(@OSZ@int n, int g1, int t1, const float* p1, const float* q1, int g2, const float* p2,
+# a pair for k_ccd that SURF_LANES lanes search together: this lane's contact into o
+_LANES = """__device__ __noinline__ void surf_ccd(@OSZ@int g1, int t1, const float* p1, const float* q1, int g2, const float* p2,
                                       const float* q2, CSink& o, float* sp) {
   o.n = 0; o.unsupported = 0;
   const int s2 = surf_of(@S2@), sc = s2 >= 0 ? s2 : surf_of(@S1@);
@@ -220,7 +220,7 @@ _LANES = """__device__ __noinline__ void surf_ccd(@OSZ@int n, int g1, int t1, co
   int slot;
   quat2mat(qs, Rs);
   if (t == 2) zaxis_rn(q, X); else quat2mat(q, X);
-  if (!surf_lanes<RF>(sc, n, t, p, X, sz, ps, Rs, 0.f, &slot, &dist, pos, nrm, sp)) return;
+  if (!surf_lanes<RF>(sc, t, p, X, sz, ps, Rs, 0.f, &slot, &dist, pos, nrm, sp)) return;
   if (s2 >= 0) for (int k = 0; k < 3; k++) nrm[k] = -nrm[k];
   make_frame(nrm, fr);
   add_contact(o, 0, slot, dist, pos, fr);
@@ -258,25 +258,24 @@ _HOST = (
      "  const int q = c_gsurf[PG1(pair)] >= 0 || c_gsurf[PG2(pair)] >= 0 ? CVQ_N - 1 : CVQ_OF(c_gtype[PG1(pair)], c_gtype[PG2(pair)]),"),
     ("  for (int j = 0; j < CVQ_N; j++) total += min(cvn[j], cap);\n", "  for (int j = 0; j < CVQ_N - 1; j++) total += min(cvn[j], cap);\n"),
     ("  if ((i & 31) >= L) return;\n  i = (i >> 5) * L + (i & 31);\n  for (; q < CVQ_N - 1; q++) {",
-     """  // (contact.shapes.surface) the last queue, pairs with a smooth surface: in the warps after the others', nt lanes each
-  int nt = 0, first = 0;
+     """  // (contact.shapes.surface) the last queue, pairs with a smooth surface: in the warps after the others', SURF_LANES lanes each.
+  // Always as many: with more a pair could find other contacts, and which it gets must not depend on the other worlds
+  int first = 0;
   for (int j = 0; j < CVQ_N - 1; j++) first += (min(cvn[j], cap) + L - 1) / L;
-  if ((i >> 5) >= first) {
+  const bool surf = (i >> 5) >= first;
+  if (surf) {
     q = CVQ_N - 1;
-    const int have = max(min(SURF_WARPS * sms, (int)(gridDim.x * blockDim.x / 32) - first), 1), a = (min(cvn[q], cap) + have - 1) / have;
-    nt = a > 4 ? 4 : a > 2 ? 8 : a > 1 ? 16 : 32;
-    i = ((i >> 5) - first) * (32 / nt) + (i & 31) / nt;
+    i = (i - 32 * first) / SURF_LANES;
   } else {
     if ((i & 31) >= L) return;
     i = (i >> 5) * L + (i & 31);
   }
   for (; q < CVQ_N - 2; q++) {"""),
     ("  if (t2 == 3) box_pair(g1, t1, g.gx[g1], g.gq[g1], g2, g.gx[g2], g.gq[g2], o);\n",
-     "  float sp[4];\n  if (nt) surf_ccd(nt, g1, t1, g.gx[g1], g.gq[g1], g2, g.gx[g2], g.gq[g2], o, sp);\n"
+     "  float sp[4];\n  if (surf) surf_ccd(g1, t1, g.gx[g1], g.gq[g1], g2, g.gx[g2], g.gq[g2], o, sp);\n"
      "  else if (t2 == 3) box_pair(g1, t1, g.gx[g1], g.gq[g1], g2, g.gx[g2], g.gq[g2], o);\n"),
-    ("    g.con_dist[c] = o.dist[j];\n", "    g.con_dist[c] = o.dist[j];\n#ifdef OFF_SPOINT\n    if (nt) for (int t = 0; t < 4; t++) g.con_sp[c][t] = sp[t];\n#endif\n"),
+    ("    g.con_dist[c] = o.dist[j];\n", "    g.con_dist[c] = o.dist[j];\n#ifdef OFF_SPOINT\n    if (surf) for (int t = 0; t < 4; t++) g.con_sp[c][t] = sp[t];\n#endif\n"),
     ("k_ccd, (cvcap + 63) / 64, 64 * CVQ_N,", "k_ccd, (cvcap + 63) / 64 * ((4 * CVQ_N + 5) / (2 * CVQ_N)), 64 * CVQ_N,"),  # (8 warps a world for the last queue)
-    ("#ifndef CCD_WARPS\n", "#ifndef SURF_WARPS\n#define SURF_WARPS 6  // warps per SM that the smooth surfaces' pairs are spread over\n#endif\n#ifndef CCD_WARPS\n"),
 )
 
 

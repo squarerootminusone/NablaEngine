@@ -223,6 +223,14 @@ CHANGES = [
                 "worlds in trained play with four robot hands). With DK_ADJ_GEOM_POOL=1, as Play2Perfect trains, models with tendon limits did not compile",
          now="Fix: both. The compiler took two numbers of the contact's point for undefined; they are read back explicitly now",
          grad="Four robot hands, 1,024 trained play states each at three moments: every gradient finite, DK_ADJ_GEOM_POOL off and on within 5e-5 of each other"),
+    dict(tag="m39", name="Faster training", applies="JAX training with remat, JAX tasks",
+         before="When a reward read the contacts, training with rematerialization simulated every step twice, the second time "
+                "only to get the contact table back",
+         now="Every step is simulated once. The gradient of the tasks' body positions is cheaper too. Training a G1 with two "
+             "hands: 1.40 to 1.46× as many samples per second on four hand models, with the same results bit for bit; "
+             "Play2Perfect with one hand gains 1 to 2%. New: PERFORMANCE.md, how to profile the engine and training",
+         grad="The engine's own code is unchanged, so its check against MuJoCo C stands. 706 of 706 logged values of 60 "
+              "training updates are equal; the remat check now covers rewards that read contacts"),
 ]
 
 # Open upgrade directions: (direction, metric key, metric label, status, next step). Metrics come from tracker.json.

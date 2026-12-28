@@ -116,6 +116,13 @@ A speed change must not change results; one that does is a change of the method 
   not tried here.)
 - Moving code can change which multiply and add nvcc fuses. Compare even when only the order of functions changed.
 
+Time a training run by the wall time between its log rows, divided by the updates between them. The time of a single
+update is wrong in both directions: JAX returns before the GPU is done, and the update that logs waits for all earlier ones
+(Play2Perfect: 311 ms by the logged update, 155 ms by the wall).
+
+Five runs with practically the same results (390 of 391 logged values equal) took between 389 and 393 ms per update. A
+gain of 2% or less needs several runs, several scenes, or a trace that shows the kernel getting faster.
+
 ## Where the time goes now
 
 One GH200, 1,024 worlds, G1 with two Dex5-S hands, exact hand surfaces, scanned tools, with the changes of m39. Exposed
@@ -136,14 +143,18 @@ Engine kernels in the window's forward: `k_post` 67.4 ms, `k_ccd` 42.4, `k_pre` 
 `k_post` by function (share of stall samples): Cholesky factor and solve 47%, Hessian 10%, `rows_jtf` 9%, line search and
 the rest of `substep_post` 7%, `matvec` 5% (62% of it waiting for instructions), `con_jv` 4%.
 
-ms per training update, without a profiler:
+ms per training update by the wall time, without a profiler:
 
 | hands | m37 | contact table saved | and one split in the kinematics | samples per second |
 |---|---|---|---|---|
-| Dex5-S | 556 | 393 | 383 | 1.45 times |
-| Sharpa (W01) | 540 | 387 | 367 | 1.47 times |
-| Sharpa (W02) | 456 | 334 | 323 | 1.41 times |
-| Dex5-1 | 459 | 339 | 329 | 1.40 times |
+| Dex5-S | 562 | 401 | 389 | 1.44 times |
+| Sharpa (W01) | 547 | 392 | 376 | 1.46 times |
+| Sharpa (W02) | 460 | 338 | 326 | 1.41 times |
+| Dex5-1 | 460 | 334 | 329 | 1.40 times |
+
+Play2Perfect with one hand (36 dofs, 1,024 worlds) goes from 88.6 to 86.5 ms with `configs/p2p_tools.toml` and from 88.2
+to 87.7 ms with `p2p_tools_readme.toml`. Its rewards' gradients don't read the contact table, so its forward never ran twice;
+the G1's do.
 
 ## Tried without success
 
@@ -154,4 +165,21 @@ G1 with two hands, 1,024 worlds, GH200, 28 December 2026:
 | block Cholesky starts at the first nonzero column, found by a vote every 4 columns | same bits, 10% slower per control step |
 | the same with one vote per block, from the kinematic trees | same bits, 3% slower (Dex5-S), 0.4% slower (W02) |
 | the same with two loops of fixed length | same bits, 0% (Dex5-S), 1.5% faster (W02); branch `feat/chol-first-column` |
-| `DK_ENVS_CUDA_FK=1`, the engine's kinematics instead of the JAX one | 1.4% slower per update |
+| `DK_ENVS_CUDA_FK=1`, the engine's kinematics instead of the JAX one | 406 against 401 ms per update |
+| the JAX kinematics by tree level (`_fk_batched`) instead of body by body | 408 against 389 ms per update |
+| XLA flags `xla_gpu_exhaustive_tiling_search`, `xla_gpu_triton_gemm_any`, `xla_gpu_enable_cublaslt`, `xla_gpu_experimental_enable_fusion_autotuner` | same choices, same time |
+
+Older lists, on Play2Perfect with one hand (36 dofs), are in the changelog entries of m31 to m34.
+
+## Leads
+
+Not tried yet, with the most each could save in the update above (389 ms):
+
+| lead | at most | same bits? |
+|---|---|---|
+| long walks along the skin in `k_ccd`: steps 5 to 24 cost 0.33 ms per control step | 21 ms | depends |
+| Muon's orthogonalization in the policy fit, float32 products | 20 ms | no |
+| Newton matrix ordered from the fingertips to the arm, so that fingers are eliminated side by side (18 instead of 64 steps in a row) | part of 47% of `k_post` | no |
+| the backward reads each step's tape (66 MB) through a copy; XLA writes it in place in the forward | 2.4 ms | yes |
+| the last kernel of the kinematics' gradient, 63 us per step on 96 blocks | 3.9 ms | yes |
+| `matvec` over each dof's own tree instead of all 64 dofs | 1 to 2 ms | yes |

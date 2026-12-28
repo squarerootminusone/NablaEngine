@@ -41,6 +41,9 @@ static ffi::Error ensure_ready(cudaStream_t st) {
   std::lock_guard<std::mutex> lock(g_mu);
   if (dev < 0 || dev >= 64) return ffi::Error::Internal("nablaengine.dyn_query: device ordinal out of range");
   if (g_ready[dev]) return ffi::Error::Success();
+  cudaStreamCaptureStatus cs = cudaStreamCaptureStatusNone;  // (no upload under graph capture: dq_prepare does it before)
+  if (cudaStreamIsCapturing(st, &cs) == cudaSuccess && cs != cudaStreamCaptureStatusNone)
+    return ffi::Error::Internal("nablaengine.dyn_query: first call on a device inside a CUDA graph capture (dq_prepare)");
   if ((long long)g_consts.size() != NCONST) return ffi::Error::Internal("nablaengine.dyn_query: no constants (init)");
   int rc = dq_upload(g_consts.data(), st);
   if (rc) return cuda_error((cudaError_t)rc, "constant upload");
@@ -48,6 +51,23 @@ static ffi::Error ensure_ready(cudaStream_t st) {
   if (e != cudaSuccess) return cuda_error(e, "constant upload (synchronize)");
   g_ready[dev] = true;
   return ffi::Error::Success();
+}
+// ensure_ready for device dev on a stream of its own, so that XLA may record the handlers into its command buffers
+// (kCmdBufferCompatible, codegen/ffi_cmdbuf.py); init() calls it for every JAX GPU device
+extern "C" int dq_prepare(int dev) {
+  int old = -1;
+  cudaError_t e = cudaGetDevice(&old);
+  if (e == cudaSuccess) e = cudaSetDevice(dev);
+  if (e != cudaSuccess) return (int)e;
+  cudaStream_t s = nullptr;
+  e = cudaStreamCreateWithFlags(&s, cudaStreamNonBlocking);
+  int rc = (int)e;
+  if (e == cudaSuccess) {
+    rc = ensure_ready(s).failure() ? -1 : 0;
+    cudaStreamDestroy(s);
+  }
+  cudaSetDevice(old);
+  return rc;
 }
 template <class B> static bool dims_are(const B& b, std::initializer_list<int64_t> want) {
   auto d = b.dimensions();
@@ -155,17 +175,17 @@ static ffi::Error kin_vjp_impl(cudaStream_t st, BufF qpos, BufF qvel, BufF com, 
 }
 XLA_FFI_DEFINE_HANDLER_SYMBOL(DqKin, kin_impl,
                               ffi::Ffi::Bind().Ctx<ffi::PlatformStream<cudaStream_t>>().Arg<BufF>().Arg<BufF>()
-                                  .Arg<BufF>().Ret<BufF>().Ret<BufF>().Ret<BufF>().Ret<BufF>().Ret<BufF>());
+                                  .Arg<BufF>().Ret<BufF>().Ret<BufF>().Ret<BufF>().Ret<BufF>().Ret<BufF>(), {ffi::Traits::kCmdBufferCompatible});
 XLA_FFI_DEFINE_HANDLER_SYMBOL(DqKinVjp, kin_vjp_impl,
                               ffi::Ffi::Bind().Ctx<ffi::PlatformStream<cudaStream_t>>().Arg<BufF>().Arg<BufF>()
                                   .Arg<BufF>().Arg<BufF>().Arg<BufF>().Arg<BufF>().Arg<BufF>().Arg<BufF>()
-                                  .Ret<BufF>().Ret<BufF>());
+                                  .Ret<BufF>().Ret<BufF>(), {ffi::Traits::kCmdBufferCompatible});
 XLA_FFI_DEFINE_HANDLER_SYMBOL(DqDyn, dyn_impl,
                               ffi::Ffi::Bind().Ctx<ffi::PlatformStream<cudaStream_t>>().Arg<BufF>().Arg<BufF>()
-                                  .Arg<BufF>().Ret<BufF>().Ret<BufF>());
+                                  .Arg<BufF>().Ret<BufF>().Ret<BufF>(), {ffi::Traits::kCmdBufferCompatible});
 XLA_FFI_DEFINE_HANDLER_SYMBOL(DqJac, jac_impl,
                               ffi::Ffi::Bind().Ctx<ffi::PlatformStream<cudaStream_t>>().Arg<BufF>().Arg<BufI>()
-                                  .Arg<BufF>().Ret<BufF>().Ret<BufF>());
+                                  .Arg<BufF>().Ret<BufF>().Ret<BufF>(), {ffi::Traits::kCmdBufferCompatible});
 XLA_FFI_DEFINE_HANDLER_SYMBOL(DqJacVjp, jac_vjp_impl,
                               ffi::Ffi::Bind().Ctx<ffi::PlatformStream<cudaStream_t>>().Arg<BufF>().Arg<BufI>()
-                                  .Arg<BufF>().Arg<BufF>().Arg<BufF>().Ret<BufF>().Ret<BufF>());
+                                  .Arg<BufF>().Arg<BufF>().Arg<BufF>().Ret<BufF>().Ret<BufF>(), {ffi::Traits::kCmdBufferCompatible});

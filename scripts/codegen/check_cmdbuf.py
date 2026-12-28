@@ -18,7 +18,6 @@ ALLOW_UNMARKED = frozenset((
     "DkStepAct", "DkStepFwdAct", "DkStepBwdAct",                      # muscle actuators (ffi_cmdbuf disabled)
     "DkTerrainRays", "DkRayVjp", "DkOptixRays", "DkSceneRays",        # ray / sensor FFI
     "DstQuery", "DstQueryVjp",                                        # distance queries
-    "DqKin", "DqKinVjp", "DqDyn", "DqJac", "DqJacVjp",                # dynamics queries (pending feat/dynq-cmdbuf)
 ))
 HOT_CMDBUF = frozenset(("DkStep", "DkStepFwd", *ffi_cmdbuf.MARKED))
 

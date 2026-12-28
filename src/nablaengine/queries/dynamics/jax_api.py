@@ -36,6 +36,10 @@ def init(model=None, foot_pairs=None, com_body=None, params=None, pw_off=3, com_
         c = np.ascontiguousarray(b["consts"], compiler.real_dtype())
         if lib.dq_set_constants(c.ctypes.data, len(c)):
             raise RuntimeError("nablaengine.dyn_query: dq_set_constants failed")
+        lib.dq_prepare.argtypes = [ctypes.c_int]
+        for d in jax.local_devices():  # the constants' upload now, outside any graph capture
+            if d.platform == "gpu" and lib.dq_prepare(int(d.local_hardware_id)):
+                raise RuntimeError(f"nablaengine.dyn_query: dq_prepare({d}) failed")
         sizeof = _check_sizes(lib, m, pw_off + (params.width(m.nv) if params else 0))
         targets = {}
         for kind, sym in (("dyn", "DqDyn"), ("jac", "DqJac"), ("jac_vjp", "DqJacVjp"), ("kin", "DqKin"),

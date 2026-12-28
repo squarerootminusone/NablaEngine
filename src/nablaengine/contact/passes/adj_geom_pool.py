@@ -1,4 +1,4 @@
-"""Pooled contact-geometry dual passes outside k_adjoint (DK_ADJ_GEOM_POOL=1; default 0, the text unchanged).
+"""Pooled contact-geometry dual passes outside k_adjoint (on by default; DK_ADJ_GEOM_POOL=0: off, the text unchanged).
 
 On models with box-box (bb_box_box_t<D1>) or sphere/capsule-box (cb_segs_t<D1>) contacts, compiling those dual
 replays inside k_adjoint's call graph drives k_adjoint to 255 registers/thread (8 worlds/SM = 1,056 worlds/wave on
@@ -16,7 +16,8 @@ launched before k_adjoint inside the same CUDA graph:
      builds keep them), loads values and tangents from the pool, contracts with (cot, nbar) in the exact same order,
      and stays in the ~128-register forest_adj_light regime (up to 16 worlds/SM = 2,112 worlds/wave on GH200).
 
-Bitwise equal to the unpooled adjoint (exact same D1/RF arithmetic and contact reduction order)."""
+Bitwise equal to the unpooled adjoint (exact same D1/RF arithmetic and contact reduction order), except for contacts
+with smooth surfaces, which start from the forward's point (rounding)."""
 import re
 
 from nablaengine import config
@@ -27,15 +28,15 @@ VAR = "DK_ADJ_GEOM_POOL"
 
 
 def enabled():
-    """$DK_ADJ_GEOM_POOL: 1 lifts box-box and sphere/capsule-box duals out of k_adjoint, 0 (default) unchanged."""
-    v = (config.env.get(VAR) or "0").strip()
+    """$DK_ADJ_GEOM_POOL: 1 (default) lifts box-box and sphere/capsule-box duals out of k_adjoint, 0 leaves them."""
+    v = (config.env.get(VAR) or "1").strip()
     if v not in ("0", "1"):
         raise ValueError(f"${VAR}={v!r}: must be 0 or 1")
     return v == "1"
 
 
 def pairs(m):
-    """True when DK_ADJ_GEOM_POOL=1 and forest model m has pairs for it (then the tape holds the geoms' poses: tape.py)."""
+    """True when the pool is on and forest model m has pairs for it (then the tape holds the geoms' poses: tape.py)."""
     from nablaengine.contact.friction import noslip
     from nablaengine.model import topology
     if not enabled() or noslip.enabled(m):
@@ -44,7 +45,7 @@ def pairs(m):
 
 
 def active(m, terrain=None, surrogate=False, noslip=False):
-    """True when DK_ADJ_GEOM_POOL=1 applies to forest model m."""
+    """True when the pool applies to forest model m."""
     return pairs(m) and terrain is None and not surrogate and not noslip
 
 

@@ -53,7 +53,7 @@ knobs. There are two kinds of `DK_*` knobs:
 | `DK_SOFT_JOINT` | unset | `1`: hinge / slide joints read `user` = (k3, eta): a hardening spring k q + k3 q^3, and a frictionloss bound frictionloss + eta |k q + k3 q^3| from the substep's position (foam, paper) | yes |
 | `DK_HSCALE` | unset | `1`: a step length per world (`forest_engine.hscale`; the friction input's last word scales the step) | yes (per world) |
 | `DK_FOREST_CONTACT_COOP` | `1` | cooperative VJP passes for box-box and cylinder contacts in the forest adjoint; `0`: the text unchanged | no |
-| `DK_ADJ_GEOM_POOL` | `0` | `1`: box-box and sphere/capsule-box dual passes pooled into standalone kernels (`k_agp_prep`, `k_agp_bb`, `k_agp_cb`) before `k_adjoint`, stripping them from `k_adjoint`'s call graph. Set it for training with exact hand shapes: `k_adjoint` takes about ten times as long without it (`PERFORMANCE.md`) | smooth surfaces: rounding; else no |
+| `DK_ADJ_GEOM_POOL` | `1` | the contact gradients of box-box and sphere/capsule-box pairs (exact hand shapes included) in kernels of their own (`k_agp_prep`, `k_agp_bb`, `k_agp_cb`) before `k_adjoint`; `0`: compiled into `k_adjoint`, about ten times slower with exact hand shapes (`PERFORMANCE.md`). Takes `worlds x substeps x contacts x 0.4 kB` of GPU memory, about one or two steps' tape. Without effect on terrain, with noslip and with surrogate gradients | smooth surfaces: rounding; else no |
 | `DK_FFI_CMDBUF` | `1` (`0` with `DK_ANCHOR` or BAM actuators) | `1`: FFI handlers XLA may record into command buffers (CUDA graphs); constants upload eagerly per device | no |
 | `DK_ENVS_REUSE_FRAMES` | `1` | `nablaengine.envs`: reuse frame buffers between steps; `0` allocates each step | no |
 

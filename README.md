@@ -19,6 +19,8 @@ change on `main` is checked against MuJoCo C first. Results per scene, speed and
   the G1 among furniture.
 - **Sliding, twisting and rolling friction** (condim 1, 3, 4 and 6), with pyramidal and elliptic cones and exact
   gradients.
+- **Exact, efficient meshes for hands and tools**: a whole finger, palm or tool is one smooth contact surface that follows
+  its mesh, gradients included, instead of a pile of boxes and capsules.
 - **Policies trained through its gradients**: tool use and assembly with a hand on an arm (a hammer, a peg with 0.5 mm
   clearance) and the G1 with two hands.
 - **Deformable objects**: a squash ball and a toilet roll that dent and change shape under contact, at nearly the speed
@@ -46,31 +48,39 @@ Closer to MuJoCo C:
 - Primitive pairs (plane–cylinder, capsule–box, sphere–capsule, plane–capsule) give MuJoCo C's contacts, and a box on
   a plane gets at most 4, as in MuJoCo C.
 - Meshes, cylinders and ellipsoids use MuJoCo C's convex collision, with its tolerances.
-- Heightfields match MuJoCo C and touch every shape type, gradients included, also on models with more than 2,048
-  contact pairs.
+- Heightfields match MuJoCo C and touch every shape type, gradients included.
 
 New:
-- fp64 support.
+- Exact, efficient meshes for large shapes such as hands and tools: a whole link is one smooth surface, which touches
+  boxes, capsules and other such surfaces. Each world can have a different one ([`docs/engines.md`](docs/engines.md)).
+- Deformable objects: balls and rolls that dent, a soft force law per contact, and soft joints.
+- Rolling friction (condim 6), pyramidal and elliptic cones.
+- Friction anchors, which keep held objects from creeping, twisting (condim 4) and soft contacts included, and fingertip
+  twist that grows with the load.
+- Elliptic cone no-slip.
+- Exact gradients for servos at their force limit.
+- Weld constraints, gradients included.
 - Different objects per world (shape, mass, inertia and inverse weights).
 - Timestep per world.
-- Friction anchors, twisting (condim 4) contacts included, and fingertip twist that grows with the load.
-- Rolling friction (condim 6), pyramidal and elliptic cones.
-- Elliptic cone no-slip, on models up to 128 joints.
 - Capsule-shaped objects.
+- fp64 support.
 
 Bigger models:
 - More than 256 collision shapes.
 - Up to 511 contacts and 4,095 constraint rows per world.
 - Up to 16 child bodies per body.
+- No-slip and the batched contact gradients on models up to 128 joints.
 
-Faster, with bitwise the same results:
-- Cylinder and box contact gradients use the whole warp: the backward pass is 2.2× faster with cylinders, 1.5× with a
-  cube.
-- Speed switches for Play2Perfect training: 458 → 308 ms per update at 1,024 worlds, then a faster forward solve with many
-  contacts, a smaller backward kernel, and pooled box-box / capsule-box contact-geometry adjoints (`DK_ADJ_GEOM_POOL`,
-  on by default since m44: 23% faster updates at 1,024 worlds, 32% at 2,048).
+Faster, with the same results up to rounding:
+- Contact gradients of boxes, capsules, cylinders and meshes run in kernels of their own, batched over all worlds.
+- Collisions are batched over all worlds, with a queue per collision routine.
+- The solver factors its matrix in blocks on models with many joints, such as two arms with hands.
+- Steps and dynamics queries run inside XLA's CUDA graphs.
+- Rewards can read the contacts without a second forward pass in rematerialized rollouts.
 
 Tooling:
+- A guide to making a new scene fast ([`docs/speed.md`](docs/speed.md)) and a script that finds its settings
+  (`scripts/profile/tune.py`).
 - `parity/`: a ladder of scenes from one object on a table to two hands and the G1 among furniture, run against MuJoCo
   C in float64 (one step, free run, gradients against finite differences).
 - `nablaengine.config` and a documented list of every switch (`docs/configuration.md`); CI generates the engine's code
@@ -170,6 +180,7 @@ Upstream's full README: [`docs/upstream-README.md`](docs/upstream-README.md).
 - Gradients can become unusable over long rollouts through contact. With one hand holding a tool, the median error is
   0.03% over 10 steps and 7% over 150; on two-hand scenes, an older check found it growing without bound past 10 steps.
 - Some hand scenes with stiff contacts differ from MuJoCo C in float32 and match in float64.
+- Exact meshes don't touch planes, spheres or terrain yet; a box can serve as the floor.
 - On the G1, the gradient is 8% slower than upstream 1.0.5.
 
 The [status board](https://paulm.ist/NablaEngine/) lists every open problem. Found another?

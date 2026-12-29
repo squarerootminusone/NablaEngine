@@ -67,8 +67,8 @@ link's mesh, hollows included (it need not be convex). In the MJCF it is a box a
 and equal links can share a grid. Of two surfaces the first geom gives the distance and the second the point, so the
 thinner or sharper shape goes second. A box fixed to the world, such as a table, gives the distance itself. With
 `object_size` an object's geom can have a list of surfaces (`FILE LINK 1; FILE LINK 1; ...`), and its on flag picks one
-per world (1 the first). MuJoCo has no such shape, so parity step 54 gives MuJoCo C this one as a collision function
-(`parity/hoi/surfaces.py`) and compares everything after the contact, gradients included; the contacts themselves are
+per world (1 the first). A list may have thousands; their grids then go to a file beside the library. MuJoCo has no such
+shape, so parity step 54 gives MuJoCo C this one as a collision function (`parity/hoi/surfaces.py`) and compares everything after the contact, gradients included; the contacts themselves are
 checked against MuJoCo C's own on shapes both know. Inside a part thinner than the contact is deep the grid's direction
 turns over, so past its middle the other shape's skin gives the direction. On skin that is flat for the other shape a
 contact point stays on a 1 mm raster of its shape's frame, so it moves with that shape. A fixed box has 3 mm round edges

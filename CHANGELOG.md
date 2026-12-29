@@ -46,6 +46,9 @@ New:
   of the search are gone, for all smooth surfaces: a first small step of no length ended it above the lowest point, a step cut
   off at a box's edge could point uphill, and with the adjoint pool off the backward pass could end at another point than the
   forward pass. The grids are stored in blocks of 2 x 2 x 2 values (`surf_cells`, in place of m41's `surf_read`).
+- 29 Dec 2026, no new version: hundreds of smooth surfaces in one model, such as 1,200 scanned tools, one per world. Above 64 MB
+  of grids the tables go to a file beside the compiled library instead of its source text (`DK_SURF_FILE=1`: always). Same
+  numbers; models below that size keep their code.
 - `Task.fk_closed = True` or `DK_ENVS_FK_CLOSED=1` (off by default; SuperPlay turns it on for the G1): the gradient of the
   tasks' JAX kinematics in closed form from the saved frames, for models with at most one joint per body; 2 to 3% per
   update for a G1 with two hands, changes the last digits.

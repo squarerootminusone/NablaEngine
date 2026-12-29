@@ -282,7 +282,7 @@ def capture_key(jax_ffi, units, defines, arch, consts, unit_arch, prefix):
     except Captured as e:
         tb, frame = e.__traceback__, None
         while tb is not None:
-            if tb.tb_frame.f_code.co_name == "_build":
+            if tb.tb_frame.f_code.co_name in ("_build", "library_key"):  # (the last: _build made the key itself until 29 Dec 2026)
                 frame = tb.tb_frame
             tb = tb.tb_next
         return frame.f_locals["kd"], str(e.args[0])

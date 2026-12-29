@@ -279,6 +279,12 @@ CHANGES = [
          grad="One-step gradients right to 2e-5 in float64, and the float32 ones agree with them. The anchors' memory carries "
               "no gradient. Models without a law run the same code as before (14,460 builds compared), so no parity scene was "
               "rerun: the last full run is m42's, with 336 scenes rerun for m44"),
+    dict(tag="m45", name="Thousands of exact shapes in one model", applies="smooth surfaces with more than 64 MB of grids",
+         before="The grids of all exact shapes were part of the generated source code, so a model could hold a few dozen",
+         now="Large sets go to a file beside the compiled library. Play2Perfect trains with 1,200 scanned tools, a different one "
+             "in each world",
+         grad="All other models run the same code as before: 15,630 builds compared, and all 15 hand scenes with exact shapes in "
+              "float64. Two of these scenes with the grids in the file give the same steps and gradients bit for bit"),
 ]
 
 # Open upgrade directions: (direction, metric key, metric label, status, next step). Metrics come from tracker.json.

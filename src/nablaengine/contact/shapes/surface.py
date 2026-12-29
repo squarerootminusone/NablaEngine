@@ -89,7 +89,7 @@ def check(m, terrain=None):
         raise ValueError("smooth surfaces: not with terrain")
     if not m.opt.disableflags & mujoco.mjtDisableBit.mjDSBL_NATIVECCD:
         raise ValueError("smooth surfaces: need nativeccd disabled (box-box through the primitive)")
-    file = {f: np.load(f) for ws in su.values() for f, _, _ in ws}
+    file = {f: np.load(f) for f in {f for ws in su.values() for f, _, _ in ws}}  # (once per file: opening one with many links is slow)
     for g, f, l in ((g, f, l) for g, ws in su.items() for f, l, _ in ws):
         half, seeds = file[f][f"{l}/meta"][9:12] * 1e-3, len(file[f][f"{l}/seeds"])
         if int(m.geom_type[g]) != B or (m.geom_size[g] < half - 1e-6).any():
@@ -169,7 +169,7 @@ def tables(m, geoms, fixed=()):
     of flats, whose rows have only half sizes."""
     su, lit = surfaces(m), lambda x: f"{float(np.float32(x)):.9e}f"
     grids, seeds, balls, reach, rows, at, ids = [], [], [], [], [], {}, {}
-    file = {f: np.load(f) for g in geoms if g in su for f, _, _ in su[g]}
+    file = {f: np.load(f) for f in {f for g in geoms if g in su for f, _, _ in su[g]}}
     words = 0
     for g, (f, l, flip) in ((g, w) for g in geoms if g in su for w in su[g]):
         if (f, l) not in at:

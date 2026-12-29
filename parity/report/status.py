@@ -274,7 +274,7 @@ CHANGES = [
                 "soft object crept out of any grip. Since m44, soft objects touching boxes did not build at all",
          now="Both work together. A rubber cable in a tight slot: the pull is within 1% of friction times the walls' force, "
              "80% of it is held without creep (0.16 mm/s without anchors), and it buckles within 9% of Euler's load. On a "
-             "hand holding a tool with a law, 1,024 worlds: 1.64× the pyramidal cone's time forward and 1.46× with "
+             "hand pressing a tool onto the table, with a law, 1,024 worlds: 1.64× the pyramidal cone's time forward and 1.46× with "
              "gradients, nearly all of it the elliptic cone; on a squeezed ball 1.20× and 1.14×",
          grad="One-step gradients right to 2e-5 in float64, and the float32 ones agree with them. The anchors' memory carries "
               "no gradient. Models without a law run the same code as before (14,460 builds compared), so no parity scene was "
@@ -305,7 +305,7 @@ OPEN = [
     ("Stiffer contacts in float32", "hand32", "hand scenes that differ from MuJoCo C in float32 (fine in float64)", "open",
      "compute the stiff contacts in double inside the float32 step"),
     ("Long-rollout gradients", "4e8", "median gradient error over 150 steps on two-hand scenes (0.1 over 10 steps), with "
-     "the old servo gradients. One hand holding a tool, exact servo gradients: 0.0003 over 10 steps, 0.07 over 150", "open",
+     "the old servo gradients. One hand pressing a tool onto the table, exact servo gradients: 0.0003 over 10 steps, 0.07 over 150", "open",
      "rerun the two-hand scenes with the exact servo gradients"),
     ("Gradient memory, converged collision", "oom", "scenes whose gradient check runs out of GPU memory", "open",
      "rerun them now that m11 moved the workspace"),
@@ -404,8 +404,8 @@ HAZARDS = [
      "Newton with more iterations, fp64 for stiff rows, or a larger R in the adjoint only"),
     ("Long windows through contact", "the window's Jacobian product grows like ‖∂f/∂x‖^H; through stick–slip and "
      "impacts the dynamics are close to chaotic",
-     "two-hand scenes with the old servo gradients: median error 0.1 at 10 steps, 4e8 at 150; one hand holding a "
-     "tool with the exact ones: 0.0003 and 0.07, and 7e-8 at 150 in float64 with 50 solver iterations; SHAC/Schwarke: > 16 steps explode",
+     "two-hand scenes with the old servo gradients: median error 0.1 at 10 steps, 4e8 at 150; one hand pressing a "
+     "tool onto the table with the exact ones: 0.0003 and 0.07, and 7e-8 at 150 in float64 with 50 solver iterations; SHAC/Schwarke: > 16 steps explode",
      "32-step windows plus a critic; cut the window at stiff contacts; gradient-norm clipping"),
     ("Contact onset and mode switches", "no force before touching gives no gradient to approach; d0 > 0 or sticking "
      "→ sliding make the force jump", "first-order estimates biased at onset (Suh et al. ICML 2022); on P2P policy "

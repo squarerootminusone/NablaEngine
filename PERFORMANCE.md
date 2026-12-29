@@ -325,7 +325,7 @@ Soft contact laws with friction anchors (m45), ms for 16 steps at 1,024 worlds, 
 
 | scene | | pyramidal | pyramidal, law | elliptic | elliptic, law | elliptic, law, anchors |
 |---|---|---|---|---|---|---|
-| hand on an arm, holding a tool (57 pairs with a law) | forward | 6.12 | 5.26 | 8.56 | 8.30 | 8.64 |
+| hand on an arm, pressing a tool onto the table (57 pairs with a law) | forward | 6.12 | 5.26 | 8.56 | 8.30 | 8.64 |
 | | forward + backward | 8.76 | 7.91 | 11.13 | 11.21 | 11.51 |
 | soft ball between six fingers | forward | | 1.61 | | 1.73 | 1.93 |
 | | forward + backward | | 2.65 | | 2.79 | 3.03 |

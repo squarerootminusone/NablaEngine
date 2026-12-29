@@ -18,7 +18,7 @@ winners together and prints the line to keep. On a cluster run it on the login n
 (elsewhere with `--build`), and the same command in a job starts timing at once.
 
 1. Get the scene right first: shapes, cone, time step, contact capacity (next table). They cost more than any setting.
-2. Check the three learner settings below.
+2. Check the learner settings below.
 3. Run `tune.py` and put its line where the task is defined:
    - SuperPlay: `task.engine_knobs: DK_DEFER_BOX=1` in the task's YAML file;
    - a `nablaengine.envs` task: `knobs = {"DK_DEFER_BOX": 1}` in its class;

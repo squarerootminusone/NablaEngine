@@ -15,10 +15,12 @@ from pathlib import Path
 
 
 def _text(m):
+    from nablaengine import config
     from nablaengine.contact.ccd import __file__ as ccd
     from nablaengine.contact.shapes import surface as sf
     n, fixed = m.ngeom, sf.flats(m)
-    t, ids = sf.tables(m, list(range(n)), fixed)
+    with config.frozen({**config.snapshot(), "DK_SURF_FILE": "0"}):  # (the grids in the text, also when the engine reads them from a file)
+        t, ids = sf.tables(m, list(range(n)), fixed)
     row = lambda on: ",".join(str(ids[g] if g in ids and (g in fixed) == on else -1) for g in range(n))
     t += (f"\n#define SURF_TWO 1\n#define SURF_FLATS {int(bool(fixed))}\nDKC int c_gsurf[{n}] = {{{row(False)}}};"
           f"\nDKC int c_gflat[{n}] = {{{row(True)}}};\n#define SURF_FLAT_OF(g) c_gflat[g]\n")

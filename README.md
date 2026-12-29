@@ -212,6 +212,7 @@ NablaEngine/
 
 - [`docs/api.md`](docs/api.md): the JAX interface (`nablaengine.jax_ffi`), parameters, queries and diagnostics.
 - [`docs/engines.md`](docs/engines.md): the engine's supported model scope, features and limits.
+- [`docs/speed.md`](docs/speed.md): making a new scene fast: which setting helps where, and the script that finds them.
 - [`docs/configuration.md`](docs/configuration.md): every environment variable and build switch.
 - [`docs/sensors.md`](docs/sensors.md): per-world objects and sensors.
 - [`docs/terrain.md`](docs/terrain.md), [`docs/equality.md`](docs/equality.md), [`docs/robots.md`](docs/robots.md),

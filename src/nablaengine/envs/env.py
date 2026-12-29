@@ -52,6 +52,7 @@ class JaxRand:
 class Task:
     """A task (spec: an envs.dmc / envs.brax definition) on the engine."""
 
+    knobs = {}         # speed settings of this task's engine, {"DK_DEFER_BOX": 1} (docs/speed.md); the environment wins
     fk_closed = False  # the gradient of frames() in closed form (kin.Kinematics.fk); $DK_ENVS_FK_CLOSED overrides it
 
     def __init__(self, spec, backend="jax", integrator=None, refine=None, iterations=None, reward=None, device=None):
@@ -89,7 +90,8 @@ class Task:
         from nablaengine.model import topology
         topology.no_com_body(m)
         from nablaengine import jax_ffi
-        self.info = jax_ffi.init(model=m, foot_pairs=[])
+        with config.task_knobs(self.knobs):
+            self.info = jax_ffi.init(model=m, foot_pairs=[])
         self._ffi = jax_ffi
         self._com_words = int(self.info.get("com_words", 3)) if isinstance(self.info, dict) else 3
         probe = self.reset(self._rand_probe(), 2)

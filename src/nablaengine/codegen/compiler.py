@@ -88,7 +88,9 @@ def real_dtype():
     return np.float64 if _fp64.enabled() else np.float32
 
 
-def _build(units, defines, arch, include, consts, unit_arch=None, prefix="libdk_g1"):
+def library_key(units, defines, arch, include, consts, unit_arch=None, prefix="libdk_g1"):
+    """(units as compiled, unit_arch, path in the cache, key): everything that goes into the binary, without compiling it.
+    Settings with the same key give the same library (scripts/profile/tune.py)."""
     if config.env.get("DK_HSCALE") == "1":  # per-world step length (forest_engine.hscale): fric[w] scales the step
         from nablaengine.engine.per_world import step_scale as _hscale  # (before fp64.transform so hs becomes double)
         units = _hscale.apply(units)
@@ -141,10 +143,14 @@ def _build(units, defines, arch, include, consts, unit_arch=None, prefix="libdk_
     if arch in cuda.FOREST_ADJ_CAPS and config.env.get(cuda.FOREST_ADJ_VAR):
         kd["forest_adj_cap"] = cuda.forest_adj_cap()
     key = hashlib.sha256(json.dumps(kd, sort_keys=True).encode()).hexdigest()[:20]
-    out = cache_dir() / f"{prefix}_{arch}_{key}.so"
+    return units, unit_arch, cache_dir() / f"{prefix}_{arch}_{key}.so", key
+
+
+def _build(units, defines, arch, include, consts, unit_arch=None, prefix="libdk_g1"):
+    units, unit_arch, out, key = library_key(units, defines, arch, include, consts, unit_arch, prefix)
     if out.exists():
         return out, False, key
-    t0 = time.time()
+    t0, nvcc = time.time(), cuda.nvcc()
     work = Path(tempfile.mkdtemp(prefix=f"build_{key}_", dir=cache_dir()))
     try:
         def compile_unit(name):

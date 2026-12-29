@@ -115,6 +115,11 @@ Fixes:
   `with_adj_bounds` import; fixed `codegen/ffi_common.py` stale `sources._tree_chol_info` call (`tree_chol=None`);
   and removed dangling `del equality, tendon` in `components/bodies/inertials.py`.
 
+- Making a new scene fast: `docs/speed.md` tells which speed setting helps in which situation, and
+  `scripts/profile/tune.py` finds it for a scene or a training command: it drops the settings that leave the generated code
+  as it is, times the others one per GPU and prints the line to keep. A task can carry its settings itself
+  (`envs.Task.knobs`, names in `config.SPEED`; the environment wins).
+
 Faster, with bitwise the same results:
 - m41: smooth surfaces read the 27 values around a point of their distance grid with one wait for memory instead of nine
   (`surf_read`). Same bits, in float32 and float64. G1 with two exact hands, 1,024 worlds: 2 to 2.5% less time per forward

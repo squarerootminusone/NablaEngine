@@ -5,6 +5,9 @@ without success. Every number names its scene, world count, GPU, and provenance 
 commits, `XLA_FLAGS`, `DK_*`, `remat`). Add yours at the end, also when an idea fails. Keep durable perf findings here
 in git rather than in harness-private memory.
 
+A new scene, and you only want it fast: start with `docs/speed.md` (which setting helps where, and `scripts/profile/tune.py`,
+which tries them).
+
 Related layer docs:
 - Engine CUDA / FFI / `DK_*` (this file): `NablaEngine/PERFORMANCE.md`
 - JAX / XLA / Optax / multi-GPU learner: `NablaPO/PERFORMANCE.md`
@@ -286,6 +289,20 @@ kernel times are from a trace of 5 updates):
 Only `DK_DEFER_BOX=1` helps: the box pairs leave `k_pre_a`, and `k_ccd`, which takes them, gets no slower. It changes the order of
 contacts, so the last digits, and it was 5 to 12% slower on box scenes on an RTX PRO 6000, so it is not the engine's default.
 `DK_CCD_NT=2` compiles to the same library as the default on this model.
+
+The same question for the G1 with two hands (`configs/g1_play.yaml`, 64 dofs, exact shapes, 474 pairs, training from scratch), answered
+by `scripts/profile/tune.py`; mean ms per update over updates 160 to 390:
+
+| settings | ms | updates 100 to 160 |
+|---|---|---|
+| `DK_DEFER_BOX=1` (two runs) | 264.8, 265.2 | 285, 285 |
+| the engine's defaults (`DK_DEFER_BOX=0`) | 286.5 | 307 |
+| `DK_DEFER_BOX=1 DK_RF_DIV_OOL=1` | 256.4 | 283 |
+| `DK_DEFER_BOX=1 DK_FOREST_CHOL_BLK=0` | 377.2 | 425 |
+
+The third row is no gain: that run went another way (reward 0.215 instead of 0.190 at the end) and met other contacts; while the runs
+were alike it took 0.4% less. In float64 `DK_DEFER_BOX=1` passes the forward and gradient checks of 16 hand scenes with box
+contacts as before, 13 of them with the same bits, the others within 2e-13.
 
 Without the pool the gradients of the smooth surfaces are part of `k_adjoint`: about 100 ms per update instead of 9. Without remat XLA
 stores every intermediate value for the backward with a kernel of its own: 9,476 kernels and 29 ms per update against 957

@@ -8,6 +8,7 @@ names       pyflakes: no undefined names
 knobs       scripts/codegen/check_knobs.py: every $DK_* variable registered and documented
 cmdbuf      scripts/codegen/check_cmdbuf.py: hot-path FFI handlers declare kCmdBufferCompatible
 profile     scripts/profile/trace_sum_check.py: trace_sum stage split, graphs, and copy exposure
+tune        scripts/profile/tune_check.py: which gains of a speed setting count
 modules     every nablaengine module imports (without the optional packages)
 engine      scripts/engine/engines_check.py: switches, capability codes, generated text
 
@@ -49,7 +50,8 @@ def main():
     jobs = dict(names=[py, "-c", NAMES], knobs=[py, "scripts/codegen/check_knobs.py"], modules=[py, "-c", MODULES],
                 engine=[py, "scripts/engine/engines_check.py", "--sections", "switch,forest,text"],
                 cmdbuf=[py, "scripts/codegen/check_cmdbuf.py"],
-                profile=[py, "scripts/profile/trace_sum_check.py"])
+                profile=[py, "scripts/profile/trace_sum_check.py"],
+                tune=[py, "scripts/profile/tune_check.py"])
     t0 = time.time()
     run = {k: subprocess.Popen(c, cwd=REPO, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
            for k, c in jobs.items()}

@@ -67,6 +67,19 @@ KNOBS = frozenset((
     "DK_TEST_VIRTUAL_ARCH",
 ))
 
+# The knobs that change how fast a library is and leave the physics alone (at most the order of contacts and the last
+# digits: docs/configuration.md), with the values worth trying on a new scene. What a task may set for itself
+# (envs.Task.knobs) and what scripts/profile/tune.py tries. Which one helps where: docs/speed.md.
+SPEED = {
+    "DK_DEFER_BOX": ("0", "1"),
+    "DK_CCD_NT": ("2", "4", "6"),
+    "DK_RF_DIV_OOL": ("0", "1"),
+    "DK_FOREST_CHOL_BLK": ("0", "1"),
+    "DK_NV128_DCHOL_W": ("8", "12", "16"),
+    "DK_NV128_HCHOL": ("dense",),
+    "DK_ADJ_GEOM_POOL": (),  # (on by default; off only saves memory)
+}
+
 _FROZEN = contextvars.ContextVar("nablaengine_config_frozen", default=None)
 
 
@@ -150,6 +163,16 @@ def frozen(values=None):
         yield dict(snap)
     finally:
         _FROZEN.reset(token)
+
+
+@contextlib.contextmanager
+def task_knobs(values):
+    """Within the block, knobs the environment leaves unset have a task's own values ({name: value}, names of SPEED)."""
+    bad = sorted(set(values) - set(SPEED))
+    if bad:
+        raise ValueError(f"not speed settings: {bad} (nablaengine.config.SPEED, docs/speed.md); set physics through init()")
+    with frozen({**{k: str(v) for k, v in values.items()}, **snapshot()}) as snap:
+        yield snap
 
 
 def unknown(names):

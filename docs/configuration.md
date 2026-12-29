@@ -1,7 +1,7 @@
 # Configuration
 
 Physics comes from the model, the `init()` options and the per-world parameters (`docs/api.md`), not from these
-knobs. There are two kinds of `DK_*` knobs:
+knobs. Which of them make a new scene faster: `docs/speed.md`. There are two kinds of `DK_*` knobs:
 
 - **Environment variables**, read by Python at build or run time.
 - **Compile-time switches**, C preprocessor macros (`-DNAME=VALUE`) of the CUDA source. They act only in a build that
@@ -42,7 +42,7 @@ knobs. There are two kinds of `DK_*` knobs:
 | `DK_MAXCON` | 64 (32 for models with at most 64 pairs) | contact capacity per world; experiment switch, warns when set (prefer `init(max_contacts=)`) | yes |
 | `DK_OVERFLOW_WARN` | `0` | `1`: diagnostics readers warn on contact / row capacity overflow | no |
 | `DK_ALLOW_UNSUPPORTED` | unset | comma-separated capability codes (or `all`) turned into warnings; the result is no longer MuJoCo's physics | yes, for the models it lets through |
-| `DK_DEFER_BOX` | `0` | forest: `1` computes box-box and capsule-box pairs in the deferred collision kernel | yes (contact order) |
+| `DK_DEFER_BOX` | the task's `knobs` (`0`) | forest: `1` computes box-box and capsule-box pairs in the deferred collision kernel (a speed setting: `docs/speed.md`) | yes (contact order) |
 | `DK_ENVS_CUDA_FK` | `0` | `nablaengine.envs` (JAX): `1` runs forward & backward kinematics via `jax_ffi.kinematics` (`dq_kinematics` / `dk_kin`) instead of the pure-JAX body loop | rounding |
 | `DK_ENVS_FK_CLOSED` | the task's `fk_closed` (`0`) | `nablaengine.envs` (JAX): `1` computes the gradient of the tasks' kinematics in closed form from the frames of the forward, which `jax_ffi.remat_policy` keeps, instead of through the chain of bodies; models with at most one joint per body, reverse mode | rounding |
 | `DK_CCD_NT` | `4` | tangents per pass in the native-CCD contact VJP: 1, 2, 3, 4, 6 or 12; larger is faster and uses more local memory | n > 1: rounding |

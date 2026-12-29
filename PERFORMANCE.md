@@ -273,6 +273,20 @@ three repositories on 28 December, JAX 0.12.2), mean ms per update over updates 
 
 With JAX 0.12.0.1 and the last row's switches: 111.9 without remat, 105.7 with it.
 
+Which of the three switches does it, with the pool and remat on (engine m45, the same config; one run each, mean ms per update; the
+kernel times are from a trace of 5 updates):
+
+| switches | updates 170 to 410 | 170 to 890 | `k_pre_a` | engine kernels, sum |
+|---|---|---|---|---|
+| none (the defaults) | 117.5 | 113.7 | 15.1 | 73.7 |
+| `DK_DEFER_BOX=1` | 107.5 | 106.2 | 4.9 | 61.2 |
+| `DK_RF_DIV_OOL=1` | 116.9 | 113.8 | 14.4 | 71.0 |
+| `DK_DEFER_BOX=1 DK_RF_DIV_OOL=1` | 106.3 | 105.1 | 5.0 | 61.5 |
+
+Only `DK_DEFER_BOX=1` helps: the box pairs leave `k_pre_a`, and `k_ccd`, which takes them, gets no slower. It changes the order of
+contacts, so the last digits, and it was 5 to 12% slower on box scenes on an RTX PRO 6000, so it is not the engine's default.
+`DK_CCD_NT=2` compiles to the same library as the default on this model.
+
 Without the pool the gradients of the smooth surfaces are part of `k_adjoint`: about 100 ms per update instead of 9. Without remat XLA
 stores every intermediate value for the backward with a kernel of its own: 9,476 kernels and 29 ms per update against 957
 and 2.3 ms.

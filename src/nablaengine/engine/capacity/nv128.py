@@ -49,9 +49,42 @@ def dense_blk(nv, W):
     F = "0xffffffffu"
     o = ["// (nv128 stage 6) chol_solve_dense, register-blocked: see forest_engine.nv128.dense_blk",
          "#define BFMS(a, b, c) __fmaf_rn(-(a), (b), (c))", "#define BMUL(a, b) __fmul_rn((a), (b))",
-         DENSE_FN.rstrip("\n"),
-         "  if (A != L) {\n    __syncwarp();\n    for (int e = lane; e < NTRI; e += 32) L[e] = A[e];\n  }",
-         "  __syncwarp();"]
+         "__device__ __noinline__ void chol_resolve_dense(const float* L, float* b, int lane) {",
+         f"  float y[{ndl}], rc[{ndl}];", f"  int rb[{ndl}];  // the lane's rows' starts TRI(r, 0) (clamped)",
+         "#pragma unroll", f"  for (int t = 0; t < {ndl}; t++) {{",
+         "    const int r = lane + 32 * t, rc_ = min(r, NV - 1);", "    y[t] = r < NV ? b[r] : 0.f;",
+         "    rb[t] = TRI(rc_, 0);", "    rc[t] = __frcp_rn(L[rb[t] + rc_]);", "  }"]
+    for s in range(ndl):
+        o.append(f"  for (int k = {32 * s}; k < {min(32 * s + 32, nv)}; k++) {{  // forward: L y = b, pivots {32 * s} ..")
+        o.append(f"    const float a = __shfl_sync({F}, y[{s}], k & 31), r = __shfl_sync({F}, rc[{s}], k & 31), "
+                 "d = L[TRI(k, k)];")
+        o.append("    const float q = BMUL(a, r), yk = __fmaf_rn(r, __fmaf_rn(-d, q, a), q);  // (= a / d)")
+        for t in range(s, ndl):
+            if t == s:
+                o.append(f"    {{ const float u = BFMS(L[rb[{t}] + min(k, lane + {32 * t})], yk, y[{t}]);\n"
+                         f"      y[{t}] = lane + {32 * t} == k ? yk : (lane + {32 * t} > k && lane + {32 * t} < NV ? u : y[{t}]); }}")
+            else:
+                o.append(f"    {{ const float u = BFMS(L[rb[{t}] + k], yk, y[{t}]);\n"
+                         f"      y[{t}] = lane + {32 * t} < NV ? u : y[{t}]; }}")
+        o.append("  }")
+    for s in reversed(range(ndl)):
+        o.append(f"  for (int k = {min(32 * s + 31, nv - 1)}; k >= {32 * s}; k--) {{  // backward: L' x = y, pivots .. {32 * s}")
+        o.append(f"    const float a = __shfl_sync({F}, y[{s}], k & 31), r = __shfl_sync({F}, rc[{s}], k & 31), "
+                 "d = L[TRI(k, k)];")
+        o.append("    const float q = BMUL(a, r), xk = __fmaf_rn(r, __fmaf_rn(-d, q, a), q);")
+        o.append("    const int tk = TRI(k, 0);")
+        for t in range(s + 1):
+            if t == s:
+                o.append(f"    {{ const float u = BFMS(L[tk + min(k, lane + {32 * t})], xk, y[{t}]);\n"
+                         f"      y[{t}] = lane + {32 * t} == k ? xk : (lane + {32 * t} < k ? u : y[{t}]); }}")
+            else:
+                o.append(f"    y[{t}] = BFMS(L[tk + lane + {32 * t}], xk, y[{t}]);")
+        o.append("  }")
+    o += ["  __syncwarp();", "#pragma unroll", f"  for (int t = 0; t < {ndl}; t++) {{",
+          "    const int r = lane + 32 * t;", "    if (r < NV) b[r] = y[t];", "  }", "  __syncwarp();", "}",
+          DENSE_FN.rstrip("\n"),
+          "  if (A != L) {\n    __syncwarp();\n    for (int e = lane; e < NTRI; e += 32) L[e] = A[e];\n  }",
+          "  __syncwarp();"]
     for J in range((nv + W - 1) // W):
         j0, nj = W * J, min(W, nv - W * J)
         NT = (nv - j0 + 31) // 32
@@ -86,38 +119,7 @@ def dense_blk(nv, W):
                 o.append(f"    if ({f'i{t} < NV' if t else f'lane >= {c} && i0 < NV'}) L[t{t} + {j0 + c}] = a{t}_{c};")
         o.append("    __syncwarp();")
         o.append("  }")
-    o += [f"  float y[{ndl}], rc[{ndl}];", f"  int rb[{ndl}];  // the lane's rows' starts TRI(r, 0) (clamped)",
-          "#pragma unroll", f"  for (int t = 0; t < {ndl}; t++) {{",
-          "    const int r = lane + 32 * t, rc_ = min(r, NV - 1);", "    y[t] = r < NV ? b[r] : 0.f;",
-          "    rb[t] = TRI(rc_, 0);", "    rc[t] = __frcp_rn(L[rb[t] + rc_]);", "  }"]
-    for s in range(ndl):
-        o.append(f"  for (int k = {32 * s}; k < {min(32 * s + 32, nv)}; k++) {{  // forward: L y = b, pivots {32 * s} ..")
-        o.append(f"    const float a = __shfl_sync({F}, y[{s}], k & 31), r = __shfl_sync({F}, rc[{s}], k & 31), "
-                 "d = L[TRI(k, k)];")
-        o.append("    const float q = BMUL(a, r), yk = __fmaf_rn(r, __fmaf_rn(-d, q, a), q);  // (= a / d)")
-        for t in range(s, ndl):
-            if t == s:
-                o.append(f"    {{ const float u = BFMS(L[rb[{t}] + min(k, lane + {32 * t})], yk, y[{t}]);\n"
-                         f"      y[{t}] = lane + {32 * t} == k ? yk : (lane + {32 * t} > k && lane + {32 * t} < NV ? u : y[{t}]); }}")
-            else:
-                o.append(f"    {{ const float u = BFMS(L[rb[{t}] + k], yk, y[{t}]);\n"
-                         f"      y[{t}] = lane + {32 * t} < NV ? u : y[{t}]; }}")
-        o.append("  }")
-    for s in reversed(range(ndl)):
-        o.append(f"  for (int k = {min(32 * s + 31, nv - 1)}; k >= {32 * s}; k--) {{  // backward: L' x = y, pivots .. {32 * s}")
-        o.append(f"    const float a = __shfl_sync({F}, y[{s}], k & 31), r = __shfl_sync({F}, rc[{s}], k & 31), "
-                 "d = L[TRI(k, k)];")
-        o.append("    const float q = BMUL(a, r), xk = __fmaf_rn(r, __fmaf_rn(-d, q, a), q);")
-        o.append("    const int tk = TRI(k, 0);")
-        for t in range(s + 1):
-            if t == s:
-                o.append(f"    {{ const float u = BFMS(L[tk + min(k, lane + {32 * t})], xk, y[{t}]);\n"
-                         f"      y[{t}] = lane + {32 * t} == k ? xk : (lane + {32 * t} < k ? u : y[{t}]); }}")
-            else:
-                o.append(f"    y[{t}] = BFMS(L[tk + lane + {32 * t}], xk, y[{t}]);")
-        o.append("  }")
-    o += ["  __syncwarp();", "#pragma unroll", f"  for (int t = 0; t < {ndl}; t++) {{",
-          "    const int r = lane + 32 * t;", "    if (r < NV) b[r] = y[t];", "  }", "  __syncwarp();", "}",
+    o += ["  chol_resolve_dense(L, b, lane);", "}",
           "#undef BFMS", "#undef BMUL"]
     return "\n".join(o) + "\n"
 
@@ -412,6 +414,7 @@ def apply(src, m):
     if re.search(r"\bunsigned long long con_mask\b|\bglo\b.*\bghi\b|acc\[2\]|mv\[k\]", src):
         raise RuntimeError("nv128: a two-dofs-per-lane site left in the text")
     if not sparse(m):
+        src = _dense_reuse(src)
         return _copy_swap(src)
     st = storage(m)
     if st["lh"] and _patch.is_on(src, "SURROGATE"):
@@ -424,7 +427,24 @@ def apply(src, m):
         if hsparse(m, src, info):
             src, done = apply_hsparse(src, m, info, st), True
     assert done or not st["lh"], "nv128: L_H on the closure without the sparse Newton factor"
+    if not done:
+        src = _dense_reuse(src)
     return _copy_swap(src)
+
+
+def _dense_reuse(src):
+    """Reuse the cached dense Cholesky factor s.L in substep_post when no constraint row changed its zone (zsame)."""
+    if H_REUSE not in src:
+        return src
+    rep = ("#if !CHOL_COMPS\n"
+           "    if (UNIFORM(zsame && !refact)) {  // (nv128) no row changed its zone in the last step: H and its factor "
+           "in s.L are the same\n"
+           "      for (int i = lane; i < NV; i += 32) s.p[i] = -s.grad[i];\n"
+           "      __syncwarp();\n"
+           "      chol_resolve_dense(s.L, s.p, lane);\n"
+           "    } else\n"
+           "#endif\n")
+    return _patch.sub(src, H_REUSE, rep, 1, "nv128 dense Newton factor reuse")
 
 
 

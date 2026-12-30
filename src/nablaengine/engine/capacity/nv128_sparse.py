@@ -704,9 +704,10 @@ def storage(m):
 
 def tree_solve_t(par, name="tree_solve_packed"):
     """tree_solve_packed(L, b, lane): b := (R' R)^-1 b for the tree factor R of M stored on M's tree pattern (the pattern
-    storage: the record's L_Q in tlayout), straight-line: lane c holds b_c, b_{c + 32}, .. in registers; R' z = b leaves
-    first, then R x = z root first; the entry (k, the lane's row c) of R' z = b at tbase[k] + depth[c] (dl<t>: the lane's
-    row's depth), the entry (the lane's row r, i) of R x = z at tbase[r] + depth[i] (tb<t>: the lane's row start)."""
+    storage: the record's L_Q in tlayout), as per-slot loops (compact SASS: avoids the straight-line form's ~260 B
+    register spills and I-cache misses inside k_adjoint). Lane c holds b_c, b_{c + 32}, .. in scalar registers; R' z = b
+    runs leaves first (k = NV - 1 .. 0, valid since parent[k] < k), then R x = z runs root first (i = 0 .. NV - 1);
+    entry (k, ancestor c) is at tbase[k] + depth[c] and entry (descendant r, i) is at tbase[r] + depth[i]."""
     T = tree(par)
     nv, anc, desc, depth = T["nv"], T["anc"], T["desc"], T["depth"]
     L = tlayout(par)
@@ -716,38 +717,46 @@ def tree_solve_t(par, name="tree_solve_packed"):
     def mask(rs, t):
         return sum(1 << (r & 31) for r in rs if r >> 5 == t)
 
+    ancm = [mask(anc[k], t) for k in range(nv) for t in range(ndl)]
+    descm = [mask(desc[i], t) for i in range(nv) for t in range(ndl)]
     lst = lambda v: ", ".join(map(str, v))
     F = "0xffffffffu"
-    o = [f"// (nv128 stages 3, 5) {name}: see forest_engine.nv128.tree_solve_t",
+    o = [f"// (nv128 stages 3, 5) {name}: see forest_engine.nv128.tree_solve_t (looped)",
          f"__device__ const unsigned short nvqa_tb[{ndl * 32}] = "
          f"{{{lst([tb[32 * t + l] if 32 * t + l < nv else 0 for t in range(ndl) for l in range(32)])}}};",
          f"__device__ const unsigned char nvqa_dl[{ndl * 32}] = "
          f"{{{lst([depth[32 * t + l] if 32 * t + l < nv else 0 for t in range(ndl) for l in range(32)])}}};",
+         f"__constant__ unsigned short nvqa_tbk[{nv}] = {{{lst(tb[:nv])}}};",
+         f"__constant__ unsigned char nvqa_dk[{nv}] = {{{lst(depth)}}};",
+         f"__constant__ unsigned nvqa_anc[{nv * ndl}] = {{{lst(ancm)}}};",
+         f"__constant__ unsigned nvqa_desc[{nv * ndl}] = {{{lst(descm)}}};",
          f"__device__ __noinline__ void {name}(const float* L, float* b, int lane) {{",
          "  const unsigned bit = 1u << lane;",
          "  __syncwarp();"]
     for t in range(ndl):
         o.append(f"  float y{t} = lane + {32 * t} < NV ? b[lane + {32 * t}] : 0.f;")
         o.append(f"  const int tb{t} = nvqa_tb[lane + {32 * t}], dl{t} = nvqa_dl[lane + {32 * t}];")
-    for k in T["leaves_first"]:
-        sk, sl = k >> 5, k & 31
-        o.append(f"  {{ const float d = L[{L['idx'](k, k)}];")
-        o.append(f"    const float z = div_fast(__shfl_sync({F}, y{sk}, {sl}), d, rcp_step(d));")
-        o.append(f"    if (lane == {sl}) y{sk} = z;")
-        for t in range(ndl):
-            mk = mask(anc[k], t)
-            if mk:
-                o.append(f"    if (0x{mk:08x}u & bit) y{t} -= L[{tb[k]} + dl{t}] * z;")
+    for s in reversed(range(ndl)):
+        lo, hi = 32 * s, min(32 * s + 31, nv - 1)
+        o.append("#pragma unroll 1")
+        o.append(f"  for (int k = {hi}; k >= {lo}; k--) {{  // R' z = b: pivots {hi} .. {lo} (slot {s})")
+        o.append("    const int tbk = nvqa_tbk[k];")
+        o.append("    const float d = L[tbk + nvqa_dk[k]];")
+        o.append(f"    const float z = div_fast(__shfl_sync({F}, y{s}, k & 31), d, rcp_step(d));")
+        o.append(f"    if (lane == (k & 31)) y{s} = z;")
+        for t in range(s + 1):
+            o.append(f"    if (nvqa_anc[k * {ndl} + {t}] & bit) y{t} -= L[tbk + dl{t}] * z;")
         o.append("  }")
-    for i in T["root_first"]:
-        si, li = i >> 5, i & 31
-        o.append(f"  {{ const float d = L[{L['idx'](i, i)}];")
-        o.append(f"    const float x = div_fast(__shfl_sync({F}, y{si}, {li}), d, rcp_step(d));")
-        o.append(f"    if (lane == {li}) y{si} = x;")
-        for t in range(ndl):
-            mk = mask(desc[i], t)
-            if mk:
-                o.append(f"    if (0x{mk:08x}u & bit) y{t} -= L[tb{t} + {depth[i]}] * x;")
+    for s in range(ndl):
+        lo, hi = 32 * s, min(32 * s + 31, nv - 1)
+        o.append("#pragma unroll 1")
+        o.append(f"  for (int i = {lo}; i <= {hi}; i++) {{  // R x = z: pivots {lo} .. {hi} (slot {s})")
+        o.append("    const int di = nvqa_dk[i];")
+        o.append("    const float d = L[nvqa_tbk[i] + di];")
+        o.append(f"    const float x = div_fast(__shfl_sync({F}, y{s}, i & 31), d, rcp_step(d));")
+        o.append(f"    if (lane == (i & 31)) y{s} = x;")
+        for t in range(s, ndl):
+            o.append(f"    if (nvqa_desc[i * {ndl} + {t}] & bit) y{t} -= L[tb{t} + di] * x;")
         o.append("  }")
     o.append("  __syncwarp();")
     for t in range(ndl):

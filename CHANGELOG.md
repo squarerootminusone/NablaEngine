@@ -57,6 +57,9 @@ New:
   slightly slower).
 - `PhysicsParams(invweight0="per_world_mass")` now supports models with 65 to 128 bodies (`nb128` / `nv128`): its
   lightweight free-body mass path does not use the 64-bit subtree masks of full `invweight0="per_world"`.
+- `nv128` (`NV > 64`): reuse the cached dense Cholesky factor (`chol_resolve_dense`) across Newton iterations when
+  constraint zones do not change (`zsame`), and emit `tree_solve_packed` as compact per-slot loops instead of unrolled
+  straight-line code (eliminating register spills and I-cache misses in `k_adjoint`).
 
 Bigger models:
 - m12: more than 256 collision shapes (terrain scenes up to 254).

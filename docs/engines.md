@@ -148,7 +148,7 @@ or more than 64 bodies are experimental:
   (`DK_NV128_*`, [configuration.md](configuration.md)). The blocked factor is used where the Hessian's factor would be
   more than 75% full, as with two arms that can touch each other (71 dofs, 90% full);
 - a model with many resting contacts may need `init(max_contacts=..., max_rows=...)`;
-- not available beyond 64 bodies: direct kinematics outputs, `invweight0="per_world"`, noslip.
+- not available beyond 64 bodies: direct kinematics outputs, full `invweight0="per_world"` (`invweight0="per_world_mass"` works up to 128 bodies), noslip.
 
 Measured: exact-mode gradients against float64 MuJoCo C, median relative error 1e-4 to 3e-4 on 65- and 113-dof scenes.
 

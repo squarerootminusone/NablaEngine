@@ -124,9 +124,9 @@ def check(m, params, foot_pairs, com_body, terrain=None, surrogate=False):
         iw_mass_targets(m, params, com_body)
     if iw_active(params):
         from nablaengine.model import invweight
-        if m.nbody > 64:
+        if m.nbody > 64 and not iw_mass(params):
             raise ValueError("PhysicsParams invweight0='per_world': at most 64 bodies (its subtree sets are 64-bit "
-                             "masks)")
+                             "masks; use invweight0='per_world_mass' for standalone free bodies)")
         if m.neq:
             raise ValueError("PhysicsParams invweight0='per_world': not with equality constraints (their inverse "
                              "weights stay the model's)")

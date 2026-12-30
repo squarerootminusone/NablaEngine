@@ -55,6 +55,8 @@ New:
 - `DK_ENVS_CUDA_FK=1` (opt-in, default `0`): runs `jax_ffi.kinematics` CUDA forward kinematics inside `Task.frames`
   instead of pure-JAX body-tree walks (faster compile and step on B200; default off since GH200 backward scatter is
   slightly slower).
+- `PhysicsParams(invweight0="per_world_mass")` now supports models with 65 to 128 bodies (`nb128` / `nv128`): its
+  lightweight free-body mass path does not use the 64-bit subtree masks of full `invweight0="per_world"`.
 
 Bigger models:
 - m12: more than 256 collision shapes (terrain scenes up to 254).
